@@ -7,6 +7,7 @@ using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -24,16 +25,13 @@ namespace Nocturne.API.Tests.Services.Monitoring;
 /// <summary>
 /// On PostgreSQL under the runtime role and Row Level Security: which run a person's correction
 /// changes and what it refuses (<see cref="ITrackerService.CorrectInstanceAsync"/>), that it is
-/// audited, and that it waits for the locks of both definitions.
+/// audited, and what a device event does to a run that has moved.
 /// </summary>
 [Trait("Category", "Integration")]
 public class TrackerCorrectionPostgresTests(TrackerCorrectionPostgresTests.Database database)
     : IClassFixture<TrackerCorrectionPostgresTests.Database>, IAsyncLifetime
 {
     public sealed class Database() : MigratedDatabase("tracker_correction");
-
-    // How long a correction that must wait for a lock is given to prove that it does not finish.
-    private static readonly TimeSpan BlockedFor = TimeSpan.FromMilliseconds(500);
 
     private static readonly DateTime Now = new(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
 
@@ -104,7 +102,8 @@ public class TrackerCorrectionPostgresTests(TrackerCorrectionPostgresTests.Datab
     }
 
     private async Task<TrackerCorrection> CorrectAsync(
-        Guid run, Guid definition, string? startNotes = "right arm", string? completionNotes = null)
+        Guid run, Guid definition, string? startNotes = "right arm", string? completionNotes = null,
+        bool readAsCompleted = true, Func<Task>? beforeTheLock = null)
     {
         var broadcast = new Mock<ISignalRBroadcastService>();
         broadcast.Setup(b => b.BroadcastTrackerUpdateAsync(It.IsAny<TrackerRealtimeAction>(), It.IsAny<TrackerInstanceDto>()))
@@ -112,7 +111,7 @@ public class TrackerCorrectionPostgresTests(TrackerCorrectionPostgresTests.Datab
             .Returns(Task.CompletedTask);
         await using var db = Context();
         var service = new TrackerService(
-            new TrackerRepository(db.AsFactory(), TimeProvider.System),
+            new HeldBeforeLockRepository(db, beforeTheLock ?? (() => Task.CompletedTask)),
             broadcast.Object,
             Mock.Of<ITrackerAlertRuleSyncService>(),
             Mock.Of<IAlertRepository>(),
@@ -124,7 +123,21 @@ public class TrackerCorrectionPostgresTests(TrackerCorrectionPostgresTests.Datab
                 NullLogger<TrackerDeviceEventWriter>.Instance),
             TimeProvider.System,
             NullLogger<TrackerService>.Instance);
-        return await service.CorrectInstanceAsync(run, definition, startNotes, completionNotes, default);
+        return await service.CorrectInstanceAsync(
+            run, new TrackerRunEdit(definition, readAsCompleted ? Now : null, startNotes, completionNotes), default);
+    }
+
+    /// <summary>Runs <paramref name="act"/> once the correction has read the run and before it takes the lock.</summary>
+    private sealed class HeldBeforeLockRepository(NocturneDbContext context, Func<Task> act)
+        : TrackerRepository(context.AsFactory(), TimeProvider.System)
+    {
+        public override async Task<T> ExecuteUnderDefinitionLockAsync<T>(
+            Guid definitionId, Func<ITrackerRepository, CancellationToken, Task<T>> work,
+            Func<T, bool> standsWithoutCheck, CancellationToken cancellationToken = default)
+        {
+            await act();
+            return await base.ExecuteUnderDefinitionLockAsync(definitionId, work, standsWithoutCheck, cancellationToken);
+        }
     }
 
     [Fact]
@@ -159,6 +172,7 @@ public class TrackerCorrectionPostgresTests(TrackerCorrectionPostgresTests.Datab
         var changes = JsonSerializer.Deserialize<JsonElement>((await AuditedUpdatesAsync(run)).Should().ContainSingle().Subject!);
         changes.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("DefinitionId", "StartNotes");
         changes.GetProperty("DefinitionId").GetProperty("old").GetGuid().Should().Be(sensor);
+        changes.GetProperty("StartNotes").GetProperty("new").GetString().Should().Be("[redacted]");
         changes.GetProperty("DefinitionId").GetProperty("new").GetGuid().Should().Be(leftArm);
         var (action, sent) = _broadcasts.Should().ContainSingle().Subject;
         action.Should().Be(TrackerRealtimeAction.Update);
@@ -180,28 +194,88 @@ public class TrackerCorrectionPostgresTests(TrackerCorrectionPostgresTests.Datab
     }
 
     [Fact]
-    public async Task ARunningRun_MovesToATrackerThatIsNotRunning_AndKeepsWhenItWasRecorded()
-    {
-        var run = await SeedRunAsync(await SeedDefinitionAsync("Sensor"), completed: false);
-        var leftArm = await SeedDefinitionAsync("Sensor, left arm");
-        await SeedRunAsync(leftArm, completed: true);
-
-        (await CorrectAsync(run, leftArm)).Outcome.Should().Be(TrackerCorrectionOutcome.Corrected);
-
-        var stored = await StoredAsync(run);
-        stored.DefinitionId.Should().Be(leftArm);
-        stored.RecordedAt.Should().Be(Now.AddDays(-8));
-    }
-
-    [Fact]
-    public async Task ARunningRun_KeepsItsOwnTracker_WhenOnlyItsNotesChange()
+    public async Task ARunningRun_TakesNewStartNotes()
     {
         var sensor = await SeedDefinitionAsync("Sensor");
         var run = await SeedRunAsync(sensor, completed: false);
 
-        (await CorrectAsync(run, sensor, "left arm")).Outcome.Should().Be(TrackerCorrectionOutcome.Corrected);
+        var result = await CorrectAsync(run, sensor, "left arm", readAsCompleted: false);
 
+        result.Outcome.Should().Be(TrackerCorrectionOutcome.Corrected);
         (await StoredAsync(run)).StartNotes.Should().Be("left arm");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARunCompletedSinceItWasRead_KeepsTheNotesOfItsCompletion(bool afterTheFirstRead)
+    {
+        var sensor = await SeedDefinitionAsync("Sensor");
+        var run = await SeedRunAsync(sensor, completed: false);
+        async Task CompleteAsync()
+        {
+            await using var db = Context();
+            await new TrackerRepository(db.AsFactory(), TimeProvider.System)
+                .CompleteInstanceAsync(run, CompletionReason.Failed, "error on day 9");
+        }
+        if (!afterTheFirstRead)
+            await CompleteAsync();
+
+        var result = await CorrectAsync(
+            run, sensor, "left arm", readAsCompleted: false, beforeTheLock: afterTheFirstRead ? CompleteAsync : null);
+
+        result.Outcome.Should().Be(TrackerCorrectionOutcome.ChangedElsewhere);
+        var stored = await StoredAsync(run);
+        stored.CompletionNotes.Should().Be("error on day 9");
+        stored.StartNotes.Should().Be("right arm");
+    }
+
+    [Fact]
+    public async Task ARunReopenedSinceItWasRead_DoesNotMove()
+    {
+        var sensor = await SeedDefinitionAsync("Sensor");
+        var run = await SeedRunAsync(sensor, completed: true);
+        var leftArm = await SeedDefinitionAsync("Sensor, left arm");
+
+        var result = await CorrectAsync(run, leftArm, beforeTheLock: async () =>
+        {
+            await using var db = Context();
+            await new TrackerRepository(db.AsFactory(), TimeProvider.System).ReopenCompletedByAsync(sensor, ["completed-by"]);
+        });
+
+        result.Outcome.Should().Be(TrackerCorrectionOutcome.ChangedElsewhere);
+        (await StoredAsync(run)).DefinitionId.Should().Be(sensor);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeletingTheEventThatEndedAMovedRun_ReopensItUnlessItsTrackerRuns(bool running)
+    {
+        var run = await SeedRunAsync(await SeedDefinitionAsync("Sensor"), completed: true);
+        var leftArm = await SeedDefinitionAsync("Sensor, left arm");
+        if (running)
+            await SeedRunAsync(leftArm, completed: false);
+        await CorrectAsync(run, leftArm);
+
+        await using (var db = Context())
+            await new TrackerRepository(db.AsFactory(), TimeProvider.System).ReopenCompletedByAsync(leftArm, ["completed-by"]);
+
+        (await StoredAsync(run)).CompletedAt.Should().Be(running ? Now : null);
+    }
+
+    [Theory]
+    [InlineData("started-by", true)]
+    [InlineData("another", false)]
+    public async Task AStartOfferedAgain_CountsAsEnded_WhenTheRunItStartedEndedAndMoved(string startedBy, bool ended)
+    {
+        var sensor = await SeedDefinitionAsync("Sensor");
+        var run = await SeedRunAsync(sensor, completed: true);
+        await CorrectAsync(run, await SeedDefinitionAsync("Sensor, left arm"));
+
+        await using var db = Context();
+        (await new TrackerRepository(db.AsFactory(), TimeProvider.System)
+            .HasRunEndedAfterAsync(sensor, Now.AddDays(-9), startedBy)).Should().Be(ended);
     }
 
     [Fact]
@@ -214,23 +288,12 @@ public class TrackerCorrectionPostgresTests(TrackerCorrectionPostgresTests.Datab
         (await CorrectAsync(run, leftArm)).Outcome.Should().Be(TrackerCorrectionOutcome.Corrected);
     }
 
-    [Fact]
-    public async Task ARunningEventRun_MovesToATrackerThatIsRunning()
-    {
-        var run = await SeedRunAsync(await SeedDefinitionAsync("Clinic", TrackerCategory.Appointment, TrackerMode.Event), completed: false);
-        var eye = await SeedDefinitionAsync("Eye clinic", TrackerCategory.Appointment, TrackerMode.Event);
-        await SeedRunAsync(eye, completed: false);
-
-        (await CorrectAsync(run, eye)).Outcome.Should().Be(TrackerCorrectionOutcome.Corrected);
-    }
-
     public static TheoryData<TrackerCorrectionOutcome> Refusals =>
     [
         TrackerCorrectionOutcome.NotFound,
         TrackerCorrectionOutcome.DefinitionNotFound,
         TrackerCorrectionOutcome.CannotMove,
         TrackerCorrectionOutcome.NotCompleted,
-        TrackerCorrectionOutcome.AlreadyRunning,
     ];
 
     [Theory]
@@ -238,9 +301,8 @@ public class TrackerCorrectionPostgresTests(TrackerCorrectionPostgresTests.Datab
     public async Task ARefusedCorrection_ChangesNothing(TrackerCorrectionOutcome refusal)
     {
         var sensor = await SeedDefinitionAsync("Sensor");
-        var run = await SeedRunAsync(sensor, completed: refusal == TrackerCorrectionOutcome.CannotMove);
-        var running = await SeedDefinitionAsync("Sensor, left arm");
-        await SeedRunAsync(running, completed: false);
+        var completed = refusal != TrackerCorrectionOutcome.NotCompleted;
+        var run = await SeedRunAsync(sensor, completed);
         var pod = await SeedDefinitionAsync("Pod", TrackerCategory.Pod);
 
         var result = refusal switch
@@ -248,8 +310,7 @@ public class TrackerCorrectionPostgresTests(TrackerCorrectionPostgresTests.Datab
             TrackerCorrectionOutcome.NotFound => await CorrectAsync(Guid.CreateVersion7(), sensor, "changed"),
             TrackerCorrectionOutcome.DefinitionNotFound => await CorrectAsync(run, Guid.CreateVersion7(), "changed"),
             TrackerCorrectionOutcome.CannotMove => await CorrectAsync(run, pod, "changed"),
-            TrackerCorrectionOutcome.NotCompleted => await CorrectAsync(run, sensor, "changed", "done"),
-            _ => await CorrectAsync(run, running, "changed"),
+            _ => await CorrectAsync(run, sensor, "changed", "done", readAsCompleted: false),
         };
 
         result.Outcome.Should().Be(refusal);
@@ -269,49 +330,15 @@ public class TrackerCorrectionPostgresTests(TrackerCorrectionPostgresTests.Datab
         (await CorrectAsync(run, booked)).Outcome.Should().Be(TrackerCorrectionOutcome.CannotMove);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ACorrection_WaitsForAWriterOfEitherTracker(bool writerOfTheOneItLeaves)
-    {
-        var sensor = await SeedDefinitionAsync("Sensor");
-        var leftArm = await SeedDefinitionAsync("Sensor, left arm");
-        var run = await SeedRunAsync(sensor, completed: false);
-        await using var db = Context();
-        Task<TrackerCorrection>? correction = null;
-
-        await new TrackerRepository(db.AsFactory(), TimeProvider.System).ExecuteUnderDefinitionLockAsync(
-            writerOfTheOneItLeaves ? sensor : leftArm,
-            async (tx, ct) =>
-            {
-                correction = Task.Run(() => CorrectAsync(run, leftArm), ct);
-                await Task.WhenAny(correction, Task.Delay(BlockedFor, ct));
-                correction.IsCompleted.Should().BeFalse("the writer holds the lock");
-                if (!writerOfTheOneItLeaves)
-                    await tx.StartInstanceAsync(leftArm, "member", cancellationToken: ct);
-                return true;
-            },
-            standsWithoutCheck: _ => false);
-
-        (await correction!).Outcome.Should().Be(writerOfTheOneItLeaves
-            ? TrackerCorrectionOutcome.Corrected
-            : TrackerCorrectionOutcome.AlreadyRunning);
-    }
-
     [Fact]
-    public async Task MovesThatCross_BothFinish()
+    public async Task ARunningRun_StaysWithItsTracker()
     {
         var sensor = await SeedDefinitionAsync("Sensor");
-        var leftArm = await SeedDefinitionAsync("Sensor, left arm");
-        for (var i = 0; i < 10; i++)
-        {
-            var there = await SeedRunAsync(sensor, completed: true);
-            var back = await SeedRunAsync(leftArm, completed: true);
+        var run = await SeedRunAsync(sensor, completed: false);
 
-            var results = await Task.WhenAll(
-                Task.Run(() => CorrectAsync(there, leftArm)), Task.Run(() => CorrectAsync(back, sensor)));
+        var result = await CorrectAsync(run, await SeedDefinitionAsync("Sensor, left arm"), readAsCompleted: false);
 
-            results.Should().OnlyContain(r => r.Outcome == TrackerCorrectionOutcome.Corrected);
-        }
+        result.Outcome.Should().Be(TrackerCorrectionOutcome.CannotMove);
+        (await StoredAsync(run)).DefinitionId.Should().Be(sensor);
     }
 }

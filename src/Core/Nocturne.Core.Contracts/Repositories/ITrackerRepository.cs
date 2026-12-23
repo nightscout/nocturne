@@ -132,12 +132,17 @@ public interface ITrackerRepository
 
     /// <summary>
     /// Sets which definition a run is of, and its notes; its times, its reason and what started or
-    /// completed it stay. Call it under the locks of the definition it leaves and the one it joins
+    /// completed it stay. Call it under the lock of the definition it is of now
     /// (<see cref="ExecuteUnderDefinitionLockAsync{T}"/>).
     /// </summary>
-    /// <returns>The run as stored, or null when there is none.</returns>
+    /// <returns>
+    /// The run as stored, or null, changing nothing, when there is no run <paramref name="instanceId"/>
+    /// of <paramref name="fromDefinitionId"/> with this <paramref name="completedAt"/>.
+    /// </returns>
     Task<TrackerInstance?> CorrectInstanceAsync(
         Guid instanceId,
+        Guid fromDefinitionId,
+        DateTime? completedAt,
         Guid definitionId,
         string? startNotes,
         string? completionNotes,
@@ -151,10 +156,15 @@ public interface ITrackerRepository
         IReadOnlyCollection<string> startTreatmentIds,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Whether a run of <paramref name="definitionId"/> was completed after <paramref name="at"/>.</summary>
+    /// <summary>
+    /// Whether a run of <paramref name="definitionId"/> was completed after <paramref name="at"/>, or one
+    /// that <paramref name="startTreatmentId"/> started, which a person may since have moved to another
+    /// definition (<see cref="CorrectInstanceAsync"/>).
+    /// </summary>
     Task<bool> HasRunEndedAfterAsync(
         Guid definitionId,
         DateTime at,
+        string? startTreatmentId = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -181,7 +191,7 @@ public interface ITrackerRepository
     /// <summary>
     /// Undoes an end: reopens the runs of <paramref name="definitionId"/> that one of
     /// <paramref name="completeTreatmentIds"/> completed, except a run a later run of the definition
-    /// has followed, which makes it history. Call it under the definition's lock
+    /// has followed, which makes it history, and one whose definition is running already. Call it under the definition's lock
     /// (<see cref="ExecuteUnderDefinitionLockAsync{T}"/>).
     /// </summary>
     /// <returns>The reopened runs; empty when nothing was reopened.</returns>

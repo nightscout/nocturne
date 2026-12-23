@@ -27,7 +27,8 @@ public static class TrackerSuccession
     /// run would rewind the tracker. Starts nothing when <paramref name="alreadyStarted"/> says a
     /// running instance already stands for this start, or when another writer completes a running
     /// instance first. With <paramref name="replay"/> it also starts nothing when nothing is running
-    /// and a run of the definition ended after <paramref name="startedAt"/>: someone has already
+    /// and a run of the definition, or one <paramref name="completeTreatmentId"/> started, ended after
+    /// <paramref name="startedAt"/>: someone has already
     /// moved the tracker past the start being re-offered. Each run it completes is broadcast as
     /// <see cref="TrackerRealtimeAction.Complete"/>, then the new run as
     /// <see cref="TrackerRealtimeAction.Create"/>; with no <paramref name="broadcast"/> nothing is,
@@ -82,7 +83,7 @@ public static class TrackerSuccession
                 if (definition.Mode == TrackerMode.Duration)
                 {
                     if (replay && running.Count == 0
-                        && await tx.HasRunEndedAfterAsync(definition.Id, startedAt, token))
+                        && await tx.HasRunEndedAfterAsync(definition.Id, startedAt, completeTreatmentId, token))
                         return new TrackerSuccessionResult(TrackerSuccessionOutcome.EndedSince, null, completed);
                     if (AnyStartedSince(running, startedAt))
                         return new TrackerSuccessionResult(TrackerSuccessionOutcome.NewerRunning, null, completed);

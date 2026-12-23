@@ -36,6 +36,7 @@
   import { page } from "$app/state";
   import * as trackersRemote from "#lib/api/generated/trackers.generated.remote.js";
   import { refreshOnTrackerChange } from "#lib/components/trackers/refresh-on-tracker-change.svelte.js";
+  import { fresh } from "#lib/api/fresh-query.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { toast } from "svelte-sonner";
@@ -237,13 +238,23 @@
     replacement: TrackerReplacementDto;
   } | null>(null);
 
+  let presetBusy = false;
+
   /** Asks why the run the preset replaces ended, and applies at once when it replaces none. */
   async function applyPresetHandler(preset: TrackerPresetDto) {
+    if (presetBusy) return;
+    presetBusy = true;
     try {
-      const query = trackersRemote.getReplacement({ id: preset.definitionId! });
-      await query.refresh();
-      const replacement = query.current;
-      if (replacement?.run) {
+      await askOrApply(preset);
+    } finally {
+      presetBusy = false;
+    }
+  }
+
+  async function askOrApply(preset: TrackerPresetDto) {
+    try {
+      const replacement = await fresh(trackersRemote.getReplacement({ id: preset.definitionId! }));
+      if (replacement.run) {
         applyingPreset = { preset, replacement };
         return;
       }

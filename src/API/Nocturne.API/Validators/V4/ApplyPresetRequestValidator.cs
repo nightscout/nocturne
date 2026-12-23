@@ -13,6 +13,6 @@ public class ApplyPresetRequestValidator : AbstractValidator<ApplyPresetRequest>
     public ApplyPresetRequestValidator()
     {
         RuleFor(x => x.OverrideNotes).MaximumLength(ColumnLengths.TrackerInstance.StartNotes);
-        RuleFor(x => x.ReplacedRun!.Reason).IsInEnum().When(x => x.ReplacedRun is not null);
+        RuleFor(x => x.ReplacedRun!.Reason).NotNull().IsInEnum().When(x => x.ReplacedRun is not null);
     }
 }

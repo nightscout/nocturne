@@ -81,6 +81,7 @@ public class TrackerInstanceEntity : ITenantScoped, IAuditable
     /// <summary>
     /// Notes when starting (e.g., "Left arm", "Lot #12345")
     /// </summary>
+    [AuditRedacted]
     [Column("start_notes")]
     [MaxLength(ColumnLengths.TrackerInstance.StartNotes)]
     public string? StartNotes { get; set; }
@@ -88,6 +89,7 @@ public class TrackerInstanceEntity : ITenantScoped, IAuditable
     /// <summary>
     /// Notes when completing (e.g., "Sensor error E2 on day 8")
     /// </summary>
+    [AuditRedacted]
     [Column("completion_notes")]
     [MaxLength(ColumnLengths.TrackerInstance.CompletionNotes)]
     public string? CompletionNotes { get; set; }

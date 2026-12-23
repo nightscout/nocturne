@@ -30,10 +30,10 @@
   let presetId = $state<string>();
   const submission = useToastSubmission("Failed to save the changes");
 
-  // The server refuses a move to another category or mode.
+  // The server moves only a completed run, and only within its category and mode.
   const mode = $derived(definitions.find((d) => d.id === run.definitionId)?.mode);
   const offered = $derived(
-    definitions.filter((d) => d.category === run.category && d.mode === mode)
+    run.isActive ? [] : definitions.filter((d) => d.category === run.category && d.mode === mode)
   );
   const offeredPresets = $derived(
     presets.filter((p) => offered.some((d) => d.id === p.definitionId))
@@ -47,11 +47,17 @@
     if (preset.defaultStartNotes) startNotes = preset.defaultStartNotes;
   }
 
+  function chooseDefinition(id: string) {
+    definitionId = id;
+    presetId = undefined;
+  }
+
   async function save() {
     if (!run.id || !definitionId) return;
     const id = run.id;
     const request = {
       definitionId,
+      completedAt: run.completedAt,
       startNotes: startNotes || undefined,
       completionNotes: run.isActive ? undefined : completionNotes || undefined,
     };
@@ -87,19 +93,21 @@
           </p>
         </div>
       {/if}
-      <div class="space-y-2">
-        <Label for="runDefinition">Tracker</Label>
-        <Select.Root type="single" bind:value={definitionId}>
-          <Select.Trigger id="runDefinition">
-            {offered.find((d) => d.id === definitionId)?.name ?? run.definitionName}
-          </Select.Trigger>
-          <Select.Content>
-            {#each offered as definition (definition.id)}
-              <Select.Item value={definition.id!} label={definition.name} />
-            {/each}
-          </Select.Content>
-        </Select.Root>
-      </div>
+      {#if !run.isActive}
+        <div class="space-y-2">
+          <Label for="runDefinition">Tracker</Label>
+          <Select.Root type="single" bind:value={() => definitionId, chooseDefinition}>
+            <Select.Trigger id="runDefinition">
+              {offered.find((d) => d.id === definitionId)?.name ?? run.definitionName}
+            </Select.Trigger>
+            <Select.Content>
+              {#each offered as definition (definition.id)}
+                <Select.Item value={definition.id!} label={definition.name} />
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+      {/if}
       <div class="space-y-2">
         <Label for="runStartNotes">Start notes (optional)</Label>
         <TextareaAutosize id="runStartNotes" bind:value={startNotes} />

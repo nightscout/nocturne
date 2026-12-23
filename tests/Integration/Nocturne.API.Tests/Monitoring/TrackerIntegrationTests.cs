@@ -249,6 +249,9 @@ public class TrackerIntegrationTests : ApiIntegrationTestBase
         var unknown = await client.PostAsJsonAsync(
             $"/api/v4/trackers/presets/{presetId}/apply", new { replacedRun = new { instanceId = id, reason = 99 } });
         unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var unsaid = await client.PostAsJsonAsync(
+            $"/api/v4/trackers/presets/{presetId}/apply", new { replacedRun = new { instanceId = id } });
+        unsaid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var applied = await client.PostAsJsonAsync(
             $"/api/v4/trackers/presets/{presetId}/apply", new { replacedRun = new { instanceId = id, reason = "Failed" } });
         applied.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -268,10 +271,15 @@ public class TrackerIntegrationTests : ApiIntegrationTestBase
             "/api/v4/trackers/definitions", new { name = "Sensor", category = "Sensor", mode = "Duration" });
         var otherId = (await other.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
 
-        (await client.PutAsJsonAsync($"/api/v4/trackers/instances/{id}", new { definitionId = otherId }))
+        var completion = await client.PutAsJsonAsync($"/api/v4/trackers/instances/{id}/complete", new { reason = "Completed" });
+        var completedAt = (await completion.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("completedAt").GetString();
+
+        (await client.PutAsJsonAsync($"/api/v4/trackers/instances/{id}", new { definitionId = same }))
+            .StatusCode.Should().Be(HttpStatusCode.Conflict, "the caller read a running run");
+        (await client.PutAsJsonAsync($"/api/v4/trackers/instances/{id}", new { definitionId = otherId, completedAt }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var corrected = await client.PutAsJsonAsync(
-            $"/api/v4/trackers/instances/{id}", new { definitionId = same, startNotes = "left" });
+            $"/api/v4/trackers/instances/{id}", new { definitionId = same, completedAt, startNotes = "left" });
 
         corrected.StatusCode.Should().Be(HttpStatusCode.OK);
         var run = await corrected.Content.ReadFromJsonAsync<JsonElement>();

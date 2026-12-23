@@ -48,6 +48,7 @@ const history: TrackerInstanceDto[] = [
     category: TrackerCategory.Sensor,
     isActive: false,
     startedAt: "2026-09-20T08:00:00Z",
+    completedAt: "2026-09-29T08:00:00.123456Z",
     startNotes: "lot 7",
     completionNotes: "error",
   },
@@ -273,20 +274,39 @@ describe("trackers settings page", () => {
       expect(server.corrected).toEqual([
         {
           id: "h3",
-          request: { definitionId: "right", startNotes: "right arm", completionNotes: "error" },
+          request: {
+            definitionId: "right",
+            completedAt: "2026-09-29T08:00:00.123456Z",
+            startNotes: "right arm",
+            completionNotes: "error",
+          },
         },
       ])
     );
     await vi.waitFor(() => expect(page.getByRole("dialog").elements()).toHaveLength(0));
   });
 
-  it("offers no completion notes on an active run", async () => {
+  it("applies a preset once when it is pressed twice", async () => {
+    await render(TrackersPage, {});
+    await tab("Presets").click();
+    const button = page.getByRole("button", { name: "Apply" }).nth(1).element();
+
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    await vi.waitFor(() => expect(server.applied).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.applied).toHaveLength(1);
+  });
+
+  it("offers only the start notes on an active run", async () => {
     await render(TrackersPage, {});
 
     await page.getByRole("button", { name: "Edit Pod active" }).click();
 
     await expect.element(page.getByLabelText("Start notes (optional)")).toBeVisible();
     expect(page.getByLabelText("Completion notes (optional)").elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Tracker", exact: true }).elements()).toHaveLength(0);
   });
 
   it("re-reads the active trackers when a tracker event changes them", async () => {

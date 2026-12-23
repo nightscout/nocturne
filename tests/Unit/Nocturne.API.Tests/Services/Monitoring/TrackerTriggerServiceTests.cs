@@ -739,7 +739,7 @@ public class TrackerTriggerServiceTests
     {
         var definition = GivenDefinition();
         _repository
-            .Setup(r => r.HasRunEndedAfterAsync(definition.Id, T0, It.IsAny<CancellationToken>()))
+            .Setup(r => r.HasRunEndedAfterAsync(definition.Id, T0, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
         await _sut.OnReplayedAsync([Event(T0)]);
@@ -756,7 +756,7 @@ public class TrackerTriggerServiceTests
     {
         var definition = GivenDefinition();
         _repository
-            .Setup(r => r.HasRunEndedAfterAsync(definition.Id, T0, It.IsAny<CancellationToken>()))
+            .Setup(r => r.HasRunEndedAfterAsync(definition.Id, T0, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
         await _sut.OnReplayedAsync([Event(T0)]);
@@ -769,7 +769,7 @@ public class TrackerTriggerServiceTests
     {
         var definition = GivenDefinition();
         _repository
-            .Setup(r => r.HasRunEndedAfterAsync(definition.Id, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.HasRunEndedAfterAsync(definition.Id, It.IsAny<DateTime>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
         await _sut.OnCreatedAsync([Event(T0)]);

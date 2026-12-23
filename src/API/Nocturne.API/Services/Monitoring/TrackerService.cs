@@ -94,13 +94,10 @@ public interface ITrackerService
         CancellationToken ct);
 
     /// <summary>
-    /// Corrects which definition a run is of, and its notes, then broadcasts the run. Its times stay, so
-    /// a running one's reminders are the new definition's, measured from when the run started and
-    /// was recorded. The device events its start and completion recorded are records of their own and
-    /// are not changed.
+    /// Corrects which definition a completed run is of, and the notes of any run, then broadcasts the run.
+    /// The device events its start and completion recorded are records of their own and are not changed.
     /// </summary>
-    Task<TrackerCorrection> CorrectInstanceAsync(
-        Guid id, Guid definitionId, string? startNotes, string? completionNotes, CancellationToken ct);
+    Task<TrackerCorrection> CorrectInstanceAsync(Guid id, TrackerRunEdit edit, CancellationToken ct);
 
     /// <summary>
     /// Records the acknowledgement and snooze on the instance, acknowledges the open excursions of the
@@ -167,12 +164,17 @@ public enum TrackerCorrectionOutcome
     /// <summary>A running run has no completion to have notes on.</summary>
     NotCompleted,
 
-    /// <summary>The run is running, and so is one of the Duration definition it would join.</summary>
-    AlreadyRunning,
-
-    /// <summary>Another writer changed which definition the run is of since it was read.</summary>
-    MovedElsewhere,
+    /// <summary>The run was completed, reopened or moved since the person read it.</summary>
+    ChangedElsewhere,
 }
+
+/// <summary>A run's definition and notes as a person set them. Blank notes clear the stored ones.</summary>
+/// <param name="CompletedAt">
+/// When the run they read was completed, null for a running one: an edit of the running run knows
+/// nothing of the notes its completion has since stored, and would clear them.
+/// </param>
+public sealed record TrackerRunEdit(
+    Guid DefinitionId, DateTime? CompletedAt, string? StartNotes, string? CompletionNotes);
 
 /// <param name="Corrected">The run as stored, when <paramref name="Outcome"/> is Corrected.</param>
 /// <param name="Invalid">Why the definition was refused, when <paramref name="Outcome"/> is CannotMove.</param>
@@ -424,57 +426,40 @@ public sealed class TrackerService(
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// Holds the lock of the definition the run leaves too: a start there that had read the run would
-    /// otherwise complete it after it moved. The two are taken in one order, so two moves that cross
-    /// do not deadlock.
-    /// </remarks>
-    public async Task<TrackerCorrection> CorrectInstanceAsync(
-        Guid id, Guid definitionId, string? startNotes, string? completionNotes, CancellationToken ct)
+    /// <remarks>Holds the lock of the run's definition, under which a deleted event reopens a run.</remarks>
+    public async Task<TrackerCorrection> CorrectInstanceAsync(Guid id, TrackerRunEdit edit, CancellationToken ct)
     {
         if (await repository.GetInstanceByIdAsync(id, ct) is not { } existing)
             return new TrackerCorrection(TrackerCorrectionOutcome.NotFound);
-        if (await repository.GetDefinitionByIdAsync(definitionId, ct) is not { } definition)
+        if (await repository.GetDefinitionByIdAsync(edit.DefinitionId, ct) is not { } definition)
             return new TrackerCorrection(TrackerCorrectionOutcome.DefinitionNotFound);
+        if (existing.CompletedAt != edit.CompletedAt)
+            return new TrackerCorrection(TrackerCorrectionOutcome.ChangedElsewhere);
         if (existing.CannotMoveTo(definition) is { } invalid)
             return new TrackerCorrection(TrackerCorrectionOutcome.CannotMove, Invalid: invalid);
+        if (existing.IsActive && !string.IsNullOrWhiteSpace(edit.CompletionNotes))
+            return new TrackerCorrection(TrackerCorrectionOutcome.NotCompleted);
 
-        startNotes = string.IsNullOrWhiteSpace(startNotes) ? null : startNotes;
-        completionNotes = string.IsNullOrWhiteSpace(completionNotes) ? null : completionNotes;
-
-        Guid[] locks = [.. new[] { existing.DefinitionId, definitionId }.Distinct().Order()];
-        var result = await repository.ExecuteUnderDefinitionLockAsync(
-            locks[0],
-            (outer, token) => locks.Length == 1
-                ? CorrectAsync(outer, token)
-                : outer.ExecuteUnderDefinitionLockAsync(locks[1], CorrectAsync, StandsWithoutCheck, token),
-            StandsWithoutCheck,
+        var corrected = await repository.ExecuteUnderDefinitionLockAsync(
+            existing.DefinitionId,
+            (tx, token) => tx.CorrectInstanceAsync(
+                id,
+                existing.DefinitionId,
+                existing.CompletedAt,
+                definition.Id,
+                NullIfBlank(edit.StartNotes),
+                NullIfBlank(edit.CompletionNotes),
+                token),
+            standsWithoutCheck: attempt => attempt is null,
             ct);
-        if (result.Corrected is not { } corrected)
-            return result;
+        if (corrected is null)
+            return new TrackerCorrection(TrackerCorrectionOutcome.ChangedElsewhere);
 
-        logger.LogInformation("Corrected tracker instance {Id}, now of definition {DefinitionId}", id, definitionId);
+        logger.LogInformation("Corrected tracker instance {Id}, now of definition {DefinitionId}", id, definition.Id);
         await broadcast.BroadcastTrackerUpdateAsync(TrackerRealtimeAction.Update, TrackerInstanceDto.From(corrected, UtcNow));
-        return result;
+        return new TrackerCorrection(TrackerCorrectionOutcome.Corrected, corrected);
 
-        static bool StandsWithoutCheck(TrackerCorrection attempt) => attempt.Corrected is null;
-
-        async Task<TrackerCorrection> CorrectAsync(ITrackerRepository tx, CancellationToken token)
-        {
-            if (await tx.GetInstanceByIdAsync(id, token) is not { } run)
-                return new TrackerCorrection(TrackerCorrectionOutcome.NotFound);
-            if (run.DefinitionId != existing.DefinitionId)
-                return new TrackerCorrection(TrackerCorrectionOutcome.MovedElsewhere);
-            if (run.IsActive && completionNotes is not null)
-                return new TrackerCorrection(TrackerCorrectionOutcome.NotCompleted);
-            if (run.IsActive && run.DefinitionId != definitionId && definition.Mode == TrackerMode.Duration
-                && (await tx.GetActiveInstancesForDefinitionAsync(definitionId, token)).Count > 0)
-                return new TrackerCorrection(TrackerCorrectionOutcome.AlreadyRunning);
-
-            return await tx.CorrectInstanceAsync(id, definitionId, startNotes, completionNotes, token) is { } stored
-                ? new TrackerCorrection(TrackerCorrectionOutcome.Corrected, stored)
-                : new TrackerCorrection(TrackerCorrectionOutcome.NotFound);
-        }
+        static string? NullIfBlank(string? notes) => string.IsNullOrWhiteSpace(notes) ? null : notes;
     }
 
     /// <inheritdoc />

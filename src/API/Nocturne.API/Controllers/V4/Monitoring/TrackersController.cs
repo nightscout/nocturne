@@ -428,8 +428,8 @@ public class TrackersController : ControllerBase, IWriteScopedController
     }
 
     /// <summary>
-    /// Correct which definition a running or completed instance is of, and its notes. The new
-    /// definition must have the category and the mode of the old one.
+    /// Correct which definition a completed instance is of, and the notes of a running or completed one.
+    /// The new definition must have the category and the mode of the old one.
     /// </summary>
     [HttpPut("instances/{id:guid}")]
     [RequireDeclaredWriteScope]
@@ -446,9 +446,8 @@ public class TrackersController : ControllerBase, IWriteScopedController
     {
         var correction = await _trackers.CorrectInstanceAsync(
             id,
-            request.DefinitionId,
-            request.StartNotes,
-            request.CompletionNotes,
+            new TrackerRunEdit(
+                request.DefinitionId, request.CompletedAt, request.StartNotes, request.CompletionNotes),
             HttpContext.RequestAborted
         );
 
@@ -460,10 +459,7 @@ public class TrackersController : ControllerBase, IWriteScopedController
             TrackerCorrectionOutcome.CannotMove => this.BadRequestProblem(correction.Invalid!),
             TrackerCorrectionOutcome.NotCompleted =>
                 this.BadRequestProblem("A running instance has no completion notes"),
-            TrackerCorrectionOutcome.AlreadyRunning =>
-                Problem(detail: "That tracker is already running. Complete it first.",
-                    statusCode: StatusCodes.Status409Conflict, title: "Conflict"),
-            TrackerCorrectionOutcome.MovedElsewhere =>
+            TrackerCorrectionOutcome.ChangedElsewhere =>
                 Problem(detail: "This run was changed while you edited it. Try again.",
                     statusCode: StatusCodes.Status409Conflict, title: "Conflict"),
             _ => Ok(TrackerInstanceDto.From(correction.Corrected!, UtcNow)),
@@ -980,9 +976,9 @@ public class ReplacedRunRequest
     public Guid InstanceId { get; set; }
 
     [Required]
-    public CompletionReason Reason { get; set; }
+    public CompletionReason? Reason { get; set; }
 
-    public ReplacedRunReason ToReason() => new(InstanceId, Reason);
+    public ReplacedRunReason ToReason() => new(InstanceId, Reason!.Value);
 }
 
 /// <summary>A run's definition and notes, applied as posted: null or blank notes clear the stored ones.</summary>
@@ -990,6 +986,13 @@ public class CorrectTrackerInstanceRequest
 {
     [Required]
     public Guid DefinitionId { get; set; }
+
+    /// <summary>
+    /// The instance's completion time as the caller read it, null when it was running. The edit is
+    /// refused when it has changed.
+    /// </summary>
+    public DateTime? CompletedAt { get; set; }
+
     public string? StartNotes { get; set; }
 
     /// <summary>For a completed run only.</summary>

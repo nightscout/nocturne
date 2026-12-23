@@ -48,7 +48,7 @@
   // Derived mode check
   const isEventMode = $derived(definition?.mode === TrackerMode.Event);
 
-  /** Kept while a changed start time is read, so the field does not leave the form. */
+  /** Kept while a changed start time is read, or its read fails, so a chosen reason is not lost. */
   let replacement = $state.raw<TrackerReplacementDto>();
   let chosenReason = $state<CompletionReason>();
 
@@ -77,8 +77,8 @@
       : undefined
   );
   $effect(() => {
-    if (replacementQuery?.loading) return;
-    replacement = replacementQuery?.error ? undefined : replacementQuery?.current;
+    if (replacementQuery?.loading || replacementQuery?.error) return;
+    replacement = replacementQuery?.current;
   });
 
   const lastCompletion = $derived.by(() => {
@@ -242,6 +242,11 @@
           inferred={replacement.reason}
           bind:chosen={chosenReason}
         />
+      {:else if replacementQuery?.error}
+        <p class="text-2xs text-muted-foreground">
+          Nocturne could not check for a running tracker. If one is running, this start completes
+          it.
+        </p>
       {/if}
 
       <div class="space-y-2">

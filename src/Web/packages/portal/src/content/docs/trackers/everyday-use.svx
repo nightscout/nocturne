@@ -176,9 +176,10 @@ restarted them.
 If you started the wrong tracker, or forgot to note the site, select the pencil
 on the row. You can change which tracker the run belongs to and its notes, or
 pick the preset you meant to use. The new tracker must have the same category
-and the same mode. The start and end times stay as they are. The **Active** tab
-has the same pencil for a tracker that is still running.
+and the same mode. The start and end times stay as they are.
 
-A running tracker that you move uses the reminders of its new tracker at once.
-A step that is already past sends its alert, unless it was past when you first
-recorded the run.
+The **Active** tab has the same pencil for the start notes of a tracker that is
+still running. Complete it before you move it to another tracker.
+
+If the tracker [writes events](/docs/trackers/setting-up#writing-events-for-nightscout-apps),
+the events it already wrote keep their old notes.
