@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
-import type { DashboardChartData } from "@nocturne/api-client";
+import { StateSpanCategory, type DashboardChartData } from "@nocturne/api-client";
 import { transformChartData } from "@nocturne/charts/core";
 import { PUMP_SYNC_STALE_MS } from "@nocturne/charts/core";
 import {
@@ -274,6 +274,21 @@ describe("createStaticChartView", () => {
     expect(engine.currentPumpMode).toBe("Manual");
     expect(engine.uniquePumpModes).toEqual(["Manual", "Suspended"]);
     expect(engineFor({}).currentPumpMode).toBe("Automatic");
+  });
+
+  it("does not read the loop as off once its suspension ended", () => {
+    const ended = {
+      startMills: at(120),
+      endMills: at(180),
+      state: "Off",
+      category: StateSpanCategory.LoopSuspension,
+    };
+    expect(engineFor({ pumpModeSpans: [ended] }).currentPumpMode).toBe("Automatic");
+    expect(
+      engineFor({
+        pumpModeSpans: [ended, { startMills: at(0), endMills: at(60), state: "Manual" }],
+      }).currentPumpMode
+    ).toBe("Manual");
   });
 
   it("keeps tracker markers inside the window, in time order", () => {

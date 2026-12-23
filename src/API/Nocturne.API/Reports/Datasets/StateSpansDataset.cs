@@ -259,7 +259,7 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
                     spans.Add(new Span(kind, string.IsNullOrWhiteSpace(s.State) ? Words(kind) : s.State, start, end, s.Color, s.Kind == ChartSpanKind.Sleep));
             }
         }
-        Add(ReportSpanKind.PumpMode, data.PumpModeSpans.Where(s => s.Category == StateSpanCategory.PumpMode));
+        Add(ReportSpanKind.PumpMode, data.PumpModeSpans.Where(s => s.Category != StateSpanCategory.LoopSuspension));
         Add(ReportSpanKind.Profile, data.ProfileSpans);
         Add(ReportSpanKind.Override, data.OverrideSpans);
         Add(ReportSpanKind.Activity, data.ActivitySpans);

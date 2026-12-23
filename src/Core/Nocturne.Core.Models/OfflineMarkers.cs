@@ -27,7 +27,7 @@ public static class OfflineMarkers
     private static readonly HashSet<string> RunningModes =
         new(StringComparer.Ordinal) { "CLOSED_LOOP", "OPEN_LOOP", "CLOSED_LOOP_LGS" };
 
-    /// <summary>The length above which Nightscout reads a disabled loop as endless whatever its <c>originalDuration</c>.</summary>
+    /// <summary>The length from which Nightscout reads a disabled loop as endless, as sent or as its <c>originalDuration</c>.</summary>
     private static readonly double EndlessMinutes = int.MaxValue;
 
     /// <summary>Whether <paramref name="treatment"/> is an <c>OpenAPS Offline</c>, its event type read in any case.</summary>
@@ -80,6 +80,7 @@ public static class OfflineMarkers
                     var copied = copy(cut[ended]);
                     copied.Duration = length / 60_000.0;
                     copied.DurationInMilliseconds = length;
+                    copied.EndMills = marker.Mills;
                     cut[ended] = copied;
                 }
 
@@ -93,7 +94,7 @@ public static class OfflineMarkers
     private static bool IsDisabledWithNoEnd(Treatment treatment) =>
         ModeOf(treatment) == DisabledMode
         && MinutesOf(treatment) is var minutes
-        && (minutes >= EndlessMinutes
+        && (minutes >= EndlessMinutes || treatment.OriginalDuration >= EndlessMinutes * 60_000
             || (treatment.OriginalDuration is null or 0 && minutes >= OpenEnded.TotalMinutes));
 
     private static double MinutesOf(Treatment treatment) =>

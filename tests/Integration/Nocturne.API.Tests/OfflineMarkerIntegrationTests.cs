@@ -124,6 +124,8 @@ public class OfflineMarkerIntegrationTests(ApiIntegrationTestFixture fixture, IT
     [InlineData("SUSPENDED_BY_USER", 1_830_000, 1_830_000)]
     [InlineData("CLOSED_LOOP", 0, 0)]
     [InlineData("DISABLED_LOOP", TenYearsMills, 0)]
+    [InlineData("DISABLED_LOOP", 2_592_000_000, 2_592_000_000)]
+    [InlineData("SUSPENDED_BY_PUMP", long.MaxValue, long.MaxValue)]
     public async Task The_running_mode_fields_are_served_as_they_were_sent(string mode, long length, long original)
     {
         var sent = RunningMode(At(45), mode, length, original);

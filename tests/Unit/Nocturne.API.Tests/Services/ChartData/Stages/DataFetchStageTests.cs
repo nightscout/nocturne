@@ -269,7 +269,7 @@ public class DataFetchStageTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_ReadsPumpModeOverrideTemporaryTargetDataExclusionAndTheDrawnActivityCategories()
+    public async Task ExecuteAsync_ReadsPumpModeLoopSuspensionOverrideTemporaryTargetDataExclusionAndTheDrawnActivityCategories()
     {
         var inputContext = new ChartDataContext
         {
@@ -282,7 +282,7 @@ public class DataFetchStageTests
 
         _mockStateSpanRepo.Verify(r => r.GetByCategories(
             It.Is<IEnumerable<StateSpanCategory>>(c => c.OrderBy(x => x).SequenceEqual(
-                new[] { StateSpanCategory.PumpMode, StateSpanCategory.Override, StateSpanCategory.TemporaryTarget, StateSpanCategory.DataExclusion }
+                new[] { StateSpanCategory.PumpMode, StateSpanCategory.Override, StateSpanCategory.TemporaryTarget, StateSpanCategory.LoopSuspension, StateSpanCategory.DataExclusion }
                     .Concat(StateSpanCategories.DrawnActivities).OrderBy(x => x))),
             It.IsAny<DateTime?>(),
             It.IsAny<DateTime?>(),

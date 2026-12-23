@@ -661,6 +661,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return model;
     }
 
+    /// <summary>The span <paramref name="treatment"/> is stored as; null when <paramref name="c"/> writes none.</summary>
+    private static StateSpan? BuildSpan(Treatment treatment, TreatmentClassification c) =>
+        c.IsOverride ? Mapped(() => BuildOverrideSpan(treatment))
+        : c.IsTemporaryTarget ? Mapped(() => BuildTemporaryTargetSpan(treatment))
+        : c.IsExercise ? Mapped(() => BuildExerciseSpan(treatment))
+        : c.IsLoopSuspension ? Mapped(() => BuildLoopSuspensionSpan(treatment))
+        : null;
+
     private static StateSpan BuildOverrideSpan(Treatment treatment) => new()
     {
         Category = StateSpanCategory.Override,
@@ -2657,6 +2665,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         /// <summary>Whether the treatment is written as an edit, which never claims a stored part.</summary>
         public bool Edits { get; init; }
+
+        /// <summary>
+        /// Whether a suspend writes its open span again. Not one a connector sends: it sends the same events at every
+        /// sync, which would undo what a person wrote on the span, and <see cref="MovePumpSuspensionsAsync"/> moves it.
+        /// </summary>
+        public bool RewritesItsSpan { get; init; } = true;
     }
 
     /// <summary>The models a batch builds, before any is written.</summary>
@@ -3356,7 +3370,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var stored = (await _repositories.DeviceEvents.GetByIdsAsync(deviceEventIds, ct)).Where(V4Models.PumpSuspensionEvents.Reads).ToList();
         return stored.Count == 0
             ? new Dictionary<string, DateTime>()
-            : (await FoldStoredAsync(stored, stored.Max(e => e.CreatedAt), origin, ct)).OpenedArrivals();
+            : (await FoldStoredAsync(stored, stored.Max(e => e.CreatedAt), rewriteSpans: true, origin, ct)).OpenedArrivals();
     }
 
     /// <inheritdoc />
@@ -3365,22 +3379,23 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var folded = stored.Where(V4Models.PumpSuspensionEvents.Reads).ToList();
         if (folded.Count > 0)
-            await FoldStoredAsync(folded, storedBy: null, origin, ct);
+            await FoldStoredAsync(folded, storedBy: null, rewriteSpans: false, origin, ct);
     }
 
     /// <summary>
     /// Folds <paramref name="stored"/> as one upload and writes the spans it changed. Given <paramref name="storedBy"/>,
-    /// only the events stored by then are folded again after them.
+    /// only the events stored by then are folded again after them. <paramref name="rewriteSpans"/> is
+    /// <see cref="BatchTreatment.RewritesItsSpan"/>.
     /// </summary>
     private async Task<SpanState> FoldStoredAsync(
-        List<V4Models.DeviceEvent> stored, DateTime? storedBy, WriteOrigin origin, CancellationToken ct)
+        List<V4Models.DeviceEvent> stored, DateTime? storedBy, bool rewriteSpans, WriteOrigin origin, CancellationToken ct)
     {
         var events = new List<(BatchTreatment Treatment, DeviceEventType Type)>(stored.Count);
         var arrivals = new Dictionary<int, DateTime>(stored.Count);
         var storedAs = new Dictionary<int, V4Models.DeviceEvent>(stored.Count);
         foreach (var (deviceEvent, index) in stored.Select((e, i) => (e, i)))
         {
-            events.Add((Projected(deviceEvent, index), deviceEvent.EventType));
+            events.Add((Projected(deviceEvent, index, rewriteSpans), deviceEvent.EventType));
             (arrivals[index], storedAs[index]) = (deviceEvent.CreatedAt, deviceEvent);
         }
 
@@ -3396,7 +3411,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <inheritdoc />
     /// <remarks>
     /// A suspension that ends at another's start is not written: the store ends it again where that one now starts. One
-    /// whose own end does not move and falls before its new start keeps its length.
+    /// whose own end does not move and falls before its new start keeps its length. The events are written after the
+    /// spans, on their own, so a run may find spans an earlier one moved: one that already starts where its suspend is
+    /// about to be stays.
     /// </remarks>
     public async Task MovePumpSuspensionsAsync(
         IReadOnlyCollection<V4Models.DeviceEvent> redated, WriteOrigin origin, CancellationToken ct = default)
@@ -3431,7 +3448,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         foreach (var span in spans.Where(s =>
             s.OriginalId?.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix, StringComparison.Ordinal) == true))
         {
-            var start = starts.TryGetValue(span.OriginalId!, out var own) && own.From == span.StartTimestamp ? own.To
+            var keyed = starts.TryGetValue(span.OriginalId!, out var own);
+            if (keyed && own.To == span.StartTimestamp)
+                continue;
+            var start = keyed && own.From == span.StartTimestamp ? own.To
                 : resumes.GetValueOrDefault(span.StartTimestamp, span.StartTimestamp);
             var end = span.EndTimestamp;
             if (end is { } ended && span.SupersededById is null)
@@ -3452,13 +3472,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// The treatment <paramref name="deviceEvent"/> was decomposed from, or is served as when a connector wrote it, under
     /// the legacy id its span is keyed to.
     /// </summary>
-    private BatchTreatment Projected(V4Models.DeviceEvent deviceEvent, int index)
+    private BatchTreatment Projected(V4Models.DeviceEvent deviceEvent, int index, bool rewritesItsSpan = true)
     {
         var treatment = LegacyTreatmentTables.ProjectDeviceEvent(deviceEvent);
         treatment.Id = deviceEvent.LegacyId;
         return new BatchTreatment(index, treatment, ClassifyTreatment(treatment), deviceEvent.CorrelationId ?? deviceEvent.Id)
         {
             AddedSpanSource = treatment.DataSource,
+            RewritesItsSpan = rewritesItsSpan,
         };
     }
 
@@ -3752,7 +3773,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Key = PumpSuspensionSpanKeys.OfDeviceEvent(batched.Treatment.Id!),
             Source = batched.AddedSpanSource,
             ArrivedAt = clock.ArrivedAt,
-            MayMove = true,
+            MayMove = batched.RewritesItsSpan,
             KeepsStoredSource = batched.Edits,
             OnlyInsideACut = onlyInsideACut,
         };
@@ -3902,11 +3923,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var activation = c.Writes<V4Models.ProfileActivation>()
             ? Added(Attributed(Mapped(() => BuildProfileActivation(treatment, correlationId)), stored.Of<V4Models.ProfileActivation>(), (m, d) => m.DeviceId = d))
             : null;
-        var span = c.IsOverride ? Mapped(() => BuildOverrideSpan(treatment))
-            : c.IsTemporaryTarget ? Mapped(() => BuildTemporaryTargetSpan(treatment))
-            : c.IsExercise ? Mapped(() => BuildExerciseSpan(treatment))
-            : c.IsLoopSuspension ? Mapped(() => BuildLoopSuspensionSpan(treatment))
-            : null;
+        var span = BuildSpan(treatment, c);
         if (span is not null)
         {
             var category = span.Category.ToString();
@@ -4669,12 +4686,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var c = ClassifyTreatment(treatment);
             try
             {
-                if (c.IsOverride)
-                    spans.Add(Mapped(() => BuildOverrideSpan(treatment)));
-                else if (c.IsTemporaryTarget)
-                    spans.Add(Mapped(() => BuildTemporaryTargetSpan(treatment)));
-                else if (c.IsExercise)
-                    spans.Add(Mapped(() => BuildExerciseSpan(treatment)));
+                if (BuildSpan(treatment, c) is { } span)
+                    spans.Add(span);
             }
             catch (TreatmentMappingException ex)
             {

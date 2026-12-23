@@ -1,6 +1,5 @@
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Constants;
@@ -75,6 +74,15 @@ public class ConnectorPumpSuspensionIntegrationTests(ApiIntegrationTestFixture f
             ],
             WriteOrigin.Live, default));
 
+    /// <summary>Edits the tenant's one suspension as a person does, by its id.</summary>
+    private Task EditAsync(TenantContext tenant, Action<StateSpan> edit) => InScopeAsync(tenant, async services =>
+    {
+        var spans = services.GetRequiredService<IStateSpanRepository>();
+        var span = (await spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single();
+        edit(span);
+        (await spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live)).Should().NotBeNull();
+    });
+
     private sealed record Row(Guid Id, string Key, string? Source, double Start, double? End);
 
     /// <summary>The live suspensions a read shows, by start, in minutes from the first.</summary>
@@ -132,6 +140,26 @@ public class ConnectorPumpSuspensionIntegrationTests(ApiIntegrationTestFixture f
         await using var conn = await OpenPostgresAsync();
         (await conn.ScalarAsync<long>(
             "SELECT count(*) FROM state_spans WHERE tenant_id = @tenant", ("tenant", tenant.TenantId))).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task What_a_person_wrote_on_an_open_suspension_stays_when_the_suspend_is_sent_again()
+    {
+        var tenant = await NewTenantAsync();
+        await PublishAsync(tenant, Event("s", Suspend, 0));
+        await EditAsync(tenant, span =>
+        {
+            span.StartTimestamp = At(-10);
+            span.Metadata = new() { ["notes"] = "set change" };
+        });
+
+        await PublishAsync(tenant, Event("s", Suspend, 0));
+        await PublishAsync(tenant, Event("s", Suspend, 0), Event("r", Resume, 60));
+
+        (await SuspensionsAsync(tenant)).Should().Equal((-10, 60));
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<IStateSpanRepository>().GetStateSpansAsync(category: StateSpanCategory.PumpMode))
+                .Single().Metadata.TryReadString("notes").Should().Be("set change"));
     }
 
     [Fact]
@@ -217,18 +245,27 @@ public class ConnectorPumpSuspensionIntegrationTests(ApiIntegrationTestFixture f
         (await SuspensionsAsync(tenant)).Should().Equal((-120, -90), (-90, -60), (-30, null));
     }
 
+    /// <summary>The spans move before the events, so a write of the events that fails leaves them to a second move.</summary>
+    [Fact]
+    public async Task Spans_moved_before_their_events_were_written_move_once()
+    {
+        var tenant = await NewTenantAsync();
+        await PublishAsync(tenant, Event("s", Suspend, 0), Event("r", Resume, 60));
+        DeviceEvent[] moved = [Event("s", Suspend, 60), Event("r", Resume, 120)];
+
+        await InScopeAsync(tenant, services =>
+            services.GetRequiredService<ITreatmentService>().MovePumpSuspensionsAsync(moved, WriteOrigin.Backfill));
+        await RedateAsync(tenant, moved);
+
+        (await SuspensionsAsync(tenant)).Should().Equal((60, 120));
+    }
+
     [Fact]
     public async Task An_end_a_person_set_stays_when_the_events_do()
     {
         var tenant = await NewTenantAsync();
         await PublishAsync(tenant, Event("s", Suspend, 0));
-        await InScopeAsync(tenant, async services =>
-        {
-            var spans = services.GetRequiredService<IStateSpanRepository>();
-            var span = (await spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Single();
-            span.EndTimestamp = At(45);
-            (await spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live)).Should().NotBeNull();
-        });
+        await EditAsync(tenant, span => span.EndTimestamp = At(45));
 
         await PublishAsync(tenant, Event("s", Suspend, 0), Event("r", Resume, 60));
         (await SuspensionsAsync(tenant)).Should().Equal((0, 45));
@@ -260,11 +297,11 @@ public class ConnectorPumpSuspensionIntegrationTests(ApiIntegrationTestFixture f
 
         await InScopeAsync(tenant, async services =>
         {
-            var decomposer = services.GetRequiredService<ITreatmentDecomposer>();
+            var treatments = services.GetRequiredService<ITreatmentService>();
             (await services.GetRequiredService<IStateSpanRepository>().ResetPumpModeSpansAsync(At(-1), WriteOrigin.Backfill)).Should().Be(1);
             (await SuspensionsAsync(tenant)).Should().BeEmpty();
-            var inputs = await decomposer.GetPumpSuspensionInputsAsync(At(-1), null, 10);
-            (await decomposer.ReplayPumpSuspensionsAsync([.. inputs.Select(i => i.Id)], WriteOrigin.Backfill))
+            var inputs = await treatments.GetPumpSuspensionInputsAsync(At(-1), null, 10);
+            (await treatments.ReplayPumpSuspensionsAsync([.. inputs.Select(i => i.Id)], WriteOrigin.Backfill))
                 .Keys.Should().Equal(PumpSuspensionSpanKeys.OfDeviceEvent("s"));
         });
 

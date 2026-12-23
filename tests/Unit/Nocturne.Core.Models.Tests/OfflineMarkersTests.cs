@@ -81,6 +81,23 @@ public class OfflineMarkersTests
     }
 
     [Fact]
+    public void ACutTreatmentHoldsItsLengthAndItsEndAsNightscoutsDoes()
+    {
+        var cut = OfflineMarkers.CutAtRunningModes([Marker("DISABLED_LOOP", TenYears), Marker("CLOSED_LOOP", 0, at: 60)], Copy)[0];
+
+        (cut.DurationInMilliseconds, cut.EndMills).Should().Be((3_600_000, Start + 3_600_000));
+    }
+
+    [Fact]
+    public void ALoopDisabledWithAnEndlessOriginalLength_EndsAtARunningModeToo()
+    {
+        var disabled = Marker("DISABLED_LOOP", 120);
+        disabled.OriginalDuration = long.MaxValue;
+
+        LengthsOf(disabled, Marker("CLOSED_LOOP", 0, at: 60)).Should().Equal(60, 0);
+    }
+
+    [Fact]
     public void ASuspensionDoesNotEndADisabledLoop() =>
         LengthsOf(Marker("DISABLED_LOOP", TenYears), Marker("SUSPENDED_BY_USER", 30, at: 60)).Should().Equal(TenYears, 30);
 

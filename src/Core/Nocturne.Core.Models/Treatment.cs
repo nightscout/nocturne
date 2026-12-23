@@ -885,7 +885,9 @@ public class Treatment : ProcessableDocumentBase
     [JsonPropertyName("calculationType")]
     public CalculationType? CalculationType { get; set; }
 
+    /// <inheritdoc cref="OriginalDuration" path="/summary"/>
     [JsonPropertyName("durationInMilliseconds")]
+    [JsonConverter(typeof(FlexibleNullableLongConverter))]
     public long? DurationInMilliseconds { get; set; }
 
     [JsonPropertyName("pumpId")]
@@ -915,8 +917,13 @@ public class Treatment : ProcessableDocumentBase
     [JsonConverter(typeof(FlexibleStringConverter))]
     public string? BolusCalculatorResult { get; set; }
 
+    /// <summary>
+    /// In milliseconds. AAPS sends one with no end as the largest long, which comes back from Nightscout rounded past it;
+    /// that one reads as missing rather than refuse the treatment.
+    /// </summary>
     [JsonPropertyName("originalDuration")]
-    public int? OriginalDuration { get; set; }
+    [JsonConverter(typeof(FlexibleNullableLongConverter))]
+    public long? OriginalDuration { get; set; }
 
     [JsonPropertyName("originalProfileName")]
     [JsonConverter(typeof(FlexibleStringConverter))]

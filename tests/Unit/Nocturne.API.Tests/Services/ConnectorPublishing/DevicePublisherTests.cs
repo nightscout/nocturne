@@ -1,4 +1,4 @@
-using Nocturne.API.Services.Treatments;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Models;
 using FluentAssertions;
@@ -30,7 +30,7 @@ public class DevicePublisherTests
     private readonly Mock<IUploaderSnapshotRepository> _mockUploaderSnapshotRepository;
     private readonly Mock<IPatientDeviceStamper> _mockPatientDeviceStamper;
     private readonly Mock<IPatientDeviceRepository> _mockPatientDeviceRepository;
-    private readonly Mock<ITreatmentDecomposer> _mockDecomposer = new();
+    private readonly Mock<ITreatmentService> _mockTreatments = new();
     private readonly DevicePublisher _publisher;
 
     public DevicePublisherTests()
@@ -59,7 +59,7 @@ public class DevicePublisherTests
             _mockPatientDeviceRepository.Object,
             _mockPumpSnapshotRepository.Object,
             _mockUploaderSnapshotRepository.Object,
-            _mockDecomposer.Object,
+            _mockTreatments.Object,
             new PublishSkipTally(),
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance
         );
@@ -80,7 +80,7 @@ public class DevicePublisherTests
 
         (await _publisher.PublishDeviceEventsAsync(sent, "test-source", WriteOrigin.Backfill)).Should().BeTrue();
 
-        _mockDecomposer.Verify(d => d.FoldPumpSuspensionsAsync(
+        _mockTreatments.Verify(d => d.FoldPumpSuspensionsAsync(
             It.Is<IReadOnlyList<DeviceEvent>>(l => l.SequenceEqual(sent)), WriteOrigin.Backfill, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -88,7 +88,7 @@ public class DevicePublisherTests
     [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
     public async Task PublishDeviceEventsAsync_ReturnsFalse_WhenTheFoldFailsToStore(Exception failure)
     {
-        _mockDecomposer
+        _mockTreatments
             .Setup(d => d.FoldPumpSuspensionsAsync(
                 It.IsAny<IReadOnlyList<DeviceEvent>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(failure);

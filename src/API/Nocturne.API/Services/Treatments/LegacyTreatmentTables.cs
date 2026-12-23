@@ -1037,7 +1037,7 @@ internal static class LegacyTreatmentTables
                 Duration = UploadedDuration(metadata),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
                 DurationInMilliseconds = (long?)metadata.TryReadDecimal(ProfileSpanMetadata.DurationInMillisecondsKey),
-                OriginalDuration = (int?)metadata.TryReadDecimal(ProfileSpanMetadata.OriginalDurationKey),
+                OriginalDuration = (long?)metadata.TryReadDecimal(ProfileSpanMetadata.OriginalDurationKey),
                 Reason = metadata.TryReadString("reason"),
                 AdditionalProperties = UploadedFields(metadata, OfflineMarkers.UploadedFields),
             }),
@@ -1354,7 +1354,7 @@ internal static class LegacyTreatmentTables
                 Timeshift = span.UploadedTimeshift,
                 Reason = metadata.TryReadString("reason"),
                 OriginalProfileName = span.OriginalProfileName,
-                OriginalDuration = (int?)span.OriginalDuration,
+                OriginalDuration = span.OriginalDuration,
             };
         }
 

@@ -1,4 +1,3 @@
-using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
@@ -359,7 +358,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         var aps = new Mock<IApsSnapshotRepository>();
         var pump = new Mock<IPumpSnapshotRepository>();
         var uploader = new Mock<IUploaderSnapshotRepository>();
-        var decomposer = DeviceStatusDecomposerDoubles.Build(
+        var treatments = DeviceStatusDecomposerDoubles.Build(
             aps.Object, pump.Object, uploader.Object, extras.Object);
         var publisher = DevicePublisher(WritingDeviceStatusService.Over(decomposer), aps.Object, pump.Object, uploader.Object);
 
@@ -383,7 +382,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         IPumpSnapshotRepository pump,
         IUploaderSnapshotRepository uploader) =>
         new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), new TestAuditActor(),
-            aps, Mock.Of<IPatientDeviceRepository>(), pump, uploader, Mock.Of<ITreatmentDecomposer>(), new PublishSkipTally(),
+            aps, Mock.Of<IPatientDeviceRepository>(), pump, uploader, Mock.Of<ITreatmentService>(), new PublishSkipTally(),
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance);
 
     private GlucosePublisher RealGlucosePublisher()

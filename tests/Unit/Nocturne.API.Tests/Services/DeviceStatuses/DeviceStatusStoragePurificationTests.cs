@@ -1,4 +1,4 @@
-using Nocturne.API.Services.Treatments;
+using Nocturne.Core.Contracts.Treatments;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -40,25 +40,25 @@ public class DeviceStatusStoragePurificationTests
     private static (DeviceStatusService Service, List<DeviceStatus> Written) DeviceStatuses()
     {
         var written = new List<DeviceStatus>();
-        var decomposer = new Mock<IDeviceStatusDecomposer>();
-        decomposer
+        var treatments = new Mock<IDeviceStatusDecomposer>();
+        treatments
             .Setup(d => d.DecomposeBatchAsync(
                 It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>(), It.IsAny<DeviceStatusDecomposition?>()))
             .Callback((IReadOnlyList<DeviceStatus> batch, string? _, WriteOrigin _, CancellationToken _, DeviceStatusDecomposition? _) =>
                 written.AddRange(batch))
             .ReturnsAsync(new DeviceStatusDecomposition());
-        decomposer
+        treatments
             .Setup(d => d.ImportSeededAsync(It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyList<DeviceStatus> batch, string? _, CancellationToken _) => written.AddRange(batch))
             .ReturnsAsync([]);
         var service = new DeviceStatusService(
-            Mock.Of<IDeviceStatusStore>(), decomposer.Object, Mock.Of<IRecordChangePublisher>(),
+            Mock.Of<IDeviceStatusStore>(), treatments.Object, Mock.Of<IRecordChangePublisher>(),
             Mock.Of<IDataEventSink<DeviceStatus>>(), Processing, NullLogger<DeviceStatusService>.Instance);
         return (service, written);
     }
 
-    /// <summary>The real service over a decomposer that records what it is given, for a controller test to drive.</summary>
+    /// <summary>The real service over a treatments that records what it is given, for a controller test to drive.</summary>
     public static (IDeviceStatusService Service, List<DeviceStatus> Written) Real() => DeviceStatuses();
 
     [Theory]
@@ -102,7 +102,7 @@ public class DeviceStatusStoragePurificationTests
         var publisher = new DevicePublisher(
             service, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(),
             new TestAuditActor(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(),
-            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentDecomposer>(), new PublishSkipTally(),
+            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), new PublishSkipTally(),
             new SettableTenantAccessor(), Processing, NullLogger<DevicePublisher>.Instance);
 
         (await publisher.PublishDeviceStatusAsync(
