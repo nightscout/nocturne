@@ -8,7 +8,10 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -24,11 +27,30 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
 
     private static readonly string[] GlucoseManagerScopes = [Scope.GlucoseRead, Scope.MembersManage];
 
-    /// <summary>Makes the target the Public member with these direct permissions and this limit.</summary>
+    /// <summary>Makes the target the Public member of a link that is on, with these direct permissions and this limit.</summary>
     private async Task SeedPublicMemberAsync(bool limited, params string[] permissions)
     {
         await MakeTargetThePublicSubjectAsync();
         await ChangePublicMemberAsync(limited, permissions);
+        await TurnLinkAsync(on: true);
+    }
+
+    private async Task TurnLinkAsync(bool on)
+    {
+        var tenant = await _dbContext.Tenants.FirstAsync(t => t.Id == _tenantId);
+        tenant.ShareToken = on ? $"link-{_tenantId:N}" : null;
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+    }
+
+    private MemberInviteController BuildLimitedController(ITenantMembershipRepository? members = null)
+    {
+        var controller = BuildController(
+            Mock.Of<IMemberInviteService>(),
+            members ?? new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.MembersManage]);
+        controller.HttpContext.RequestServices = TestRequestServices.HistoryClamped();
+        return controller;
     }
 
     private async Task ChangePublicMemberAsync(bool limited, params string[] permissions)
@@ -171,6 +193,85 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
 
         ShouldRefuse(result, StatusCodes.Status403Forbidden, HttpContextExtensions.HistoryCeilingDetail);
         (await TargetClampAsync()).Should().BeTrue();
+    }
+
+    /// <summary>The stored limit is off in both cases; a link that is off counts as one with the 24-hour limit.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ThePublicMember_isChangedByAClampedCallerOnlyWhileItsLinkDoesNotGiveFullHistory(bool linkOn)
+    {
+        await SeedPublicMemberAsync(limited: false, Scope.GlucoseRead);
+        await TurnLinkAsync(linkOn);
+        var before = await TargetStateAsync();
+
+        var result = await UpdateTargetAsync(
+            BuildLimitedController(),
+            new UpdateMemberRequest { DirectPermissions = [Scope.GlucoseRead, Scope.TreatmentsRead] });
+
+        if (linkOn)
+        {
+            ShouldRefuse(result, StatusCodes.Status403Forbidden, HttpContextExtensions.MemberReadsMoreHistoryDetail);
+            (await TargetStateAsync()).Should().Be(before);
+            (await TargetAuditAsync()).Should().BeEmpty();
+        }
+        else
+        {
+            result.Should().BeOfType<NoContentResult>();
+            (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.GlucoseRead, Scope.TreatmentsRead]);
+        }
+    }
+
+    [Fact]
+    public async Task ThePublicMember_isNotChangedByAClampedCallerWhenItsLinkGaveFullHistoryAfterTheMemberWasRead()
+    {
+        await SeedPublicMemberAsync(limited: false, Scope.GlucoseRead);
+        await TurnLinkAsync(on: false);
+        var before = await TargetStateAsync();
+        var turnedOn = 0;
+        var members = new ChangedAfterLinkRead(_dbContext.AsFactory(), async () =>
+        {
+            await TurnLinkAsync(on: true);
+            turnedOn++;
+        });
+
+        var result = await UpdateTargetAsync(
+            BuildLimitedController(members),
+            new UpdateMemberRequest { DirectPermissions = [Scope.GlucoseRead, Scope.TreatmentsRead] });
+
+        turnedOn.Should().Be(1, "the first judge read the link while it was off");
+        ShouldRefuse(result, StatusCodes.Status403Forbidden, HttpContextExtensions.MemberReadsMoreHistoryDetail);
+        (await TargetStateAsync()).Should().Be(before);
+        (await TargetAuditAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>Runs <paramref name="change"/> once the link of the member is read, before the change is made.</summary>
+    private sealed class ChangedAfterLinkRead(INocturneDbContextFactory contexts, Func<Task> change)
+        : TenantMembershipRepository(contexts, AccountLinkRoutes.Off)
+    {
+        public override async Task<TenantMemberRecord> WithLimitOfLinkAsync(TenantMemberRecord member, CancellationToken ct)
+        {
+            var read = await base.WithLimitOfLinkAsync(member, ct);
+            await change();
+            return read;
+        }
+    }
+
+    /// <summary>The stored limit is already off: a repeat for a link that is on, a lift for one that is off.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LiftingThePublicMembersLimit_ofALinkThatIsOff_isJudgedAsALift(bool linkOn)
+    {
+        await SeedPublicMemberAsync(limited: false, Scope.GlucoseRead, Scope.TreatmentsRead);
+        await TurnLinkAsync(linkOn);
+
+        var result = await LiftTargetLimitAsync(BuildController(GlucoseManagerScopes));
+
+        if (linkOn)
+            result.Should().BeOfType<NoContentResult>();
+        else
+            ShouldRefuse(result, StatusCodes.Status403Forbidden, TreatmentsNotHeld);
     }
 
     [Fact]
