@@ -174,6 +174,7 @@ public class LoopAnalysisExerciseSeamTests
             cobCalculator: null!,
             therapySettingsRepository: null!,
             patientRecordRepository: null!,
+            profileVersions: null!,
             aidSystemMetrics: null!,
             deviceDates: null!,
             deviceEventRepository: null!,

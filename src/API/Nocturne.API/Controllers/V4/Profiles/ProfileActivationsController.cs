@@ -236,7 +236,6 @@ public class ProfileActivationsController : ControllerBase
     /// <summary>Deletes a switch recorded in Nocturne. An uploaded or reported one belongs to its source.</summary>
     [HttpDelete("{id:guid}")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteCommand(Invalidates = ["GetActivationStatus"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]

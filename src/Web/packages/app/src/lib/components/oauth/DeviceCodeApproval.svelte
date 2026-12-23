@@ -15,6 +15,7 @@
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { deviceCodeInvalid } from "#lib/api/sign-in-messages.svelte.js";
 
   let { onApproved }: { onApproved?: () => void } = $props();
 
@@ -39,16 +40,13 @@
     try {
       const info = await fresh(getDeviceInfo({ userCode: code }));
       if (!info) {
-        error = "Invalid or expired device code. Check the code and try again.";
+        error = deviceCodeInvalid();
         return;
       }
       device = info;
       stage = "consent";
     } catch (err) {
-      error = describeSubmitError(
-        err,
-        "Invalid or expired device code. Check the code and try again."
-      );
+      error = describeSubmitError(err, deviceCodeInvalid());
     } finally {
       lookupLoading = false;
     }

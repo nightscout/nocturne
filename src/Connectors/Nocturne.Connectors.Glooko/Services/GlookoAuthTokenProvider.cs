@@ -360,7 +360,14 @@ public class GlookoAuthTokenProvider(
         var json = await GlookoHttpHelper.ReadResponseAsync(response, cancellationToken);
         var profile = JsonSerializer.Deserialize<GlookoV3UsersResponse>(json);
 
-        return (profile?.CurrentUser ?? profile?.CurrentPatient, false);
+        if (profile?.PatientIsAnotherPerson == true)
+        {
+            _logger.LogError("The signed-in Glooko user is not the current patient");
+            RecordLoginAnswer(ConnectorSyncReason.GlookoOtherPatient);
+            return (null, false);
+        }
+
+        return (profile?.Account, false);
     }
 }
 

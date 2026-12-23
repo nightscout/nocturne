@@ -56,7 +56,6 @@ public class GlucoseSourceRulesUploadIntegrationTests(ApiIntegrationTestFixture 
     [InlineData("v3", "\"not a list\"")]
     [InlineData("v4", "\"not a list\"")]
     [InlineData("v1", "{\"match\":\"RuleCgm\"}")]
-    [InlineData("v1", "not json")]
     public async Task WithAnUnreadableStoredValue_AnUploadIsStoredWithoutProcessing(string version, string stored)
     {
         await SaveRulesAsync(MatchingRule);
@@ -67,12 +66,20 @@ public class GlucoseSourceRulesUploadIntegrationTests(ApiIntegrationTestFixture 
         (await StoredProcessingAsync()).Should().Equal([null]);
     }
 
+    /// <summary>A v3 settings write needs a weaker scope than the settings route of these rules.</summary>
     [Fact]
-    public async Task WithAStoredJsonList_AnUploadIsStoredWithTheRuleApplied()
+    public async Task AV3SettingsDocumentUnderTheKeyTheRulesHad_ChangesNoRule()
     {
-        await SaveRulesAsync();
-        await StoreAsync("""[{"match":"RuleCgm","field":"device","processing":"Smoothed"}]""");
+        await SaveRulesAsync(MatchingRule);
 
+        var put = await AuthenticatedClient.PutAsJsonAsync($"/api/v3/settings/{RulesKey}", new
+        {
+            date = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            app = "rule-test",
+            value = new[] { new { match = "RuleCgm", field = "device", processing = "Unsmoothed" } },
+        });
+        put.StatusCode.Should().Be(HttpStatusCode.Created, await put.Content.ReadAsStringAsync());
+        (await AuthenticatedClient.DeleteAsync($"/api/v3/settings/{RulesKey}")).IsSuccessStatusCode.Should().BeTrue();
         await UploadAsync("v1");
 
         (await StoredProcessingAsync()).Should().Equal("Smoothed");
@@ -88,10 +95,9 @@ public class GlucoseSourceRulesUploadIntegrationTests(ApiIntegrationTestFixture 
     {
         await using var conn = await OpenPostgresAsync();
         await using var command = conn.CreateCommand();
-        command.CommandText = "UPDATE settings SET value = @value WHERE tenant_id = @tenant AND key = @key";
+        command.CommandText = "UPDATE glucose_processing_settings SET source_defaults = @value::jsonb WHERE tenant_id = @tenant";
         command.Parameters.AddWithValue("value", value);
         command.Parameters.AddWithValue("tenant", Fixture.TenantId);
-        command.Parameters.AddWithValue("key", RulesKey);
         (await command.ExecuteNonQueryAsync()).Should().Be(1);
     }
 
