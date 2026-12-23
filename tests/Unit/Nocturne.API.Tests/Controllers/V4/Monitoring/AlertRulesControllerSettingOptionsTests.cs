@@ -66,6 +66,22 @@ public class AlertRulesControllerSettingOptionsTests
         AlertRuleGlucoseFreshness.IsValid(response.MinGlucoseFreshnessMinutes - 1).Should().BeFalse();
     }
 
+    /// <summary>
+    /// A condition with a duration of its own cannot also be held for a time, and an alert closes on the
+    /// opposite of its condition only where the condition has one.
+    /// </summary>
+    [Fact]
+    public void A_preset_offers_a_wait_on_a_level_or_a_rate_and_closes_on_the_opposite_where_there_is_one()
+    {
+        var presets = Create().GetPresets().Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<List<AlertPresetResponse>>().Subject;
+
+        presets.Where(p => p.CanWait).Select(p => p.Id)
+            .Should().BeEquivalentTo("urgent_low", "low", "high", "falling_fast", "rising_fast");
+        presets.Where(p => !p.AutoResolve).Select(p => p.Id)
+            .Should().BeEquivalentTo("falling_fast", "rising_fast", "no_readings", "urgent_low_soon", "loop_not_running");
+    }
+
     [NativeFact]
     public void The_renotify_limits_are_the_engines()
     {

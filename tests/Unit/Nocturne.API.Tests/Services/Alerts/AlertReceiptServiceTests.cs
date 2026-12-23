@@ -54,4 +54,61 @@ public class AlertReceiptServiceTests
                 (urgentLow, first, Now.AddMinutes(2)),
             ]);
     }
+
+    [Fact]
+    public async Task An_alarm_that_is_over_or_does_not_exist_takes_no_receipt_though_another_is_open()
+    {
+        var options = new DbContextOptionsBuilder<NocturneDbContext>()
+            .UseInMemoryDatabase($"alert_receipts_{Guid.NewGuid()}").Options;
+        var (open, over) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await using (var db = new NocturneDbContext(options) { TenantId = Tenant })
+        {
+            foreach (var (id, endedAt) in new[] { (open, (DateTime?)null), (over, (DateTime?)Now.AddMinutes(-1)) })
+                db.AlertExcursions.Add(new AlertExcursionEntity
+                {
+                    Id = id, TenantId = Tenant, AlertRuleId = Guid.CreateVersion7(),
+                    StartedAt = Now.AddMinutes(-5), EndedAt = endedAt,
+                });
+            await db.SaveChangesAsync();
+        }
+        var contexts = TestDbContextFactory.ForOptions(options, Tenant);
+        var service = new AlertReceiptService(
+            contexts, new OAuthGrantRepository(contexts), new FakeTimeProvider(new DateTimeOffset(Now)));
+        var member = new AlertActor(AlertActorKind.Member, Guid.CreateVersion7());
+
+        (await service.RecordAsync(over, member, CancellationToken.None)).Should().BeFalse();
+        (await service.RecordAsync(Guid.CreateVersion7(), member, CancellationToken.None)).Should().BeFalse();
+
+        await using var read = new NocturneDbContext(options) { TenantId = Tenant };
+        (await read.AlertExcursionReceipts.ToListAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>A guest has no account to name them, so the owner reads the name they gave the link.</summary>
+    [Fact]
+    public async Task A_guests_receipt_carries_the_label_of_their_link()
+    {
+        var options = new DbContextOptionsBuilder<NocturneDbContext>()
+            .UseInMemoryDatabase($"alert_receipts_{Guid.NewGuid()}").Options;
+        var (excursion, link) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await using (var db = new NocturneDbContext(options) { TenantId = Tenant })
+        {
+            db.AlertExcursions.Add(new AlertExcursionEntity
+            {
+                Id = excursion, TenantId = Tenant, AlertRuleId = Guid.CreateVersion7(), StartedAt = Now.AddMinutes(-5),
+            });
+            db.OAuthGrants.Add(new OAuthGrantEntity
+            {
+                Id = link, TenantId = Tenant, SubjectId = Guid.CreateVersion7(), GrantType = "guest", Label = "Babysitter",
+            });
+            await db.SaveChangesAsync();
+        }
+        var contexts = TestDbContextFactory.ForOptions(options, Tenant);
+        var service = new AlertReceiptService(
+            contexts, new OAuthGrantRepository(contexts), new FakeTimeProvider(new DateTimeOffset(Now)));
+
+        await service.RecordAsync(excursion, new AlertActor(AlertActorKind.Guest, link), CancellationToken.None);
+
+        await using var read = new NocturneDbContext(options) { TenantId = Tenant };
+        (await read.AlertExcursionReceipts.SingleAsync()).ActorLabel.Should().Be("Babysitter");
+    }
 }

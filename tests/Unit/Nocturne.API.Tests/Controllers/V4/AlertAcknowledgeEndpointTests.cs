@@ -228,6 +228,7 @@ public class AlertAcknowledgeEndpointTests
     public async Task AcknowledgeExcursion_UnknownExcursion_ReturnsNotFound()
     {
         // Arrange
+        await SeedExcursionAsync();
         var controller = CreateController();
         var request = new AcknowledgeRequest { AcknowledgedBy = "user:bob" };
 
@@ -339,6 +340,80 @@ public class AlertAcknowledgeEndpointTests
                 ("Low soon", AlertConditionType.Predicted, AlertRuleSeverity.Critical, "Alex", (DateTime?)null),
                 ("Rising", AlertConditionType.RateOfChange, AlertRuleSeverity.Info, null, heldSince),
             ]);
+    }
+
+    [Fact]
+    public async Task GetActiveAlerts_ListsTheOpenAlertsNewestFirst_AndMarksThoseTheCallerMuted()
+    {
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            void Add(string name, int startedMinutesAgo, Guid? mutedBy = null, bool ended = false)
+            {
+                var rule = new AlertRuleEntity { Id = Guid.NewGuid(), TenantId = _tenantId, Name = name };
+                var excursion = new AlertExcursionEntity
+                {
+                    Id = Guid.NewGuid(), TenantId = _tenantId, AlertRuleId = rule.Id,
+                    StartedAt = DateTime.UtcNow.AddMinutes(-startedMinutesAgo),
+                    EndedAt = ended ? DateTime.UtcNow.AddMinutes(-1) : null,
+                };
+                db.AlertRules.Add(rule);
+                db.AlertExcursions.Add(excursion);
+                if (mutedBy is { } subject)
+                    db.AlertExcursionMutes.Add(new AlertExcursionMuteEntity
+                    {
+                        Id = Guid.NewGuid(), TenantId = _tenantId, AlertExcursionId = excursion.Id, SubjectId = subject,
+                    });
+            }
+            Add("Muted by the caller", 30, mutedBy: _subjectId);
+            Add("Over", 20, ended: true);
+            Add("Muted by someone else", 10, mutedBy: Guid.NewGuid());
+            await db.SaveChangesAsync();
+        }
+
+        var active = Active(await CreateController().GetActiveAlerts(CancellationToken.None));
+
+        active.Select(a => (a.RuleName, a.MutedByCaller)).Should().Equal(
+            ("Muted by someone else", false),
+            ("Muted by the caller", true));
+    }
+
+    [Fact]
+    public async Task GetActiveAlerts_NamesWhoSawAndAcknowledgedAnAlertToAMember_AndShowsAGuestLinkOnlyItsOwnReceipt()
+    {
+        var seen = new DateTime(2026, 11, 29, 3, 0, 0, DateTimeKind.Utc);
+        var (member, guest) = (Guid.NewGuid(), Guid.NewGuid());
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            var rule = new AlertRuleEntity { Id = Guid.NewGuid(), TenantId = _tenantId, Name = "Low" };
+            var excursion = new AlertExcursionEntity
+            {
+                Id = Guid.NewGuid(), TenantId = _tenantId, AlertRuleId = rule.Id, StartedAt = seen.AddMinutes(-5),
+                AcknowledgedAt = seen, AcknowledgedBy = "Alex",
+            };
+            AlertExcursionReceiptEntity Receipt(AlertActorKind kind, Guid actor, string? label, int minute) => new()
+            {
+                Id = Guid.NewGuid(), TenantId = _tenantId, AlertExcursionId = excursion.Id,
+                ActorKind = kind, ActorId = actor, ActorLabel = label, SeenAt = seen.AddMinutes(minute),
+            };
+            db.Subjects.Add(new SubjectEntity { Id = member, Name = "Alex", IsActive = true });
+            db.AlertRules.Add(rule);
+            db.AlertExcursions.Add(excursion);
+            db.AlertExcursionReceipts.AddRange(
+                Receipt(AlertActorKind.Guest, guest, "Babysitter", 3),
+                Receipt(AlertActorKind.Member, member, null, 1),
+                Receipt(AlertActorKind.Guest, Guid.NewGuid(), "School", 2));
+            await db.SaveChangesAsync();
+        }
+        var link = CreateController();
+        link.HttpContext.SetAuthContext(new AuthContext { IsAuthenticated = true, AuthType = AuthType.Guest, TokenId = guest });
+
+        var toMember = Active(await CreateController().GetActiveAlerts(CancellationToken.None)).Single();
+        var toGuest = Active(await link.GetActiveAlerts(CancellationToken.None)).Single();
+
+        toMember.AcknowledgedBy.Should().Be("Alex");
+        toMember.Receipts.Select(r => r.ActorLabel).Should().Equal("Alex", "School", "Babysitter");
+        (toGuest.AcknowledgedAt, toGuest.AcknowledgedBy).Should().Be(((DateTime?)seen, (string?)null));
+        toGuest.Receipts.Select(r => r.ActorLabel).Should().Equal("Babysitter");
     }
 
     private static List<ActiveExcursionResponse> Active(ActionResult<List<ActiveExcursionResponse>> result) =>

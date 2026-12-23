@@ -154,9 +154,9 @@ fn at(minutes: i64) -> DateTime<Utc> {
 
 fn rule_of(condition: serde_json::Value, renotify: serde_json::Value) -> Rule {
     let mut wire = json!({ "id": RULE_ID, "renotify": renotify });
-    for (key, value) in condition.as_object().unwrap() {
-        wire[key] = value.clone();
-    }
+    wire.as_object_mut()
+        .unwrap()
+        .extend(condition.as_object().unwrap().clone());
     Rule::try_from(serde_json::from_value::<WireRule>(wire).unwrap()).unwrap()
 }
 

@@ -220,10 +220,12 @@ public class AlertReplayServicePagingTests
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { ThresholdBelow(ruleId, 70m) });
 
-        // Readings two hours apart so most ticks carry a reading fetched on an earlier page.
+        // Readings two hours apart so most ticks carry a reading fetched on an earlier page, and two at
+        // one instant so that a page ends between them.
         SetupSeries(
         [
             Reading(_dayStart.AddHours(2), 60),
+            Reading(_dayStart.AddHours(4), 60),
             Reading(_dayStart.AddHours(4), 60),
             Reading(_dayStart.AddHours(6), 120),
             Reading(_dayStart.AddHours(8), 55),

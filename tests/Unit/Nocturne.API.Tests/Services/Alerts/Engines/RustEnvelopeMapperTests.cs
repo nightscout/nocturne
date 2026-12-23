@@ -67,6 +67,20 @@ public class RustEnvelopeMapperTests
         wire.GetProperty("on_unknown").GetString().Should().Be(onUnknown);
     }
 
+    /// <summary>
+    /// The engine starts an alert's repeats when it opens one. Given the policy while the alert is open, it
+    /// would restart the interval on an evaluation, and the repeat the sweep owes would come late.
+    /// </summary>
+    [Fact]
+    public void BuildRule_sends_the_repeat_policy_only_while_no_alert_is_open()
+    {
+        var rule = Rule(autoResolveEnabled: false, null);
+        rule.Renotify = new AlertRenotify(15);
+
+        RustEnvelopeMapper.BuildRule(rule, opening: true).Renotify!.IntervalMinutes.Should().Be(15);
+        RustEnvelopeMapper.BuildRule(rule, opening: false).Renotify.Should().BeNull();
+    }
+
     [Theory]
     [InlineData("Automatic")]
     [InlineData("Turbo")]

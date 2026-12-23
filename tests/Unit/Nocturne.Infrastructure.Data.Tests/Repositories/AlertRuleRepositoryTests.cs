@@ -315,6 +315,26 @@ public class AlertRuleRepositoryTests
     }
 
     [Fact]
+    public async Task ASecretIsRetainedThoughAnotherChannelOfItsPairHasNone()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var id = await repo.CreateAsync(
+            new NewAlertRule(Low(),
+            [
+                new AlertRuleChannelWrite(ChannelType.Webhook, "https://a.example", null, null, null, Secret: "cipher-1"),
+                new AlertRuleChannelWrite(ChannelType.Webhook, "https://a.example", null, null, null),
+            ]),
+            CancellationToken.None);
+
+        await repo.ReplaceChannelsAsync(
+            id, [new AlertRuleChannelWrite(ChannelType.Webhook, "https://a.example", null, null, null, KeepsStoredSecret: true)], null, CancellationToken.None);
+
+        await using var check = Db();
+        (await check.AlertRuleChannels.SingleAsync(c => c.AlertRuleId == id)).Secret.Should().Be("cipher-1");
+    }
+
+    [Fact]
     public async Task SettingEnablementReportsWhatItWas()
     {
         await using var db = Db();

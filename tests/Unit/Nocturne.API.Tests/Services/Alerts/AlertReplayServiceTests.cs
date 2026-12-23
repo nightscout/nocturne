@@ -358,10 +358,12 @@ public class AlertReplayServiceTests
         var windowStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
+        var noValue = Reading(windowStart.AddMinutes(15), 0);
+        noValue.TrendRate = -4;
         SetupReadings(
             Reading(windowStart.AddMinutes(5), 60),
             Reading(windowStart.AddMinutes(10), 0),
-            Reading(windowStart.AddMinutes(15), 0),
+            noValue,
             Reading(windowStart.AddMinutes(20), 80));
         var engine = new CapturingReplayEngine();
         var sut = new AlertReplayService(
@@ -375,6 +377,7 @@ public class AlertReplayServiceTests
         At(5).SensorState.Should().BeNull();
         var valueless = At(15);
         valueless.LatestValue.Should().BeNull("a reading with no value is not a reading of zero");
+        (valueless.TrendRate, valueless.TrendBucket).Should().Be(((decimal?)null, (TrendBucket?)null));
         valueless.LatestTimestamp.Should().Be(windowStart.AddMinutes(15));
         valueless.LastReadingAt.Should().Be(windowStart.AddMinutes(5));
         valueless.SensorState.Should().Be(new SensorStateSnapshot(SensorState.NoValue, windowStart.AddMinutes(10)));
@@ -1023,6 +1026,7 @@ public class AlertReplayServiceTests
 
         result.FactTimelines.Should().ContainKey("reservoir_is_upper_bound");
         result.FactTimelines["reservoir_is_upper_bound"].Select(p => p.Value).Should().Equal(1m);
+        result.FactTimelines["reservoir_is_lower_bound"].Select(p => p.Value).Should().Equal(0m);
         result.FactTimelines["reservoir_floor"].Select(p => p.Value).Should().Equal(36.5m);
     }
 
@@ -1140,14 +1144,16 @@ public class AlertReplayServiceTests
     /// <summary>
     /// Under <c>met</c> a stale reading fires (docs/alerts/engine-semantics.md §3), so the rule
     /// fires again after a false reading the first instant past its freshness bound: the
-    /// override's own, else the stored rule's, else 12 minutes.
+    /// override's own, else the stored rule's, else 12 minutes. Whether the override names its own
+    /// <c>on_unknown</c> does not change that.
     /// </summary>
     [NativeTheory]
-    [InlineData(null, null, 12)]
-    [InlineData(null, 30, 30)]
-    [InlineData(20, 30, 20)]
+    [InlineData(null, null, null, 12)]
+    [InlineData(null, null, 30, 30)]
+    [InlineData(AlertRuleOnUnknown.Met, null, 30, 30)]
+    [InlineData(null, 20, 30, 20)]
     public async Task DryRunOverride_reads_a_stale_reading_through_its_bound_or_the_stored_rules(
-        int? overrideMinutes, int? storedMinutes, int boundMinutes)
+        string? overrideWord, int? overrideMinutes, int? storedMinutes, int boundMinutes)
     {
         var ruleId = Guid.NewGuid();
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
@@ -1168,7 +1174,7 @@ public class AlertReplayServiceTests
         var ruleOverride = new ReplayRuleOverride(
             ruleId, "low", AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""",
             AlertRuleSeverity.Warning, AllowThroughDnd: false, AutoResolveEnabled: false, AutoResolveParams: null,
-            GlucoseFreshnessMinutes: overrideMinutes);
+            OnUnknown: overrideWord, GlucoseFreshnessMinutes: overrideMinutes);
 
         var result = await _sut.ReplayDryRunAsync(
             null, null, dayStart, dayStart.AddHours(2), ruleOverride, CancellationToken.None);
@@ -1283,6 +1289,22 @@ public class AlertReplayServiceTests
         var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: false, CancellationToken.None);
 
         result.Firings.Should().Equal(new AlertFiring(began, AlertReplayEventKind.Fired));
+    }
+
+    [NativeFact]
+    public async Task FindFirings_TwoLowsOfOneDay_AreNewestFirstAndOneThatBeginsWhereTwoDaysMeetIsFoundOnce()
+    {
+        var boundary = SearchNow.AddDays(-1);
+        var recent = SearchNow.AddHours(-2);
+        SetupReadingsByWindow(
+            Reading(boundary, 60), Reading(boundary.AddMinutes(30), 95),
+            Reading(recent, 60), Reading(recent.AddMinutes(30), 95));
+
+        var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: false, CancellationToken.None);
+
+        result.Firings.Should().Equal(
+            new AlertFiring(recent, AlertReplayEventKind.Fired),
+            new AlertFiring(boundary, AlertReplayEventKind.Fired));
     }
 
     [NativeFact]

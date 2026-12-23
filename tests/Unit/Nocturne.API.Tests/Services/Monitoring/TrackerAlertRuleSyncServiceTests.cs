@@ -460,9 +460,11 @@ public class TrackerAlertRuleSyncServiceTests
         var definition = await SeedDefinitionAsync(thresholds: [Threshold(24), Threshold(48)]);
         await _sut.SyncDefinitionAsync(definition.Id);
 
+        Guid? ruleOfTheOther;
         await using (var db = Db())
         {
             var removed = await db.TrackerNotificationThresholds.FirstAsync(t => t.Hours == 24);
+            ruleOfTheOther = (await db.TrackerNotificationThresholds.SingleAsync(t => t.Hours == 48)).AlertRuleId;
             db.TrackerNotificationThresholds.Remove(removed);
             await db.SaveChangesAsync();
         }
@@ -473,8 +475,56 @@ public class TrackerAlertRuleSyncServiceTests
         {
             var rules = await db2.AlertRules.ToListAsync();
             rules.Should().HaveCount(1);
+            rules[0].Id.Should().Be(ruleOfTheOther!.Value, "a threshold that has a rule keeps it, with its open alert");
             Params(rules[0]).GetProperty("minutes").GetInt32().Should().Be(48 * 60);
         }
+    }
+
+    [Fact]
+    public async Task Resync_gives_an_added_threshold_a_rule_of_its_own_and_leaves_the_other_its_rule()
+    {
+        var definition = await SeedDefinitionAsync(thresholds: [Threshold(48)]);
+        await _sut.SyncDefinitionAsync(definition.Id);
+        Guid first;
+        await using (var db = Db())
+        {
+            first = (await db.AlertRules.SingleAsync()).Id;
+            var added = Threshold(12);
+            added.Id = Guid.NewGuid();
+            added.TenantId = _tenantId;
+            added.TrackerDefinitionId = definition.Id;
+            db.TrackerNotificationThresholds.Add(added);
+            await db.SaveChangesAsync();
+        }
+
+        await _sut.SyncDefinitionAsync(definition.Id);
+
+        await using var after = Db();
+        var minutes = (await after.AlertRules.ToListAsync()).ToDictionary(r => r.Id, r => Params(r).GetProperty("minutes").GetInt32());
+        minutes.Values.Should().BeEquivalentTo([12 * 60, 48 * 60]);
+        minutes[first].Should().Be(48 * 60);
+    }
+
+    /// <summary>The rule's name is what a person reads in the alert.</summary>
+    [Theory]
+    [InlineData(TrackerMode.Duration, 24, "Change it", "Sensor: Change it")]
+    [InlineData(TrackerMode.Duration, 24, null, "Sensor: 24h elapsed")]
+    [InlineData(TrackerMode.Duration, 0, null, "Sensor: 0h elapsed")]
+    [InlineData(TrackerMode.Duration, -12, null, "Sensor: 12h before end")]
+    [InlineData(TrackerMode.Event, -24, null, "Sensor: 24h before")]
+    [InlineData(TrackerMode.Event, 2, null, "Sensor: 2h after")]
+    public async Task Sync_names_a_rule_by_its_thresholds_description_else_by_when_it_alerts(
+        TrackerMode mode, int hours, string? description, string expected)
+    {
+        var definition = await SeedDefinitionAsync(
+            mode: mode,
+            lifespanHours: mode == TrackerMode.Event ? null : 240,
+            thresholds: [Threshold(hours, description: description)]);
+
+        await _sut.SyncDefinitionAsync(definition.Id);
+
+        await using var db = Db();
+        (await db.AlertRules.SingleAsync()).Name.Should().Be(expected);
     }
 
     [Fact]
