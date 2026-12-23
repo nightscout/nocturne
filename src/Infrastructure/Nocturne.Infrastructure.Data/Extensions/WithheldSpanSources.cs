@@ -20,7 +20,7 @@ public static class WithheldSpanSources
 {
     /// <summary>
     /// Whether <paramref name="span"/>, as stored before a release or a settle ends it at <paramref name="end"/>, is in the
-    /// window only because of a clamped write: this one, or an earlier one that marked it and since which it never left.
+    /// window only because of a clamped write: this one, or an earlier one that marked it, if it has not left the window since.
     /// </summary>
     internal static bool ReopenedIntoWindow(NocturneDbContext db, StateSpanEntity span, DateTime? end)
     {

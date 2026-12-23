@@ -232,6 +232,10 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
         (await clamped.GetStringAsync($"/api/v4/state-spans/{hidden}")).Should().Contain(hidden).And.NotContain(source);
         await ReadsNoneAsync();
         (await AuthenticatedClient.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().Contain(source);
+        var summary = $"/api/v4/year-overview/daily-summary?year={at.Year}";
+        (await clamped.GetStringAsync(summary)).Should().Contain("StateSpans", "the span itself is counted");
+        (await clamped.GetStringAsync($"{summary}&dataSources={source}")).Should().NotContain("StateSpans");
+        (await AuthenticatedClient.GetStringAsync($"{summary}&dataSources={source}")).Should().Contain("StateSpans");
 
         await PostAsync(clamped, "/api/v1/treatments", new[]
         {
