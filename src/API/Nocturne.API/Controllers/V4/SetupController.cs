@@ -398,12 +398,14 @@ public partial class SetupController : ControllerBase
         await GrantFirstOwnerPlatformAdminAsync(ownerSubjectId);
 
         var outcome = await SignInOwnerAsync(
-            ownerSubjectId, tenant!, result.OidcSessionId, result.ProviderId);
+            ownerSubjectId, tenant!, new SignInFactor.OidcIdentity(result.IdentityId!.Value), result.OidcSessionId,
+            result.ProviderId);
 
         return outcome switch
         {
             SignInOutcome.SignedIn => Redirect(result.ReturnUrl ?? "/setup"),
             SignInOutcome.SecondFactorRequired => Redirect("/setup?error=setup_already_complete"),
+            SignInOutcome.Refused { Reason: SignInRefusal.FactorRemoved } => Redirect("/setup?error=callback_failed"),
             SignInOutcome.Refused => Redirect("/setup?error=not_a_member"),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
         };
@@ -580,11 +582,12 @@ public partial class SetupController : ControllerBase
     /// </para>
     /// </remarks>
     private async Task<SignInOutcome> SignInOwnerAsync(
-        Guid subjectId, TenantRecord tenant, string? oidcSessionId, Guid? providerId)
+        Guid subjectId, TenantRecord tenant, SignInFactor factor, string? oidcSessionId, Guid? providerId)
     {
         var outcome = await _signIn.CompleteAsync(new SignInAttempt(
             subjectId,
             SignInMethod.Oidc,
+            factor,
             new SignInAdmission.Member(tenant.Id),
             new SecondFactorProof.Primary(Request.Cookies[SessionCookieExtensions.TrustedDeviceCookieName]),
             new SessionContext(

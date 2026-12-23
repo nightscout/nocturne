@@ -31,7 +31,7 @@ public static class DecomposedTreatmentTables
         Table<BGCheck, BGCheckEntity>(db => db.BGChecks, ObservationWindow.InWindow, BGCheckMapper.ToEntity, BGCheckMapper.ToDomainModel),
         Table<Note, NoteEntity>(db => db.Notes, ObservationWindow.InWindow, NoteMapper.ToEntity, NoteMapper.ToDomainModel),
         Table<DeviceEvent, DeviceEventEntity>(
-            db => db.DeviceEvents, ObservationWindow.InWindow, DeviceEventMapper.ToEntity, DeviceEventMapper.ToDomainModel, DeviceEventRepository.PersonsDeleteOfAsync),
+            db => db.DeviceEvents, ObservationWindow.InWindow, DeviceEventMapper.ToEntity, DeviceEventMapper.ToDomainModel, DeviceEventRepository.PersonsDeletesOfAsync),
         Table<BolusCalculation, BolusCalculationEntity>(db => db.BolusCalculations, ObservationWindow.InWindow, BolusCalculationMapper.ToEntity, BolusCalculationMapper.ToDomainModel),
         Table<ProfileActivation, ProfileActivationEntity>(db => db.ProfileActivations, ServedInWindow, ProfileActivationMapper.ToEntity, ProfileActivationMapper.ToDomainModel),
     ];
@@ -41,7 +41,7 @@ public static class DecomposedTreatmentTables
         Func<IQueryable<TEntity>, DateTime?, DateTime?, IQueryable<TEntity>> inWindow,
         Func<TModel, TEntity> toEntity,
         Func<TEntity, TModel> toModel,
-        Func<NocturneDbContext, IQueryable<TEntity>, CancellationToken, Task<DuplicateDelete>>? personsDelete = null)
+        Func<NocturneDbContext, IQueryable<TEntity>, CancellationToken, Task<IReadOnlyList<(IQueryable<TEntity> Rows, DuplicateDelete Duplicates)>>>? personsDelete = null)
         where TModel : IV4Record
         where TEntity : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped
         => new(typeof(TModel), rowsOf, inWindow, record => toEntity((TModel)record), row => toModel(row), personsDelete);
@@ -109,7 +109,7 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// <param name="duplicates">
     /// How duplicate copies of the deleted rows are handled. <see cref="DuplicateDelete.EveryCopy"/> is a
     /// person's delete, which a table with its own rule for one defers to (device events:
-    /// <see cref="DeviceEventRepository.PersonsDeleteOfAsync"/>).
+    /// <see cref="DeviceEventRepository.PersonsDeletesOfAsync"/>).
     /// </param>
     /// <param name="kept">The ids of rows the delete leaves (<see cref="AuditedBulkDeleteExtensions.SparingAsync{T}"/>).</param>
     /// <param name="ct">Cancels the operation.</param>
@@ -219,7 +219,7 @@ internal sealed class DecomposedTreatmentTable<T>(
     Func<IQueryable<T>, DateTime?, DateTime?, IQueryable<T>> inWindow,
     Func<IV4Record, T> toEntity,
     Func<T, IV4Record> toModel,
-    Func<NocturneDbContext, IQueryable<T>, CancellationToken, Task<DuplicateDelete>>? personsDelete) : DecomposedTreatmentTable(model)
+    Func<NocturneDbContext, IQueryable<T>, CancellationToken, Task<IReadOnlyList<(IQueryable<T> Rows, DuplicateDelete Duplicates)>>>? personsDelete) : DecomposedTreatmentTable(model)
     where T : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped
 {
     private static readonly bool IsSyncKeyed = typeof(ISyncDedupable).IsAssignableFrom(typeof(T));
@@ -230,8 +230,9 @@ internal sealed class DecomposedTreatmentTable<T>(
     {
         var matched = Under(db, legacyIds).Where(e => source == null || e.DataSource == source);
         List<AuditedSoftDeleteResult<Guid>> deletes = [];
-        foreach (var (rows, copies) in await db.SparingAsync(matched, kept, duplicates, ct))
-            deletes.Add(await db.AuditedSoftDeleteWithIdsAsync(rows, audit, scope, await CopiesAsync(db, rows, copies, ct), ct: ct));
+        foreach (var (sparing, asked) in await db.SparingAsync(matched, kept, duplicates, ct))
+            foreach (var (rows, copies) in await DeletesOfAsync(db, sparing, asked, ct))
+                deletes.Add(await db.AuditedSoftDeleteWithIdsAsync(rows, audit, scope, copies, ct: ct));
         return deletes is [var only]
             ? only
             : new AuditedSoftDeleteResult<Guid>(
@@ -247,11 +248,11 @@ internal sealed class DecomposedTreatmentTable<T>(
             ids.Length, token => rowsOf(db).IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(token), ct))
             .Select(toModel)];
 
-    private async Task<DuplicateDelete> CopiesAsync(
+    private async Task<IReadOnlyList<(IQueryable<T> Rows, DuplicateDelete Duplicates)>> DeletesOfAsync(
         NocturneDbContext db, IQueryable<T> rows, DuplicateDelete duplicates, CancellationToken ct)
         => duplicates == DuplicateDelete.EveryCopy && personsDelete is not null
             ? await personsDelete(db, rows, ct)
-            : duplicates;
+            : [(rows, duplicates)];
 
     public override Task<IReadOnlyList<LinkedCopy>> CopiesTakenWithAsync(
         NocturneDbContext db, string[] legacyIds, Guid[] rowIds, IReadOnlyCollection<Guid> kept, CancellationToken ct)

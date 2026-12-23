@@ -1,0 +1,56 @@
+import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
+import { describe, expect, it } from "vitest";
+import {
+  AlertConditionType,
+  AlertLimitFact,
+  ForecastCurve,
+  type AlertMetPoint,
+} from "@nocturne/api-client";
+import AlertMetBy from "./AlertMetBy.svelte";
+
+const lines = () =>
+  page
+    .getByRole("listitem")
+    .elements()
+    .map((line) => line.textContent);
+
+describe("AlertMetBy", () => {
+  it("names the curve, the value and the time ahead, and the loop's values", async () => {
+    const points: AlertMetPoint[] = [
+      {
+        leafId: 0,
+        kind: AlertConditionType.Predicted,
+        curve: ForecastCurve.Cob,
+        offsetMinutes: 25,
+        value: 62,
+      },
+      {
+        leafId: 1,
+        kind: AlertConditionType.EventualGlucose,
+        value: 60,
+        limit: 70,
+        limitFact: AlertLimitFact.TargetLow,
+        limitOffset: -10,
+      },
+      { leafId: 2, kind: AlertConditionType.CarbsRequired, value: 12 },
+    ];
+    await render(AlertMetBy, { points });
+
+    expect(lines()).toEqual([
+      "COB forecast: 62 mg/dL in 25 minutes",
+      "Eventual glucose: 60 mg/dL, limit 70 mg/dL (target low minus 10 mg/dL)",
+      "Carbs needed: 12 g",
+    ]);
+  });
+
+  it.each([
+    ["no points", undefined],
+    ["an empty list", []],
+    ["only a kind it has no words for", [{ kind: AlertConditionType.Iob, value: 2 }]],
+  ])("shows nothing for %s", async (_, points) => {
+    await render(AlertMetBy, { points });
+
+    expect(page.getByTestId("alert-met-by").elements()).toHaveLength(0);
+  });
+});

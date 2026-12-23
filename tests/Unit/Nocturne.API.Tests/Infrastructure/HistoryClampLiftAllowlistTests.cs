@@ -91,6 +91,9 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.UpsertStoredAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.SplitLegacyIdUpdatesAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.UpsertSplit.SaveAsync",
+        // The records a person added to the group of a re-sent record follow it to the id its source names, hidden
+        // ones too, since half a meal left behind is another meal. No row is answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/TreatmentGroups.cs: TreatmentGroups.MoveAsync",
         // The unique legacy-id index spans the tenant, so an insert checks the ids hidden rows hold; the
         // check only decides whether to insert, and returns no row.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.BlockingLegacyIdsAsync",
@@ -130,7 +133,11 @@ public class HistoryClampLiftAllowlistTests
         // them. The read decides only which row is written or dropped; a hidden row is written by its id and
         // answered as the writer sent it, under that id.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.GetGroupCarbsAsync",
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.UpdateHiddenMealHalvesAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.UpdateMealHalvesAsync",
+        // Who wrote the boluses of a group, and the group a deleted bolus was in, decide only whose the carbs of the
+        // group are and which group a bolus is written back into. No row is answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/BolusRepository.cs: BolusRepository.GetGroupBolusesAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/BolusRepository.cs: BolusRepository.GetDeletedGroupsWithCarbsAsync",
         // The meal endpoint writes its carbs into the group of the bolus its sync key holds; a hidden bolus's id
         // is written, never answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/BolusRepository.cs: BolusRepository.GetCorrelationIdBySyncKeyAsync",

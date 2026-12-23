@@ -43,6 +43,19 @@ public class NocturneRemoteStateSpanMirrorTests
     }
 
     [Fact]
+    public async Task An_open_copy_of_a_stored_ended_span_a_person_moved_to_another_category_leaves_it_ended()
+    {
+        var moved = Stored(Start, End);
+        moved.Category = StateSpanCategory.Illness;
+        var fixture = await Fixture.StoringAsync(moved);
+
+        await fixture.SyncAsync(Remote(Start, end: null));
+
+        var stored = fixture.StoredSpans().Should().ContainSingle().Subject;
+        (stored.Category, stored.EndTimestamp).Should().Be((StateSpanCategory.Illness, End));
+    }
+
+    [Fact]
     public async Task An_open_copy_whose_start_differs_below_the_millisecond_leaves_the_stored_span_ended()
     {
         var fixture = await Fixture.StoringAsync(Stored(Start, End));

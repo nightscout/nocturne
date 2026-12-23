@@ -86,6 +86,29 @@ public class TreatmentRowDeleteIntegrationTests(ApiIntegrationTestFixture fixtur
     }
 
     [Fact]
+    public async Task A_withdrawal_of_the_dose_clients_hold_sends_the_copy_another_source_reported()
+    {
+        var at = DateTimeOffset.UtcNow.AddMinutes(-30);
+        await InScopeAsync(s => s.CreateTreatmentsAsync([Bolus(at, "androidaps")]));
+        await InScopeAsync(s => s.CreateTreatmentsAsync([Bolus(at.AddMinutes(-2), "tidepool-connector")]));
+        var held = (await InScopeAsync(s => s.GetTreatmentsAsync(find: null, count: 100))).Should().ContainSingle().Subject;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            (await db.Boluses.Where(b => b.Id == Guid.Parse(held.Id!))
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.DataSource, "loop").SetProperty(b => b.SyncIdentifier, "sync-1"))).Should().Be(1);
+        }
+
+        var log = Broadcasts();
+        (await AuthenticatedClient.DeleteAsync("/api/v4/insulin/boluses/by-sync-id/own?dataSource=loop&syncIdentifier=sync-1"))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var served = (await InScopeAsync(s => s.GetTreatmentsAsync(find: null, count: 100))).Should().ContainSingle().Subject;
+        served.Id.Should().NotBe(held.Id);
+        log.DeletedTreatments.Should().Equal(held.Id);
+        log.Sent.Should().Contain(body => body.Contains($"\"_id\":\"{MongoObjectId.Coerce(served.Id)}\""));
+    }
+
+    [Fact]
     public async Task A_v1_time_range_announces_the_removal_of_each_treatment_in_it()
     {
         foreach (var (eventType, _) in Routes.Select(r => ((string)r[0], (string)r[1])))
@@ -135,15 +158,6 @@ public class TreatmentRowDeleteIntegrationTests(ApiIntegrationTestFixture fixtur
         served.Id.Should().NotBe(held.Id);
         log.DeletedTreatments.Should().Equal(held.Id);
         log.Sent.Should().Contain(body => body.Contains($"\"_id\":\"{MongoObjectId.Coerce(served.Id)}\""));
-
-        static Treatment Bolus(DateTimeOffset at, string source) => new()
-        {
-            Id = Guid.NewGuid().ToString("N")[..24],
-            EventType = "Correction Bolus",
-            Insulin = 2.35,
-            Mills = at.ToUnixTimeMilliseconds(),
-            DataSource = source,
-        };
     }
 
     private async Task<string> UploadAsync(string eventType, string? source = null)
@@ -202,4 +216,13 @@ public class TreatmentRowDeleteIntegrationTests(ApiIntegrationTestFixture fixtur
         log.Clear();
         return log;
     }
+
+    private static Treatment Bolus(DateTimeOffset at, string source) => new()
+    {
+        Id = Guid.NewGuid().ToString("N")[..24],
+        EventType = "Correction Bolus",
+        Insulin = 2.35,
+        Mills = at.ToUnixTimeMilliseconds(),
+        DataSource = source,
+    };
 }

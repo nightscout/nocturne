@@ -188,7 +188,7 @@ public sealed class CompleteTempBasalsTests : IDisposable
         (await _store.Publisher.CompleteTempBasalsAsync(
             package, Source, WriteOrigin.Live, resumedAt: mapper.LoneResume(doses))).Should().BeTrue();
         (await _store.Publisher.PublishTempBasalsAsync(
-            package, Source, WriteOrigin.Live, positionOf: mapper.UnreadSuspensions(doses))).Should().BeTrue();
+            package, Source, WriteOrigin.Live, positionOf: mapper.PositionReader(doses))).Should().BeTrue();
     }
 
     private static TempBasal[] Intervals(params int[] slots) => [.. slots.Select(slot => Interval(slot, 0, 0.5))];
@@ -371,6 +371,41 @@ public sealed class CompleteTempBasalsTests : IDisposable
         await SyncTwiistAsync(Intervals(0, 1, 5), Dose("Bolus", 2));
 
         (await SuspensionEndsAsync()).Should().BeEmpty();
+    }
+
+    private static TempBasal[] KeyedIntervals(params int[] slots) =>
+        [.. Intervals(slots).Select(interval =>
+        {
+            interval.LegacyId = $"twiist_tempbasal_{interval.StartTimestamp.Ticks}";
+            return interval;
+        })];
+
+    private async Task<int[]> StoredSlotsAsync() =>
+        [.. (await StoredAsync())
+            .Where(t => t.Origin == TempBasalOrigin.Algorithm)
+            .Select(t => (int)(t.StartTimestamp - Noon).TotalMinutes / 5).Order()];
+
+    [Theory]
+    [InlineData(new int[0])]
+    [InlineData(new[] { 6, 7 })]
+    public async Task An_interval_older_than_the_delivery_blob_is_kept_when_the_history_reaches_further_back(int[] slots)
+    {
+        TwiistInsulinDose[] history = [Dose("Suspend", 1), Dose("Resume", 2), Dose("Suspend", 38)];
+        await SyncTwiistAsync(KeyedIntervals(0, 1, 2, 3, 6, 7), history);
+
+        await SyncTwiistAsync(KeyedIntervals(slots), history);
+
+        (await StoredSlotsAsync()).Should().Equal(0, 1, 2, 3, 6, 7);
+    }
+
+    [Fact]
+    public async Task An_interval_the_delivery_blob_reaches_past_and_no_longer_holds_is_deleted()
+    {
+        await SyncTwiistAsync(KeyedIntervals(0, 1, 2, 3));
+
+        await SyncTwiistAsync(KeyedIntervals(1, 3));
+
+        (await StoredSlotsAsync()).Should().Equal(0, 1, 3);
     }
 
     [Fact]

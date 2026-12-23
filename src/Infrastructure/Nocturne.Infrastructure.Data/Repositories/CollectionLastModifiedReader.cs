@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -16,6 +17,7 @@ public class CollectionLastModifiedReader(INocturneDbContextFactory contexts) : 
             throw new ArgumentOutOfRangeException(nameof(collection), collection, null);
 
         await using var db = await contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
         DateTime? latest = null;
         foreach (var read in reads)
         {
