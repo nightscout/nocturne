@@ -19,7 +19,9 @@
   import {
     conditionIssuesMessage,
     renotifyIntervalRefusal,
+    storedConditionIssuesMessage,
   } from "#lib/components/alerts/conditionIssues.svelte.js";
+  import { reviewReasonsMessage } from "#lib/components/alerts/reviewReason.svelte.js";
   import { holdFactLines, holdSinceText } from "#lib/components/alerts/holdText.svelte.js";
   import Hourglass from "@lucide/svelte/icons/hourglass";
   import { getAlertHistory } from "#lib/api/generated/alerts.generated.remote.js";
@@ -162,6 +164,19 @@
       error = null;
     });
   });
+
+  const attention = $derived(
+    [
+      reviewReasonsMessage(ruleQuery.current?.reviewReasons, canChange),
+      storedConditionIssuesMessage(
+        ruleQuery.current?.conditionIssues,
+        canChange,
+        settingOptionsQuery.current
+      ),
+    ]
+      .filter((message) => message !== null)
+      .join(" ")
+  );
 
   // ---- Save ------------------------------------------------------------
 
@@ -407,6 +422,15 @@
     >
       {error}
     </div>
+  {/if}
+
+  {#if attention}
+    <p
+      class="mb-4 rounded-md border px-4 py-3 text-sm {severity('warning', 'strip')}"
+      data-testid="rule-attention"
+    >
+      {attention}
+    </p>
   {/if}
 
   {#if ruleQuery.current?.hold}
