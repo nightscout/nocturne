@@ -95,6 +95,40 @@ public class MyLifeDecimalCommaTests
         basals[1].Origin.Should().Be(TempBasalOrigin.Scheduled);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AKnownBasalRateWinsOverAnUnknownOneThatStartsWithIt(bool knownFirst)
+    {
+        var known = Event(MyLifeEventType.BasalRate, info: """{"BasalRate":"0,8"}""");
+        var unknown = Event(MyLifeEventType.BasalRate, info: "{}");
+        var next = Event(MyLifeEventType.BasalRate, info: """{"BasalRate":0}""", minutes: 60);
+
+        var basals = MyLifeStateSpanMapper.MapTempBasals(
+            knownFirst ? [known, unknown, next] : [unknown, known, next], false, 0).ToList();
+
+        basals.Select(b => b.Rate).Should().Equal(0.8, 0.0);
+        basals[0].EndTimestamp.Should().Be(basals[0].StartTimestamp.AddHours(1));
+    }
+
+    [Fact]
+    public void AKnownTempBasalWinsOverAnUnknownRateThatStartsWithIt() =>
+        MyLifeStateSpanMapper.MapTempBasals(
+            [
+                Event(MyLifeEventType.TempBasal, info: """{"ValueInUperH":"0,8","Minutes":30}"""),
+                Event(MyLifeEventType.BasalRate, info: "{}"),
+            ], false, 0)
+            .Should().ContainSingle().Which.Rate.Should().Be(0.8);
+
+    [Fact]
+    public void AnUnknownRateIsKeptBesideATempBasalThatRanForNoTime() =>
+        MyLifeStateSpanMapper.MapTempBasals(
+            [
+                Event(MyLifeEventType.TempBasal, info: """{"ValueInUperH":"0,8","Minutes":0}"""),
+                Event(MyLifeEventType.BasalRate, info: "{}"),
+            ], false, 0)
+            .Select(b => b.Rate).Should().BeEquivalentTo(new double?[] { 0.8, null });
+
     [Fact]
     public void AFingerstickKeepsItsSizeAndAnAmbiguousOneIsNotStored() =>
         Records(Event(MyLifeEventType.ManualGlucose, "112,5"), Event(MyLifeEventType.ManualGlucose, Ambiguous, minutes: 60))

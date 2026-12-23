@@ -63,16 +63,6 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             var (timestamp, utcOffset) = _clock.Resolve(completed);
             var correlationId = Guid.CreateVersion7();
 
-            // The extended (BOLEX) completion carries the extended portion's own delivered and
-            // requested amounts; both totals must include it so a combo bolus whose extended
-            // portion was aborted early still shows programmed vs delivered consistently.
-            var initialDelivered = completed.Num("InsulinDelivered");
-            var extendedDelivered = bolex?.Num("InsulinDelivered");
-            var delivered = KnownTotal(initialDelivered, extendedDelivered);
-            var requested = KnownTotal(
-                completed.Num("InsulinRequested") ?? initialDelivered,
-                bolex?.Num("InsulinRequested") ?? extendedDelivered);
-
             // Record every contributing event's sequence number for provenance, as process_bolus.py does.
             var seqNums = string.Join(",", new[] { completed, msg1, msg2, msg3, bolex }
                 .Where(e => e != null)
@@ -82,6 +72,16 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             var duration = msg2?.Num("Duration") ?? 0;
             var standardPercent = msg2?.Num("StandardPercent") ?? 100;
             var isExtended = bolex != null || duration > 0;
+
+            // The extended (BOLEX) completion carries the extended portion's own delivered and
+            // requested amounts; both totals must include it so a combo bolus whose extended
+            // portion was aborted early still shows programmed vs delivered consistently.
+            var delivered = KnownTotal(Amount(completed, "InsulinDelivered"), Amount(bolex, "InsulinDelivered"));
+
+            // Null while any part has no requested amount, also an extended one that still runs: the rest alone
+            // would read as a bolus that is complete.
+            var requested = Amount(completed, "InsulinRequested")
+                + (isExtended ? Amount(bolex, "InsulinRequested") : 0);
             var isAutomatic = options is "Automatic Bolus" or "Eating Soon Automatic Bolus";
 
             if (delivered is { } insulin)
@@ -146,8 +146,12 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
         return result;
     }
 
+    /// <summary>The units <paramref name="ev"/> names, or <c>null</c> when they are missing, negative or not finite.</summary>
+    private static double? Amount(TandemPumpEvent? ev, string field) =>
+        ev?.Num(field) is { } units and >= 0 and < double.PositiveInfinity ? units : null;
+
     /// <summary>
-    /// The total of the immediate and the extended part, or <c>null</c> when neither is known. With one part
+    /// The total delivered by the immediate and the extended part, or <c>null</c> when neither is known. With one part
     /// missing it is the known one, a lower bound: leaving it out would lose insulin the pump reported.
     /// </summary>
     private static double? KnownTotal(double? immediate, double? extended) =>

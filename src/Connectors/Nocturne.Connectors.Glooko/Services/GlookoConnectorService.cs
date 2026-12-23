@@ -430,6 +430,8 @@ public class GlookoConnectorService
                     // Drop partial results from the aborted pass; the retry re-syncs from scratch
                     // with the refreshed patient code.
                     result.ItemsSynced.Clear();
+                    result.ItemsUnreadable = 0;
+                    result.DosesUnreadable = 0;
                     result.Errors.Clear();
                     result.Success = true;
                     result.Reason = null;

@@ -246,7 +246,7 @@ public static class TandemProcessorPortTests
         public void In_progress_extended_bolus_carries_only_the_initial_portion()
         {
             // A sync running before the extended portion finishes (no LID_BOLEX_COMPLETED yet)
-            // publishes the initial amounts; the later sync re-publishes the same SyncIdentifier
+            // publishes the initial delivered amount; the later sync re-publishes the same SyncIdentifier
             // with the full totals, so the record self-corrects via upsert.
             var withoutBolex = Extended.Where(e => e.Id != 21).ToArray();
 
@@ -254,7 +254,8 @@ public static class TandemProcessorPortTests
 
             var bolus = result.Boluses.Should().ContainSingle().Subject;
             bolus.Delivered.Should().Be(2.08);
-            bolus.Programmed.Should().Be(2.08);
+            // 2.08 of 2.08 would read as a bolus that is complete.
+            bolus.Programmed.Should().BeNull();
             bolus.SyncIdentifier.Should().Be("tandem_bolus_2046");
             // Still recognizably extended from the request's duration.
             bolus.BolusType.Should().Be(Nocturne.Core.Models.V4.BolusType.Dual);
@@ -273,6 +274,8 @@ public static class TandemProcessorPortTests
         [InlineData("")]
         [InlineData(", \"insulinDelivered\": null")]
         [InlineData(", \"insulinDelivered\": \"none\"")]
+        [InlineData(", \"insulinDelivered\": \"NaN\"")]
+        [InlineData(", \"insulinDelivered\": -1")]
         public void A_bolus_with_no_delivered_amount_is_left_out_and_keeps_its_carbs_and_calculation(string delivered)
         {
             var result = Map(Requested(7), Completed(20, 7, delivered + ", \"insulinRequested\": 4.5"));
@@ -289,6 +292,36 @@ public static class TandemProcessorPortTests
             var result = Map(Requested(7), Completed(20, 7, ""));
 
             result.BolusCalculations.Should().ContainSingle().Which.InsulinProgrammed.Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData(", \"insulinRequested\": null")]
+        [InlineData(", \"insulinRequested\": \"NaN\"")]
+        [InlineData(", \"insulinRequested\": -1")]
+        public void A_bolus_with_no_requested_amount_has_an_unknown_programmed_amount(string requested)
+        {
+            var result = Map(Requested(7), Completed(20, 7, ", \"insulinDelivered\": 2.5" + requested));
+
+            var bolus = result.Boluses.Should().ContainSingle().Subject;
+            bolus.Delivered.Should().Be(2.5);
+            bolus.Programmed.Should().BeNull();
+            result.BolusCalculations.Should().ContainSingle().Which.InsulinProgrammed.Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData(", \"insulinRequested\": 2", "")]
+        [InlineData("", ", \"insulinRequested\": 4")]
+        public void An_extended_bolus_with_one_requested_part_missing_has_an_unknown_programmed_amount(
+            string immediate, string extended)
+        {
+            var result = Map(
+                Completed(20, 7, ", \"insulinDelivered\": 2" + immediate),
+                Completed(21, 7, ", \"insulinDelivered\": 4" + extended));
+
+            var bolus = result.Boluses.Should().ContainSingle().Subject;
+            bolus.Delivered.Should().Be(6);
+            bolus.Programmed.Should().BeNull();
         }
 
         [Fact]

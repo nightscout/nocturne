@@ -2,6 +2,7 @@ using FluentAssertions;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -123,6 +124,27 @@ public class GlookoConnectorServiceFoodAttributionTests
 
         result.Success.Should().BeTrue();
         result.ItemsUnreadable.Should().Be(unreadable);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SyncDataAsync_CountsAFoodWithNoCarbsValueOnce_WhenTheSessionExpiresAfterTheFoodsWereRead(bool useV3Api)
+    {
+        var tokenProvider = new StaticGlookoTokenProvider();
+        var service = GlookoSyncHarness.Service(
+            new GlookoEndpointHandler(
+                forbiddenPaths: [GlookoConstants.V3DeviceSettingsPath], recoversAfterForbidden: true,
+                withHistoryMeals: useV3Api, foodCarbs: "null"),
+            publisher: new Harness().Publisher, tokenProvider: tokenProvider);
+
+        var result = await service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Food, SyncDataType.Profiles], From = DateTime.UtcNow.AddDays(-3) },
+            GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
+
+        tokenProvider.AcquireCount.Should().Be(2);
+        result.Success.Should().BeTrue();
+        result.ItemsUnreadable.Should().Be(1);
     }
 
     private sealed class Harness

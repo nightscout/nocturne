@@ -149,12 +149,12 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         batchData.Foods?.Count(f => f is { SoftDeleted: not true, Carbs: null, CarbohydrateGrams: null }) ?? 0;
 
     /// <summary>
-    /// The live foods of <paramref name="historiesData"/> with no carbs value, which
-    /// <see cref="MapV3HistoryMealsToConnectorEntries"/> leaves out.
+    /// The live foods of <paramref name="historiesData"/> that <see cref="MapV3HistoryMealsToConnectorEntries"/>
+    /// leaves out for having no carbs value. A meal with an unreadable time is left out whole, for its time.
     /// </summary>
     public static int FoodsWithoutCarbs(GlookoV3HistoriesResponse historiesData) =>
         ExtractMeals(historiesData)
-            .Where(meal => meal.SoftDeleted != true)
+            .Where(meal => meal.SoftDeleted != true && UploaderTimestamp.TryParse(meal.Timestamp, out _))
             .Sum(meal => meal.Foods?.Count(f => f is { SoftDeleted: not true, Carbs: null }) ?? 0);
 
     private CarbIntake ToCarbIntake(MappableFood f) => new()

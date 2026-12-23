@@ -71,6 +71,32 @@ public class GlookoFoodWithoutCarbsTests
             .Which.Entry.ExternalEntryId.Should().Be(known.Entry.ExternalEntryId);
     }
 
+    [Theory]
+    [InlineData("not a time")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void A_food_of_a_meal_with_an_unreadable_time_is_not_counted_for_its_carbs(string? timestamp)
+    {
+        var histories = new GlookoV3HistoriesResponse
+        {
+            Histories =
+            [
+                new GlookoV3HistoryEntry
+                {
+                    Type = "meals",
+                    Item = new GlookoV3HistoryMeal
+                    {
+                        Guid = "meal-1", Timestamp = timestamp, Carbs = 50,
+                        Foods = [new GlookoV3HistoryFood { Name = "Jam" }],
+                    },
+                },
+            ],
+        };
+
+        _mapper.MapV3HistoryMealsToConnectorEntries(histories).Should().BeEmpty();
+        GlookoV4TreatmentMapper.FoodsWithoutCarbs(histories).Should().Be(0);
+    }
+
     [Fact]
     public void A_v2_food_with_neither_carbs_field_is_counted_and_makes_no_record()
     {
