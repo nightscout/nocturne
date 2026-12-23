@@ -1,7 +1,7 @@
 <!-- The crew who followed along, and the setup that did the work. -->
 <script lang="ts">
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
-  import { AvatarWash } from "water-ui";
+  import { CREW_WASHES } from "../engine/paintings.js";
   import type { SlideEntry } from "../engine/story.js";
   import { plural } from "#lib/utils/plural.js";
   import SlideBody from "./SlideBody.svelte";
@@ -39,9 +39,7 @@
         {#each people as person, i (i)}
           <li class="wrapped-bloom" style:--d="{400 + i * 200}ms">
             <span class="face" aria-hidden="true">
-              <span class="disc">
-                <AvatarWash name={person.name ?? ""} size={72} palette="ember" surface="dark" />
-              </span>
+              <img class="disc" src={CREW_WASHES[i % CREW_WASHES.length]} alt="" decoding="async" />
               <span class="initial">{(person.name ?? "").slice(0, 1)}</span>
             </span>
             <span class="who">{person.name}</span>

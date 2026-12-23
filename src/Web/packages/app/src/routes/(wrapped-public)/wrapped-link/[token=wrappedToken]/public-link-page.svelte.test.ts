@@ -11,11 +11,6 @@ import {
 } from "@nocturne/api-client";
 import { playableLink, type PlayableLink } from "#lib/components/wrapped/public/public-link.js";
 
-vi.mock("water-ui", async () => {
-  const fake = await import("#lib/test-stubs/Watercolour.test-stub.svelte");
-  return { mountPlayer: fake.mountPlayer, AvatarWash: fake.default };
-});
-vi.mock("#lib/components/wrapped/engine/horizon-wash.js", () => ({ horizonScene: () => "{}" }));
 
 import Page from "./+page.svelte";
 

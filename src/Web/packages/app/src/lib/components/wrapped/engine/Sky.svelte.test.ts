@@ -1,38 +1,55 @@
 import { render } from "vitest-browser-svelte";
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("water-ui", async () => {
-  const fake = await import("#lib/test-stubs/Watercolour.test-stub.svelte");
-  return { mountPlayer: fake.mountPlayer };
-});
-vi.mock("./horizon-wash.js", () => ({
-  horizonScene: (
-    _module: unknown,
-    _width: number,
-    _height: number,
-    { palette }: { palette: string }
-  ) => palette,
-}));
-
-import { engine } from "#lib/test-stubs/Watercolour.test-stub.svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { EngineHost } from "water-ui";
+import { illustrations } from "#lib/stores/illustrations.svelte.js";
+import { CHAPTERS } from "./chapters.js";
+import { HORIZONS, type HorizonPalette } from "./paintings.js";
 import Sky from "./Sky.svelte";
 
-const painting = (palette: string) => engine.live().find((p) => p.scene === palette);
-const horizon = (palette: string) =>
-  document.querySelector(`[data-palette="${palette}"]`)?.parentElement;
+const horizon = (palette: HorizonPalette) =>
+  document.querySelector<HTMLImageElement>(`img[data-palette="${palette}"]`);
+const shown = (palette: HorizonPalette) => horizon(palette)?.classList.contains("shown");
 const layers = () => document.querySelectorAll(".layer");
 
-describe("Sky", () => {
-  it("shows a horizon once its still is painted, then paints the story's next one", async () => {
-    await render(Sky, { chapter: "Cover", ahead: ["dusk", "moonlight"] });
-    await vi.waitFor(() => expect(painting("dusk")).toBeDefined());
-    expect(painting("moonlight")).toBeUndefined();
-    expect(horizon("dusk")?.classList.contains("shown")).toBe(false);
+afterEach(() => {
+  illustrations.current = "animated";
+});
 
-    painting("dusk")!.paint(1, true);
-    await vi.waitFor(() => expect(horizon("dusk")?.classList.contains("shown")).toBe(true));
-    await vi.waitFor(() => expect(painting("moonlight")).toBeDefined(), { timeout: 5000 });
-    expect(horizon("moonlight")?.classList.contains("shown")).toBe(false);
+describe("Sky", () => {
+  it("shows the chapter's painted horizon, and has the next one loaded before its chapter", async () => {
+    const acquire = vi.spyOn(EngineHost.prototype, "acquire");
+    const view = await render(Sky, { chapter: "Cover", ahead: ["dusk", "moonlight"] });
+    await vi.waitFor(() => expect(shown("dusk")).toBe(true));
+    await vi.waitFor(() => expect(horizon("moonlight")?.naturalWidth).toBeGreaterThan(0));
+    expect(shown("moonlight")).toBe(false);
+
+    await view.rerender({ chapter: "Moments" });
+    await vi.waitFor(() => expect(shown("moonlight")).toBe(true));
+    expect(shown("dusk")).toBe(false);
+    expect(acquire).not.toHaveBeenCalled();
+  });
+
+  it("shows no horizon with illustrations off", async () => {
+    illustrations.current = "off";
+    await render(Sky, { chapter: "Cover" });
+    await vi.waitFor(() => expect(horizon("dusk")?.naturalWidth).toBeGreaterThan(0));
+    expect(shown("dusk")).toBe(false);
+
+    illustrations.current = "still";
+    await vi.waitFor(() => expect(shown("dusk")).toBe(true));
+  });
+
+  it("has a picture with paint in it for every chapter", async () => {
+    const context = new OffscreenCanvas(64, 8).getContext("2d")!;
+    for (const { palette } of Object.values(CHAPTERS)) {
+      const image = new Image();
+      image.src = HORIZONS[palette];
+      await image.decode();
+      context.clearRect(0, 0, 64, 8);
+      context.drawImage(image, 0, 0, 64, 8);
+      const { data } = context.getImageData(0, 0, 64, 8);
+      expect(data.some((_, i) => i % 4 === 3 && data[i]! > 40)).toBe(true);
+    }
   });
 
   it("fades the new chapter's sky in over the last one, then lets the last one go", async () => {
