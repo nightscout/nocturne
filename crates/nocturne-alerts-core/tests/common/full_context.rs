@@ -63,7 +63,7 @@ pub(crate) fn age_in(unit: i64) -> BoxedStrategy<i64> {
         6 => (0..=10i64).prop_map(move |n| n * half),
         3 => ((1..=5i64), select(vec![-1i64, 1])).prop_map(move |(n, d)| n * unit + d),
         3 => (0..=50i64).prop_map(move |n| n * unit / 10),
-        1 => select(vec![-1i64, -299, -300, -301, -3600, -7200]),
+        2 => select(vec![-1i64, -299, -300, -301, -3600, -7200]),
     ]
     .boxed()
 }
@@ -358,6 +358,8 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
         any::<bool>(),
         any::<bool>(),
         option::weighted(0.7, unread_state_spans()),
+        any::<bool>(),
+        any::<bool>(),
     );
     (
         readings,
@@ -400,6 +402,8 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                         pump_modes_unread,
                         sleep_unread,
                         state_spans_unread,
+                        alerts_unread,
+                        trackers_unread,
                     ),
                 ),
                 zone,
@@ -429,6 +433,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                     ("aps_determination", determination),
                     ("glucose_series", series),
                     ("active_alerts", alerts),
+                    ("active_alerts_unknown", Some(alerts_unread.into())),
                     ("last_aps_cycle_at", cycle),
                     ("last_aps_enacted_at", enacted),
                     ("pump_battery_percent", pump_battery),
@@ -466,6 +471,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                     ("active_state_spans", state_spans),
                     ("active_state_spans_unknown", state_spans_unread),
                     ("active_trackers", trackers),
+                    ("active_trackers_unknown", Some(trackers_unread.into())),
                     ("sleep_session_active", Some(asleep.into())),
                     ("sleep_session_unknown", Some(sleep_unread.into())),
                     ("sensor_state", sensor_state),

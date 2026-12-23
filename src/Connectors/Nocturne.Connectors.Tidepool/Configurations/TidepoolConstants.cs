@@ -1,7 +1,30 @@
+using Nocturne.Connectors.Core.Models;
+
 namespace Nocturne.Connectors.Tidepool.Configurations;
 
 public static class TidepoolConstants
 {
+    /// <summary>
+    ///     How far back a scheduled run reads the treatments once per <see cref="LookBackInterval"/>. A pump
+    ///     uploaded later than this, behind a newer dose from another device, needs a sync of that range.
+    /// </summary>
+    public static readonly TimeSpan LookBack = TimeSpan.FromDays(30);
+
+    /// <summary>
+    ///     How often a scheduled run reads the whole <see cref="LookBack"/>, and so how long a dose behind a
+    ///     newer one can wait after its upload.
+    /// </summary>
+    public static readonly TimeSpan LookBackInterval = TimeSpan.FromHours(3);
+
+    /// <summary>How long after a look-back read that failed the next one is made.</summary>
+    public static readonly TimeSpan LookBackRetryInterval = TimeSpan.FromHours(1);
+
+    /// <summary>The resume-state key the last look-back read of <paramref name="type"/> that succeeded is kept under.</summary>
+    public static string LookBackReadStamp(SyncDataType type) => $"lookback-read:{type}";
+
+    /// <summary>The resume-state key the last look-back read of <paramref name="type"/> that was started is kept under.</summary>
+    public static string LookBackAttemptStamp(SyncDataType type) => $"lookback-attempt:{type}";
+
     public static class Servers
     {
         public const string Us = "api.tidepool.org";

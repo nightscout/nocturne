@@ -215,7 +215,8 @@ public class AlertSetupService(
     /// </remarks>
     /// <exception cref="InputRefusedException">
     /// A threshold is missing or out of range, a channel cannot deliver, or a rule left on would have
-    /// only channels on Nocturne Relay where <see cref="RelayChannelRequirements"/> refuses that.
+    /// only channels on Nocturne Relay where <see cref="RelayChannelRequirements"/> refuses that, or
+    /// a rule turned on reads one that is gone (<see cref="RuleReferenceResolver.MissingTargets"/>).
     /// </exception>
     /// <exception cref="ConflictRefusedException">The onboarder is a helper, who leaves alerts to the recipient.</exception>
     public async Task<AlertSetupStatus> SaveAsync(
@@ -240,7 +241,7 @@ public class AlertSetupService(
                 token => SaveStartersAsync(unit, callerId, callerAccessEndsAt, request, token), ct: ct);
             rearm.Committed();
             if (retired.Count > 0)
-                await retirement.CloseAsync(retired, unit.Context.TenantId, CancellationToken.None);
+                await retirement.CloseDisabledAsync(retired, unit.Context.TenantId, CancellationToken.None);
         }
 
         return await GetAsync(callerId, ct);
@@ -277,6 +278,7 @@ public class AlertSetupService(
                 throw new InputRefusedException(RelayChannelRequirements.NonRelayFirstDetail);
         }
 
+        var tenantRules = await writer.GetRuleIdsAsync(ct);
         foreach (var kind in Enum.GetValues<StarterAlertKind>())
         {
             var (_, _, @operator, defaultMgdl) = StarterAlertRules.Of(kind);
@@ -322,6 +324,12 @@ public class AlertSetupService(
 
             var throughDnd = StarterAlertRules.ThroughDnd(kind, routing);
             var ruleId = rule.Rule.Id;
+            // One already on is left on, and its owner is told by its notice: refusing it would keep
+            // the other rules' channels from being saved.
+            if (enabled && !rule.IsEnabled
+                && RuleReferenceResolver.MissingTargets(ruleId, rule.Rule.ConditionType, conditionParams, tenantRules).Count > 0)
+                throw new InputRefusedException(
+                    $"The alert \"{rule.Rule.Name}\" uses an alert rule that does not exist. Edit its conditions before you turn it on.");
             if (rule.IsEnabled != enabled || !ConditionTreeEquality.Same(rule.Rule.ConditionParams, conditionParams))
                 rearmed.Add(ruleId);
             if (rule.IsEnabled && !enabled)
@@ -589,17 +597,14 @@ public class AlertSetupService(
 
     private async Task<AlertRouting> RoutingAsync(NocturneDbContext db, CancellationToken ct) =>
         (await tenants.GetAsync(db.TenantId, ct))?.PatientRelationship switch
-            {
-                PatientRelationship.Helper => AlertRouting.LeftForRecipient,
-                PatientRelationship.Caregiver => AlertRouting.ToYouAsCaregiver,
-                _ => AlertRouting.ToYou,
-            };
+        {
+            PatientRelationship.Helper => AlertRouting.LeftForRecipient,
+            PatientRelationship.Caregiver => AlertRouting.ToYouAsCaregiver,
+            _ => AlertRouting.ToYou,
+        };
 
-    private async Task<string> UnitsAsync(Guid callerId, CancellationToken ct)
-    {
-        var preferences = (await subjects.GetAsync(callerId, ct))?.Preferences;
-        return UserDisplayPreferences.Deserialize(preferences).GlucoseUnits ?? await tenantUnits.ResolveAsync(ct);
-    }
+    private Task<string> UnitsAsync(Guid callerId, CancellationToken ct) =>
+        new SubjectGlucoseUnits(subjects, tenantUnits).ResolveAsync(callerId, ct);
 
     private async Task<List<AlertSetupMember>> MembersAsync(
         NocturneDbContext db, Guid callerId, AlertRuleRecord? urgentLow, CancellationToken ct)

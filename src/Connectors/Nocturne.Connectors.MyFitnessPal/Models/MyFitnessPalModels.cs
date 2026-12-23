@@ -154,7 +154,7 @@ public class MfpFoodDiaryEntryNode
 
     /// <summary>
     /// Nutrients for the logged quantity, already multiplied out. Prefer this over
-    /// <see cref="MfpFood.NutrientSet"/>, which is per serving.
+    /// <see cref="MfpFood.NutrientSet"/>, which is for one serving with multiplier 1.
     /// </summary>
     [JsonPropertyName("consumedNutrientSet")]
     public MfpNutrientSet? ConsumedNutrientSet { get; set; }
@@ -242,7 +242,7 @@ public class MfpNutrientSet
 public class MfpDiaryResponse
 {
     [JsonPropertyName("items")]
-    public List<MfpDiaryItem> Items { get; set; } = [];
+    public List<MfpDiaryItem?>? Items { get; set; } = [];
 }
 
 /// <summary>
