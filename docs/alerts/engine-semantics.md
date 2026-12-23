@@ -2016,6 +2016,11 @@ stop the send. A lapse's `renotify` likewise ends the snooze only while the excu
 `silenced_since` the lapse read, absent included: a lapse that a silence overtook sends nothing and
 leaves the snooze lapsed for the next resume to decide.
 
+The alarm's timeline records a silence and its end, each in the write that stores the change:
+`superseded` at `silenced_since`, with the name that the rule the engine named had then, and
+`supersession_ended` when a release or a lapse that re-notifies clears the silence. A close ends the
+alarm and records no end of its silence.
+
 A check reads the open set and then writes, so a silence it stores can land after the higher rule
 closed, when that close's own check has already run. The next sweep releases it: such an alert stays
 silent for at most one sweep interval (30 seconds) after the rule that silenced it closed.

@@ -185,7 +185,9 @@ public class AlertSnoozeServiceTests
         var grant = Guid.NewGuid();
         var source = TestDbContextFactory.CreateInMemoryContext(_store).ActingAs(new TestAuditActor
         {
-            SubjectId = member, AuthType = "OAuthAccessToken", TokenId = grant,
+            SubjectId = member,
+            AuthType = "OAuthAccessToken",
+            TokenId = grant,
         });
         source.TenantId = Tenant;
         var contexts = new TestNocturneDbContextFactory(source);
@@ -517,8 +519,12 @@ public class AlertSnoozeServiceTests
         var seeded = await SeedAsync(lapsed: true);
         var reading = new SensorGlucose
         {
-            Id = Guid.NewGuid(), Timestamp = Now.AddMinutes(-minutesAgo), Mgdl = 61,
-            DataSource = "xdrip", Device = "g7", PatientDeviceId = Guid.NewGuid(),
+            Id = Guid.NewGuid(),
+            Timestamp = Now.AddMinutes(-minutesAgo),
+            Mgdl = 61,
+            DataSource = "xdrip",
+            Device = "g7",
+            PatientDeviceId = Guid.NewGuid(),
         };
         _canonical.Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync(reading);
         var contexts = new List<SensorContext>();
@@ -669,7 +675,8 @@ public class AlertSnoozeServiceTests
 
         _delivery.VerifyNoOtherCalls();
         ShouldEndTheSnoozeWithoutASend(seeded);
-        _repository.Verify(r => r.SilenceExcursionAsync(seeded.ExcursionId, Now, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.SilenceExcursionAsync(
+            seeded.ExcursionId, new ExcursionSilence(Now, higher), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

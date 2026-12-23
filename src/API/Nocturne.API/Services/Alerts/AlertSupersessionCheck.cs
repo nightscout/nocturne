@@ -78,13 +78,14 @@ internal sealed class AlertSupersessionCheck(
         switch (response.Transition!.Type)
         {
             case RustLifecycleOutcome.Silenced:
-                if (await repository.SilenceExcursionAsync(alert.ExcursionId, now, ct))
+                if (await repository.SilenceExcursionAsync(
+                        alert.ExcursionId, new ExcursionSilence(now, response.SupersededBy), ct))
                     await SilencedAsync(alert, ct);
                 break;
 
             case RustLifecycleOutcome.SilenceEnded:
                 if (await repository.EndSilenceAsync(
-                        alert.ExcursionId, alert.SilencedAt!.Value, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
+                        alert.ExcursionId, alert.SilencedAt!.Value, now, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
                         renotifyFrom: null, ct)
                     != QuietEnd.Lost)
                     await BroadcastAsync("alert_released", alert);
@@ -122,7 +123,7 @@ internal sealed class AlertSupersessionCheck(
             || rule.Unreadable != AlertRuleUnreadableValues.None)
         {
             if (await repository.EndSilenceAsync(
-                    alert.ExcursionId, silencedSince, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
+                    alert.ExcursionId, silencedSince, now, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
                     renotifyFrom: null, ct) != QuietEnd.Lost)
                 await BroadcastAsync("alert_released", alert);
             return;
@@ -131,7 +132,7 @@ internal sealed class AlertSupersessionCheck(
         var sent = await renotifier.RenotifyAsync(
             rule.Rule, alert.ExcursionId, instanceId, now,
             renotifyAt => repository.EndSilenceAsync(
-                alert.ExcursionId, silencedSince, alert.HysteresisStartedAt, renotifyAt, level, renotifyFrom, ct),
+                alert.ExcursionId, silencedSince, now, alert.HysteresisStartedAt, renotifyAt, level, renotifyFrom, ct),
             ct);
         await BroadcastAsync("alert_released", alert);
         if (sent == Renotification.EndedWhileSending)

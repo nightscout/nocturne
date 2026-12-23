@@ -194,13 +194,13 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         /// The evaluation's commit of an opening: excursion, tracker state and owed work, with the
         /// repeat clock the engine started at <paramref name="renotifyFrom"/>.
         /// </summary>
-        public async Task<Guid> OpenAsync(bool silent = false, DateTime? renotifyFrom = null)
+        public async Task<Guid> OpenAsync(bool silent = false, DateTime? renotifyFrom = null, Guid? supersededBy = null)
         {
             var (transition, _) = await ExcursionTransitionWriter.ApplyAsync(
                 Tracker(), NullLogger.Instance, Rule.Id, null,
                 new TrackerDecision(ExcursionTransitionType.ExcursionOpened, null,
                     new TrackerPostState(TrackerPostState.Active, true, Opened, null, RenotifyFrom: renotifyFrom),
-                    Silent: silent),
+                    Silence: silent ? new ExcursionSilence(Opened, supersededBy) : null),
                 null, Opened, CancellationToken.None);
             return transition.ExcursionId!.Value;
         }
@@ -453,12 +453,12 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         }
 
         public override async Task<QuietEnd> EndSilenceAsync(
-            Guid excursionId, DateTime silencedSince, DateTime? hysteresisStartedAt, DateTime? renotifyAt, int level,
+            Guid excursionId, DateTime silencedSince, DateTime endedAt, DateTime? hysteresisStartedAt, DateTime? renotifyAt, int level,
             DateTime? renotifyFrom, CancellationToken ct)
         {
             if (BeforeEndSilence is { } before)
                 await before();
-            var end = await base.EndSilenceAsync(excursionId, silencedSince, hysteresisStartedAt, renotifyAt, level, renotifyFrom, ct);
+            var end = await base.EndSilenceAsync(excursionId, silencedSince, endedAt, hysteresisStartedAt, renotifyAt, level, renotifyFrom, ct);
             if (AfterEndSilence is { } after)
                 await after();
             return end;
@@ -1125,7 +1125,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         resuming.BeforeEndLapsedSnooze = async () =>
         {
             resuming.BeforeEndLapsedSnooze = null;
-            (await tenant.Repository().SilenceExcursionAsync(excursion, silencedAt, CancellationToken.None))
+            (await tenant.Repository().SilenceExcursionAsync(excursion, new ExcursionSilence(silencedAt, null), CancellationToken.None))
                 .Should().BeTrue();
         };
 
@@ -1608,7 +1608,18 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
     {
         var tenant = await SeedAsync();
         await tenant.HigherRuleAsync();
-        var excursion = await tenant.OpenAsync(silent: true);
+        await using var db = tenant.Context();
+        var higher = await db.AlertRules.Where(r => r.Id != tenant.Rule.Id).Select(r => r.Id).SingleAsync();
+        var excursion = await tenant.OpenAsync(silent: true, supersededBy: higher);
+
+        (await db.AlertExcursionEvents.SingleAsync(e => e.AlertExcursionId == excursion))
+            .Should().BeEquivalentTo(new
+            {
+                Kind = AlertExcursionEventKind.Superseded,
+                OccurredAt = Opened,
+                ActorKind = AlertActorKind.System,
+                SupersededBy = "Urgent Low Now",
+            });
 
         await tenant.HandleOpenedAsync(tenant.Process(), excursion);
 

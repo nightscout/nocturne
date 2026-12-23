@@ -162,7 +162,8 @@ internal sealed class AlertSnoozeService(
         {
             await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, silencedAt: null, renotifyAt: null, level: 0, renotifyFrom: null, ct);
             if (lapse.Tracker?.SilencedSince is { } silencedSince && excursion.SilencedAt is null)
-                await repository.SilenceExcursionAsync(excursion.Id, silencedSince, ct);
+                await repository.SilenceExcursionAsync(
+                    excursion.Id, new ExcursionSilence(silencedSince, lapse.SupersededBy), ct);
             return false;
         }
 

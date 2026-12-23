@@ -89,7 +89,8 @@ public sealed class AlertOrchestratorSupersessionTests
         orchestrator.EvaluateRulesAsync(
             rules, rules.Select(r => r.Id).ToHashSet(),
             CanonicalAlertEvaluator.ContextFor(new SensorGlucose { Timestamp = At, CreatedAt = At, Mgdl = 50 }, default)
-                with { ActiveDndScopes = dnd },
+                with
+            { ActiveDndScopes = dnd },
             null, CancellationToken.None);
 
     [Theory]

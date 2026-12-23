@@ -177,15 +177,17 @@ public interface IAlertRepository
         IReadOnlySet<Guid> ruleIds, CancellationToken ct);
 
     /// <summary>
-    /// Records that the open excursion <paramref name="excursionId"/> is silent from
-    /// <paramref name="silencedAt"/> while it is open and not silent already. False otherwise.
+    /// Records <paramref name="silence"/> on the open excursion <paramref name="excursionId"/> while it is
+    /// open and not silent already, with its event on the alarm's timeline. False otherwise, with
+    /// nothing recorded.
     /// </summary>
-    Task<bool> SilenceExcursionAsync(Guid excursionId, DateTime silencedAt, CancellationToken ct);
+    Task<bool> SilenceExcursionAsync(Guid excursionId, ExcursionSilence silence, CancellationToken ct);
 
     /// <summary>
     /// Ends the silence of <paramref name="excursionId"/> while it still holds the value
     /// <paramref name="silencedSince"/> the engine read, so of two releases of one silence only one
-    /// ends it. With <paramref name="renotifyAt"/>, the same write records it as the start of the
+    /// ends it, with the event of its end at <paramref name="endedAt"/> on the alarm's timeline. With
+    /// <paramref name="renotifyAt"/>, the same write records it as the start of the
     /// latest send of the excursion's unresolved instances (<c>renotified_at</c>) and holds its
     /// opening owed, as <see cref="EndLapsedSnoozeAsync"/> does, and only while the excursion still
     /// holds <paramref name="hysteresisStartedAt"/>, the hysteresis state the engine read: a release
@@ -195,8 +197,8 @@ public interface IAlertRepository
     /// <see cref="EndLapsedSnoozeAsync"/> records them.
     /// </summary>
     Task<QuietEnd> EndSilenceAsync(
-        Guid excursionId, DateTime silencedSince, DateTime? hysteresisStartedAt, DateTime? renotifyAt, int level,
-        DateTime? renotifyFrom, CancellationToken ct);
+        Guid excursionId, DateTime silencedSince, DateTime endedAt, DateTime? hysteresisStartedAt, DateTime? renotifyAt,
+        int level, DateTime? renotifyFrom, CancellationToken ct);
 
     /// <summary>
     /// The open excursions of a condition, a test fire aside, that are neither acknowledged nor
