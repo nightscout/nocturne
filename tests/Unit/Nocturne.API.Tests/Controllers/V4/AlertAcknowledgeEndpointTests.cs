@@ -311,8 +311,12 @@ public class AlertAcknowledgeEndpointTests
             own = ids[0];
             AlertExcursionMuteEntity Mute(Guid excursionId, Guid subjectId, string app) => new()
             {
-                Id = Guid.NewGuid(), TenantId = _tenantId, AlertExcursionId = excursionId, SubjectId = subjectId,
-                App = app, GivenAt = givenAt,
+                Id = Guid.NewGuid(),
+                TenantId = _tenantId,
+                AlertExcursionId = excursionId,
+                SubjectId = subjectId,
+                App = app,
+                GivenAt = givenAt,
             };
             db.AlertExcursionMutes.AddRange(
                 Mute(ids[0], _subjectId, "Phone app"),
@@ -326,11 +330,17 @@ public class AlertAcknowledgeEndpointTests
 
         alerts[true].Should().BeEquivalentTo(new
         {
-            MutedByCaller = true, MutedAt = (DateTime?)mutedAt, MutedApp = "Phone app", MuteGivenAt = (DateTime?)givenAt,
+            MutedByCaller = true,
+            MutedAt = (DateTime?)mutedAt,
+            MutedApp = "Phone app",
+            MuteGivenAt = (DateTime?)givenAt,
         });
         alerts[false].Should().BeEquivalentTo(new
         {
-            MutedByCaller = false, MutedAt = (DateTime?)null, MutedApp = (string?)null, MuteGivenAt = (DateTime?)null,
+            MutedByCaller = false,
+            MutedAt = (DateTime?)null,
+            MutedApp = (string?)null,
+            MuteGivenAt = (DateTime?)null,
         });
     }
 
