@@ -28,9 +28,6 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { platformCategoryName } from "#lib/utils/platform-categories.js";
 
-  /** Fields that hold no secret, so their input shows what is typed. */
-  const PLAIN_FIELDS = new Set(["alertTemplateName", "alertTemplateLanguage"]);
-
   const TELEGRAM_SET_WEBHOOK =
     'curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" -d "url=https://<your-instance>/api/v4/webhooks/telegram" -d "secret_token=<WEBHOOK_SECRET_TOKEN>"';
 
@@ -65,7 +62,7 @@
 
   function shownValues(platform: PlatformSettingsSummary): Record<string, string> {
     return Object.fromEntries(
-      (platform.fields ?? []).map((field) => [field.name ?? "", field.defaultValue ?? ""])
+      (platform.fields ?? []).map((field) => [field.name ?? "", field.value ?? ""])
     );
   }
 
@@ -89,13 +86,10 @@
     state.fieldValues = { ...state.shownValues };
   }
 
-  /** A value left as the server showed it is sent blank, which keeps what is stored. */
+  /** The server keeps a field that is left out, and clears a plain field that is sent blank. */
   function editedValues(state: PlatformState): Record<string, string> {
     return Object.fromEntries(
-      Object.entries(state.fieldValues).map(([key, value]) => [
-        key,
-        value === state.shownValues[key] ? "" : value,
-      ])
+      Object.entries(state.fieldValues).filter(([key, value]) => value !== state.shownValues[key])
     );
   }
 
@@ -268,14 +262,9 @@
                 </div>
                 <Input
                   id="field-{category}-{name}"
-                  type={
-                    (category === "google-health" && name !== "clientSecret") ||
-                    PLAIN_FIELDS.has(name)
-                      ? "text"
-                      : "password"
-                  }
+                  type={field.plain ? "text" : "password"}
                   autocomplete="off"
-                  placeholder={fieldConfigured ? "Leave blank to keep current value" : "Not set"}
+                  placeholder={fieldConfigured && !field.plain ? "Leave blank to keep current value" : "Not set"}
                   bind:value={state.fieldValues[name]}
                   aria-describedby={
                     category === "google-health" && name === "redirectUri"
