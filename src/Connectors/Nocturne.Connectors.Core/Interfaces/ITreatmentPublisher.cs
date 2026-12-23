@@ -62,13 +62,20 @@ public interface ITreatmentPublisher
     /// (<see cref="SourceReadRange"/>) is then kept, whatever its stored time. Every position inside that range
     /// counts as read, so the batch must be a complete read of it.
     /// </param>
+    /// <param name="scheduleAsRead">
+    /// Whether the <see cref="TempBasal.ScheduledRate"/> of the records is the one in force when the batch was read,
+    /// not when each span ran. The newest span then keeps its rate. An older one that is not stored yet keeps it only
+    /// by the rule of <see cref="CompleteTempBasalsAsync"/>, and is otherwise stored with an unknown rate. The batch
+    /// must be the whole read, since the rule is judged by the rows stored for it.
+    /// </param>
     Task<bool> PublishTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default,
         IReadOnlySet<string>? kept = null,
         bool reconcile = true,
-        Func<string, SourcePosition?>? positionOf = null);
+        Func<string, SourcePosition?>? positionOf = null,
+        bool scheduleAsRead = false);
 
     /// <summary>
     /// Gives each live temp basal of <paramref name="source"/> what it was stored without and the record of its

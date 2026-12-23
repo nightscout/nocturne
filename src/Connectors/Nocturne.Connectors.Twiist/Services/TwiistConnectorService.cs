@@ -202,15 +202,13 @@ public class TwiistConnectorService
         // Every package holds the last hours again, so an interval first read without a scheduled rate can still get
         // its rate, and a suspension first read while it ran its end.
         await PublishRecordTypeAsync(result, activeTypes, tempBasals, config, cancellationToken,
-            publish: Recorrecting
-                ? null
-                : async (publisher, spans, source, origin, token) =>
-                {
-                    var completed = await publisher.Treatments.CompleteTempBasalsAsync(
-                        spans, source, origin, token, resumedAt);
-                    return await publisher.Treatments.PublishTempBasalsAsync(
-                        spans, source, origin, token, positionOf: unread) && completed;
-                });
+            publish: async (publisher, spans, source, origin, token) =>
+            {
+                var completed = await publisher.Treatments.CompleteTempBasalsAsync(
+                    spans, source, origin, token, resumedAt);
+                return await publisher.Treatments.PublishTempBasalsAsync(
+                    spans, source, origin, token, positionOf: unread, scheduleAsRead: true) && completed;
+            });
     }
 
     /// <summary>

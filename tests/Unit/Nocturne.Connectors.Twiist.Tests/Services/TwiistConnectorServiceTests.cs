@@ -277,6 +277,7 @@ public class TwiistConnectorServiceTests
         store.TempBasalCompletions.Should().ContainSingle().Which.Should().ContainSingle()
             .Which.Should().Match<TempBasal>(basal => basal.Rate == 0 && basal.ScheduledRate == 0.4);
         store.TempBasalPublishes.Should().ContainSingle("a failed completion does not hold back the new intervals");
+        store.SchedulesAsRead.Should().Equal(true);
         result.Success.Should().Be(!storeFails);
     }
 

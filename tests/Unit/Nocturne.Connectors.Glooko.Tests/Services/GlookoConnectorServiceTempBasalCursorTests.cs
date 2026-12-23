@@ -29,7 +29,7 @@ public class GlookoConnectorServiceTempBasalCursorTests
         publisher.Setup(p => p.Treatments.PublishTempBasalsAsync(
                 It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(),
-                It.IsAny<Func<string, SourcePosition?>?>()))
+                It.IsAny<Func<string, SourcePosition?>?>(), It.IsAny<bool>()))
             .ReturnsAsync(lands);
         var glooko = new FakeHttpHandler().On(GlookoConstants.TemporaryBasalsPath, FakeHttpHandler.Json(
             """

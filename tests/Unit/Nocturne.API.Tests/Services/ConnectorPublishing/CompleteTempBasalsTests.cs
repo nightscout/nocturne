@@ -15,7 +15,7 @@ namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
 /// <summary>
 /// Temp basals a source reports again once it knows what they were stored without, the scheduled rate they are
-/// worked out from or the end of a suspension, through
+/// worked out from or the end of a suspension, and which rates are known when they are first stored, through
 /// <see cref="Nocturne.API.Services.ConnectorPublishing.TreatmentPublisher"/> into SQLite.
 /// </summary>
 [Trait("Category", "Unit")]
@@ -44,7 +44,7 @@ public sealed class CompleteTempBasalsTests : IDisposable
     private async Task SyncAsync(params TempBasal[] package)
     {
         (await _store.Publisher.CompleteTempBasalsAsync(package, Source, WriteOrigin.Live)).Should().BeTrue();
-        (await _store.Publisher.PublishTempBasalsAsync(package, Source, WriteOrigin.Live)).Should().BeTrue();
+        (await _store.Publisher.PublishTempBasalsAsync(package, Source, WriteOrigin.Live, scheduleAsRead: true)).Should().BeTrue();
     }
 
     private Task<List<double?>> RatesAsync() =>
@@ -93,6 +93,7 @@ public sealed class CompleteTempBasalsTests : IDisposable
     [Fact]
     public async Task A_known_rate_is_replaced_neither_by_an_unknown_nor_by_another_known_one()
     {
+        await SyncAsync(Interval(0, 0.5, 0.5));
         await SyncAsync(Interval(0, 0.5, 0.5), Interval(1, -0.5, 0.5));
 
         await SyncAsync(Interval(0, 0.5, null), Interval(1, -0.5, null));
@@ -173,6 +174,97 @@ public sealed class CompleteTempBasalsTests : IDisposable
         (await RatesAsync()).Should().Equal(0.5, null);
     }
 
+    private static TempBasal[] Package(double scheduled, params int[] slots) =>
+        [.. slots.Select(slot => Interval(slot, 0, scheduled))];
+
+    [Fact]
+    public async Task A_first_sync_knows_only_the_newest_interval_and_asks_no_stored_profile()
+    {
+        _store.WhileSettling = () => throw new InvalidOperationException("A stored profile is not what twiist measured from.");
+
+        await SyncAsync(Package(0.5, 0, 1, 2));
+        await SyncAsync(Package(0.5, 0, 1, 2, 3));
+
+        (await RatesAsync()).Should().Equal(null, null, 0.5, 0.5);
+        (await _store.Context.TempBasals.AsNoTracking().OrderBy(t => t.Timestamp).Select(t => t.ScheduledRate).ToListAsync())
+            .Should().Equal(null, null, 0.5, 0.5);
+    }
+
+    [Fact]
+    public async Task Intervals_of_a_gap_the_schedule_changed_in_are_unknown_and_stay_so_when_it_changes_back()
+    {
+        await SyncAsync(Package(0.5, 0));
+
+        await SyncAsync(Package(0.75, 0, 1, 2, 3));
+        (await RatesAsync()).Should().Equal(0.5, null, null, 0.75);
+
+        await SyncAsync(Package(0.5, 0, 1, 2, 3, 4));
+        (await RatesAsync()).Should().Equal(0.5, null, null, 0.75, 0.5);
+    }
+
+    [Fact]
+    public async Task Intervals_of_a_gap_with_the_same_schedule_on_both_sides_are_stored_known_at_once()
+    {
+        await SyncAsync(Interval(0, 0, 0.5));
+        var before = _store.Changes.Changes.Count;
+
+        await SyncAsync(Interval(0, 0, 0.5), Interval(1, 0.25, 0.5), Interval(2, -0.5, 0.5), Interval(3, 0, 0.5));
+
+        (await RatesAsync()).Should().Equal(0.5, 0.75, 0.0, 0.5);
+        var change = _store.Changes.Changes.Skip(before).Where(c => c.HasRecords).Should().ContainSingle().Subject;
+        change.Created.Should().HaveCount(3);
+        change.Updated.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_interval_first_read_before_a_stored_one_of_another_schedule_is_unknown()
+    {
+        await SyncAsync(Package(0.5, 0));
+        await SyncAsync(Package(0.75, 0, 3));
+
+        await SyncAsync(Package(0.5, 0, 1, 2, 3, 4));
+
+        (await RatesAsync()).Should().Equal(0.5, null, null, 0.75, 0.5);
+    }
+
+    [Fact]
+    public async Task After_a_gap_longer_than_the_package_only_the_newest_interval_is_known()
+    {
+        await SyncAsync(Package(0.5, 0));
+
+        await SyncAsync(Package(0.5, 60, 61, 62));
+
+        (await RatesAsync()).Should().Equal(0.5, null, null, 0.5);
+    }
+
+    [Fact]
+    public async Task With_one_new_interval_in_each_package_every_rate_is_known_across_a_schedule_change()
+    {
+        double ScheduleAt(int slot) => slot < 6 ? 0.5 : 0.75;
+
+        for (var newest = 0; newest < 12; newest++)
+            await SyncAsync(Package(ScheduleAt(newest), [.. Enumerable.Range(0, newest + 1).TakeLast(4)]));
+
+        (await RatesAsync()).Should().Equal(Enumerable.Range(0, 12).Select(slot => (double?)ScheduleAt(slot)));
+    }
+
+    [Fact]
+    public async Task A_suspension_after_the_newest_interval_does_not_make_it_unknown()
+    {
+        await SyncTwiistAsync(Intervals(0), Dose("Suspend", 6));
+
+        (await RatesAsync()).Should().Equal(0.5, 0.0);
+    }
+
+    [Fact]
+    public async Task A_source_that_reports_the_schedule_of_each_span_keeps_every_rate()
+    {
+        (await _store.Publisher.PublishTempBasalsAsync(
+            [Interval(0, 0, 0.5), Interval(1, 0, 0.75)], Source, WriteOrigin.Live)).Should().BeTrue();
+
+        (await RatesAsync()).Should().Equal(0.5, 0.75);
+    }
+
     private static TwiistInsulinDose Dose(string type, double minute) =>
         new() { DoseType = type, StartDate = Noon.AddMinutes(minute), Value = 1m };
 
@@ -188,10 +280,10 @@ public sealed class CompleteTempBasalsTests : IDisposable
         (await _store.Publisher.CompleteTempBasalsAsync(
             package, Source, WriteOrigin.Live, resumedAt: mapper.LoneResume(doses))).Should().BeTrue();
         (await _store.Publisher.PublishTempBasalsAsync(
-            package, Source, WriteOrigin.Live, positionOf: mapper.UnreadSuspensions(doses))).Should().BeTrue();
+            package, Source, WriteOrigin.Live, positionOf: mapper.UnreadSuspensions(doses), scheduleAsRead: true)).Should().BeTrue();
     }
 
-    private static TempBasal[] Intervals(params int[] slots) => [.. slots.Select(slot => Interval(slot, 0, 0.5))];
+    private static TempBasal[] Intervals(params int[] slots) => Package(0.5, slots);
 
     private Task<List<DateTime?>> SuspensionEndsAsync() =>
         _store.Context.TempBasals.AsNoTracking()
