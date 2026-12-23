@@ -145,12 +145,12 @@ public class AlertDeliveryServiceMuteTests
         }
 
         await CreateService().DispatchAsync(
-            Guid.NewGuid(), [DiscordDm(mutersDiscord), DiscordDm(othersDiscord)], Payload(excursionId),
+            Guid.NewGuid(), [InApp(other), DiscordDm(mutersDiscord), DiscordDm(othersDiscord)], Payload(excursionId),
             CancellationToken.None);
 
         await using var db = NewContext();
         (await db.AlertDeliveries.Select(d => d.Destination).ToListAsync())
-            .Should().Equal(othersDiscord);
+            .Should().BeEquivalentTo(new[] { other.ToString(), othersDiscord });
     }
 
     [Fact]
