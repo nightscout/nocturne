@@ -9,14 +9,18 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// from (<see cref="TenantReadContext"/>), live; the entry points differ only in which tenant or
 /// subject the context reaches, so a pin can narrow what a reader sees but never widen it. The one
 /// exception is <see cref="CreateSystemPinnedAsync"/>.
-/// Dispose every context it returns (use <c>await using</c>).
+/// Each method opens its own and disposes it (use <c>await using</c>): nothing tracked and no
+/// <c>IQueryable</c> leaves the method. Writes that must commit together share a
+/// <see cref="DbUnitOfWork"/>.
 /// </summary>
 /// <remarks>
-/// Resolved from the root provider (a singleton or a hosted service) the factory has no scope, and
+/// Resolved from the root provider (a singleton, a hosted service, a middleware constructor) the factory has no scope, and
 /// its contexts read <see cref="TenantReadContext.FailClosed"/>: no tenant, not a share, no clamp, no
 /// audit actor. A root-resolved factory never reads any request's scope. Every context stamps with the
 /// registered <see cref="TimeProvider"/>, the system clock unless a host replaces it. Background work that needs
 /// a tenant's scope state opens a scope with the tenant set and resolves the factory there.
+/// Fire-and-forget work must not use the request's factory, which would read that scope after it is
+/// disposed: it takes a root-resolved one and pins the tenant from a captured value.
 /// <para>
 /// Each open context holds its own pooled connection while it runs a query, so a caller that runs
 /// several reads in one request awaits them in turn: concurrent awaits would take a connection per

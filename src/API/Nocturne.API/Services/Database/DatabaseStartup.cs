@@ -35,11 +35,16 @@ internal static class DatabaseStartup
     /// the passes that rewrite rows into the format this build reads. Every part is idempotent.
     /// </summary>
     /// <remarks>
+    /// New work that changes the database for a build is a step here, and in the start, which calls the
+    /// steps itself. A part that can leave work undone returns it: only that makes <c>migrate</c> fail,
+    /// and a data pass's make a <see cref="StartupMigrations.Verify"/> start refuse to serve.
+    /// <para>
     /// Run once per update, by the newest build, before it serves. The data passes must finish before
     /// it reads: <see cref="CredentialAtRestStartupTask"/> and <see cref="ConditionSchemaMigration"/>
     /// give the reason. It refuses a database a newer build migrated, and each migration and policy
     /// change waits for its table locks for a bounded time (<see cref="LockRetry.BesideServing"/>), since
     /// the previous version may still be serving.
+    /// </para>
     /// </remarks>
     /// <returns>What did not finish and is tried again on the next start or <c>migrate</c> run.</returns>
     public static async Task<IReadOnlyList<string>> ApplyAsync(DatabaseSteps steps, ILogger logger, CancellationToken ct)
