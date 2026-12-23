@@ -5164,9 +5164,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// that stores nothing is reported as <see cref="Writing"/> reports it, on the first sync that reads it
     /// (<see cref="SkippedTreatmentMemo"/>).
     /// <para>
-    /// A treatment none of whose stored rows changed is still decomposed again when it lacks a part whose sync key no
-    /// row holds: a newer document with that key had the part (<see cref="IDecomposedTreatmentKeys.GetHeldSyncIdentifiersAsync"/>)
-    /// and is gone or was re-typed.
+    /// A treatment none of whose stored rows changed is still decomposed again when it lacks a part that went last with
+    /// another document of its sync key (<see cref="IDecomposedTreatmentKeys.GetFreedSyncIdentifiersAsync"/>): that one
+    /// had the part, and is gone or was re-typed. A part that went under the treatment's own id was taken out of it, by
+    /// an edit in Nocturne for example, and stays out. The write is of the whole treatment, so it also puts back what
+    /// such an edit changed in its other parts.
     /// </para>
     /// <para>
     /// A stored treatment <see cref="CanRepublish"/> refuses is not decomposed again: an override, a
@@ -5271,10 +5273,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         if (inPart.Count > 0)
         {
-            var keys = await _keys.GetHeldSyncIdentifiersAsync(
+            var freed = await _keys.GetFreedSyncIdentifiersAsync(
                 source, inPart.Select(p => p.Treatment.SyncIdentifier!).ToHashSet(StringComparer.Ordinal), ct);
             foreach (var (treatment, lacks) in inPart)
-                (lacks.Any(table => keys.TryGetValue(table, out var ofTable) && !ofTable.Contains(treatment.SyncIdentifier!))
+                (lacks.Any(table => freed.TryGetValue((table, treatment.SyncIdentifier!), out var other) && other != treatment.Id)
                     ? republish : unchanged).Add(treatment);
         }
 

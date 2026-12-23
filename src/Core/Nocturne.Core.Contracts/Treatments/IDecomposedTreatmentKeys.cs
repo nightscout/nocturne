@@ -34,10 +34,11 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
     /// <summary>
-    /// For each decomposed table keyed by a sync identifier, those of <paramref name="syncIdentifiers"/> a row of
-    /// <paramref name="source"/> holds against a new row: a live one, or one the user deleted.
+    /// The parts of <paramref name="source"/> that went last: for each decomposed table and each of
+    /// <paramref name="syncIdentifiers"/> that neither a live row nor one the user deleted holds, the legacy id of the row
+    /// deleted last with it. A part that had no row, and a table that keeps no sync identifier, are absent.
     /// </summary>
-    Task<IReadOnlyDictionary<Type, IReadOnlySet<string>>> GetHeldSyncIdentifiersAsync(
+    Task<IReadOnlyDictionary<(Type Model, string SyncIdentifier), string>> GetFreedSyncIdentifiersAsync(
         string source, IReadOnlyCollection<string> syncIdentifiers, CancellationToken ct = default);
 
     /// <summary>The ids among <paramref name="legacyIds"/> a deleted row is stored under, whoever deleted it.</summary>

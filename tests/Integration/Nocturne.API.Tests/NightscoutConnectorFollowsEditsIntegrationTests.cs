@@ -1340,6 +1340,49 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         }
     }
 
+    /// <summary>
+    /// The edit does not reach the source, which still serves the whole document. What the person took out of the
+    /// treatment stays out, and what they corrected beside it stays corrected.
+    /// </summary>
+    [Theory]
+    [InlineData("carbs", 3.0, null, "lunch")]
+    [InlineData("notes", 3.0, 30.0, null)]
+    [InlineData("insulin", null, 20.0, "lunch")]
+    public async Task A_part_a_person_took_out_of_a_treatment_stays_out(string removed, double? insulin, double? carbs, string? notes)
+    {
+        AddVersion(30, TimeSpan.FromMinutes(1), t =>
+        {
+            t["eventType"] = "Meal Bolus";
+            t["insulin"] = 5;
+            t["notes"] = "lunch";
+        });
+        AddRecentCarbs();
+        await ImportAsync();
+        await CatchUpAsync();
+        var edited = (await ServedNearAsync(_doseAt)).Should().ContainSingle().Subject;
+        edited.Remove(removed);
+        if (insulin is { } units)
+            edited["insulin"] = units;
+        if (carbs is { } grams)
+            edited["carbs"] = grams;
+        (await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", edited)).IsSuccessStatusCode.Should().BeTrue();
+        (await AmountsAsync()).Should().Be((insulin, carbs));
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await CatchUpAsync();
+            (await AmountsAsync()).Should().Be((insulin, carbs));
+            (await NotesAsync()).Should().Equal(notes is null ? [] : [notes]);
+        }
+    }
+
+    private async Task<List<string>> NotesAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var key = $"sync-{_config.Url}";
+        return await db.Notes.Where(n => n.SyncIdentifier == key).Select(n => n.Text).ToListAsync();
+    }
+
     public static TheoryData<string, string, bool> LeftDocuments()
     {
         var data = new TheoryData<string, string, bool>();
