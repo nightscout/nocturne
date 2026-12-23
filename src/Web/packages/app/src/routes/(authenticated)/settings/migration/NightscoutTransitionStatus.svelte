@@ -18,6 +18,7 @@
   import ArrowRightLeft from "@lucide/svelte/icons/arrow-right-left";
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
+  import ShieldOff from "@lucide/svelte/icons/shield-off";
   import Clock from "@lucide/svelte/icons/clock";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { databaseArtwork } from "#lib/watercolour-icons.js";
@@ -45,7 +46,7 @@
   function blockerText(blocker: DisconnectBlocker): string {
     switch (blocker) {
       case DisconnectBlocker.ConnectorNotConfigured:
-        return "The Nightscout connector is not configured.";
+        return "The Nightscout connector is off or is not set up correctly.";
       case DisconnectBlocker.MigrationNotStarted:
         return "Nocturne has not imported your history yet.";
       case DisconnectBlocker.WriteBackUnhealthy:
@@ -141,17 +142,22 @@
           <CardTitle>Write-back health</CardTitle>
           <Badge
             variant={
-              status.writeBack?.circuitBreakerOpen
-                ? "destructive"
-                : status.writeBack?.pause != null
-                  ? "warning"
-                  : "default"
+              !status.writeBack?.enabled
+                ? "secondary"
+                : status.writeBack.circuitBreakerOpen
+                  ? "destructive"
+                  : status.writeBack.pause != null
+                    ? "warning"
+                    : "default"
             }
           >
-            {#if status.writeBack?.circuitBreakerOpen}
+            {#if !status.writeBack?.enabled}
+              <ShieldOff class="h-3 w-3" />
+              Off
+            {:else if status.writeBack.circuitBreakerOpen}
               <ShieldAlert class="h-3 w-3" />
               Failing
-            {:else if status.writeBack?.pause != null}
+            {:else if status.writeBack.pause != null}
               <ShieldAlert class="h-3 w-3" />
               Paused
             {:else}

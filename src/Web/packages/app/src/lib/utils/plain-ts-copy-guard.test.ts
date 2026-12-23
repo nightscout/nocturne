@@ -4,7 +4,7 @@ import { basename, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { codeRoots, forEachCodeNode } from "../test-utils/source-parse";
-import { sourceFiles } from "../test-utils/source-files";
+import { sourceFiles, UI_SRC } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 import { directives, extractable, isDeveloperCall } from "../test-utils/wuchale-extract";
 
@@ -122,10 +122,14 @@ function sentences(source: string, fileName = "module.ts"): string[] {
 }
 
 function plainTsFiles(): string[] {
-  return sourceFiles(SRC, {
-    extensions: [".ts"],
-    skip: ["generated", "test-stubs", "test-utils"],
-  }).filter((path) => !/\.test\.ts$|\.svelte\.ts$|\.d\.ts$|^\+(page|layout)/.test(basename(path)));
+  return [SRC, UI_SRC]
+    .flatMap((root) =>
+      sourceFiles(root, {
+        extensions: [".ts"],
+        skip: ["generated", "test-stubs", "test-utils"],
+      })
+    )
+    .filter((path) => !/\.test\.ts$|\.svelte\.ts$|\.d\.ts$|^\+(page|layout)/.test(basename(path)));
 }
 
 const relativePath = (path: string) => relative(SRC, path).replaceAll("\\", "/");

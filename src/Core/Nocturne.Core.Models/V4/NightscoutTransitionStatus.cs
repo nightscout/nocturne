@@ -54,6 +54,9 @@ public class MigrationStatusInfo
 /// </summary>
 public class WriteBackHealthInfo
 {
+    /// <summary>Whether the connector runs with write-back turned on. Nothing is sent when it does not.</summary>
+    public bool Enabled { get; set; }
+
     /// <summary>
     /// Whether the write-back circuit breaker is currently open (write-back is stopped after repeated failures).
     /// </summary>

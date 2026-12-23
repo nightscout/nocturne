@@ -311,12 +311,19 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     /// </summary>
     public Task OnDeletedAsync(T? item, CancellationToken ct = default) => Task.CompletedTask;
 
-    /// <returns>The tenant's configuration, or null when write-back is off, paused or its circuit breaker is open.</returns>
+    /// <summary>
+    /// The one gate of every request write-back makes upstream. A connector that does not sync
+    /// (<see cref="IConnectorConfigurationLoader{TConfig}"/> loads it with <c>Enabled</c> false) sends nothing
+    /// either: the rest of its configuration may then be the instance's, which leads to a Nightscout that is not
+    /// the tenant's. Nothing that happens meanwhile is queued: a change goes upstream when its record is next edited,
+    /// and a delete never does.
+    /// </summary>
+    /// <returns>The tenant's configuration, or null when the connector or write-back is off, write-back is paused or its circuit breaker is open.</returns>
     protected async Task<NightscoutConnectorConfiguration?> ResolveIfReadyAsync(CancellationToken ct)
     {
         var config = _cachedConfig ??= await _configLoader.LoadForTenantAsync(ct);
 
-        if (!config.WriteBackEnabled)
+        if (!config.Enabled || !config.WriteBackEnabled)
             return null;
 
         if (IsPausedFor(config))
