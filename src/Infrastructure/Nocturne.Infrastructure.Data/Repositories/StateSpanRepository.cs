@@ -1058,7 +1058,7 @@ public class StateSpanRepository : IStateSpanRepository
             if (db.Database.IsNpgsql())
                 await db.Database.ExecuteSqlAsync(
                     $"SELECT 1 FROM state_spans WHERE id = ANY({ids}) ORDER BY id FOR NO KEY UPDATE", token);
-            foreach (var row in await db.StateSpans.AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(token))
+            foreach (var row in await db.StateSpans.IncludingDeleted().AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(token))
             {
                 if (CategoryOf(row) is var stored && !writable.Contains(stored))
                     throw new StateSpanCategoryRefusedException(stored);

@@ -460,11 +460,20 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("alert_excursion_id");
 
+                    b.Property<string>("App")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("app");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTime?>("GivenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("given_at");
 
                     b.Property<Guid>("SubjectId")
                         .HasColumnType("uuid")
@@ -4543,6 +4552,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<byte[]>("ClientSecretEncrypted")
                         .HasColumnType("bytea")
                         .HasColumnName("client_secret_encrypted");
+
+                    b.Property<bool>("ClientSecretUnreadable")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("client_secret_unreadable");
 
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
