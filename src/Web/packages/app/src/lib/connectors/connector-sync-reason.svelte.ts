@@ -39,7 +39,7 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.FetchFailed]:
     "Nocturne could not fetch data from the service. Try again later.",
   [ConnectorSyncReason.AccessRefused]:
-    "The service accepted the sign-in, but it did not give the data. Make sure that this account can see the data, then sync again.",
+    "The service refused to give the data. Nocturne will try again at the next sync. If this message stays, make sure that this account can see the data.",
   [ConnectorSyncReason.RateLimited]:
     "The service got too many requests and refused this one. Nocturne will try again at the next sync.",
   [ConnectorSyncReason.SourceUnreachable]:

@@ -1837,10 +1837,13 @@ public class GoogleHealthTests : IDisposable
         });
         var service = Service(store, handler, Guid.NewGuid());
         await ConnectAsync(service);
+        store.State.Vendor[GoogleHealthState.FailedTypes] =
+            GoogleHealthFailedTypes.Of(ConnectorSyncReason.GoogleHealthAccountMismatch, ["steps"])!;
 
         var error = await Assert.ThrowsAsync<GoogleHealthException>(() => ConnectAsync(service));
 
         Assert.Equal("account_mismatch", error.Message);
+        Assert.False(store.State.Vendor.ContainsKey(GoogleHealthState.FailedTypes));
         Assert.Equal("refresh-1", store.Secrets["refreshToken"]);
         Assert.Contains(revoked, body => body.Contains("refresh-2", StringComparison.Ordinal));
     }

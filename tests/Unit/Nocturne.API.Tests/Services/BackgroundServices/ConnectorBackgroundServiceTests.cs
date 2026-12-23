@@ -1014,7 +1014,7 @@ public class ConnectorBackgroundServiceTests
         VerifyUnhealthyWrite(
             configServiceMock,
             "OperationCanceledException: The request was canceled due to the configured HttpClient.Timeout.",
-            ConnectorSyncReason.SourceUnreachable);
+            ConnectorSyncReason.Failed);
     }
 
     [Theory]

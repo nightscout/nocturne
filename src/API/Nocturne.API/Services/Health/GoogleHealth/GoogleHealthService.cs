@@ -646,8 +646,16 @@ public sealed class GoogleHealthService(
             lastErrorAt: time.GetUtcNow().UtcDateTime,
             isHealthy: false,
             ct: ct);
-        await connectorState.SetVendorAsync(
-            Source, GoogleHealthState.FailedTypes, GoogleHealthFailedTypes.Of(reason, types), ct);
+        try
+        {
+            await connectorState.SetVendorAsync(
+                Source, GoogleHealthState.FailedTypes, GoogleHealthFailedTypes.Of(reason, types), ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            // The caller is about to raise the failure itself, which this one must not replace.
+            logger.LogWarning(ex, "Could not keep the data types a Google Health failure names for tenant {TenantId}", TenantId);
+        }
     }
 
     private async Task<string[]> FailedTypesAsync(ConnectorSyncReason? reason, CancellationToken ct) =>

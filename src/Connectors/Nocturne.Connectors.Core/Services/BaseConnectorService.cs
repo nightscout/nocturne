@@ -1129,21 +1129,22 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
-    ///     Gives the run <paramref name="reason"/> unless an earlier failure named a cause: a cause
-    ///     outranks <see cref="ConnectorSyncReason.FetchFailed"/>, and that outranks
-    ///     <see cref="ConnectorSyncReason.Failed"/>.
+    ///     Gives the run <paramref name="reason"/> when no earlier failure named it. An earlier
+    ///     <see cref="ConnectorSyncReason.Failed"/> gives way to any reason, and an earlier
+    ///     <see cref="ConnectorSyncReason.FetchFailed"/> to any that names a cause, which a rejected
+    ///     publish does not name for a fetch.
     /// </summary>
     private static void NameRun(SyncResult result, ConnectorSyncReason reason)
     {
-        if (result.Reason is null || Rank(reason) > Rank(result.Reason.Value))
-            result.Reason = reason;
-
-        static int Rank(ConnectorSyncReason reason) => reason switch
+        var named = result.Reason switch
         {
-            ConnectorSyncReason.Failed => 0,
-            ConnectorSyncReason.FetchFailed => 1,
-            _ => 2,
+            null or ConnectorSyncReason.Failed => false,
+            ConnectorSyncReason.FetchFailed =>
+                reason is ConnectorSyncReason.Failed or ConnectorSyncReason.PublishFailed,
+            _ => true,
         };
+        if (!named)
+            result.Reason = reason;
     }
 
     private static bool IsFetchOrPublishFailure(ConnectorSyncReason? reason) =>

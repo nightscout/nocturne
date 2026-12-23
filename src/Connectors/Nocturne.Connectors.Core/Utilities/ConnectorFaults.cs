@@ -66,13 +66,13 @@ public static class ConnectorFaults
     /// <summary>
     ///     The cause <paramref name="ex"/> names, by its kind, its status code or those of an exception
     ///     inside it, or null when none names one. A caller that catches a failure stores this rather than
-    ///     <see cref="ConnectorSyncReason.Failed"/> or <see cref="ConnectorSyncReason.FetchFailed"/>. The
-    ///     caller's own cancellation is not a failure and has to be left out first
-    ///     (<see cref="CallerCancellation.IsNot"/>).
+    ///     <see cref="ConnectorSyncReason.Failed"/> or <see cref="ConnectorSyncReason.FetchFailed"/>.
     /// </summary>
     /// <remarks>
     ///     A failure of a store names nothing about the source, although it can hold the same socket
-    ///     failure a request does, so the search ends there.
+    ///     failure a request does, so the search ends there. A cancellation names no cause unless it holds
+    ///     the <see cref="TimeoutException"/> an <see cref="HttpClient"/> timeout does: Nocturne stops runs
+    ///     itself, and not always through the token the catch knows.
     /// </remarks>
     public static ConnectorSyncReason? ReasonOf(Exception? ex)
     {
@@ -95,7 +95,7 @@ public static class ConnectorFaults
         UnusableConnectorAddressException or UriFormatException => ConnectorSyncReason.RequestRefused,
         HttpRequestException { StatusCode: { } status } => ReasonOf(status),
         HttpRequestException { HttpRequestError: not HttpRequestError.Unknown }
-            or HttpIOException or SocketException or TimeoutException or OperationCanceledException =>
+            or HttpIOException or SocketException or TimeoutException =>
             ConnectorSyncReason.SourceUnreachable,
         JsonException or InvalidDataException => ConnectorSyncReason.AnswerUnreadable,
         _ => null,

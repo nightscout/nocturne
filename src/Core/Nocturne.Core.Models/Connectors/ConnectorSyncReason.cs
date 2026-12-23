@@ -91,7 +91,10 @@ public enum ConnectorSyncReason
     /// <summary>A fetch from the source failed and nothing names the cause.</summary>
     FetchFailed,
 
-    /// <summary>The source refused a request for data: it answered 401 or 403 after it accepted the sign-in.</summary>
+    /// <summary>
+    /// The source refused a request for data with 401 or 403. Says nothing about the stored credentials:
+    /// the session can have ended early, or the account cannot see the data.
+    /// </summary>
     AccessRefused,
 
     /// <summary>The source refused a request because it had too many of them.</summary>

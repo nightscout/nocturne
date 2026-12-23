@@ -2055,8 +2055,17 @@ public partial class TandemE2eSyncTests
                 .FirstOrDefault();
     }
 
+    [Fact]
+    public async Task ASessionThatNamesNoPumperSaysTandemCouldNotBeSignedInTo()
+    {
+        var result = await new Fixture(namesPumper: false).RunAsync();
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+    }
+
     /// <summary>Skips the real OIDC dance, mirroring upstream's <c>_fake_login</c>.</summary>
-    private sealed class FakeTandemAuthTokenProvider() : TandemAuthTokenProvider(
+    private sealed class FakeTandemAuthTokenProvider(bool namesPumper) : TandemAuthTokenProvider(
         new HttpClient(),
         new ConnectorTokenCache(TimeProvider.System),
         new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
@@ -2069,7 +2078,9 @@ public partial class TandemE2eSyncTests
             Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>((
                 "fake-token",
                 DateTime.UtcNow.AddHours(1),
-                new Dictionary<string, string> { [PumperIdKey] = "pumper-1", [AccountIdKey] = "account-1" }));
+                namesPumper
+                    ? new Dictionary<string, string> { [PumperIdKey] = "pumper-1", [AccountIdKey] = "account-1" }
+                    : new Dictionary<string, string>()));
     }
 
     /// <summary>Records every published record; the Nocturne analog of upstream's FakeNightscout.</summary>
@@ -2354,6 +2365,7 @@ public partial class TandemE2eSyncTests
             DateTime? latestTreatment = null,
             bool servesEveryWindow = false,
             TimeProvider? clock = null,
+            bool namesPumper = true,
             string? timesOutOn = null,
             CancellationTokenSource? cancellation = null,
             Action<CancellationToken>? stateOnRead = null,
@@ -2417,7 +2429,7 @@ public partial class TandemE2eSyncTests
                 new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
                 logger ?? NullLogger<TandemConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
-                new FakeTandemAuthTokenProvider(),
+                new FakeTandemAuthTokenProvider(namesPumper),
                 clock ?? TimeProvider.System,
                 publisher ?? Publisher,
                 therapySettings,

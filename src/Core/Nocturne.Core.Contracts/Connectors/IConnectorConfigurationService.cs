@@ -302,7 +302,7 @@ public interface IConnectorConfigurationService
     /// <param name="lastSyncAttempt">When the connector last attempted to sync</param>
     /// <param name="lastSuccessfulSync">When the connector last successfully completed a sync</param>
     /// <param name="lastErrorMessage">The detail of the most recent failure, for logs</param>
-    /// <param name="lastErrorReason">Why the most recent failure happened; cleared with an empty <paramref name="lastErrorMessage"/></param>
+    /// <param name="lastErrorReason">Why the most recent failure happened; cleared with an empty <paramref name="lastErrorMessage"/>, and both are cleared by a healthy write that passes neither</param>
     /// <param name="lastErrorAt">When the error occurred</param>
     /// <param name="isHealthy">Current health status</param>
     /// <param name="ct">Cancels the operation</param>

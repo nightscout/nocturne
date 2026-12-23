@@ -1814,6 +1814,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
 
         result.Success.Should().BeFalse();
         result.Message.Should().Be("The remote Nocturne instance at https://remote.example did not answer: TLS handshake failed");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
         result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
     }
 

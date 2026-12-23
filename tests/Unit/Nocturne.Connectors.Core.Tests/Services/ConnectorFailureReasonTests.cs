@@ -53,6 +53,7 @@ public class ConnectorFailureReasonTests
         { "JSON", new JsonException("'<' is invalid"), ConnectorSyncReason.AnswerUnreadable },
         { "JSON in a request", new HttpRequestException("Request failed", new JsonException()), ConnectorSyncReason.AnswerUnreadable },
         { "named by its thrower", new SourceFetchException("422", ConnectorSyncReason.RateLimited), ConnectorSyncReason.RateLimited },
+        { "a run Nocturne stopped", new OperationCanceledException(), null },
         { "store over a socket", new InvalidOperationException("transient", new StoreException(new SocketException())), null },
         { "store the connector holds", new ConnectorStoreUnavailableException("down", new TimeoutException()), null },
         { "a request without a kind", new HttpRequestException("?"), null },
@@ -110,6 +111,7 @@ public class ConnectorFailureReasonTests
         public void TypeError(SyncResult result, Exception ex) => RecordTypeSyncError(result, "Glucose", ex);
         public void RunError(SyncResult result, Exception ex) => RecordSyncError(result, ex);
         public void Named(SyncResult result, ConnectorSyncReason reason) => RecordNamedFailure(result, reason, "named");
+        public void FetchWithoutARequest(SyncResult result) => RecordFetchFailure(result, SyncDataType.Glucose, Active);
         public void FetchError(SyncResult result, ConnectorSyncReason reason) => RecordFetchFailure(result, "fetch", reason);
     }
 
@@ -141,7 +143,7 @@ public class ConnectorFailureReasonTests
 
     [Fact]
     public async Task ARequestThatTimedOutNamesASourceThatDidNotAnswer() =>
-        (await RunAsync((probe, result) => probe.FetchType(result, Throws(new TaskCanceledException()))))
+        (await RunAsync((probe, result) => probe.FetchType(result, Throws(new TaskCanceledException("timeout", new TimeoutException())))))
         .Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
 
     [Fact]
@@ -193,7 +195,7 @@ public class ConnectorFailureReasonTests
             if (first)
                 await probe.FetchType(result, Throws(new JsonException()));
             else
-                probe.FetchError(result, ConnectorSyncReason.FetchFailed);
+                probe.FetchWithoutARequest(result);
             first = false;
         });
         (await probe.SyncDataAsync(new TestConfig { Enabled = true })).Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
@@ -228,6 +230,22 @@ public class ConnectorFailureReasonTests
             probe.PublishFailed(result);
             probe.TypeError(result, new JsonException());
         })).Reason.Should().Be(ConnectorSyncReason.RateLimited);
+
+    [Fact]
+    public async Task ARejectedPublishDoesNotNameARunAFailedFetchStarted() =>
+        (await RunAsync((probe, result) =>
+        {
+            probe.FetchError(result, ConnectorSyncReason.FetchFailed);
+            probe.PublishFailed(result);
+        })).Reason.Should().Be(ConnectorSyncReason.FetchFailed);
+
+    [Fact]
+    public async Task AFailedFetchDoesNotNameARunARejectedPublishStarted() =>
+        (await RunAsync((probe, result) =>
+        {
+            probe.PublishFailed(result);
+            probe.FetchError(result, ConnectorSyncReason.RateLimited);
+        })).Reason.Should().Be(ConnectorSyncReason.PublishFailed);
 
     [Fact]
     public async Task ACauseOutranksAnEarlierFailureThatNamesNone() =>

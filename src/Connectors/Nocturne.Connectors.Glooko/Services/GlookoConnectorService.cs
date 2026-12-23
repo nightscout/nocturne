@@ -437,6 +437,7 @@ public class GlookoConnectorService
                     result.Success = true;
                     result.Reason = null;
                     result.Message = SyncSucceededMessage;
+                    NoteRequestFailure(null);
 
                     _logger.LogInformation(
                         "[{ConnectorSource}] Re-authenticated; retrying sync with patient code {Code}",

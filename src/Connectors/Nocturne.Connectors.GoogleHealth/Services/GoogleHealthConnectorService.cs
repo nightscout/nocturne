@@ -676,7 +676,7 @@ public sealed class GoogleHealthConnectorService(
             await SetVendorStateAsync(
                 GoogleHealthState.FailedTypes, GoogleHealthFailedTypes.Of(reason, dataTypes), write.Token);
         }
-        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             logger.LogWarning(ex, "Could not keep the data types a Google Health failure names");
         }

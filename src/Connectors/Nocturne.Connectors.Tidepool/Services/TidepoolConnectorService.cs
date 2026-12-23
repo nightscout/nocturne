@@ -147,7 +147,8 @@ public class TidepoolConnectorService
     ///     the sync could not check has to go unreported, because the count the tenant's sync card
     ///     renders as "checked, found nothing" is a claim the source was reached. With a null
     ///     collection, the refusal is what to tell the tenant when Tidepool refused a new session too, and
-    ///     the failure is why, read here because two fetches run at once and the base keeps only the last.
+    ///     the failure is why, read as soon as the fetch ends because two run at once and the base keeps only the
+    ///     last.
     /// </returns>
     private async Task<(T? Data, string? Refusal, ConnectorSyncReason? Failure)> FetchDataAsync<T>(
         TidepoolConnectorConfiguration config, TokenSession session,

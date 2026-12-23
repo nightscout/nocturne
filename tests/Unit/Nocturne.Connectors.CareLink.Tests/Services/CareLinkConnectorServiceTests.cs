@@ -120,6 +120,55 @@ public class CareLinkConnectorServiceTests
         result.Errors.Should().Contain(refusal);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, ConnectorSyncReason.RateLimited)]
+    [InlineData(null, ConnectorSyncReason.SourceUnreachable)]
+    public async Task SyncDataAsync_WhenTheLinkedPatientsLookupFails_NamesItsCause(
+        HttpStatusCode? status, ConnectorSyncReason expected)
+    {
+        var service = new FakeHttpHandler()
+            .On(CareLinkConstants.Endpoints.UsersMe, _ => FakeHttpHandler.Json(
+                $$"""{"role":"{{CareLinkConstants.CarePartnerRoles.CarePartner}}"}"""))
+            .On(CareLinkConstants.Endpoints.LinkedPatients, _ => status is { } answered
+                ? FakeHttpHandler.Status(answered)
+                : throw new HttpRequestException(HttpRequestError.ConnectionError));
+        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(expected);
+    }
+
+    /// <summary>The connect endpoint is a fallback, so its refusal does not stand in for the outage before it.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenAFallbackFailsForAnotherCause_KeepsTheFirst()
+    {
+        var service = new FakeHttpHandler()
+            .On(CareLinkConstants.Endpoints.CountrySettings, _ => FakeHttpHandler.Status(HttpStatusCode.ServiceUnavailable))
+            .On(CareLinkConstants.Endpoints.ConnectData, _ => FakeHttpHandler.Status(HttpStatusCode.Forbidden));
+        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
+    }
+
+    /// <summary>An empty monitor body is a modern pump's normal answer.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheMonitorBodyIsEmpty_DoesNotCallTheAnswerUnreadable()
+    {
+        var service = new FakeHttpHandler()
+            .On(CareLinkConstants.Endpoints.MonitorData, _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("") });
+        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
+    }
+
     private const string PatientDataPayload = """
         {
           "metadata": { "kind": "Metadata" },

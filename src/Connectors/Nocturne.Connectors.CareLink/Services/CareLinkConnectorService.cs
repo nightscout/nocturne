@@ -631,7 +631,6 @@ public class CareLinkConnectorService
         catch (JsonException ex)
         {
             _logger.LogDebug(ex, "[{ConnectorSource}] Monitor endpoint unavailable", ConnectorSource);
-            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
         }
         catch (InvalidOperationException ex)
         {
@@ -643,12 +642,13 @@ public class CareLinkConnectorService
     }
 
     /// <summary>
-    ///     Keeps why an endpoint failed, for the run in which every one does. An endpoint this account's
-    ///     pump does not have answers with a status that names no cause, and does not displace one.
+    ///     Keeps why the first endpoint that names a cause failed, for the run in which every one does. The
+    ///     endpoints after it are fallbacks, which an account's pump may not have. An unreadable answer of
+    ///     the monitor endpoint is not noted, since an empty body is its normal answer for a modern pump.
     /// </summary>
     private void NoteEndpointFailure(ConnectorSyncReason? cause)
     {
-        if (cause is not null)
+        if (cause is not null && RequestFailure == ConnectorSyncReason.FetchFailed)
             NoteRequestFailure(cause);
     }
 
@@ -833,6 +833,7 @@ public class CareLinkConnectorService
             {
                 _logger.LogWarning("[{ConnectorSource}] Failed to fetch linked patients: {Status}",
                     ConnectorSource, response.StatusCode);
+                NoteEndpointFailure(ConnectorFaults.ReasonOf(response.StatusCode));
                 return null;
             }
 
@@ -857,16 +858,19 @@ public class CareLinkConnectorService
         catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Error resolving patient ID", ConnectorSource);
+            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
             return null;
         }
         catch (JsonException ex)
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Error resolving patient ID", ConnectorSource);
+            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
             return null;
         }
         catch (InvalidOperationException ex)
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Error resolving patient ID", ConnectorSource);
+            NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
             return null;
         }
     }
