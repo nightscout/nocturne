@@ -99,7 +99,9 @@ public sealed class GlucoseProcessingSettingsRepositoryTests : IDisposable
         await using var db = _db.CreateContext();
         db.GlucoseProcessingSettings.Add(new GlucoseProcessingSettingsEntity
         {
-            TenantId = TenantId, SourceDefaults = rules, PreferredProcessing = preferred,
+            TenantId = TenantId,
+            SourceDefaults = rules,
+            PreferredProcessing = preferred,
         });
         await db.SaveChangesAsync();
     }

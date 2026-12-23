@@ -106,7 +106,10 @@ public sealed class RoleControllerNameCollisionTests
         var controller = BuildController();
         controller.HttpContext.Items["AuthContext"] = new AuthContext
         {
-            IsAuthenticated = true, AuthType = AuthType.SessionCookie, SubjectId = editor, TenantId = _tenantId,
+            IsAuthenticated = true,
+            AuthType = AuthType.SessionCookie,
+            SubjectId = editor,
+            TenantId = _tenantId,
             SessionId = LiveSession.Id,
         };
         var access = new TenantMemberAccess(new HashSet<string> { Scope.RolesManage, Scope.GlucoseRead }, false, null);
@@ -164,7 +167,10 @@ public sealed class RoleControllerNameCollisionTests
         var controller = BuildController();
         controller.HttpContext.Items["AuthContext"] = new AuthContext
         {
-            IsAuthenticated = true, AuthType = AuthType.PlatformAccess, SubjectId = person, TenantId = _tenantId,
+            IsAuthenticated = true,
+            AuthType = AuthType.PlatformAccess,
+            SubjectId = person,
+            TenantId = _tenantId,
         };
         new RequestMembership(person, _tenantId, null).StoreOn(controller.HttpContext);
 
