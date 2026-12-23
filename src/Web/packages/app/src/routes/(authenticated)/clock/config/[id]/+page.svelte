@@ -545,18 +545,19 @@
 </svelte:head>
 
 {#snippet removeButton(rowIndex: number, elementId: string, offset: string)}
-  <Button
-    variant="destructive"
-    size="icon-2xs"
-    class="absolute z-10 {offset}"
-    onclick={(e) => {
-      e.stopPropagation();
-      removeElement(rowIndex, elementId);
-    }}
-    aria-label="Remove element"
-  >
-    <X />
-  </Button>
+  <div class="absolute z-10 {offset}">
+    <Button
+      variant="destructive"
+      size="icon-2xs"
+      onclick={(e) => {
+        e.stopPropagation();
+        removeElement(rowIndex, elementId);
+      }}
+      aria-label="Remove element"
+    >
+      <X />
+    </Button>
+  </div>
 {/snippet}
 
 {#snippet editElement(rowIndex: number, elementIndex: number, content: Snippet)}
