@@ -20,6 +20,7 @@ const { store } = vi.hoisted(() => {
       trackerDefinitions: [],
       readFailed: () => false,
       lacksRowsSince: () => false,
+      awaitsFirstRead: () => false,
     },
   };
 });

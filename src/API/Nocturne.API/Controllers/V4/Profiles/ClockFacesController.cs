@@ -155,7 +155,6 @@ public class ClockFacesController : ControllerBase
     /// sends it, so an omitted value records no heartbeat.</param>
     /// <returns>The most recent sensor glucose reading with its change, no reading when there is none, or 404 if the clock does not exist.</returns>
     [HttpGet("{id:guid}/glucose")]
-    [RemoteQuery]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ClockGlucoseDto[]), 200)]
     [ProducesResponseType(404)]

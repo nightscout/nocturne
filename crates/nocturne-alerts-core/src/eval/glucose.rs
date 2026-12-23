@@ -62,6 +62,11 @@ fn expiry(ctx: &SensorContext, bound: TimeDelta) -> Option<Elapsed> {
     })
 }
 
+/// Whether the newest reading has a value and is known to be fresh at `now`.
+pub(crate) fn reading_is_fresh(ctx: &SensorContext, bound: TimeDelta, now: DateTime<Utc>) -> bool {
+    ctx.latest_value.is_some() && expiry(ctx, bound).is_none_or(|e| e.truth(now).is_false())
+}
+
 /// `fact` while the reading is known to be fresh at `env.now`, else why it is
 /// not read: absent, stale, or of an age that a timestamp ahead of the clock
 /// leaves unknown.

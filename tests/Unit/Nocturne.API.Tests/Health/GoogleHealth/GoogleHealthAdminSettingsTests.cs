@@ -108,7 +108,7 @@ public sealed class GoogleHealthAdminSettingsTests : IDisposable
         var callback = "https://nocturne.example" + GoogleHealthPlatformOptions.CallbackPath;
         Assert.Equal(callback, runtime.RedirectUri);
         var summary = await service.GetAsync(Category);
-        Assert.Equal(callback, summary!.Fields.Single(f => f.Name == "redirectUri").DefaultValue);
+        Assert.Equal(callback, summary!.Fields.Single(f => f.Name == "redirectUri").Value);
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public sealed class GoogleHealthAdminSettingsTests : IDisposable
         Assert.Equal("test.apps.googleusercontent.com", runtime.ClientId);
         Assert.Equal(callback, runtime.RedirectUri);
         var summary = await Service().GetAsync(Category);
-        Assert.Equal(callback, summary!.Fields.Single(f => f.Name == "redirectUri").DefaultValue);
+        Assert.Equal(callback, summary!.Fields.Single(f => f.Name == "redirectUri").Value);
     }
 
     public void Dispose() => db.Dispose();

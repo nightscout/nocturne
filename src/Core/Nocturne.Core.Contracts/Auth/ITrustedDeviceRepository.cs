@@ -9,8 +9,10 @@ namespace Nocturne.Core.Contracts.Auth;
 /// </summary>
 public interface ITrustedDeviceRepository
 {
-    /// <summary>Stores a device and returns its id.</summary>
-    Task<Guid> CreateAsync(NewTrustedDevice device, CancellationToken ct);
+    /// <summary>
+    /// Stores a device and returns its id, or null, storing nothing, when <paramref name="basis"/> no longer holds.
+    /// </summary>
+    Task<Guid?> CreateAsync(NewTrustedDevice device, DeviceTrustBasis basis, CancellationToken ct);
 
     /// <summary>The device whose cookie token hashes to <paramref name="tokenHash"/>, or null.</summary>
     Task<TrustedDeviceRecord?> FindByTokenHashAsync(string tokenHash, CancellationToken ct);
@@ -28,8 +30,7 @@ public interface ITrustedDeviceRepository
     Task<bool> RemoveAsync(Guid deviceId, Guid subjectId, CancellationToken ct);
 
     /// <summary>
-    /// Removes every device the subject holds, except the one whose token hashes to
-    /// <paramref name="keepTokenHash"/> when that is given, and returns how many were removed.
+    /// Removes every device the subject holds and returns how many were removed.
     /// </summary>
-    Task<int> RemoveAllAsync(Guid subjectId, string? keepTokenHash, CancellationToken ct);
+    Task<int> RemoveAllAsync(Guid subjectId, CancellationToken ct);
 }

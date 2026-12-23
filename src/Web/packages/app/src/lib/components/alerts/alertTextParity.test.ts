@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  AlertConditionType,
   AlertLimitFact,
   AlertRuleSeverity,
   ForecastCurve,
   MissingTherapySetting,
+  TherapySource,
   NotificationLabel,
 } from "@nocturne/api-client";
 import {
@@ -15,6 +17,7 @@ import {
   MISSING_SETTING_PHRASES,
   REASONS,
   SEVERITY_TITLES,
+  describeMetBy,
   forecastOffText,
   ruleNoticeText,
 } from "@nocturne/bot/alert-text";
@@ -22,6 +25,7 @@ import { missingTherapySettingCopy } from "#lib/utils/missing-therapy-setting.sv
 import { resolveNotificationLabel } from "#lib/utils/notification-labels.svelte.js";
 import { forecastCurveLabel, limitFactWords } from "./alert-labels.svelte";
 import { KNOWN_FACTS, KNOWN_REASONS, heldFactName, heldReason } from "./holdText.svelte";
+import { metPointText } from "./metByText.svelte";
 import { severityLabel } from "./severityLabel.svelte";
 
 /** The only ways the bot's words may differ from the app's. */
@@ -35,6 +39,8 @@ const ALLOWED_DIFFERENCES = {
 };
 
 const sorted = (keys: Iterable<string>) => [...keys].sort();
+
+const HERE = { enteredHere: true, profileName: null } as const;
 
 describe("the app's and the bot's alert text", () => {
   it("names the same held facts", () => {
@@ -81,12 +87,46 @@ describe("the app's and the bot's alert text", () => {
     }
   });
 
+  it("says the same of what met an alert's conditions", () => {
+    const points = [
+      {
+        leafId: 0,
+        kind: AlertConditionType.Predicted,
+        curve: ForecastCurve.Uam,
+        offsetMinutes: 1,
+        value: 64,
+      },
+      { leafId: 1, kind: AlertConditionType.Predicted, offsetMinutes: 20, value: 64 },
+      {
+        leafId: 2,
+        kind: AlertConditionType.Threshold,
+        value: 66,
+        limit: 70,
+        limitFact: AlertLimitFact.TargetLow,
+        limitOffset: -10,
+      },
+      {
+        leafId: 3,
+        kind: AlertConditionType.EventualGlucose,
+        value: 220,
+        limit: 200,
+        limitFact: AlertLimitFact.TargetHigh,
+        limitOffset: 20,
+      },
+      { leafId: 4, kind: AlertConditionType.CarbsRequired, value: 12 },
+    ];
+
+    expect(points.map(metPointText)).toEqual(
+      describeMetBy(points, "mg/dL").map(({ label, value }) => `${label}: ${value}`)
+    );
+  });
+
   it("names the same missing therapy settings, with the app's sentence and its help for an owner", () => {
     const settings = Object.values<MissingTherapySetting>(MissingTherapySetting);
     expect(sorted(Object.keys(MISSING_SETTING_PHRASES))).toEqual(sorted(settings));
     expect(sorted(Object.keys(MISSING_SETTING_HELP))).toEqual(sorted(settings));
     for (const setting of settings) {
-      const copy = missingTherapySettingCopy(setting, ["*"], null);
+      const copy = missingTherapySettingCopy(setting, ["*"], HERE);
       expect(`Forecast off: ${MISSING_SETTING_PHRASES[setting]} set.`, setting).toBe(
         copy.forecastOff
       );
@@ -101,12 +141,55 @@ describe("the app's and the bot's alert text", () => {
     "words the forecast-off card as the app's notice to $reader for each missing setting",
     ({ granted, hasFullAccess }) => {
       for (const setting of Object.values<MissingTherapySetting>(MissingTherapySetting)) {
-        const copy = missingTherapySettingCopy(setting, granted, null);
+        const copy = missingTherapySettingCopy(setting, granted, HERE);
         expect(copy.fix, setting).not.toBeNull();
         expect(
-          forecastOffText(setting, { canSetTherapy: true, canChangeRule: false, hasFullAccess }),
+          forecastOffText(setting, {
+            canSetTherapy: true,
+            canChangeRule: false,
+            hasFullAccess,
+            profileSource: TherapySource.Entered,
+          }),
           setting
         ).toBe(`This rule uses the glucose forecast. ${copy.forecastOff} ${copy.fix?.help}`);
+      }
+    }
+  );
+
+  it.each([
+    {
+      source: TherapySource.Synced,
+      app: "Glooko",
+      manager: { app: "Glooko", imported: false, profileName: null },
+    },
+    {
+      source: TherapySource.Synced,
+      app: undefined,
+      manager: { app: null, imported: false, profileName: null },
+    },
+    {
+      source: TherapySource.Imported,
+      app: undefined,
+      manager: { app: null, imported: true, profileName: null },
+    },
+    { source: undefined, app: undefined, manager: undefined },
+    { source: TherapySource.None, app: undefined, manager: "nobody" as const },
+  ])(
+    "sends an owner to the same place as the app for a profile whose source is $source ($app)",
+    ({ source, app, manager }) => {
+      for (const setting of Object.values<MissingTherapySetting>(MissingTherapySetting)) {
+        const copy = missingTherapySettingCopy(setting, ["*"], manager);
+        const help = [copy.managed, copy.view?.text, copy.fix?.help].filter(Boolean).join(" ");
+        expect(
+          forecastOffText(setting, {
+            canSetTherapy: true,
+            canChangeRule: false,
+            hasFullAccess: true,
+            profileSource: source,
+            profileApp: app,
+          }),
+          setting
+        ).toBe(`This rule uses the glucose forecast. ${copy.forecastOff} ${help}`);
       }
     }
   );

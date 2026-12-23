@@ -18,16 +18,19 @@ public class TrustedDeviceService : ITrustedDeviceService
     private const int TokenLengthBytes = 32;
 
     private readonly ITrustedDeviceRepository _devices;
+    private readonly IJwtService _jwt;
     private readonly TimeProvider _clock;
     private readonly ILogger<TrustedDeviceService> _logger;
 
     public TrustedDeviceService(
         ITrustedDeviceRepository devices,
+        IJwtService jwt,
         IOptions<OidcOptions> options,
         TimeProvider clock,
         ILogger<TrustedDeviceService> logger)
     {
         _devices = devices ?? throw new ArgumentNullException(nameof(devices));
+        _jwt = jwt ?? throw new ArgumentNullException(nameof(jwt));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _logger = logger;
         Lifetime = options.Value.Session.TrustedDeviceLifetime;
@@ -40,7 +43,8 @@ public class TrustedDeviceService : ITrustedDeviceService
 
     /// <inheritdoc />
     public async Task<TrustedDeviceGrant?> TrustAsync(
-        Guid subjectId, string? replacedToken, string? userAgent, CancellationToken ct = default)
+        Guid subjectId, Guid authenticatorId, string refreshToken, string? replacedToken, string? userAgent,
+        CancellationToken ct = default)
     {
         if (!Enabled)
             return null;
@@ -56,14 +60,20 @@ public class TrustedDeviceService : ITrustedDeviceService
         var now = _clock.GetUtcNow().UtcDateTime;
         var expiresAt = now.Add(Lifetime);
 
-        var deviceId = await _devices.CreateAsync(
-            new NewTrustedDevice(
-                subjectId,
-                HashToken(token),
-                DeviceLabel.FromUserAgent(userAgent),
-                now,
-                expiresAt),
-            ct);
+        if (await _devices.CreateAsync(
+                new NewTrustedDevice(
+                    subjectId,
+                    HashToken(token),
+                    DeviceLabel.FromUserAgent(userAgent),
+                    now,
+                    expiresAt),
+                new DeviceTrustBasis(authenticatorId, _jwt.HashRefreshToken(refreshToken)),
+                ct) is not { } deviceId)
+        {
+            _logger.LogInformation(
+                "Device not trusted for subject {SubjectId}: its authenticator was removed or its session ended", subjectId);
+            return null;
+        }
 
         _logger.LogInformation(
             "Device {DeviceId} trusted for subject {SubjectId} until {ExpiresAt:o}",
@@ -124,7 +134,7 @@ public class TrustedDeviceService : ITrustedDeviceService
     /// <inheritdoc />
     public async Task<int> RevokeAllAsync(Guid subjectId, CancellationToken ct = default)
     {
-        var removed = await _devices.RemoveAllAsync(subjectId, keepTokenHash: null, ct);
+        var removed = await _devices.RemoveAllAsync(subjectId, ct);
         if (removed > 0)
         {
             _logger.LogInformation(
@@ -134,20 +144,7 @@ public class TrustedDeviceService : ITrustedDeviceService
         return removed;
     }
 
-    /// <inheritdoc />
-    public async Task<int> RevokeOthersAsync(Guid subjectId, string? currentToken, CancellationToken ct = default)
-    {
-        var keep = string.IsNullOrEmpty(currentToken) ? null : HashToken(currentToken);
-        var removed = await _devices.RemoveAllAsync(subjectId, keep, ct);
-        if (removed > 0)
-        {
-            _logger.LogInformation(
-                "{Count} other trusted devices revoked for subject {SubjectId}", removed, subjectId);
-        }
-
-        return removed;
-    }
-
-    private static string HashToken(string token) =>
+    /// <summary>The form a device's token is stored and looked up in.</summary>
+    internal static string HashToken(string token) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 }

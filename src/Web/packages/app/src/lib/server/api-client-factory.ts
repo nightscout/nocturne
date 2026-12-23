@@ -98,11 +98,16 @@ export function createServerHttpClient(
 
       if (options?.responseCookies) {
         const rawSink = options.rawSetCookies;
-        propagateAuthCookies(
-          response.headers.getSetCookie(),
-          options.responseCookies,
-          rawSink && ((header) => rawSink.push(header))
-        );
+        try {
+          propagateAuthCookies(
+            response.headers.getSetCookie(),
+            options.responseCookies,
+            rawSink && ((header) => rawSink.push(header))
+          );
+        } catch (error) {
+          // SvelteKit refuses a cookie once the response is made. The read itself was answered.
+          console.error("An auth cookie of an API answer could not be set on the response:", error);
+        }
       }
 
       return response;

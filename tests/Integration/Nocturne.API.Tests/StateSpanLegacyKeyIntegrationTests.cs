@@ -244,7 +244,7 @@ public class StateSpanLegacyKeyIntegrationTests(ApiIntegrationTestFixture fixtur
 
     private Task<IReadOnlyList<StateSpan>> KeyedAsync(string key) =>
         WithTenantScopeAsync(services => services.GetRequiredService<IMetadataPublisher>()
-            .GetStateSpansKeyedAsync(StateSpanCategory.Exercise, [key]));
+            .GetStateSpansKeyedAsync([key]));
 
     private async Task InsertAsync(string key, string source, DateTime start)
     {
