@@ -420,12 +420,22 @@ internal class TreatmentService : ITreatmentService
     /// <inheritdoc cref="OverlappingWrites.Begin"/>
     private long Begin() => _overlapping?.Begin() ?? 0;
 
+    /// <summary>Tells clients of a delete that has committed, and the writes that overlap it of its rows.</summary>
     private async Task AnnounceDeletedAsync(Treatment deleted, CancellationToken ct)
+    {
+        _overlapping?.Note([.. RowsOf(deleted)]);
+        await SendDeletedAsync(deleted, ct);
+    }
+
+    private async Task SendDeletedAsync(Treatment deleted, CancellationToken ct)
     {
         await _events.OnDeletedAsync(deleted, ct);
         if (deleted.Id is { } document)
             _overlapping?.Forget(document);
     }
+
+    private static IEnumerable<Guid> RowsOf(Treatment treatment) =>
+        new[] { treatment.RecordId, treatment.CarbsRecordId }.OfType<Guid>();
 
     /// <summary>
     /// Sends <paramref name="told"/>, and again what another write changed meanwhile, so that the last event a client
@@ -438,6 +448,10 @@ internal class TreatmentService : ITreatmentService
     /// A group clients hold under another id (<see cref="ServedCopies.Untold"/>) is not corrected here: reads serve it
     /// under an id no client holds, which this write would add as a second dose. The write that started the group began
     /// before this one linked to it, so it finds this one's note, or has sent its document already.
+    /// <para>
+    /// A document sent after the delete of its row is stored again by a v3 client, so it is removed again
+    /// (<see cref="ReadUnlistedAsync"/>). Every copy of such a row is read, since one may still serve the dose.
+    /// </para>
     /// </remarks>
     private async Task TellClientsAsync(ToldChanges told, IReadOnlyCollection<Guid> rows, long began)
     {
@@ -451,24 +465,68 @@ internal class TreatmentService : ITreatmentService
         [
             .. rows
                 .Concat(told.Groups.SelectMany(group => group))
-                .Concat(told.Changes.SelectMany(c => new[] { c.Served.RecordId, c.Served.CarbsRecordId }).OfType<Guid>())
+                .Concat(told.Changes.SelectMany(c => RowsOf(c.Served)))
                 .Distinct(),
         ];
         var heldElsewhere = told.Groups.Where(group => group.Any(told.Untold.Contains)).SelectMany(group => group)
             .Concat(told.Untold).ToHashSet();
         _overlapping.Note(all);
-        await SendAsync(AsClientsHold(told, _overlapping, began));
+        var first = AsClientsHold(told, _overlapping, began);
+        var sent = first.Select(change => change.Served).ToList();
+        await SendAsync(first);
         await _overlapping.CorrectAsync([.. all.Except(heldElsewhere)], async moved =>
         {
-            var now = await _store.ReadServedRowsAsync(moved, CancellationToken.None);
+            var touched = sent.Where(t => RowsOf(t).Any(moved.Contains)).ToList();
+            var written = moved.Concat(touched.SelectMany(RowsOf)).ToHashSet();
+            var copies = told.Groups.Where(group => group.Any(written.Contains)).SelectMany(group => group);
+            var now = await _store.ReadServedRowsAsync(
+                [.. written.Union(copies).Except(heldElsewhere)], CancellationToken.None);
+            var (unlisted, removed) = await ReadUnlistedAsync(
+                [.. touched.Where(t => now.Served.All(listed => listed.Id != t.Id))]);
+            foreach (var document in removed)
+                await SendDeletedAsync(document, CancellationToken.None);
+
             // The carbs of a meal bring its bolus back with them.
-            var served = now.Served.Where(t => t.RecordId is not { } record || !heldElsewhere.Contains(record));
+            var served = now.Served.Concat(unlisted).DistinctBy(t => t.Id)
+                .Where(t => t.RecordId is not { } record || !heldElsewhere.Contains(record));
             var changes = AsClientsHold(
                 new ToldChanges([.. served.Select(t => new ServedChange(t, Created: false))]) { Groups = now.Groups },
                 _overlapping, began);
             if (changes.Count > 0)
                 await SendAsync(changes);
+
+            var replaced = removed.Concat(changes.Select(change => change.Served)).Select(t => t.Id).ToHashSet();
+            sent.RemoveAll(t => replaced.Contains(t.Id));
+            sent.AddRange(changes.Select(change => change.Served));
         }, began);
+    }
+
+    /// <summary>
+    /// Of <paramref name="documents"/>, which clients were sent and the read of their rows does not list: what their
+    /// ids serve now, and those to remove.
+    /// </summary>
+    /// <remarks>
+    /// A document is removed only when its id serves nothing and a deleted record is found under it: the writer's
+    /// history clamp can hide a record that is still stored.
+    /// </remarks>
+    private async Task<(IReadOnlyList<Treatment> Served, IReadOnlyList<Treatment> Removed)> ReadUnlistedAsync(
+        IReadOnlyList<Treatment> documents)
+    {
+        var served = new List<Treatment>();
+        var removed = new List<Treatment>();
+        foreach (var document in documents)
+        {
+            if (document.Id is not { } id)
+                continue;
+
+            var now = await _store.GetByIdAsync(id, CancellationToken.None);
+            if (now is not null)
+                served.Add(now);
+            else if ((await _store.GetTombstonesAsync(id, CancellationToken.None)).Count > 0)
+                removed.Add(document);
+        }
+
+        return (served, removed);
     }
 
     /// <summary>Uncancellable, since the write has committed.</summary>

@@ -67,7 +67,7 @@ internal static class WritingTreatmentService
                 notes: notes,
                 deviceEvents: deviceEvents,
                 bolusCalculations: calculations,
-                profileActivations: new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, ProfileActivation>().Object),
+                profileActivations: NoProfileActivations()),
             Mock.Of<IStateSpanService>(),
             new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
@@ -78,6 +78,13 @@ internal static class WritingTreatmentService
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
             hiddenCopies: hiddenCopies,
             overlapping: overlapping);
+    }
+
+    private static IProfileActivationRepository NoProfileActivations()
+    {
+        var activations = new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, ProfileActivation>();
+        activations.Setup(r => r.GetTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        return activations.Object;
     }
 
     /// <summary>The store, in which <paramref name="between"/> runs before a create and after its read-back.</summary>

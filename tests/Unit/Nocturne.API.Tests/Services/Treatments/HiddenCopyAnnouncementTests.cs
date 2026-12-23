@@ -54,7 +54,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         broadcast.Setup(b => b.BroadcastStorageUpdateAsync("treatments", It.IsAny<object>()))
             .Callback<string, object>((_, payload) => ReceiveUpdate(((StorageDocumentEvent)payload).Doc)).Returns(Task.CompletedTask);
         broadcast.Setup(b => b.BroadcastStorageDeleteAsync("treatments", It.IsAny<object>()))
-            .Callback(() => _sent.Add(("delete", ""))).Returns(Task.CompletedTask);
+            .Callback<string, object>((_, payload) => ReceiveDelete(((StorageDeleteEvent)payload).Identifier!)).Returns(Task.CompletedTask);
         broadcast.Setup(b => b.BroadcastStorageCreateAsync(RealtimeCategories.Care, It.IsAny<object>()))
             .Callback<string, object>((_, payload) => ReceiveV4(payload)).Returns(Task.CompletedTask);
         broadcast.Setup(b => b.BroadcastStorageUpdateAsync(RealtimeCategories.Care, It.IsAny<object>()))
@@ -730,6 +730,115 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
+    [Theory]
+    [InlineData("Correction Bolus")]
+    [InlineData("Carb Correction")]
+    [InlineData("Meal Bolus")]
+    public async Task An_edit_sent_after_a_delete_sends_the_removal_again(string eventType)
+    {
+        var id = await UploadAsync(Dose(eventType, Pump));
+        Forget();
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, () => Service.DeleteTreatmentAsync(id)));
+
+        await writer.PatchTreatmentAsync(id, MovedByAMinute);
+
+        _sent.Should().Equal(("delete", id), ("update", id), ("delete", id));
+        _writeBack.Should().Equal(("update", id));
+        _v1.Should().BeEmpty();
+        _v3.Should().BeEmpty();
+    }
+
+    /// <summary>The edit does not read back, so it is sent under its upsert key, and its removal too.</summary>
+    [Fact]
+    public async Task An_edit_deleted_before_its_read_back_leaves_no_document()
+    {
+        var dose = Dose("Correction Bolus", Pump);
+        dose.Id = "0195f0a1-b2c3-7d4e-8f60-a1b2c3d4e5f6";
+        var id = await UploadAsync(dose);
+        var writer = Writer(new Between(WriteStep.BeforeTheEvent, () => Service.DeleteTreatmentAsync(id)));
+
+        await writer.PatchTreatmentAsync(id, MovedByAMinute);
+
+        _v1.Should().BeEmpty();
+        _v3.Should().BeEmpty();
+        _v4.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_delete_after_an_edit_is_sent_once()
+    {
+        var id = await UploadAsync(Dose("Correction Bolus", Pump));
+        await Service.PatchTreatmentAsync(id, MovedByAMinute);
+        Forget();
+
+        await Service.DeleteTreatmentAsync(id);
+
+        _sent.Should().Equal(("delete", id));
+    }
+
+    /// <summary>
+    /// The pump takes its own record back with <c>isValid: false</c>, and the relay's copy, whose id the dose is
+    /// served under, stays.
+    /// </summary>
+    [Theory]
+    [InlineData("Correction Bolus")]
+    [InlineData("Carb Correction")]
+    [InlineData("Temp Basal")]
+    public async Task An_edit_sent_after_the_delete_of_its_row_leaves_the_dose_a_copy_still_serves(string eventType)
+    {
+        var relayed = await UploadAsync(Dose(eventType, Relay));
+        var dose = Dose(eventType, Pump);
+        var key = dose.Id;
+        await UploadAsync(dose);
+        Forget();
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, () => InvalidateAsync(eventType, key)));
+
+        await writer.PatchTreatmentAsync(relayed, MovedByAMinute);
+
+        _sent.Last().Should().Be(("update", relayed));
+        await V3HoldsWhatReadsServeAsync(relayed);
+    }
+
+    [Fact]
+    public async Task An_edit_sends_no_removal_of_a_temp_basal_stored_again_since_its_delete()
+    {
+        var temp = Dose("Temp Basal", Pump);
+        var key = temp.Id;
+        var id = await UploadAsync(temp);
+        Forget();
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            await InvalidateAsync("Temp Basal", key);
+            await UploadAsync(Lasting(Dose("Temp Basal", Pump), key, minutes: 60));
+        }));
+
+        await writer.PatchTreatmentAsync(id, MovedByAMinute);
+
+        _sent.Should().ContainSingle(s => s.Action == "delete");
+        _sent.Last().Should().Be(("update", id));
+        await V3HoldsWhatReadsServeAsync(id);
+    }
+
+    private static readonly JsonElement MovedByAMinute = JsonSerializer.SerializeToElement(new
+    {
+        created_at = DateTimeOffset.FromUnixTimeMilliseconds(At).AddMinutes(1).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+    });
+
+    private async Task InvalidateAsync(string eventType, string? key)
+    {
+        var invalid = Dose(eventType, Pump);
+        invalid.Id = key;
+        invalid.IsValid = false;
+        await Service.CreateTreatmentsAsync([invalid]);
+    }
+
+    private async Task V3HoldsWhatReadsServeAsync(string only)
+    {
+        var served = (await Service.GetTreatmentsAsync(find: null, count: 100)).Should().ContainSingle().Subject;
+        served.Id.Should().Be(only);
+        _v3.Should().ContainSingle().Which.Value.Should().Be(Wire(served));
+    }
+
     private static Type? LastModelOf(string eventType) => eventType == "Meal Bolus" ? typeof(CarbIntake) : null;
 
     /// <summary>A storage delete makes AAPS invalidate the dose it uploaded itself.</summary>
@@ -872,6 +981,13 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         _v3[id] = Wire(document);
     }
 
+    private void ReceiveDelete(string id)
+    {
+        _sent.Add(("delete", id));
+        _v1.RemoveAll(d => d.Id == id);
+        _v3.Remove(id);
+    }
+
     /// <summary>Stands between the read of what a treatment event sends and its send.</summary>
     private sealed class InterruptedSend(IDataEventSink<Treatment> sink, Between between) : IDataEventSink<Treatment>
     {
@@ -885,5 +1001,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         public Task OnCreatedAsync(IReadOnlyList<Treatment> items, CancellationToken ct = default) => sink.OnCreatedAsync(items, ct);
 
         public Task OnUpdatedAsync(Treatment item, CancellationToken ct = default) => sink.OnUpdatedAsync(item, ct);
+
+        public Task OnDeletedAsync(Treatment? item, CancellationToken ct = default) => sink.OnDeletedAsync(item, ct);
     }
 }

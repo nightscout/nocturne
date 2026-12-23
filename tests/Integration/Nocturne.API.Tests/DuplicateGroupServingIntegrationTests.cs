@@ -680,6 +680,30 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         held.DataSource.Should().Be(served.DataSource);
     }
 
+    /// <summary>The delete is stored and sent after the edit read what it sends.</summary>
+    [Theory]
+    [InlineData("Correction Bolus")]
+    [InlineData("Meal Bolus")]
+    [InlineData("Temp Basal")]
+    [InlineData("Temporary Target")]
+    public async Task An_edit_sent_after_a_delete_leaves_a_v3_client_without_the_treatment(string eventType)
+    {
+        const string key = "5f00000000000000000000f3";
+        var client = new V3Documents();
+        await UploadToAsync(client, eventType == "Temporary Target"
+            ? TemporaryTarget(key, DataSources.AndroidAps)
+            : OldDose(key, eventType, DataSources.AndroidAps));
+        var id = client.Documents.Should().ContainSingle().Subject.Key;
+        client.BeforeTheNextSend = () => WriteToAsync(client, service => service.DeleteTreatmentAsync(id));
+
+        await WriteToAsync(client, service => service.PatchTreatmentAsync(
+            id, JsonSerializer.SerializeToElement(new { created_at = At.AddMinutes(1).ToString("yyyy-MM-ddTHH:mm:ss.fffZ") })));
+
+        client.Documents.Should().BeEmpty();
+        client.Deleted.Should().Equal(id, id);
+        (await ServedSpansAsync()).Should().BeEmpty();
+    }
+
     /// <summary>The clamp hides the group the meal's bolus is a copy in, and every row the meal wrote.</summary>
     [Fact]
     public async Task A_clamped_writers_old_meal_with_a_hidden_bolus_is_announced_as_its_carbs()
@@ -815,6 +839,41 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
 
     private Task UploadToAsync(IDataEventSink<Treatment> sink, Treatment upload) => InScopeAsync(s =>
         ActivatorUtilities.CreateInstance<TreatmentService>(s, sink).CreateTreatmentsAsync([upload]));
+
+    private Task WriteToAsync(IDataEventSink<Treatment> sink, Func<TreatmentService, Task> write) => InScopeAsync(async s =>
+    {
+        await write(ActivatorUtilities.CreateInstance<TreatmentService>(s, sink));
+        return true;
+    });
+
+    /// <summary>A v3 client: it stores every document it is sent, also one it was told is deleted.</summary>
+    private sealed class V3Documents : IDataEventSink<Treatment>
+    {
+        public Dictionary<string, Treatment> Documents { get; } = [];
+        public List<string> Deleted { get; } = [];
+
+        public Func<Task>? BeforeTheNextSend { get; set; }
+
+        public async Task OnServedChangedAsync(
+            IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, CancellationToken ct = default)
+        {
+            if (BeforeTheNextSend is { } act)
+            {
+                BeforeTheNextSend = null;
+                await act();
+            }
+
+            foreach (var document in created.Concat(updated))
+                Documents[document.Id!] = document;
+        }
+
+        public Task OnDeletedAsync(Treatment? item, CancellationToken ct = default)
+        {
+            Deleted.Add(item!.Id!);
+            Documents.Remove(item.Id!);
+            return Task.CompletedTask;
+        }
+    }
 
     /// <summary>A v1 client: it appends each created document, and drops an update of one it does not hold.</summary>
     private sealed class ClientDocuments : IDataEventSink<Treatment>

@@ -158,6 +158,12 @@ describe('LegacyDeltaBuffer', () => {
     expect(treatmentsAfter(['delete', removal('a')], ['update', dose('a', 5, 1)])).toEqual([{ _id: 'a', action: 'remove' }]);
   });
 
+  it('sends one removal for an update between two removals', () => {
+    expect(treatmentsAfter(['delete', removal('a')], ['update', dose('a', 5, 1)], ['delete', removal('a')])).toEqual([
+      { _id: 'a', action: 'remove' },
+    ]);
+  });
+
   it('sends a removal before the create that follows it, with the content of a later update', () => {
     expect(treatmentsAfter(['delete', removal('a')], ['create', dose('a', 5, 1)], ['update', dose('a', 5, 3)])).toEqual([
       { _id: 'a', action: 'remove' },
