@@ -6,7 +6,9 @@ using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Devices;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 
@@ -35,12 +37,26 @@ namespace Nocturne.API.Controllers.V4.Glucose;
 public class MeterGlucoseController(
     IMeterGlucoseRepository repo,
     IPatientDeviceRepository patientDevices,
-    IPatientDeviceStamper deviceStamper)
+    IPatientDeviceStamper deviceStamper,
+    IUpstreamDeletion<Entry>? upstreamDeletion = null)
     : V4CrudControllerBase<MeterGlucose, UpsertMeterGlucoseRequest, UpsertMeterGlucoseRequest, IMeterGlucoseRepository>(repo)
 {
     /// <inheritdoc/>
     /// <remarks>Meter readings are glucose data; the legacy equivalent is a v1 <c>mbg</c> entry.</remarks>
     public override string WriteScope => Scope.GlucoseReadWrite;
+
+    /// <inheritdoc/>
+    /// <remarks>Removes the copy write-back sent of it too, as the v1 delete of the entry does.</remarks>
+    protected override Task DeleteRecordAsync(Guid id, CancellationToken ct) =>
+        upstreamDeletion.AroundAsync(
+            id.ToString(),
+            async () =>
+            {
+                await base.DeleteRecordAsync(id, ct);
+                return true;
+            },
+            deleted => deleted,
+            ct);
 
     /// <inheritdoc/>
     protected override V4BulkNaming BulkNaming => new("Meter glucose", "readings");

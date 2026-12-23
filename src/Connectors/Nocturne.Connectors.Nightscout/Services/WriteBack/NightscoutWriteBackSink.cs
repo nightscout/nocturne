@@ -305,8 +305,9 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
 
     /// <summary>
     /// Sends nothing: the event cannot tell a user's delete from a bulk one, nor a record write-back
-    /// sent from one it never did. A treatment's copy is removed through
-    /// <see cref="Nocturne.Core.Contracts.Events.ITreatmentUpstreamDeletion"/>.
+    /// sent from one it never did. A copy is removed through
+    /// <see cref="Nocturne.Core.Contracts.Events.ITreatmentUpstreamDeletion"/> or
+    /// <see cref="Nocturne.Core.Contracts.Events.IUpstreamDeletion{T}"/>.
     /// </summary>
     public Task OnDeletedAsync(T? item, CancellationToken ct = default) => Task.CompletedTask;
 

@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Realtime;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
@@ -16,7 +17,8 @@ internal sealed class HealthSeriesWriter<T>(
     IHealthSeriesRepository<T> repository,
     IDocumentProcessingService documentProcessingService,
     ISignalRBroadcastService signalRBroadcastService,
-    string collection)
+    string collection,
+    IUpstreamDeletion<Activity>? upstreamDeletion = null)
     where T : class, IProcessableDocument
 {
     public async Task<IEnumerable<T>> CreateAsync(IEnumerable<T> records, WriteOrigin origin, CancellationToken ct)
@@ -48,7 +50,7 @@ internal sealed class HealthSeriesWriter<T>(
 
     public async Task<bool> DeleteAsync(string id, CancellationToken ct)
     {
-        if (!await repository.DeleteAsync(id, ct))
+        if (!await upstreamDeletion.AroundAsync(id, () => repository.DeleteAsync(id, ct), deleted => deleted, ct))
             return false;
 
         await signalRBroadcastService.BroadcastStorageDeleteAsync(

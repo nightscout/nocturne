@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -162,6 +163,49 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
             (await KeptAsync(table, other)).Should().BeNull();
         _statements.Sql.Should().Contain(s => s.Contains("pg_advisory_xact_lock", StringComparison.Ordinal),
             "two sends of one record would otherwise each write over what the other added");
+    }
+
+    public static TheoryData<string> KeyedTables => ["sgv", "mbg", "cal", "span", "heart rate", "steps", "sleep"];
+
+    [Theory]
+    [MemberData(nameof(KeyedTables))]
+    public async Task A_record_upstream_accepted_a_send_of_is_named_by_the_key_it_went_under(string table)
+    {
+        const string uuid = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
+        var (named, inUuid, own) = (Row(table, "named"), Row(table, uuid), Row(table, null));
+        var (never, refused, deleted) = (Row(table, "never"), Row(table, "refused"), Row(table, "deleted"));
+        foreach (var row in (IWriteBackFingerprinted[])[named, inUuid, own, deleted])
+            row.WriteBackSentFingerprint = Sent;
+        refused.WriteBackSentFingerprint = WriteBackFingerprint.Sending(null, [Sent], Now, Replaced);
+        ((ISoftDeletable)deleted).DeletedAt = Now.UtcDateTime;
+        await StoreAsync(named, inUuid, own, never, refused, deleted);
+        var keys = (IWriteBackSentKeys)Keys(table);
+
+        (await keys.GetSentKeysAsync(["named", uuid.ToUpperInvariant(), own.Id.ToString(), "never", "refused", "deleted"]))
+            .Should().BeEquivalentTo(["named", uuid, own.Id.ToString()]);
+        (await keys.GetSentKeysAsync([named.Id.ToString()])).Should().Equal(["named"], "a V4 delete names the row, and upstream its legacy id");
+    }
+
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("mbg")]
+    [InlineData("cal")]
+    [InlineData("span")]
+    [InlineData("heart rate")]
+    [InlineData("steps")]
+    public async Task A_record_the_Nightscout_connector_pulled_has_no_key_to_delete(string table)
+    {
+        var row = Row(table, "pulled");
+        row.WriteBackSentFingerprint = Sent;
+        await StoreAsync(row);
+        await using (var db = Context())
+        {
+            db.Attach(row);
+            db.Entry(row).Property(table == "span" ? "Source" : "DataSource").CurrentValue = DataSources.NightscoutConnector;
+            await db.SaveChangesAsync();
+        }
+
+        (await ((IWriteBackSentKeys)Keys(table)).GetSentKeysAsync(["pulled"])).Should().BeEmpty();
     }
 
     /// <summary>An uploader may send a uuid in upper case, and the row stores it in lower case.</summary>

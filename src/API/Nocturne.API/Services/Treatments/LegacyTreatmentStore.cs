@@ -730,11 +730,13 @@ internal sealed class LegacyTreatmentStore(
     /// id the client named.
     /// </summary>
     private async Task<TreatmentDeletion?> DeleteSpanAsync(
-        Treatment served, string spanId, bool spanIdSwept, CancellationToken ct)
+        Treatment served, string spanId, bool spanIdSwept, bool findUpstreamCopies, CancellationToken ct)
     {
         if (served.Id is not { } id || await _projection.GetStateSpanTreatmentIdAsync(spanId, ct) is not { } treatmentId)
             return null;
 
+        var sent = findUpstreamCopies && served.RecordId is { } rowId
+            && (await _sentRecords.GetSentRowsAsync([rowId], ct)).Contains(rowId);
         await _decomposer.DeleteByLegacyIdAsync(treatmentId, WriteOrigin.Live, ct);
         if (!spanIdSwept && spanId != treatmentId)
             await _decomposer.DeleteByLegacyIdAsync(spanId, WriteOrigin.Live, ct);
@@ -744,7 +746,7 @@ internal sealed class LegacyTreatmentStore(
             return null;
 
         await _decomposer.DeleteNotesServedWithSpansAsync(deleted, ct);
-        return new TreatmentDeletion(served);
+        return new TreatmentDeletion(served, sent ? [treatmentId] : []);
     }
 
     /// <summary>
@@ -867,7 +869,7 @@ internal sealed class LegacyTreatmentStore(
             var upstreamLegacyIds = new List<string>();
             foreach (var record in together)
             {
-                if (await record.DeleteOneAsync(served, upstream, ct) is not { } one)
+                if (await record.DeleteOneAsync(served, upstream, findUpstreamCopies, ct) is not { } one)
                     continue;
                 deletion = one;
                 upstreamLegacyIds.AddRange(one.UpstreamLegacyIds);
@@ -878,8 +880,10 @@ internal sealed class LegacyTreatmentStore(
 
         /// <param name="served">The treatment the deleted record was served as, which the deletion carries.</param>
         /// <param name="upstream">The legacy ids whose upstream copy may be deleted, from <see cref="UpstreamCopiesMayBeDeletedAsync"/>.</param>
+        /// <param name="findUpstreamCopies">As <see cref="DeleteAsync"/> is asked, for a span the legacy id also names.</param>
         /// <param name="ct">Cancels the operation.</param>
-        private async Task<TreatmentDeletion?> DeleteOneAsync(Treatment? served, IReadOnlySet<string> upstream, CancellationToken ct)
+        private async Task<TreatmentDeletion?> DeleteOneAsync(
+            Treatment? served, IReadOnlySet<string> upstream, bool findUpstreamCopies, CancellationToken ct)
         {
             // A record written beside another under one legacy id (a bolus wizard's calculation, a
             // correction's note) is deleted by it, so no sibling is left behind as a phantom treatment of
@@ -889,7 +893,7 @@ internal sealed class LegacyTreatmentStore(
                 var records = await Store._decomposer.DeleteByLegacyIdAsync(legacyId, WriteOrigin.Live, ct);
                 var span = await Store.SpanHoldsAsync(legacyId, ct)
                     && await Store._projection.GetProjectedStateSpanTreatmentAsync(legacyId, ct) is { } spanServed
-                        ? await Store.DeleteSpanAsync(spanServed, legacyId, spanIdSwept: true, ct)
+                        ? await Store.DeleteSpanAsync(spanServed, legacyId, spanIdSwept: true, findUpstreamCopies, ct)
                         : null;
                 return span ?? (records > 0 ? new TreatmentDeletion(served, upstream.Contains(legacyId) ? [legacyId] : []) : null);
             }
@@ -934,6 +938,6 @@ internal sealed class LegacyTreatmentStore(
         }
 
         internal override Task<TreatmentDeletion?> DeleteAsync(bool findUpstreamCopies, CancellationToken ct) =>
-            Store.DeleteSpanAsync(Served, SpanId, spanIdSwept: false, ct);
+            Store.DeleteSpanAsync(Served, SpanId, spanIdSwept: false, findUpstreamCopies, ct);
     }
 }

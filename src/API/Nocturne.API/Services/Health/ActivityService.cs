@@ -318,6 +318,7 @@ public class ActivityService : IActivityService
                 List<Activity> batch = [.. sensorDataActivities, .. sleepActivities];
                 var decomposed = await _activityDecomposer.DecomposeBatchAsync(
                     batch, origin, cancellationToken);
+                NameAsStored(sensorDataActivities, decomposed);
                 var wrote = decomposed.Wrote;
                 var sleepGroups = decomposed.Groups.Skip(sensorDataActivities.Count).ToHashSet();
                 var storedSleep = decomposed.CreatedRecords
@@ -374,6 +375,27 @@ public class ActivityService : IActivityService
         {
             _logger.LogError(ex, "Error creating activity records");
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Gives each of <paramref name="activities"/> uploaded without an id the one its record is served by, so it is
+    /// answered, announced and written upstream under it: a copy upstream holds under none could be neither
+    /// told from another app's nor deleted with the record.
+    /// </summary>
+    private static void NameAsStored(IReadOnlyList<Activity> activities, ActivityDecomposition decomposed)
+    {
+        var ids = new Dictionary<Guid, string?>();
+        foreach (var record in decomposed.StoredRecords)
+        {
+            if (decomposed.GroupOf(record) is { } group)
+                ids[group] = record switch { HeartRate heartRate => heartRate.Id, StepCount stepCount => stepCount.Id, _ => null };
+        }
+
+        for (var i = 0; i < activities.Count; i++)
+        {
+            if (string.IsNullOrEmpty(activities[i].Id) && ids.GetValueOrDefault(decomposed.Groups[i]) is { } id)
+                activities[i].Id = id;
         }
     }
 

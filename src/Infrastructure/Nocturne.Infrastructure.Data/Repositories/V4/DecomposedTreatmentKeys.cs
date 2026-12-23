@@ -436,6 +436,10 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         Guid[] ids = [.. rowIds];
         foreach (var table in DecomposedTreatmentTables.All)
             sent.UnionWith(await table.SentLiveRowsAsync(db, ids, ct));
+        sent.UnionWith(await TreatmentSpans(db).AsNoTracking().WhereSendAccepted()
+            .Where(s => ids.Contains(s.Id) && s.Source != DataSources.NightscoutConnector)
+            .Select(s => s.Id)
+            .ToListAsync(ct));
         return sent;
     }
 

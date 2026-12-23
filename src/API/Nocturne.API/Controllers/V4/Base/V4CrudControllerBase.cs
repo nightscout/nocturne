@@ -214,7 +214,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     {
         try
         {
-            await Repository.DeleteAsync(id, WriteOrigin.Live, ct);
+            await DeleteRecordAsync(id, ct);
             return NoContent();
         }
         catch (KeyNotFoundException)
@@ -222,6 +222,13 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
             return NotFound();
         }
     }
+
+    /// <summary>
+    /// Deletes the record. Override where the delete reaches further than the repository.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">No live record has the id.</exception>
+    protected virtual Task DeleteRecordAsync(Guid id, CancellationToken ct) =>
+        Repository.DeleteAsync(id, WriteOrigin.Live, ct);
 
     /// <summary>
     /// Lists soft-deleted records available for restoration, ordered by deletion date (newest

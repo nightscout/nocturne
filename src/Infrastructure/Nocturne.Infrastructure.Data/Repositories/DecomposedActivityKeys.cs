@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
@@ -196,8 +197,20 @@ public sealed class DecomposedActivityKeys(
                 names[s.Id],
                 LegacyWireIdLookups.MaySend(s.WriteBackSentFingerprint, s.WrittenLive, s.Source, skippedSource),
                 s.Source, s.WriteBackSentFingerprint, s.DeletedAt is null))
+            .Concat(await UnkeyedSeriesAsync(db.HeartRates, names, ct))
+            .Concat(await UnkeyedSeriesAsync(db.StepCounts, names, ct))
             .ToList();
     }
+
+    /// <summary>The live rows of a health series uploaded with no id, which go upstream under their uuid.</summary>
+    private static async Task<IEnumerable<UnkeyedOwnId>> UnkeyedSeriesAsync<T>(
+        IQueryable<T> rows, Dictionary<Guid, string> names, CancellationToken ct)
+        where T : class, IOriginalIdentified, IWriteBackFingerprinted, ISyncDedupable =>
+        (await rows.AsNoTracking().Where(r => r.OriginalId == null && names.Keys.Contains(r.Id))
+            .Select(r => new { r.Id, r.DataSource, r.WriteBackSentFingerprint })
+            .ToListAsync(ct))
+        .Select(r => new UnkeyedOwnId(
+            names[r.Id], r.WriteBackSentFingerprint is not null, r.DataSource, r.WriteBackSentFingerprint, Live: true));
 
     /// <inheritdoc />
     public async Task<IReadOnlyCollection<string>> AdoptOwnIdsAsync(
@@ -212,7 +225,12 @@ public sealed class DecomposedActivityKeys(
         foreach (var span in spans)
             span.LegacyId = names[span.Id];
         await db.SaveChangesAsync(ct);
-        return [.. spans.Select(s => s.LegacyId!)];
+        return
+        [
+            .. spans.Select(s => s.LegacyId!),
+            .. (await UnkeyedSeriesAsync(db.HeartRates, names, ct)).Select(r => r.WireId),
+            .. (await UnkeyedSeriesAsync(db.StepCounts, names, ct)).Select(r => r.WireId),
+        ];
     }
 
     private static Dictionary<Guid, string> Uuids(IEnumerable<string> ids)
@@ -226,6 +244,19 @@ public sealed class DecomposedActivityKeys(
 
     private static IQueryable<StateSpanEntity> Unkeyed(NocturneDbContext db, IReadOnlyCollection<Guid> ids) =>
         StateSpanRepository.Activities(db.StateSpans.IncludingDeleted()).Where(s => s.LegacyId == null && ids.Contains(s.Id));
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetSentKeysAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return new HashSet<string>(
+        [
+            .. await Spans(db).Where(s => s.Source != DataSources.NightscoutConnector).SentKeysAsync(ids, ct),
+            .. await db.HeartRates.Where(r => r.DataSource != DataSources.NightscoutConnector).SentKeysByOriginalIdAsync(ids, ct),
+            .. await db.StepCounts.Where(r => r.DataSource != DataSources.NightscoutConnector).SentKeysByOriginalIdAsync(ids, ct),
+            .. await Sessions(db).SentKeysByOriginalIdAsync(ids, ct),
+        ], StringComparer.Ordinal);
+    }
 
     /// <inheritdoc />
     /// <remarks>

@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 
@@ -27,12 +29,25 @@ namespace Nocturne.API.Controllers.V4.Glucose;
 [Route("api/v4/glucose/calibrations")]
 [RequireScope(Scope.GlucoseRead)]
 [Produces("application/json")]
-public class CalibrationController(ICalibrationRepository repo)
+public class CalibrationController(ICalibrationRepository repo, IUpstreamDeletion<Entry>? upstreamDeletion = null)
     : V4CrudControllerBase<Calibration, UpsertCalibrationRequest, UpsertCalibrationRequest, ICalibrationRepository>(repo)
 {
     /// <inheritdoc/>
     /// <remarks>Calibrations are glucose data; the legacy equivalent is a v1 <c>cal</c> entry.</remarks>
     public override string WriteScope => Scope.GlucoseReadWrite;
+
+    /// <inheritdoc/>
+    /// <remarks>Removes the copy write-back sent of it too, as the v1 delete of the entry does.</remarks>
+    protected override Task DeleteRecordAsync(Guid id, CancellationToken ct) =>
+        upstreamDeletion.AroundAsync(
+            id.ToString(),
+            async () =>
+            {
+                await base.DeleteRecordAsync(id, ct);
+                return true;
+            },
+            deleted => deleted,
+            ct);
 
     /// <inheritdoc/>
     protected override V4BulkNaming BulkNaming => new("Calibration", "calibrations");
