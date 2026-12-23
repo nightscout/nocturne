@@ -50,13 +50,16 @@ export function elementSize(element: ClockElement): number {
  * (`ClockSettings.CheckBackgroundImage`). A face saved before that check can hold any text.
  */
 export function backgroundImageUrl(settings: ClockSettings | undefined): string | undefined {
+  const address = settings?.backgroundImage?.trim() ?? "";
+  // The URL parser repairs an address with a missing or an extra slash, which the API refuses.
+  if (!/^https:\/\/[^/\\]/i.test(address)) return undefined;
   let url: URL;
   try {
-    url = new URL(settings?.backgroundImage ?? "");
+    url = new URL(address);
   } catch {
     return undefined;
   }
-  return url.protocol === "https:" && !url.username && !url.password ? url.href : undefined;
+  return url.username || url.password ? undefined : url.href;
 }
 
 /**

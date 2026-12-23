@@ -36,6 +36,14 @@
     onAddElement,
   }: Props = $props();
 
+  /** The page moves focus to the element it adds, so the closing menu does not take it back. */
+  let added = false;
+
+  function add(type: ClockElementType) {
+    added = true;
+    onAddElement(type, position);
+  }
+
   const chartReason = $derived(
     chartOptionsReady
       ? null
@@ -90,7 +98,15 @@
       </button>
     {/snippet}
   </Popover.Trigger>
-  <Popover.Content class="w-64" side={position === "top" ? "bottom" : "top"} align="center">
+  <Popover.Content
+    class="w-64"
+    side={position === "top" ? "bottom" : "top"}
+    align="center"
+    onCloseAutoFocus={(e) => {
+      if (added) e.preventDefault();
+      added = false;
+    }}
+  >
     <div class="space-y-3">
       <h4 class="font-medium">Add element</h4>
       {#each ELEMENT_GROUPS as group (group.id)}
@@ -104,7 +120,7 @@
                 variant="outline"
                 size="xs"
                 disabled={!addable(type)}
-                onclick={() => onAddElement(type, position)}
+                onclick={() => add(type)}
               >
                 {elementName(type)}
               </Button>

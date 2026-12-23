@@ -1331,6 +1331,13 @@ describe("hooks: handleError", () => {
 
     expect(outcome).toMatchObject({ message: "boom", errorId: expect.any(String) });
   });
+
+  it("words a throw that is no Error", async () => {
+    quiet();
+    const outcome = await handleError({ kind: "unknown", error: { odd: true }, event });
+
+    expect(outcome).toMatchObject({ message: "Nocturne could not do this. Try again." });
+  });
 });
 
 describe("hooks: the bot at server start", () => {
