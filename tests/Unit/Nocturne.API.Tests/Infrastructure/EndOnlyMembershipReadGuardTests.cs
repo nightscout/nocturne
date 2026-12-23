@@ -120,7 +120,7 @@ public class EndOnlyMembershipReadGuardTests
     private static readonly AllowlistFence EndsTestedByHand = new(
         "an end tested by hand hands out the access a lapsed reason gave",
         EndTests,
-        (compilation, source) => source.Path == MembershipLiveness || !source.Text.Contains(AccessEnd, StringComparison.Ordinal)
+        (compilation, source) => source.Path == MembershipLiveness || !source.MayName([AccessEnd])
             ? MemberUses.None
             : EndTestsIn(compilation, source));
 

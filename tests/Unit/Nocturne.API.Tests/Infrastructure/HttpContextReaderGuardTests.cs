@@ -101,7 +101,7 @@ public class HttpContextReaderGuardTests
             source,
             [nameof(GetHttpContextExtensions.GetHttpContext)],
             symbol => symbol.IsMember(typeof(GetHttpContextExtensions), nameof(GetHttpContextExtensions.GetHttpContext))),
-        compilation.MembersNaming(source, [typeof(IHttpContextFeature)]),
+        compilation.MembersNaming(source, [typeof(IHttpContextFeature)], bases: true),
     ]);
 
     [Fact]
@@ -165,6 +165,7 @@ public class HttpContextReaderGuardTests
     [InlineData("class C { void M(HubCallerContext c) { var h = c.Features.Get<IHttpContextFeature>(); } }", "C.M")]
     [InlineData("using F = Microsoft.AspNetCore.Http.Connections.Features.IHttpContextFeature; class C { void M(HubCallerContext c) { var h = c.Features.Get<F>(); } }", "C.M")]
     [InlineData("class C { void M(HubCallerContext c) { var h = c.Get\\u0048ttpContext(); } }", "C.M")]
+    [InlineData("class C : IHttpContextFeature { }", "C.(type)")]
     [InlineData("class C { void M(HubCallerContext c) { var i = c.Items; } }", null)]
     [InlineData("class C { void M(Microsoft.AspNetCore.Mvc.ControllerBase c) { var h = c.HttpContext; } }", null)]
     [InlineData("class Other { public void GetHttpContext() { } } class C { void M(Other o) => o.GetHttpContext(); }", null)]

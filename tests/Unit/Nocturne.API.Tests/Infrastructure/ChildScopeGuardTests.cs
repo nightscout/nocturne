@@ -173,6 +173,7 @@ public class ChildScopeGuardTests
     [InlineData("class C { IServiceProvider p = null!; public IServiceScope Helper() => p.CreateScope(); } class D { void M(C c) { using var s = c.Helper(); } }", "C.Helper,D.M")]
     [InlineData("class C { IServiceProvider p = null!; public IServiceScope Helper() => p.CreateScope(); } class Other { public void Helper() { } } class D { void M(Other o) { o.Helper(); } }", "C.Helper")]
     [InlineData("interface I { IServiceScope Make(); } class C : I { IServiceProvider p = null!; public IServiceScope Make() => p.CreateScope(); } class D { void M(I i) { using var s = i.Make(); } }", "C.Make,D.M")]
+    [InlineData("interface I { IServiceScope Make(); } class B { IServiceProvider p = null!; public IServiceScope Make() => p.CreateScope(); } class X : B, I { } class D { void M(I i) { using var s = i.Make(); } }", "B.Make,D.M")]
     [InlineData("abstract class B { public abstract IServiceScope Make(); } class C : B { IServiceProvider p = null!; public override IServiceScope Make() => p.CreateScope(); } class D { void M(B b) { using var s = b.Make(); } }", "C.Make,D.M")]
     [InlineData("class C { void M(IServiceProvider p) { using var s = p.Create\\u0053cope(); } }", "C.M")]
     [InlineData("class C { void M(IServiceProvider p, TenantReader r) { var s = TenantJobScope.OpenFor(p, r, \"a\"); } }", null)]
@@ -237,7 +238,7 @@ public class ChildScopeGuardTests
                 here.Add(opening);
 
                 if (opening.Bound && HelperAround(opening.Name) is { } helper)
-                    names.UnionWith(WithDeclarations(helper).Where(helpers.Add).Select(declared => declared.Name[(declared.Name.LastIndexOf('.') + 1)..]));
+                    names.UnionWith(WithDeclarations(compilation, helper).Where(helpers.Add).Select(declared => declared.Name[(declared.Name.LastIndexOf('.') + 1)..]));
             }
         }
 
@@ -273,8 +274,11 @@ public class ChildScopeGuardTests
         }
     }
 
-    /// <summary>A helper with the members it overrides or implements, through which it is called too.</summary>
-    private static IEnumerable<ISymbol> WithDeclarations(ISymbol helper)
+    /// <summary>
+    /// A helper with the members it overrides or implements, through which it is called too. A derived type can
+    /// implement an interface with a helper it inherits.
+    /// </summary>
+    private static IEnumerable<ISymbol> WithDeclarations(CSharpCompilation compilation, ISymbol helper)
     {
         for (var member = helper; member is not null; member = member switch
         {
@@ -284,9 +288,23 @@ public class ChildScopeGuardTests
         })
             yield return member.OriginalDefinition;
 
-        foreach (var declared in helper.ContainingType.AllInterfaces.SelectMany(type => type.GetMembers())
-                     .Where(declared => SymbolEqualityComparer.Default.Equals(helper.ContainingType.FindImplementationForInterfaceMember(declared), helper)))
+        var holders = compilation.GetSymbolsWithName(_ => true, SymbolFilter.Type).OfType<INamedTypeSymbol>()
+            .Where(type => type.TypeKind is TypeKind.Class or TypeKind.Struct && DerivesFrom(type, helper.ContainingType));
+
+        foreach (var declared in holders.SelectMany(type => type.AllInterfaces.SelectMany(implemented => implemented.GetMembers())
+                     .Where(member => SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(member)?.OriginalDefinition, helper.OriginalDefinition))))
             yield return declared.OriginalDefinition;
+    }
+
+    private static bool DerivesFrom(INamedTypeSymbol type, INamedTypeSymbol ancestor)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, ancestor.OriginalDefinition))
+                return true;
+        }
+
+        return false;
     }
 
     private static bool OpensAScope(ISymbol symbol) =>

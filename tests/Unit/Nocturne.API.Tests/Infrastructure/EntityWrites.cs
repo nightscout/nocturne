@@ -61,8 +61,9 @@ internal sealed class EntityWrites(params Type[] entities)
     }
 
     /// <summary>
-    /// The writes in <paramref name="node"/>'s tree spelt as one of the calls or assignments above that the model
-    /// cannot bind: such a call may write one of the entities, so a guard reports it.
+    /// The calls spelt as a row write, and the assignments of <c>State</c> or <c>CurrentValue</c>, under
+    /// <paramref name="node"/> that the model cannot bind: such a one may write one of the entities, so a guard
+    /// reports it.
     /// </summary>
     public static IEnumerable<string> Unbound(SemanticModel model, SyntaxNode node) => node.DescendantNodes()
         .Where(candidate => candidate switch

@@ -82,6 +82,8 @@ public partial class SessionStateGuardTests
     [InlineData("class C { void M(DbContext db, System.Data.Common.DbConnection? own) { var c = own ?? db.Database.GetDbConnection(); c.Open(); } }", true)]
     [InlineData("class C { void M(DbContext db, System.Data.Common.DbConnection own, bool mine) { var c = mine ? own : db.Database.GetDbConnection(); c.Open(); } }", true)]
     [InlineData("class C { void M(DbContext db, System.Data.Common.DbConnection own, int n) { var c = n switch { 0 => own, _ => db.Database.GetDbConnection() }; c.Open(); } }", true)]
+    [InlineData("class C { static T Same<T>(T c) => c; void M(DbContext db) { var c = Same(db.Database.GetDbConnection()); c.Open(); } }", true)]
+    [InlineData("static class E { public static T Configured<T>(this T c) => c; } class C { void M(DbContext db) { var c = db.Database.GetDbConnection().Configured(); c.Open(); } }", true)]
     [InlineData("class C { async Task M(DbContext db) { await db.Database.OpenConnectionAsync(); var c = db.Database.GetDbConnection(); } }", false)]
     [InlineData("class C { async Task M(NpgsqlDataSource ds) { await using var c = ds.CreateConnection(); await c.OpenAsync(); } }", false)]
     [InlineData("class C { void M(DbContext db, NpgsqlDataSource ds) { var v = db.Database.GetDbConnection().ServerVersion; using var c = ds.CreateConnection(); c.Open(); } }", false)]
@@ -194,8 +196,8 @@ public partial class SessionStateGuardTests
             var nodes = source.Tree.GetRoot().DescendantNodes().ToList();
             var locals = nodes.Select(node => node switch
                 {
-                    VariableDeclaratorSyntax { Initializer.Value: var value } declarator when GivesTheConnection(model, value) => model.GetDeclaredSymbol(declarator),
-                    AssignmentExpressionSyntax assignment when GivesTheConnection(model, assignment.Right) => model.Bound(assignment.Left),
+                    VariableDeclaratorSyntax { Initializer.Value: var value } declarator when IsMadeFromTheConnection(model, value) => model.GetDeclaredSymbol(declarator),
+                    AssignmentExpressionSyntax assignment when IsMadeFromTheConnection(model, assignment.Right) => model.Bound(assignment.Left),
                     SingleVariableDesignationSyntax designation
                         when designation.FirstAncestorOrSelf<IsPatternExpressionSyntax>() is { } pattern && GivesTheConnection(model, pattern.Expression) =>
                         model.GetDeclaredSymbol(designation),
@@ -224,6 +226,12 @@ public partial class SessionStateGuardTests
     /// <summary>Whether a value can be the context's connection: one of the expressions it chooses between or converts is.</summary>
     private static bool GivesTheConnection(SemanticModel model, ExpressionSyntax value) =>
         value.DescendantNodesAndSelf(node => node is not (AnonymousFunctionExpressionSyntax or MemberAccessExpressionSyntax or ArgumentListSyntax))
+            .OfType<InvocationExpressionSyntax>()
+            .Any(call => model.BoundLoosely(call).IsMember(typeof(RelationalDatabaseFacadeExtensions), GetConnection));
+
+    /// <summary>Whether a local's value is made from the context's connection in any way, such as by a helper that returns it.</summary>
+    private static bool IsMadeFromTheConnection(SemanticModel model, ExpressionSyntax value) =>
+        value.DescendantNodesAndSelf(node => node is not AnonymousFunctionExpressionSyntax)
             .OfType<InvocationExpressionSyntax>()
             .Any(call => model.BoundLoosely(call).IsMember(typeof(RelationalDatabaseFacadeExtensions), GetConnection));
 

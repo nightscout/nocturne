@@ -181,9 +181,22 @@ public partial class SessionIssueAllowlistTests
             compilation.MembersConstructing(source, typeof(RefreshTokenRecord), typeof(RefreshTokenEntity)),
             new(
                 [.. writes.Select(node => $"{source.Path}: {EnclosingMember.Of(node)}"), .. SqlInserts(source)],
-                MentionsRefreshRows(source) ? [.. EntityWrites.Unbound(model, source.Tree.GetRoot())] : []),
+                MentionsRefreshRows(source) ? [.. EntityWrites.Unbound(model, source.Tree.GetRoot()), .. UnboundEdits(model, source)] : []),
         ]);
     }
+
+    /// <summary>The setters and assignments that may move an expiry or clear a revocation, and that the model cannot bind.</summary>
+    private static IEnumerable<string> UnboundEdits(SemanticModel model, SourceFile source) =>
+        source.Tree.GetRoot().DescendantNodes()
+            .Where(node => node switch
+            {
+                InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "SetProperty" } } call =>
+                    model.BoundLoosely(call) is null,
+                AssignmentExpressionSyntax { Left: MemberAccessExpressionSyntax { Name.Identifier.ValueText: nameof(RefreshTokenEntity.ExpiresAt) or nameof(RefreshTokenEntity.RevokedAt) } target } =>
+                    model.BoundLoosely(target) is null,
+                _ => false,
+            })
+            .Select(node => $"{source.Path}: {EnclosingMember.Of(node)}");
 
     /// <summary>
     /// The files read: those that name the rows' set, the entity or the record. One that takes a row from another
@@ -390,10 +403,16 @@ public partial class SessionIssueAllowlistTests
     [InlineData("class C { C(IOAuthTokenRepository r) { } }", null)]
     public void FindsTheMemberHoldingTheStore(string source, string? expected) => Finds(TokenStoreHolders, source, expected);
 
-    [Fact]
-    public void ARowWriteTheScanCannotBindIsReported() =>
-        RefreshRowWriters.FoundIn(new SourceFile("src/X.cs", "class C { void M(NocturneDbContext db) => db.RefreshTokens.AddRange(Missing.Rows()); }"), Usings)
-            .Unbound.Should().ContainSingle();
+    [Theory]
+    [InlineData("class C { void M(NocturneDbContext db) => db.RefreshTokens.AddRange(Missing.Rows()); }")]
+    [InlineData("class C { object M(NocturneDbContext db) => db.RefreshTokens.ExecuteUpdateAsync(u => u.SetProperty(t => t.ExpiresAt, Missing.Later())); }")]
+    [InlineData("class C { void M(Missing row, RefreshTokenEntity e) => row.RevokedAt = null; }")]
+    public void ARowWriteTheScanCannotBindIsReported(string source)
+    {
+        var found = RefreshRowWriters.FoundIn(new SourceFile("src/X.cs", source), Usings);
+
+        found.Unbound.Concat(found.Members).Should().NotBeEmpty();
+    }
 
     [Fact]
     public void ANameTheScanCannotBindIsReported() =>

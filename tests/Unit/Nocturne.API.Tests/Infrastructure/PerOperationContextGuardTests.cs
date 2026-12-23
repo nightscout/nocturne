@@ -188,7 +188,8 @@ public class PerOperationContextGuardTests
             return new(
                 [.. source.Tree.GetRoot().DescendantNodes().Where(node => does(model, node)).Select(node => $"{source.Path}: {EnclosingMember.Of(node)}").Distinct()],
                 [.. source.Tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>()
-                    .Where(name => name.Identifier.ValueText is Context or RawFactory or nameof(FromServicesAttribute) or "FromServices")
+                    .Where(name => name.Identifier.ValueText is Context or RawFactory or nameof(FromServicesAttribute) or "FromServices"
+                        or nameof(FromKeyedServicesAttribute) or "FromKeyedServices")
                     .Where(name => model.BoundLoosely(name) is null)
                     .Select(name => $"{source.Path}: {EnclosingMember.Of(name)}")]);
         });
