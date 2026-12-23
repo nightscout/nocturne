@@ -463,11 +463,11 @@ public class AlertSetupService(
 
     private async Task<AlertRouting> RoutingAsync(NocturneDbContext db, CancellationToken ct) =>
         (await tenants.GetAsync(db.TenantId, ct))?.PatientRelationship switch
-        {
-            PatientRelationship.Helper => AlertRouting.LeftForRecipient,
-            PatientRelationship.Caregiver => AlertRouting.ToYouAsCaregiver,
-            _ => AlertRouting.ToYou,
-        };
+            {
+                PatientRelationship.Helper => AlertRouting.LeftForRecipient,
+                PatientRelationship.Caregiver => AlertRouting.ToYouAsCaregiver,
+                _ => AlertRouting.ToYou,
+            };
 
     private Task<string> UnitsAsync(Guid callerId, CancellationToken ct) =>
         new SubjectGlucoseUnits(subjects, tenantUnits).ResolveAsync(callerId, ct);
