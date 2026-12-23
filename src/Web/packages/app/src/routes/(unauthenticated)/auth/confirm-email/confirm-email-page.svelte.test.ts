@@ -74,6 +74,29 @@ describe("Confirm email page", () => {
     await expect.element(page.getByText("Your email address is confirmed")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["the API is down", () => error(503, "Service Unavailable")],
+    [
+      "the network drops",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+    ["the rate limiter turns it away", () => error(429, "Too many requests")],
+  ])("offers the same link again when %s", async (_name, fail) => {
+    state.redeem.mockImplementation(async () => fail());
+    await render(ConfirmEmailPage);
+
+    await expect.element(page.getByRole("alert")).toMatchTextContent(/try again/);
+    expect(page.getByText("The link has expired or was already used.").elements()).toHaveLength(0);
+
+    state.redeem.mockResolvedValue(undefined);
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(page.getByText("Your email address is confirmed")).toBeInTheDocument();
+    expect(state.redeem.mock.calls).toEqual([[{ code: "link-code" }], [{ code: "link-code" }]]);
+  });
+
   it("refuses a visit with no code without calling the API", async () => {
     state.url = new URL("https://acme.nocturne.example/auth/confirm-email");
     await render(ConfirmEmailPage);

@@ -4,21 +4,29 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { exchangeLoginCode } from "#lib/api/generated/index.js";
+  import { isWorthRetrying } from "#lib/api/api-outage.js";
   import { DeadEndCard } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
+  import { describeSubmitError } from "#lib/forms/submit-error.js";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
-  import { readHandoffExchange } from "./handoff-link";
+  import { readHandoffExchange, type HandoffExchange } from "./handoff-link";
 
-  let failed = $state(false);
+  let exchange: HandoffExchange | null = null;
+  let refused = $state(false);
+  let retryReason = $state<string | null>(null);
 
-  onMount(async () => {
-    const exchange = readHandoffExchange(page.url);
+  onMount(() => {
+    exchange = readHandoffExchange(page.url);
     replaceState(resolve("/(unauthenticated)/auth/handoff"), page.state);
+    void signIn();
+  });
 
+  async function signIn() {
+    retryReason = null;
     if (!exchange) {
-      failed = true;
+      refused = true;
       return;
     }
 
@@ -27,11 +35,17 @@
       // A full load rather than a client navigation: the session cookies were set on the exchange
       // response, and this is what makes the server render the destination as the signed-in member.
       window.location.replace(returnUrl ?? "/");
-    } catch {
-      // Every failure shows the one dead-end card, which sends the person to the usual sign-in.
-      failed = true;
+    } catch (err) {
+      if (isWorthRetrying(err)) {
+        retryReason = describeSubmitError(
+          err,
+          "Nocturne could not complete the sign-in. Wait a minute and try again."
+        );
+      } else {
+        refused = true;
+      }
     }
-  });
+  }
 </script>
 
 <svelte:head>
@@ -39,11 +53,19 @@
   <meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
-{#if failed}
+{#if refused}
   <DeadEndCard icon={AlertTriangle} title="This sign-in link did not work">
     <p>This sign-in link has expired or was already used.</p>
     <p>You can still sign in the usual way.</p>
     <Button href="/auth/login">Sign in normally</Button>
+  </DeadEndCard>
+{:else if retryReason}
+  <DeadEndCard icon={AlertTriangle} title="Could not sign you in">
+    <p role="alert">{retryReason}</p>
+    <div class="flex flex-wrap justify-center gap-2">
+      <Button onclick={signIn}>Try again</Button>
+      <Button variant="outline" href="/auth/login">Sign in normally</Button>
+    </div>
   </DeadEndCard>
 {:else}
   <div class="container mx-auto px-4 py-16 flex justify-center">

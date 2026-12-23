@@ -142,6 +142,33 @@ describe("Recovery mode page", () => {
       .toBeInTheDocument();
   });
 
+  it.each([
+    ["the API is down", () => error(503, "Service Unavailable")],
+    [
+      "the network drops",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+  ])("keeps the code and does not call it spent when %s", async (_name, fail) => {
+    state.redeem.mockImplementation(async () => fail());
+    await render(RecoveryPage);
+
+    await page.getByLabelText("Recovery code from your administrator").fill("good-code");
+    await page.getByRole("button", { name: "Continue" }).click();
+
+    await expect
+      .element(page.getByRole("alert"))
+      .toMatchTextContent(
+        "Nocturne could not check the recovery code. Wait a minute and try again."
+      );
+    expect(page.getByTestId("recovery-code-next-step").elements()).toHaveLength(0);
+    await expect
+      .element(page.getByLabelText("Recovery code from your administrator"))
+      .toHaveValue("good-code");
+    await expect.element(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+  });
+
   it("offers a signed-in member the recovery link of a locked-out member", async () => {
     state.pageData = { isAuthenticated: true };
     await render(RecoveryPage);
