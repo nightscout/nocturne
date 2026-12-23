@@ -50,6 +50,9 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     protected override void ApplyUpdate(BolusEntity target, Bolus source) => BolusMapper.UpdateEntity(target, source);
 
     /// <inheritdoc />
+    protected override bool HoldsAmount(BolusEntity row, double amount) => row.Insulin == amount;
+
+    /// <inheritdoc />
     protected override async Task<int> SaveWriteAsync(
         NocturneDbContext ctx, BolusEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct)
     {

@@ -381,9 +381,16 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     }
 
     /// <summary>
+    /// Whether <paramref name="row"/> holds <paramref name="amount"/> of what the type counts
+    /// (<see cref="ChangedRecord{TRecord}.StoredAmount"/>). A type that counts nothing has no row to replace.
+    /// </summary>
+    protected virtual bool HoldsAmount(TEntity row, double amount) => false;
+
+    /// <summary>
     /// The tracked row each of <paramref name="changes"/> replaces, with the record. A change is left out when its
-    /// stored keys name no row or more than one, when another change names the same row or the same new key, and when the
-    /// new key is held by a live row, by a row that a user deleted or by the block of an erased one.
+    /// stored keys name no row or more than one, when that row holds another amount than the change expects, when
+    /// another change names the same row or the same new key, and when the new key is held by a live row, by a row
+    /// that a user deleted or by the block of an erased one.
     /// </summary>
     private async Task<List<(TEntity Row, TModel Record)>> MatchChangedAsync(
         NocturneDbContext ctx, string dataSource, IReadOnlyList<ChangedRecord<TModel>> changes, CancellationToken ct)
@@ -399,9 +406,12 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         var matched = changes
             .Select(change => (
                 change.Record,
+                change.StoredAmount,
                 Key: ToEntity(change.Record),
                 Rows: change.StoredKeys.Distinct().SelectMany(key => rowsByKey[key]).ToList()))
-            .Where(match => match.Rows.Count == 1 && match.Key.SyncKey() is not null)
+            .Where(match => match.Rows.Count == 1
+                && HoldsAmount(match.Rows[0], match.StoredAmount)
+                && match.Key.SyncKey() is not null)
             .ToList();
         if (matched.Count == 0)
             return [];

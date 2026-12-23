@@ -312,6 +312,7 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
 /// <param name="withEveryBolusSeries">
 ///     Whether the V3 graph also carries the other two bolus series, empty, as an answer that holds every bolus does.
 /// </param>
+/// <param name="hoursIntoWindow">How many hours later in its window each record lies.</param>
 /// <param name="foodCarbs">The carbs of each food, as JSON: the V2 foods, and the food of the V3 history meal.</param>
 internal sealed class GlookoEndpointHandler(
     Func<int, int>? recordsPerWindow = null,
@@ -329,7 +330,8 @@ internal sealed class GlookoEndpointHandler(
     string v2BolusInsulin = "2.5",
     string v3BolusAmounts = "\"deliveredUnits\":2.5",
     string? v3PenAmounts = null,
-    bool withEveryBolusSeries = false) : HttpMessageHandler
+    bool withEveryBolusSeries = false,
+    int hoursIntoWindow = 0) : HttpMessageHandler
 {
     private readonly Func<int, int> _recordsPerWindow = recordsPerWindow ?? (_ => 1);
     private readonly List<(string Start, string End)> _windows = [];
@@ -467,7 +469,7 @@ internal sealed class GlookoEndpointHandler(
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
     }
 
-    /// <summary>A request's date window, and how many records of each type it should carry.</summary>
+    /// <summary>The time an hour before the first record of a request, and how many records of each type it should carry.</summary>
     private readonly record struct Window(DateTime Start, int Records);
 
     private Window ResolveWindow(string query)
@@ -490,7 +492,7 @@ internal sealed class GlookoEndpointHandler(
             }
         }
 
-        return new Window(start, _recordsPerWindow(ordinal));
+        return new Window(start.AddHours(hoursIntoWindow), _recordsPerWindow(ordinal));
     }
 
     /// <summary>

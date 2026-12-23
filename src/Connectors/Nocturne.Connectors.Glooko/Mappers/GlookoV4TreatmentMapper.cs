@@ -13,6 +13,8 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<GlookoConnectorConfiguration>();
 
+    private const string CarbsEventKind = "carbs_event";
+
     private readonly string _connectorSource = connectorSource ?? throw new ArgumentNullException(nameof(connectorSource));
     private readonly GlookoTimeMapper _timeMapper = timeMapper ?? throw new ArgumentNullException(nameof(timeMapper));
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -448,6 +450,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
     private static GlookoDoseIds V3BolusIds(DateTime rawTime, double units, double carbs) =>
         new(V3BolusId("v3_bolus", rawTime, units, carbs), V3BolusId("v3_carbs", rawTime, units, carbs));
+
+    /// <summary>
+    /// Whether a stored carb intake came with a bolus. Carbs of a food or a meal are stored with no sync key, and an
+    /// SSV2 carbs event names its feed in its key.
+    /// </summary>
+    internal static bool IsOfBolus(CarbIntake row) =>
+        row.SyncIdentifier is { } key && LegacyIds.KeyAfter(CarbsEventKind, key) is null;
 
     /// <summary>
     /// The amount in the ids of a V3 bolus and its carbs. It is not the dose: the ids of stored rows hold it, so a
@@ -1322,7 +1331,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
 
                 var legacyId = !string.IsNullOrEmpty(evt.Guid)
-                    ? LegacyIds.Of("carbs_event", evt.Guid)
+                    ? LegacyIds.Of(CarbsEventKind, evt.Guid)
                     : LegacyIds.Hashed("ssv2_carbs_event", rawTimestamp.Ticks, $"carbs:{evt.CgmCarbs}");
 
                 carbs.Add(new CarbIntake

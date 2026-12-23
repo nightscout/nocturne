@@ -64,7 +64,8 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
     /// <summary>
     /// Writes each of <paramref name="changes"/> onto the live row of <paramref name="dataSource"/> stored under one of
     /// its stored keys, and gives the row the sync key of the record. The row keeps its uuid and legacy id. A change
-    /// that does not name exactly one row, or whose new key is held already, is left out and changes nothing.
+    /// that does not name exactly one row, whose row no longer holds the stored amount, or whose new key is held
+    /// already, is left out and changes nothing.
     /// </summary>
     /// <returns>The ids of the rows changed.</returns>
     Task<IReadOnlyList<Guid>> ReplaceChangedAsync(
@@ -77,9 +78,10 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
 /// <param name="StoredKeys">
 /// The sync keys its row may be stored under. A row with no sync key is matched by its legacy id.
 /// </param>
+/// <param name="StoredAmount">The insulin or carbs of the row when it was read, so that a later edit is not written over.</param>
 /// <param name="Record">The record as the source now reports it.</param>
 /// <typeparam name="TRecord">The V4 record type.</typeparam>
-public sealed record ChangedRecord<TRecord>(IReadOnlyList<string> StoredKeys, TRecord Record);
+public sealed record ChangedRecord<TRecord>(IReadOnlyList<string> StoredKeys, double StoredAmount, TRecord Record);
 
 /// <summary>
 /// The outcome of <see cref="ISyncKeyedRepository{T}.UpsertAsync"/>: the persisted record and whether

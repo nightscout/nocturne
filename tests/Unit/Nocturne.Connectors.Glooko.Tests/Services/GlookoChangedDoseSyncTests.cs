@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
+using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
@@ -33,13 +34,14 @@ public class GlookoChangedDoseSyncTests
         _log.Messages.Where(message => message.Contains("Glooko changed the amount of stored boluses"));
 
     private Task<SyncResult> SyncAsync(
-        bool useV3Api, double units, bool withEveryBolusSeries = true, SyncDataType[]? types = null,
-        Func<string, string>? edit = null)
+        bool useV3Api, double? units, bool withEveryBolusSeries = true, SyncDataType[]? types = null,
+        Func<string, string>? edit = null, int hoursIntoWindow = 48, DateTime? to = null)
     {
-        var amount = units.ToString(CultureInfo.InvariantCulture);
+        var amount = units?.ToString(CultureInfo.InvariantCulture) ?? "null";
         var handler = new GlookoEndpointHandler(
-            withBolusAndGlucose: true, v2BolusInsulin: amount, v3BolusAmounts: $"\"deliveredUnits\":{amount}",
-            withEveryBolusSeries: withEveryBolusSeries);
+            withBolusAndGlucose: true, v2BolusInsulin: amount,
+            v3BolusAmounts: $"\"deliveredUnits\":{amount},\"programmedUnits\":6.5",
+            withEveryBolusSeries: withEveryBolusSeries, hoursIntoWindow: hoursIntoWindow);
         var service = new RecordingGlookoConnectorService(
             new HttpClient(new EditedAnswers(handler, edit ?? (body => body))), new StaticGlookoTokenProvider(_clock),
             rejected: null, _store, clock: _clock, logger: _log);
@@ -48,6 +50,7 @@ public class GlookoChangedDoseSyncTests
             {
                 DataTypes = [.. types ?? [SyncDataType.Boluses, SyncDataType.CarbIntake]],
                 From = Now.AddDays(-3),
+                To = to,
             },
             GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
     }
@@ -67,6 +70,89 @@ public class GlookoChangedDoseSyncTests
             StoredDoses.Should().Equal(units);
             StoredCarbs.Should().Be(carbs);
         }
+    }
+
+    /// <summary>
+    /// The row keeps the legacy id of 6, so without <see cref="GlookoChangedDoses.DropTakenLegacyIds"/> the store would
+    /// take the 6 of the last answer for that row and store it nowhere.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "\"normalBoluses\":[")]
+    [InlineData(true, "\"deliveredBolus\":[")]
+    public async Task A_change_back_in_an_answer_that_proves_nothing_is_stored_beside_the_changed_row(bool useV3Api, string series)
+    {
+        await SyncAsync(useV3Api, 6);
+        await SyncAsync(useV3Api, 1.5);
+        StoredDoses.Should().Equal(1.5);
+
+        await SyncAsync(useV3Api, 6, edit: body => body.Replace(series, series + "null,"));
+
+        StoredDoses.Should().BeEquivalentTo(new[] { 1.5, 6 });
+    }
+
+    /// <summary>Null is a delivered amount that Glooko does not send, and 0 is a dose of nothing. Neither is stored as a dose.</summary>
+    [Theory]
+    [InlineData(false, null, 2d, 2d)]
+    [InlineData(true, null, 2d, 2d)]
+    [InlineData(false, 0d, 2d, 2d)]
+    [InlineData(true, 0d, 2d, 2d)]
+    [InlineData(false, 0d, 3d, 3d)]
+    [InlineData(true, 0d, 3d, 3d)]
+    [InlineData(false, null, 3d, 3d)]
+    [InlineData(true, null, 3d, 3d)]
+    [InlineData(false, null, 0d, 2d)]
+    [InlineData(true, null, 0d, 2d)]
+    public async Task An_amount_that_was_gone_for_a_time_leaves_one_row_of_insulin_and_one_of_carbs(
+        bool useV3Api, double? between, double last, double stored)
+    {
+        await SyncAsync(useV3Api, 2);
+        var carbs = StoredCarbs;
+
+        await SyncAsync(useV3Api, between);
+        StoredDoses.Should().Equal(2);
+        StoredCarbs.Should().Be(carbs);
+
+        await SyncAsync(useV3Api, last);
+        StoredDoses.Should().Equal(stored);
+        StoredCarbs.Should().Be(carbs);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task Two_changes_while_boluses_are_not_synced_leave_one_row_of_carbs(bool useV3Api, bool withStoredBolus)
+    {
+        await SyncAsync(useV3Api, 6, types: withStoredBolus ? null : [SyncDataType.CarbIntake]);
+        var carbs = StoredCarbs;
+
+        foreach (var units in new[] { 1.5, 2.25 })
+        {
+            await SyncAsync(useV3Api, units, types: [SyncDataType.CarbIntake]);
+            StoredCarbs.Should().Be(carbs);
+        }
+
+        await SyncAsync(useV3Api, 3);
+
+        StoredDoses.Should().Equal(3);
+        StoredCarbs.Should().Be(carbs);
+    }
+
+    /// <summary>
+    /// East of UTC Glooko can leave out a bolus of the first hours, and west of it one of the last, so an absent bolus
+    /// there is not proof that it changed.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(90)]
+    public async Task A_v2_bolus_near_the_ends_of_the_window_keeps_both_rows(int hoursIntoWindow)
+    {
+        foreach (var units in new[] { 2d, 3d })
+            await SyncAsync(useV3Api: false, units, hoursIntoWindow: hoursIntoWindow, to: Now.AddDays(-1));
+
+        StoredDoses.Should().BeEquivalentTo(new[] { 2d, 3d });
+        ChangeLines.Should().BeEmpty();
     }
 
     [Theory]

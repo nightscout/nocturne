@@ -2255,6 +2255,12 @@ public partial class TandemE2eSyncTests
         public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<CarbIntake>>([]);
 
+        public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Bolus>>([]);
+
+        public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<CarbIntake>>([]);
+
         public Task<int> ReplaceChangedBolusesAsync(IReadOnlyList<ChangedRecord<Bolus>> changes, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(0);
 

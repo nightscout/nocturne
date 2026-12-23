@@ -202,6 +202,14 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                         .Select(property => property.GetValue(record) as string)
                         .FirstOrDefault(value => !string.IsNullOrEmpty(value));
 
+                // The store matches the sync key before the legacy id, so a replaced record is found by the one it has now.
+                // With no legacy id, it is a row of its own beside the one that was first stored under that key.
+                if (record is Bolus or CarbIntake && record is ISyncIdentified { SyncIdentifier: { } syncIdentifier })
+                    key = HolderOf<T>(syncIdentifier)
+                        ?? (record is IV4Record { LegacyId: null } && _stored.ContainsKey((typeof(T).Name, syncIdentifier))
+                            ? $"sync:{syncIdentifier}"
+                            : key);
+
                 if (key is null)
                     _unkeyed.Add(record!);
                 else if (_stored.TryAdd((typeof(T).Name, key), record!))
@@ -311,8 +319,10 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => StoredBetween<Bolus>(from, to);
     public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => StoredBetween<CarbIntake>(from, to);
-    public Task<int> ReplaceChangedBolusesAsync(IReadOnlyList<ChangedRecord<Bolus>> changes, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Replace(changes);
-    public Task<int> ReplaceChangedCarbIntakesAsync(IReadOnlyList<ChangedRecord<CarbIntake>> changes, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Replace(changes);
+    public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => StoredUnder<Bolus>(legacyIds);
+    public Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => StoredUnder<CarbIntake>(legacyIds);
+    public Task<int> ReplaceChangedBolusesAsync(IReadOnlyList<ChangedRecord<Bolus>> changes, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Replace(changes, bolus => bolus.Insulin);
+    public Task<int> ReplaceChangedCarbIntakesAsync(IReadOnlyList<ChangedRecord<CarbIntake>> changes, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Replace(changes, intake => intake.Carbs);
 
     private Task<IReadOnlyList<T>> StoredBetween<T>(DateTime from, DateTime to) where T : IV4Record
     {
@@ -322,8 +332,21 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
             [.. Stored.Values.OfType<T>().Where(record => record.Timestamp >= from && record.Timestamp <= to)]);
     }
 
-    /// <summary>Moves each stored record a change names to the key of the changed one, unless that key is held.</summary>
-    private Task<int> Replace<T>(IReadOnlyList<ChangedRecord<T>> changes) where T : class, IV4Record
+    private Task<IReadOnlyList<T>> StoredUnder<T>(IReadOnlyCollection<string> legacyIds) where T : IV4Record
+    {
+        if (FailReplacements)
+            return Down<IReadOnlyList<T>>();
+        return Task.FromResult<IReadOnlyList<T>>(
+            [.. Stored.Values.OfType<T>().Where(record => record.LegacyId is { } id && legacyIds.Contains(id))]);
+    }
+
+    /// <summary>
+    ///     Writes each change onto the stored record it names, as the store does: the record keeps its legacy id and
+    ///     is held under the key it was stored with. A change whose record holds another amount by now, or whose new
+    ///     sync key is held, is left out.
+    /// </summary>
+    private Task<int> Replace<T>(IReadOnlyList<ChangedRecord<T>> changes, Func<T, double> amountOf)
+        where T : class, IV4Record, ISyncIdentified
     {
         if (FailReplacements)
             return Down<int>();
@@ -332,16 +355,32 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
         {
             foreach (var change in changes)
             {
-                var held = change.StoredKeys.Where(key => _stored.ContainsKey((typeof(T).Name, key))).ToList();
-                if (held.Count != 1 || !_stored.TryAdd((typeof(T).Name, change.Record.LegacyId!), change.Record))
+                var rows = _stored.Where(held => held.Value is T row && change.StoredKeys.Contains(row.SyncIdentifier ?? row.LegacyId!)).ToList();
+                if (rows.Count != 1 || rows[0].Value is not T stored || amountOf(stored) != change.StoredAmount
+                    || HolderOf<T>(change.Record.SyncIdentifier) is not null)
                     continue;
-                _stored.Remove((typeof(T).Name, held[0]));
+                var written = (T)Copy.Invoke(change.Record, null)!;
+                written.LegacyId = stored.LegacyId;
+                _stored[rows[0].Key] = written;
                 replaced++;
             }
         }
 
         return Task.FromResult(replaced);
     }
+
+    private static readonly System.Reflection.MethodInfo Copy =
+        typeof(object).GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+    /// <summary>The key of the stored <typeparamref name="T"/> with a sync key, which a changed record no longer shares with its legacy id.</summary>
+    private string? HolderOf<T>(string? syncIdentifier) =>
+        syncIdentifier is null
+            ? null
+            : _stored
+                .Where(held => held.Key.Type == typeof(T).Name
+                    && held.Value is ISyncIdentified row && row.SyncIdentifier == syncIdentifier)
+                .Select(held => held.Key.Key)
+                .FirstOrDefault();
 
     private static Task<T> Down<T>() =>
         Task.FromException<T>(new ConnectorStoreUnavailableException("The store is down.", new TimeoutException()));

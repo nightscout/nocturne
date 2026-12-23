@@ -804,7 +804,9 @@ public class GlookoConnectorService
 
         landed &= await ReplaceChangedDosesAsync(
             context, result, activeTypes, context.V4TreatmentMapper.Doses(batchData),
-            context.FeedsReadInFull.Contains(GlookoConstants.NormalBolusesPath) ? basalRead.Window : null,
+            context.FeedsReadInFull.Contains(GlookoConstants.NormalBolusesPath) && basalRead.Window is { } window
+                ? (window.From + GlookoConstants.UnsureWindowEdge, window.To - GlookoConstants.UnsureWindowEdge)
+                : null,
             boluses, carbs, cancellationToken);
 
         landed &= Landed(activeTypes, SyncDataType.Boluses, boluses,
@@ -1003,8 +1005,8 @@ public class GlookoConnectorService
     /// </summary>
     /// <remarks>
     ///     The carbs go first. Their old id can be made only while the bolus row still has its old amount. They
-    ///     change whichever of the two types the run syncs, as they would otherwise be stored again when the
-    ///     other type is turned on.
+    ///     take the new id also when the run does not sync carbs, as they would otherwise be stored again once
+    ///     it does.
     /// </remarks>
     /// <param name="window">The raw times the answer holds every bolus between, or null when it may lack some.</param>
     /// <returns>Whether the store took every change. A failure is recorded as a failed publish.</returns>
@@ -1020,16 +1022,27 @@ public class GlookoConnectorService
         var ids = answer.Doses.SelectMany(dose => new[] { dose.Ids.Bolus, dose.Ids.Carbs }).ToHashSet(StringComparer.Ordinal);
         try
         {
-            var from = answer.Doses.Min(dose => dose.At) - GlookoChangedDoses.Reach;
-            var to = answer.Doses.Max(dose => dose.At) + GlookoChangedDoses.Reach;
-            var storedBoluses = await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, from, to, cancellationToken) ?? [];
-            var storedCarbs = await publisher.Treatments.GetStoredCarbIntakesAsync(ConnectorSource, from, to, cancellationToken) ?? [];
-            GlookoChangedDoses.DropTakenLegacyIds(boluses, storedBoluses);
-            GlookoChangedDoses.DropTakenLegacyIds(carbs, storedCarbs);
+            GlookoChangedDoses.DropTakenLegacyIds(boluses, await publisher.Treatments.GetStoredBolusesAsync(
+                ConnectorSource, LegacyIdsOf(boluses), cancellationToken) ?? []);
+            GlookoChangedDoses.DropTakenLegacyIds(carbs, await publisher.Treatments.GetStoredCarbIntakesAsync(
+                ConnectorSource, LegacyIdsOf(carbs), cancellationToken) ?? []);
             if (window is not { } read || answer.Unreadable)
                 return true;
 
-            var changed = GlookoChangedDoses.Find(answer.Doses, read, boluses, carbs, storedBoluses, storedCarbs);
+            var storedBoluses = new List<Bolus>();
+            var storedCarbs = new List<CarbIntake>();
+            foreach (var (from, to) in GlookoChangedDoses.StoredRanges(answer.Doses, GlookoConstants.SyncChunkSize))
+            {
+                storedBoluses.AddRange(
+                    await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, from, to, cancellationToken) ?? []);
+                storedCarbs.AddRange(
+                    await publisher.Treatments.GetStoredCarbIntakesAsync(ConnectorSource, from, to, cancellationToken) ?? []);
+            }
+
+            var changed = GlookoChangedDoses.Find(
+                answer.Doses, read, writesBoluses: !context.InsulinHeld && activeTypes.Contains(SyncDataType.Boluses),
+                boluses, carbs, storedBoluses, storedCarbs);
+            GlookoChangedDoses.PublishOntoStoredRows(changed.Kept);
             ids = changed.Boluses.Select(change => change.Record.SyncIdentifier!)
                 .Concat(changed.Carbs.Select(change => change.Record.SyncIdentifier!))
                 .ToHashSet(StringComparer.Ordinal);
@@ -1037,10 +1050,9 @@ public class GlookoConnectorService
             context.ReplacedCarbs += await ReplaceChangedAsync(changed.Carbs, context.Config,
                 (store, origin) => store.Treatments.ReplaceChangedCarbIntakesAsync(
                     changed.Carbs, ConnectorSource, origin, cancellationToken));
-            if (!context.InsulinHeld && activeTypes.Contains(SyncDataType.Boluses))
-                context.ReplacedBoluses += await ReplaceChangedAsync(changed.Boluses, context.Config,
-                    (store, origin) => store.Treatments.ReplaceChangedBolusesAsync(
-                        changed.Boluses, ConnectorSource, origin, cancellationToken));
+            context.ReplacedBoluses += await ReplaceChangedAsync(changed.Boluses, context.Config,
+                (store, origin) => store.Treatments.ReplaceChangedBolusesAsync(
+                    changed.Boluses, ConnectorSource, origin, cancellationToken));
             return true;
         }
         catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
@@ -1052,6 +1064,9 @@ public class GlookoConnectorService
                 RecordPublishOutcome(result, type, 0, success: false);
             return false;
         }
+
+        static List<string> LegacyIdsOf(IEnumerable<IV4Record> records) =>
+            [.. records.Select(record => record.LegacyId).OfType<string>().Distinct(StringComparer.Ordinal)];
     }
 
     /// <summary>
