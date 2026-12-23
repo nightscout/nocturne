@@ -581,6 +581,30 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatV4ReadsShowAsync();
     }
 
+    /// <summary>A wizard that gave no insulin, which is stored as its calculation alone.</summary>
+    private const string UndosedWizard = "Bolus Wizard without insulin";
+
+    [Fact]
+    public async Task A_bolus_wizard_is_created_as_one_treatment()
+    {
+        var id = await UploadAsync(Dose("Bolus Wizard", Pump));
+
+        _sent.Should().Equal(("create", id));
+        await HoldsWhatReadsServeAsync(id);
+    }
+
+    [Theory]
+    [InlineData(Pump, OtherPump)]
+    [InlineData(Relay, Pump)]
+    public async Task A_bolus_wizard_two_sources_report_counts_its_dose_once(string first, string second)
+    {
+        await UploadAsync(Dose("Bolus Wizard", first));
+        await UploadAsync(Dose("Bolus Wizard", second));
+
+        HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsWhatReadsServeAsync();
+    }
+
     /// <summary>The records of the new type are stored in place of the old ones, under ids no client holds.</summary>
     [Theory]
     [InlineData("Meal Bolus", "Carb Correction", false)]
@@ -591,6 +615,13 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("Correction Bolus", "Note", true)]
     [InlineData("Note", "Carb Correction", true)]
     [InlineData("Temp Basal", "Note", true)]
+    [InlineData("Bolus Wizard", "Meal Bolus", false)]
+    [InlineData("Bolus Wizard", "Meal Bolus", true)]
+    [InlineData("Meal Bolus", "Bolus Wizard", true)]
+    [InlineData("Bolus Wizard", UndosedWizard, false)]
+    [InlineData("Bolus Wizard", UndosedWizard, true)]
+    [InlineData(UndosedWizard, "Bolus Wizard", false)]
+    [InlineData(UndosedWizard, "Bolus Wizard", true)]
     public async Task A_retyped_treatment_leaves_clients_what_reads_serve(string from, string to, bool edit)
     {
         var stored = Typed(from);
@@ -613,7 +644,9 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         Treatment Typed(string eventType)
         {
-            var treatment = Dose(eventType, Pump);
+            var treatment = Dose(eventType == UndosedWizard ? "Bolus Wizard" : eventType, Pump);
+            if (eventType == UndosedWizard)
+                treatment.Insulin = null;
             treatment.Notes = eventType == "Temp Basal" ? null : "before lunch";
             if (eventType == "Note")
                 treatment.Insulin = treatment.Carbs = null;
@@ -962,7 +995,11 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             _contexts, DeduplicationModules.Linker(_contexts), new TestAuditActor(), NullLogger<CarbIntakeRepository>.Instance);
         return (await carbs.CreateAsync(new CarbIntake
         {
-            Timestamp = bolus.Timestamp, CorrelationId = bolus.CorrelationId, Carbs = grams, DataSource = source, LegacyId = "entered-beside",
+            Timestamp = bolus.Timestamp,
+            CorrelationId = bolus.CorrelationId,
+            Carbs = grams,
+            DataSource = source,
+            LegacyId = "entered-beside",
         }, WriteOrigin.Live)).Id;
     }
 
@@ -1057,6 +1094,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             .. await db.CarbIntakes.AsNoTracking().Where(r => !r.IsDuplicate).Select(r => r.Id).ToListAsync(),
             .. await db.Notes.AsNoTracking().Where(r => !r.IsDuplicate).Select(r => r.Id).ToListAsync(),
             .. await db.TempBasals.AsNoTracking().Where(r => !r.IsDuplicate).Select(r => r.Id).ToListAsync(),
+            .. await db.BolusCalculations.AsNoTracking().Where(r => !r.IsDuplicate).Select(r => r.Id).ToListAsync(),
         ];
     }
 
@@ -1072,8 +1110,11 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         var history = (await _service.GetTreatmentsModifiedSinceAsync(since, 500)).ToList();
         var search = await _service.QueryTreatmentsAsync(new TreatmentQuery
         {
-            Find = $"find[srvModified][$gt]={since}", Count = 100, SortField = ReadSortField.SrvModified,
-            ReverseResults = true, IncludesDeletedWhenNamed = false,
+            Find = $"find[srvModified][$gt]={since}",
+            Count = 100,
+            SortField = ReadSortField.SrvModified,
+            ReverseResults = true,
+            IncludesDeletedWhenNamed = false,
         });
         var served = (await _service.GetTreatmentsAsync(find: null, count: 100)).ToDictionary(t => t.Id!, t => (t.Insulin, t.Carbs));
         foreach (var changed in new[] { history, [.. search] })

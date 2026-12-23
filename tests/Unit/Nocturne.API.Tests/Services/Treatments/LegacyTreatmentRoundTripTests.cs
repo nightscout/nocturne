@@ -233,8 +233,11 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     {
         await UploadAsync(JsonSerializer.Serialize(new Dictionary<string, object?>
         {
-            ["eventType"] = "Correction Bolus", ["created_at"] = At, ["insulin"] = 2.0,
-            ["notes"] = "after the walk", ["syncIdentifier"] = "loop-sync-1",
+            ["eventType"] = "Correction Bolus",
+            ["created_at"] = At,
+            ["insulin"] = 2.0,
+            ["notes"] = "after the walk",
+            ["syncIdentifier"] = "loop-sync-1",
         }));
 
         var history = (await _service.GetTreatmentsModifiedSinceAsync(0)).ToList();
@@ -360,7 +363,10 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     {
         await UploadAsync(JsonSerializer.Serialize(new Dictionary<string, object?>
         {
-            ["eventType"] = "Temp Basal", ["created_at"] = At, ["duration"] = 30, ["absolute"] = 0.5,
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = At,
+            ["duration"] = 30,
+            ["absolute"] = 0.5,
             ["notes"] = "exercise",
         }));
 
@@ -459,7 +465,10 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     {
         var stored = new Treatment
         {
-            EventType = "Temporary Target", Mills = 1700000000000, Duration = 4.962561716636022, DurationIsUploaded = true,
+            EventType = "Temporary Target",
+            Mills = 1700000000000,
+            Duration = 4.962561716636022,
+            DurationIsUploaded = true,
         };
 
         TreatmentService.ApplyJsonPatch(stored, JsonDocument.Parse(patch).RootElement, Processing);
@@ -593,11 +602,12 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     }
 
     [Fact]
-    public async Task BolusWizard_StillServesItsBolusAsACorrectionBolus()
+    public async Task BolusWizard_IsServedWithItsBolus()
     {
         await UploadAsync(Upload("Bolus Wizard", insulin: 2.0));
 
-        (await ReadAsync()).Select(t => t.EventType).Should().BeEquivalentTo("Bolus Wizard", "Correction Bolus");
+        var served = (await ReadAsync()).Should().ContainSingle().Subject;
+        (served.EventType, served.Insulin).Should().Be(("Bolus Wizard", 2.0));
     }
 
     #endregion

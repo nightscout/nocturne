@@ -861,10 +861,11 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var calculations = await CalculationsBesideAsync(db, rows, ct);
         if (calculations.Stored.Count > 0)
         {
-            var apart = historyCursor is null ? rows.Where(r => !calculations.Holds(r)).ToList() : await WithCalculationsMovedAsync(db, rows, calculations, ct);
             foreach (var calculation in rows.Where(calculations.Holds))
                 folded[RecordId(calculation).ToString()] = TreatmentTypes.BolusWizard;
-            rows = apart;
+            rows = historyCursor is null
+                ? rows.Where(r => !calculations.Holds(r)).ToList()
+                : await WithCalculationsMovedAsync(db, rows, calculations, ct);
         }
 
         var keys = rows
