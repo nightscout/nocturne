@@ -171,7 +171,7 @@ export function replaceWindow(
     tempBasalSpans: swapSpans(current.tempBasalSpans, recent.tempBasalSpans),
     basalDeliverySpans: swapSpans(current.basalDeliverySpans, recent.basalDeliverySpans),
     lastPumpSyncMills: highestOf(current.lastPumpSyncMills, recent.lastPumpSyncMills),
-    thresholds: current.thresholds,
+    thresholds: recent.thresholds,
     maxIob: peak(
       recent.maxIob,
       iobSeries.map((p) => p.value)
