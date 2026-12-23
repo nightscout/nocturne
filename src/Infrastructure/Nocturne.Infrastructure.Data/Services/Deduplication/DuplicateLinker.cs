@@ -397,11 +397,11 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             if (isNewCanonical || !HoldsServedRecord(canonicalId.Value))
             {
                 started.Add(canonicalId.Value);
-                LiveWriteScope.GroupStarted(canonicalId.Value);
+                UntoldGroups.Started(canonicalId.Value);
             }
             else if (!started.Contains(canonicalId.Value))
             {
-                if (LiveWriteScope.TellsOf(canonicalId.Value))
+                if (UntoldGroups.Claim(canonicalId.Value))
                 {
                     started.Add(canonicalId.Value);
                     untold.Add(canonicalId.Value);

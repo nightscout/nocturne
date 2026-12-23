@@ -34,17 +34,18 @@ internal sealed record ServedChange(Treatment Served, bool Created);
 internal sealed record ServedCopies(
     IReadOnlySet<Guid> Records, IReadOnlyList<ServedChange> Changes, IReadOnlySet<Guid> Untold);
 
-/// <summary>What the deletes of a write changed of the treatments reads serve.</summary>
+/// <summary>What a write changed of the treatments stored records are served as (<see cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>).</summary>
 /// <param name="Changes">
 /// The treatments served otherwise since: under an id nothing was served under before, or as other records. One led
-/// by a record the write inserted is left to what the write tells of that record, unless clients hold its id.
+/// by a record that joined a stored duplicate group is left out, as clients may hold that group under another id
+/// (<see cref="ServedCopies"/>).
 /// </param>
 /// <param name="Removed">The treatments served before under an id nothing is served under now, marked deleted.</param>
-/// <param name="Served">The ids of the treatments served now that hold a record the deletes could change.</param>
-internal sealed record ServedDeletes(
+/// <param name="Served">The ids of the treatments served now that hold a record the write could change.</param>
+internal sealed record ServedReshape(
     IReadOnlyList<ServedChange> Changes, IReadOnlyList<Treatment> Removed, IReadOnlySet<string> Served)
 {
-    public static ServedDeletes None { get; } = new([], [], new HashSet<string>());
+    public static ServedReshape None { get; } = new([], [], new HashSet<string>());
 }
 
 /// <summary>What reads serve for the treatments a write stored.</summary>

@@ -404,18 +404,21 @@ internal class TreatmentService : ITreatmentService
             : stored.Where((s, i) => s.NamedBy is { } row
                     && (!IsShownBy(row, readBack?.Served[i]) || readBack?.BesideCopies.Contains(row.Id) == true))
                 .Select(s => s.NamedBy!.Value).ToHashSet();
+        var besideStored = stored
+            .Where(s => s.InsertedRows.Count > 0 && s.Records.Any(record => !s.InsertedRows.Contains(record.Id)))
+            .SelectMany(s => s.InsertedRows).ToHashSet();
         var distinct = served.DistinctBy(t => t.Id).ToList();
         List<Treatment> inserted = [.. distinct.Where(t => !updated.Contains(t))];
         List<Treatment> reuploads = [.. distinct.Where(updated.Contains)];
         if (linked is null || (linked.Hidden.Count == 0 && linked.Joined.Count == 0 && unshown.Count == 0))
         {
-            await AnnounceServedAsync([.. distinct.Select(t => new ServedChange(t, !updated.Contains(t)))], deleted, linked);
+            await AnnounceServedAsync([.. distinct.Select(t => new ServedChange(t, !updated.Contains(t)))], deleted, linked, besideStored);
         }
         else
         {
             var changes = await ServedChangesAsync(
                 stored, [.. served.Select(t => new ServedChange(t, !updated.Contains(t)))], linked, unshown);
-            await AnnounceServedAsync(changes, deleted, linked);
+            await AnnounceServedAsync(changes, deleted, linked, besideStored);
         }
 
         foreach (var treatment in deleted)
@@ -435,35 +438,37 @@ internal class TreatmentService : ITreatmentService
 
     /// <summary>
     /// Tells clients what a write changed of the treatments reads serve, each once: <paramref name="written"/>, what
-    /// it changed by storing records, and what the records it deleted changed. A treatment of
+    /// it changed by storing records, and what the records it deleted, and those of <paramref name="besideStored"/> it
+    /// inserted for a treatment that keeps a stored record, changed of the others. A treatment of
     /// <paramref name="deleted"/> that is still served, because only a part of it went or a copy took its place, is
     /// not deleted for them.
     /// </summary>
     private async Task AnnounceServedAsync(
-        IReadOnlyList<ServedChange> written, IReadOnlyList<Treatment> deleted, LinkedCopies? copies)
+        IReadOnlyList<ServedChange> written, IReadOnlyList<Treatment> deleted, LinkedCopies? copies,
+        IReadOnlySet<Guid>? besideStored = null)
     {
-        var deletes = ServedDeletes.None;
-        if (copies is { Deleted.Count: > 0 })
+        var reshaped = ServedReshape.None;
+        if (copies is not null && copies.Deleted.Count + (besideStored?.Count ?? 0) > 0)
         {
             try
             {
-                deletes = await _store.ReadServedAfterDeletesAsync(copies, CancellationToken.None);
+                reshaped = await _store.ReadReshapedAsync(copies, besideStored ?? new HashSet<Guid>(), CancellationToken.None);
             }
             catch (Exception ex) when (StoreFailure.Is(ex))
             {
-                _logger.LogWarning(ex, "What reads serve after a delete could not be read");
+                _logger.LogWarning(ex, "What reads serve of the records beside those a write changed could not be read");
             }
         }
 
         List<ServedChange> changes =
         [
-            .. written.Concat(deletes.Changes)
+            .. written.Concat(reshaped.Changes)
                 .GroupBy(change => change.Served.Id)
                 .Select(same => new ServedChange(same.First().Served, same.Any(change => change.Created))),
         ];
-        var served = changes.Select(change => change.Served.Id).Concat(deletes.Served).ToHashSet();
+        var served = changes.Select(change => change.Served.Id).Concat(reshaped.Served).ToHashSet();
         List<Treatment> removed =
-            [.. deleted.Concat(deletes.Removed).Where(treatment => !served.Contains(treatment.Id)).DistinctBy(treatment => treatment.Id)];
+            [.. deleted.Concat(reshaped.Removed).Where(treatment => !served.Contains(treatment.Id)).DistinctBy(treatment => treatment.Id)];
         if (changes.Count + removed.Count == 0)
             return;
 
@@ -733,7 +738,8 @@ internal class TreatmentService : ITreatmentService
             return;
         }
 
-        await AnnounceServedAsync(await ServedAfterEditAsync(written, copies), [], copies);
+        await AnnounceServedAsync(
+            await ServedAfterEditAsync(written, copies), [], copies, copies?.Inserted.SelectMany(ids => ids).ToHashSet());
         await _events.OnUpdatedAsync(written, ct);
     }
 
@@ -746,7 +752,7 @@ internal class TreatmentService : ITreatmentService
     {
         if (copies is null || written is not { EventType: TreatmentTypes.TempBasal, RecordId: { } id })
         {
-            var inserted = written.RecordId is { } lead && copies?.Inserted.Contains(lead) == true
+            var inserted = written.RecordId is { } lead && copies?.Inserted.Any(ids => ids.Contains(lead)) == true
                 && !copies.Joined.Any(ids => ids.Contains(lead));
             return [new ServedChange(written, inserted)];
         }

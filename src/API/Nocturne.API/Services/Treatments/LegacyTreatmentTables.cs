@@ -79,10 +79,10 @@ internal readonly record struct FetchedRecord(
 internal sealed record ShownCopies(FetchedRecord Shown, IReadOnlyList<FetchedRecord> Members, bool Filled, bool HasStored);
 
 /// <summary>
-/// What reads served before a delete took records: <paramref name="Shown"/> under the id it was served as, and the
-/// record they show in its place, if any.
+/// What reads served before a delete took records: <paramref name="Shown"/> under the id it was served as, the
+/// record they show in its place, if any, and whether that is the same record, which a deleted copy filled.
 /// </summary>
-internal readonly record struct DeletedFrom(FetchedRecord Shown, FetchedRecord? Left);
+internal readonly record struct DeletedFrom(FetchedRecord Shown, FetchedRecord? Left, bool Unfilled = false);
 
 /// <summary>Food breakdown rows for the carb intakes of one projected page, keyed by carb intake.</summary>
 internal sealed class CarbFoodIndex
@@ -225,6 +225,13 @@ internal interface ILegacyTreatmentTable
     /// </summary>
     Task<IReadOnlyList<DeletedFrom>> BeforeDeleteAsync(
         NocturneDbContext context, IReadOnlyCollection<Guid> deleted, IReadOnlySet<Guid> copies, CancellationToken ct);
+
+    /// <summary>
+    /// The live records among <paramref name="ids"/>, non-primary copies left out as <see cref="ModifiedSinceAsync"/>
+    /// leaves them out.
+    /// </summary>
+    Task<IReadOnlyList<FetchedRecord>> LiveByIdAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> ids, CancellationToken ct);
 
     /// <summary>The treatment ids this table's live records were written under.</summary>
     IQueryable<string> TreatmentKeys(NocturneDbContext context);
@@ -558,8 +565,15 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
                     Deleted = false,
                     ServedAs = before.Identity == before.Shown ? null : ServedId(before.Identity.Id, before.Identity.LegacyId),
                 },
-                before.Left.Where(row => !row.IsDuplicate).Select(row => (FetchedRecord?)Fetch(row)).FirstOrDefault())),
+                before.Left.Where(row => !row.IsDuplicate).Select(row => (FetchedRecord?)Fetch(row)).FirstOrDefault(),
+                before.Left.Contains(before.Shown)
+                    && FilledFrom(before.Shown, before.Members) != FilledFrom(before.Shown, before.Left))),
     ];
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<FetchedRecord>> LiveByIdAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        LiveAsync(context, e => ids.Contains(e.Id), ct);
 
     private static string ServedId(ServedRecord<TRecord> served) => ServedId(served.Id, served.LegacyId);
 
@@ -575,14 +589,15 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     {
         var copies = group.Members.Where(m => m.Id != group.Primary.Id).ToList();
         var stored = copies.Where(c => !inserted.Contains(c.Id)).ToList();
-        return stored.Count < copies.Count && FilledFrom(copies) != FilledFrom(stored);
+        return stored.Count < copies.Count && FilledFrom(group.Primary, copies) != FilledFrom(group.Primary, stored);
+    }
 
-        string FilledFrom(List<TEntity> fillers)
-        {
-            var primary = toRecord(group.Primary);
-            DuplicateCopyFill.Fill(primary, [.. fillers.Select(toRecord)]);
-            return JsonSerializer.Serialize(project(primary, CarbFoodIndex.Empty), AnyNumber);
-        }
+    /// <summary>The treatment <paramref name="shown"/> is served as when the others of <paramref name="members"/> fill it.</summary>
+    private string FilledFrom(TEntity shown, IEnumerable<TEntity> members)
+    {
+        var record = toRecord(shown);
+        DuplicateCopyFill.Fill(record, [.. members.Where(m => m.Id != shown.Id).Select(toRecord)]);
+        return JsonSerializer.Serialize(project(record, CarbFoodIndex.Empty), AnyNumber);
     }
 }
 
@@ -814,6 +829,12 @@ internal sealed class LegacyStateSpanTable(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord>> LiveByIdAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        [.. (await ReadVisibleAsync(
+            context, Rows(context).Where(s => ids.Contains(s.Id)), (shown, token) => shown.ToListAsync(token), ct)).Select(Fetched)];
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<DeletedFrom>> BeforeDeleteAsync(
         NocturneDbContext context, IReadOnlyCollection<Guid> deleted, IReadOnlySet<Guid> copies, CancellationToken ct)
     {
@@ -850,6 +871,11 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
             .ToListAsync(ct);
         return [.. rows.Select(row => new DeletedFrom(Fetched(row) with { Deleted = false }, Left: null))];
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord>> LiveByIdAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        [.. (await Rows(context).Where(a => ids.Contains(a.Id)).ToListAsync(ct)).Select(Fetched)];
 
     /// <inheritdoc />
     public string RecordType => nameof(ProfileActivation);

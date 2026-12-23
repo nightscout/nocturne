@@ -359,29 +359,32 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
 
     /// <inheritdoc />
     /// <remarks>
-    /// What was served before is built again from the deleted records and the live ones a delete can change the
+    /// What was served before is built again from the deleted records and the live ones the write can change the
     /// treatment of: the record that leads a duplicate group now, the other half of a meal, and a Note, which is a
     /// treatment of its own only while no other record holds its key. A record the write inserted was not served before.
     /// </remarks>
-    public async Task<ServedDeletes> GetServedAfterDeletesAsync(LinkedCopies write, CancellationToken ct = default)
+    public async Task<ServedReshape> GetReshapedAsync(
+        LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default)
     {
-        if (write.Deleted.Count == 0)
-            return ServedDeletes.None;
-
         await using var db = await _contexts.CreateAsync(ct);
+        var inserted = write.Inserted.SelectMany(ids => ids).ToHashSet();
         var deletes = new List<DeletedFrom>();
+        var left = new List<FetchedRecord>();
         foreach (var table in LegacyTreatmentTables.All)
         {
-            Guid[] ids = [.. write.Deleted[table.Model].Where(id => !write.Inserted.Contains(id))];
-            if (ids.Length > 0)
-                deletes.AddRange(await table.BeforeDeleteAsync(db, ids, write.DeletedCopies, ct));
+            Guid[] deleted = [.. write.Deleted[table.Model].Where(id => !inserted.Contains(id))];
+            if (deleted.Length > 0)
+                deletes.AddRange(await table.BeforeDeleteAsync(db, deleted, write.DeletedCopies, ct));
+            Guid[] added = [.. write.Inserted[table.Model].Where(besideStored.Contains)];
+            if (added.Length > 0)
+                left.AddRange(await table.LiveByIdAsync(db, added, ct));
         }
 
-        if (deletes.Count == 0)
-            return ServedDeletes.None;
+        if (deletes.Count + left.Count == 0)
+            return ServedReshape.None;
 
         var shown = deletes.Select(d => d.Shown).ToList();
-        var left = deletes.Select(d => d.Left).OfType<FetchedRecord>().ToList();
+        left.AddRange(deletes.Select(d => d.Left).OfType<FetchedRecord>());
         var beside = new List<FetchedRecord>();
         var meals = shown.Concat(left).Where(r => r.Record is Bolus or CarbIntake)
             .Select(r => ((IV4Record)r.Record).CorrelationId).OfType<Guid>().Distinct().ToList();
@@ -395,7 +398,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         if (keys.Count > 0)
             beside.AddRange(await LegacyTreatmentTables.KeyedTableOf<Note>().LiveByTreatmentKeyAsync(db, keys, ct));
 
-        var newlyShown = left.Select(RecordId).Except(shown.Select(RecordId)).Concat(write.Inserted).ToHashSet();
+        var newlyShown = left.Select(RecordId).Except(shown.Select(RecordId)).Concat(inserted).ToHashSet();
         List<FetchedRecord> before =
         [
             .. shown,
@@ -426,15 +429,17 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         }
 
         var heldAs = held.DistinctBy(t => t.Served.Id).ToDictionary(t => t.Served.Id!, t => (t.Served.RecordId, t.Carbs));
+        var joined = write.Joined.SelectMany(ids => ids).ToHashSet();
+        var unfilled = deletes.Where(d => d.Unfilled).Select(d => (Guid?)d.Shown.Id).ToHashSet();
         var changes = new List<ServedChange>();
         foreach (var (treatment, carbs) in after)
         {
             if (heldAs.TryGetValue(treatment.Id!, out var records))
             {
-                if (records != (treatment.RecordId, carbs))
+                if (records != (treatment.RecordId, carbs) || unfilled.Contains(treatment.RecordId) || unfilled.Contains(carbs))
                     changes.Add(new ServedChange(treatment, Created: false));
             }
-            else if (treatment.RecordId is not { } lead || !write.Inserted.Contains(lead))
+            else if (treatment.RecordId is not { } lead || !joined.Contains(lead))
             {
                 changes.Add(new ServedChange(treatment, Created: true));
             }
@@ -444,7 +449,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         List<Treatment> removed = [.. held.Select(t => t.Served).Where(t => !served.Contains(t.Id!)).DistinctBy(t => t.Id)];
         foreach (var treatment in removed)
             treatment.IsValid = false;
-        return new ServedDeletes(changes, removed, served);
+        return new ServedReshape(changes, removed, served);
     }
 
     /// <summary>Each of <paramref name="treatments"/>, which <paramref name="rows"/> are served as, with the carb intake it holds beside its own record.</summary>
@@ -941,10 +946,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 .Where(c => meals.Contains(c.CorrelationId))
                 .ToListAsync(ct))
             .GroupBy(c => c.CorrelationId)
-            .Select(meal => LegacyTreatmentTables.MealHalf(meal.Select(CarbIntakeMapper.ToDomainModel))!.Id)
-            .ToHashSet();
+            .ToDictionary(meal => meal.Key!.Value, meal => LegacyTreatmentTables.MealHalf(meal.Select(CarbIntakeMapper.ToDomainModel))!.Id);
         return rows
-            .Where(r => r.Deleted && r.Record is CarbIntake carbs && meals.Contains(carbs.CorrelationId) && !halves.Contains(r.Id))
+            .Where(r => r.Deleted && r.Record is CarbIntake { CorrelationId: { } meal }
+                && halves.TryGetValue(meal, out var half) && half != r.Id)
             .Select(RecordId)
             .ToHashSet();
     }

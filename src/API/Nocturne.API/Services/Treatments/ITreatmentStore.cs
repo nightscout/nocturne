@@ -116,8 +116,9 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedCopiesAsync"/>
     Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
 
-    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedAfterDeletesAsync"/>
-    Task<ServedDeletes> ReadServedAfterDeletesAsync(LinkedCopies write, CancellationToken ct = default);
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>
+    Task<ServedReshape> ReadReshapedAsync(
+        LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default);
 
     /// <summary>
     /// Updates an existing treatment by ID, propagating changes to V4 tables.

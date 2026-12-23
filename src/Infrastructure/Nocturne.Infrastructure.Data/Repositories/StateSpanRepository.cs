@@ -681,6 +681,7 @@ public class StateSpanRepository : IStateSpanRepository
 
         AtRecordTime(stateSpans);
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+        using var untold = UntoldGroups.Watch(origin);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var originalIds = stateSpans
             .Select(s => s.OriginalId)

@@ -575,8 +575,8 @@ public class TreatmentServiceTests
         await OverHiddenCopies(hiddenCopies).CreateTreatmentsAsync([new Treatment()]);
 
         _mockEvents.Verify(x => x.OnServedChangedAsync(
-            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0),
-            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(),
+            It.IsAny<CancellationToken>()), Times.Never);
         _mockEvents.Verify(x => x.OnCreatedAsync(
             It.Is<IReadOnlyList<Treatment>>(announced => announced.Single() == copy), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -665,7 +665,7 @@ public class TreatmentServiceTests
         _mockEvents.Verify(x => x.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(told => told.SequenceEqual(created)),
             It.Is<IReadOnlyList<Treatment>>(told => told.SequenceEqual(updated)),
-            It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>Clients hold the group the bolus took over, which no read showed the writer.</summary>

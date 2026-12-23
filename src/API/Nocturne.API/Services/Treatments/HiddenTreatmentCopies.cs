@@ -9,11 +9,11 @@ namespace Nocturne.API.Services.Treatments;
 /// <summary>What a write did to treatment records that changes which of them reads show.</summary>
 /// <param name="Hidden">Those it left as copies reads hide (<see cref="RecordTypeChange.Hidden"/>), by model.</param>
 /// <param name="Joined">Those it inserted into a stored duplicate group (<see cref="RecordTypeChange.Joined"/>), by model.</param>
-/// <param name="Inserted">Those it inserted.</param>
+/// <param name="Inserted">Those it inserted, by model.</param>
 /// <param name="Deleted">Those it deleted, by model.</param>
 /// <param name="DeletedCopies">Those of <paramref name="Deleted"/> reads already hid (<see cref="RecordTypeChange.DeletedCopies"/>).</param>
 internal sealed record LinkedCopies(
-    ILookup<Type, Guid> Hidden, ILookup<Type, Guid> Joined, IReadOnlySet<Guid> Inserted, ILookup<Type, Guid> Deleted,
+    ILookup<Type, Guid> Hidden, ILookup<Type, Guid> Joined, ILookup<Type, Guid> Inserted, ILookup<Type, Guid> Deleted,
     IReadOnlySet<Guid> DeletedCopies)
 {
     public static LinkedCopies None { get; } = new HiddenTreatmentCopies().Take();
@@ -57,7 +57,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
 
     /// <summary>The records kept since the last call.</summary>
     public LinkedCopies Take() => new(
-        ByModel(Drain(_hidden)), ByModel(Drain(_joined)), Ids(Drain(_inserted)), ByModel(Drain(_deleted)), Ids(Drain(_deletedCopies)));
+        ByModel(Drain(_hidden)), ByModel(Drain(_joined)), ByModel(Drain(_inserted)), ByModel(Drain(_deleted)), Ids(Drain(_deletedCopies)));
 
     private static Guid? RowOf(object record) => record switch
     {

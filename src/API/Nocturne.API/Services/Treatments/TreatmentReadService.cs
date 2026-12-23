@@ -405,8 +405,9 @@ internal class TreatmentReadService : ITreatmentStore
         _projection.GetServedCopiesAsync(write, ct);
 
     /// <inheritdoc />
-    public Task<ServedDeletes> ReadServedAfterDeletesAsync(LinkedCopies write, CancellationToken ct = default) =>
-        _projection.GetServedAfterDeletesAsync(write, ct);
+    public Task<ServedReshape> ReadReshapedAsync(
+        LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default) =>
+        _projection.GetReshapedAsync(write, besideStored, ct);
 
     /// <summary>
     /// Whether decomposing <paramref name="treatment"/> updated a record already stored for it: one of

@@ -31,6 +31,7 @@ using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 using V4Models = Nocturne.Core.Models.V4;
 using NoteEntity = Nocturne.Infrastructure.Data.Entities.V4.NoteEntity;
@@ -2126,6 +2127,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var result = into ?? new TreatmentDecomposition();
         if (treatments.Count == 0)
             return result;
+
+        using var untold = UntoldGroups.Watch(origin);
 
         await SettleIdentitiesAsync(treatments, ct);
         var echoes = await PointAtStoredTreatmentsAsync(treatments, ct);

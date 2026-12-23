@@ -26,8 +26,10 @@ public sealed record LiveDuplicateGroup<TEntity>(TEntity Primary, IReadOnlyList<
 /// </summary>
 /// <param name="Shown">The record it was shown as.</param>
 /// <param name="Identity">The record it was served under the id of.</param>
+/// <param name="Members">Its live records before the delete, those deleted among them.</param>
 /// <param name="Left">Its records that are live after the delete; none when it is no longer served.</param>
-public sealed record ServedBeforeDelete<TEntity>(TEntity Shown, TEntity Identity, IReadOnlyList<TEntity> Left);
+public sealed record ServedBeforeDelete<TEntity>(
+    TEntity Shown, TEntity Identity, IReadOnlyList<TEntity> Members, IReadOnlyList<TEntity> Left);
 
 /// <summary>When a member of a duplicate group was stored, and whether it is live and may be served.</summary>
 internal readonly record struct GroupArrival(DateTime Arrived, bool Live);
@@ -449,7 +451,7 @@ public static class DuplicateGroupServing
                 continue;
 
             served.Add(new ServedBeforeDelete<TEntity>(
-                shown, before[identity], [.. members.Where(m => m.DeletedAt == null && !unserved.Contains(m.Id))]));
+                shown, before[identity], members, [.. members.Where(m => m.DeletedAt == null && !unserved.Contains(m.Id))]));
         }
 
         return served;
