@@ -8,7 +8,10 @@ export type ServedReading = Pick<V4GlucoseReading, "delta" | "status"> &
   Pick<V4SummaryResponse, "staleAfterMills">;
 
 /** The reading a document is rendered with, in the shape the realtime store holds readings. */
-export type FirstReading = Pick<Entry, "type" | "mills" | "sgv" | "direction"> & {
+export type FirstReading = Pick<
+  Entry,
+  "type" | "mills" | "sgv" | "direction" | "outsideSensorRange"
+> & {
   readonly served: ServedReading;
 };
 
@@ -20,6 +23,7 @@ export function firstReadingOf(summary: V4SummaryResponse): FirstReading | null 
     mills: reading.mills,
     sgv: reading.sgv,
     direction: reading.direction,
+    outsideSensorRange: reading.outsideSensorRange,
     served: {
       delta: reading.delta,
       status: reading.status,

@@ -2,7 +2,8 @@
   import { GlucoseUnavailable } from "#lib/components/shared/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { formatGlucoseDelta, bgText } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta } from "#lib/utils/formatting.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
   import {
@@ -19,7 +20,9 @@
   const bgDelta = $derived(glucose.bgDelta);
   const timeSince = $derived(realtimeStore.timeSinceReading);
 
-  const displayBG = $derived(value === null ? "" : bgText(value, units));
+  const displayBG = $derived(
+    value === null ? "" : shownGlucose(value, glucose.outsideSensorRange, units)
+  );
   const displayDelta = $derived(formatGlucoseDelta(bgDelta, units));
   const directionInfo = $derived(getDirectionInfo(glucose.direction));
 

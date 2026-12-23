@@ -370,6 +370,54 @@ public class DeliveredBasalTests
     }
 
     [Fact]
+    public async Task ADayInsideALongerRead_IsJudgedByTheRecordsUpToItsEnd()
+    {
+        var records = Records(72, suspensions: PumpSuspensions.Of([Suspension(50, 51)]), doses: [Dose(30)]);
+
+        var firstDay = await ReaderAt(1000).DeliverAsync(records, Start, Start.AddHours(24), Flat(), CancellationToken.None);
+
+        firstDay.Fill.Should().BeEmpty();
+        firstDay.UncountedTime.Should().Be(TimeSpan.FromHours(24));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALoopRecordLongBeforeADayInsideALongerRead_DoesNotMakeItsScheduleCertain(bool temp)
+    {
+        double[] loop = [24, 80 * 24 + 3];
+        var records = temp
+            ? Records(90 * 24, [.. loop.Select(at => Temp(at, at + 0.5, 1.0))])
+            : Records(90 * 24, algorithmBoluses: loop);
+
+        var day = await ReaderAt(5000).DeliverAsync(
+            records, Start.AddDays(80), Start.AddDays(81), Known(Schedule(0, 90 * 24, 1.0)), CancellationToken.None);
+
+        day.UncountedTime.Should().Be(TimeSpan.FromHours(3));
+        day.IsEstimated.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ADayWithNoRecord_IsAPumpsUpToThreeDaysBeforeTheFirstDoseAfterIt()
+    {
+        var basal = await DeliverAsync(Records(doses: [Dose(84), Dose(94)]), Flat());
+
+        Hours(basal.Fill).Should().Equal((0, 12, 1.0));
+        basal.UncountedTime.Should().Be(TimeSpan.FromHours(12));
+    }
+
+    [Fact]
+    public async Task ADoseAtTheStartOfTheDay_MakesItsBasalExact_AndOneAtItsEndDoesNot()
+    {
+        var atStart = await DeliverAsync(Records(doses: [Dose(0)]), Flat());
+        var atEnd = await DeliverAsync(Records(doses: [Dose(-12), Dose(24)]), Flat());
+
+        atStart.InjectionsGiven.Should().ContainSingle();
+        atStart.IsEstimated.Should().BeFalse();
+        atEnd.IsEstimated.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task ADoseAfterTheWindow_ChangesNothingWhenAPumpRecordCameBeforeIt()
     {
         var basal = await DeliverAsync(
