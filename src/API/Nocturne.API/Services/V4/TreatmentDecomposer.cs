@@ -2287,9 +2287,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
             var calculations = await UpsertTableAsync(_repositories.BolusCalculations, models.BolusCalculations, result, takenOver, TreatmentOf, origin, ct);
             LinkCalculations(models, calculations);
-            await UpsertTableAsync(_repositories.Boluses, models.Boluses, result, takenOver, TreatmentOf, origin, ct);
-            result.UnchangedRecords.AddRange(models.Boluses.Where(b => !OfRejected(b, TreatmentOf, result))
-                .SelectMany(b => leftCarbs.GetValueOrDefault(b.LegacyId ?? "")?.Shown ?? []).DistinctBy(c => c.Id));
+            var boluses = await UpsertTableAsync(_repositories.Boluses, models.Boluses, result, takenOver, TreatmentOf, origin, ct);
+            result.UnchangedRecords.AddRange(boluses.SelectMany(b => leftCarbs.GetValueOrDefault(b.LegacyId ?? "")?.Shown ?? []).DistinctBy(c => c.Id));
             await HoldEditedFoodLogsAsync(models.CarbIntakes, stored.Of<V4Models.CarbIntake>(), result, TreatmentOf, origin, ct);
             var carbs = await UpsertTableAsync(_repositories.CarbIntakes, models.CarbIntakes, result, takenOver, TreatmentOf, origin, ct);
             await UpsertTableAsync(_repositories.BGChecks, models.BGChecks, result, takenOver, TreatmentOf, origin, ct);
@@ -3236,18 +3235,18 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (!Uploaded)
             return NoLeftCarbs;
 
-        var returning = new Dictionary<string, DateTime>(StringComparer.Ordinal);
-        foreach (var treatment in treatments.Where(t => t.IsValid != false && t.Insulin > 0))
+        var returning = new Dictionary<string, (int Index, DateTime At)>(StringComparer.Ordinal);
+        foreach (var (index, treatment) in treatments.Index().Where(t => t.Item.IsValid != false && t.Item.Insulin > 0))
         {
             if (treatment.Id is { } sent && !correlationIds.ContainsKey(sent) && !stored.HoldsSpan(sent)
                 && !TreatmentClientId.IsSynthetic(sent))
-                returning[sent] = treatment.Mills.ToUtcDateTime();
+                returning[sent] = (index, treatment.Mills.ToUtcDateTime());
         }
 
         var groups = returning.Count == 0
             ? []
             : (await _repositories.Boluses.GetDeletedGroupsWithCarbsAsync(returning.Keys, ct) ?? NoDeletedGroups)
-                .Where(g => (g.Value.Timestamp - returning[g.Key]).Duration() <= DuplicateMatchingWindow.Width)
+                .Where(g => (g.Value.Timestamp - returning[g.Key].At).Duration() <= DuplicateMatchingWindow.Width)
                 .ToDictionary(StringComparer.Ordinal);
         if (groups.Count == 0)
             return NoLeftCarbs;
@@ -3257,21 +3256,32 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         Guid[] left = [.. groups.Values.Select(g => g.CorrelationId).Distinct()];
         var ofBoluses = (await _repositories.Boluses.GetGroupBolusesAsync(left, ct)).Select(b => b.LegacyId).OfType<string>().ToHashSet();
         var carbs = (await _repositories.CarbIntakes.GetGroupCarbsAsync(left, ct)).ToLookup(c => c.Record.CorrelationId!.Value);
-        return groups.ToDictionary(
-            g => g.Key,
-            g => new LeftCarbs(
-                [.. carbs[g.Value.CorrelationId].Where(c => !c.Hidden).Select(c => c.Record)],
-                g.Value.CarbsDeleted
+        var named = treatments.Index().Where(t => t.Item.Id is not null).ToLookup(t => t.Item.Id!, StringComparer.Ordinal);
+
+        LeftCarbs LeftFor(string bolus, DeletedBolusGroup group)
+        {
+            var served = carbs[group.CorrelationId].Where(c => FoodLogCarbs.ServedToLoops(c.Record.SyncIdentifier)).ToList();
+            // Carbs the batch names itself are as it leaves them. Those it takes back after the bolus are there when the bolus
+            // comes back, so the bolus's are still those.
+            bool There(V4Models.CarbIntake c) =>
+                c.LegacyId is not { Length: > 0 } id || named[id].All(t => t.Item.IsValid == false && t.Index > returning[bolus].Index);
+            return new LeftCarbs(
+                [.. served.Where(c => !c.Hidden && !(c.Record.LegacyId is { } id && named.Contains(id))).Select(c => c.Record)],
+                group.CarbsDeleted
                     ? []
-                    : [.. carbs[g.Value.CorrelationId].Select(c => c.Record).Where(c => FoodLogCarbs.ServedToLoops(c.SyncIdentifier)
-                        && !(c.LegacyId is { } id && ofBoluses.Contains(id)))]),
-            StringComparer.Ordinal);
+                    : [.. served.Select(c => c.Record).Where(c => There(c) && !(c.LegacyId is { } id && ofBoluses.Contains(id)))]);
+        }
+
+        return groups.ToDictionary(g => g.Key, g => LeftFor(g.Key, g.Value), StringComparer.Ordinal);
     }
 
     /// <summary>
     /// The carbs left in the group of a bolus that was taken back (<see cref="LoadLeftCarbsAsync"/>).
     /// </summary>
-    /// <param name="Shown">Those the caller's history clamp shows, reported with the bolus: they were served apart from it until now.</param>
+    /// <param name="Shown">
+    /// Those served that the caller's history clamp shows and the batch does not name, reported with the bolus: they were
+    /// served apart from it until now.
+    /// </param>
     /// <param name="MayBeSent">
     /// Those that may be the ones the bolus is now sent with: the served ones, but those under another bolus's id. None when
     /// carbs went with the bolus, since those that stayed were then beside the bolus's own.

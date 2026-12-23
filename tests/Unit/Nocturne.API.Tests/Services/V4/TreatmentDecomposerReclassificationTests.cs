@@ -852,6 +852,72 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         result.UnchangedRecords.OfType<Nocturne.Core.Models.V4.CarbIntake>().Select(c => c.Id).Should().Equal(stayed);
     }
 
+    private async Task SeedTakenBackMealAsync(string carbsKey, string? carbsSync = null)
+    {
+        SendWith(Grant);
+        await SeedKeyedApartMealAsync("meal-keyed", carbsKey, carbsSync);
+        await CarbsWrittenByAsync(Guid.Parse("00000000-0000-0000-0000-0000000000cc"));
+        var invalid = InsulinAlone("meal-keyed");
+        invalid.IsValid = false;
+        await DecomposeAsync(invalid);
+        _context.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task A_bolus_sent_again_reports_no_held_food_log()
+    {
+        await SeedTakenBackMealAsync(carbsKey: "", FoodLogCarbs.Held(Guid.CreateVersion7()));
+
+        var result = await Decomposer().DecomposeOneAsync(InsulinAlone("meal-keyed"), WriteOrigin.Live);
+
+        result.UnchangedRecords.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_bolus_the_user_deleted_since_stores_and_reports_nothing_when_it_is_sent_again()
+    {
+        await SeedTakenBackMealAsync(carbsKey: "");
+        await DecomposeAsync(InsulinAlone("meal-keyed"));
+        await _context.Boluses.Where(b => b.LegacyId == "meal-keyed").ExecuteUpdateAsync(b => b
+            .SetProperty(x => x.DeletedAt, DateTime.UtcNow)
+            .SetProperty(x => EF.Property<bool>(x, NocturneDbContext.DeletedByUserProperty), true));
+        _context.ChangeTracker.Clear();
+
+        var result = await Decomposer().DecomposeOneAsync(InsulinAlone("meal-keyed"), WriteOrigin.Live);
+
+        result.StoredRecords.Should().BeEmpty();
+    }
+
+    /// <summary>The batch leaves what its treatments would leave, sent one after the other.</summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task Carbs_taken_back_in_the_batch_that_brings_their_bolus_back_are_counted_as_sent_in_turn(bool carbsFirst, int left)
+    {
+        await SeedTakenBackMealAsync("meal-keyed-carbs");
+        var meal = InsulinAlone("meal-keyed");
+        meal.Carbs = 40;
+        var carbs = Carbs("meal-keyed-carbs", "loop");
+        carbs.IsValid = false;
+
+        await Decomposer().DecomposeBatchAsync(carbsFirst ? [carbs, meal] : [meal, carbs], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.CountAsync()).Should().Be(left);
+    }
+
+    [Fact]
+    public async Task Carbs_retyped_in_the_batch_that_brings_their_bolus_back_go()
+    {
+        await SeedTakenBackMealAsync("meal-keyed-carbs");
+
+        await Decomposer().DecomposeBatchAsync([InsulinAlone("meal-keyed"), RetypedNote("meal-keyed-carbs")], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.CountAsync()).Should().Be(0);
+        (await _context.Notes.CountAsync()).Should().Be(1);
+    }
+
     /// <summary>
     /// A signed-in person and a job name no grant, so what tells whose the carbs are is the writer of the bolus.
     /// </summary>
