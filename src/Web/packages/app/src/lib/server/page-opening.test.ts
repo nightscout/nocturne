@@ -49,6 +49,7 @@ const reads = vi.hoisted(() => {
       "getReadingCount",
       "getReportDays",
       "getReportRange",
+      "getReportsToday",
       "getSiteChangeImpactReport",
       "getSleepTrends"
     ),
@@ -134,6 +135,7 @@ describe("the reads a page opens with", () => {
         getAidSystemMetrics: WINDOW,
       },
     ],
+    ["comparison", "", { getReportsToday: {} }],
     ["readings", "", { getReportRange: SEVEN_DAYS }],
     ["steps", "", { getActogramRange: FORTNIGHT }],
     ["heart-rate", "", { getActogramRange: FORTNIGHT }],

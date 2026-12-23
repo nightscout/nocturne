@@ -37,6 +37,7 @@ import {
   getReadingCount,
   getReportDays,
   getReportRange,
+  getReportsToday,
   getSiteChangeImpactReport,
   getSleepTrends,
 } from "#lib/api/reports.remote.js";
@@ -251,6 +252,8 @@ export async function startPageOpening(
   if (routeId === "/(authenticated)/reports/year-overview") {
     send("getAvailableYears", () => getAvailableYears(), {});
     send("getYearSummary", getYearSummary, { year: new Date(servedAt).getFullYear() });
+  } else if (routeId === "/(authenticated)/reports/comparison") {
+    send("getReportsToday", () => getReportsToday(), {});
   } else {
     const report = REPORTS[routeId];
     if (!report || !satisfiesAllScopes(locals.effectivePermissions ?? [], report.scopes ?? [])) {
