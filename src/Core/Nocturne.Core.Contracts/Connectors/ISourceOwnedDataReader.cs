@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Core.Contracts.Connectors;
@@ -61,6 +62,7 @@ public interface ISourceOwnedDataReader
     /// <summary>
     /// Those of <paramref name="sources"/> for which <see cref="StatsBySourceAsync"/> counts any row, read in one query.
     /// </summary>
+    /// <remarks>For names no longer than a state span stores (<see cref="StateSpan.StoredSource"/>), as every connector's is.</remarks>
     Task<IReadOnlySet<string>> SourcesWithStatsAsync(IReadOnlyCollection<string> sources, CancellationToken ct);
 
     /// <summary>

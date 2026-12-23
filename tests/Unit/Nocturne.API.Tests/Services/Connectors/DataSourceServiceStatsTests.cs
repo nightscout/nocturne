@@ -21,7 +21,7 @@ using Nocturne.Infrastructure.Data.Repositories;
 namespace Nocturne.API.Tests.Services.Connectors;
 
 /// <summary>
-/// Covers <see cref="DataSourceService.GetDataSourceStatsAsync"/>'s per-type attribution. Its only
+/// Covers <see cref="DataSourceService.GetDataSourceStatsAsync(string, CancellationToken)"/>'s per-type attribution. Its only
 /// caller (<c>ConnectorHealthService</c>) always passes a connector's data-source id, so every type
 /// must resolve a row through either origin handle so the legacy uploader rows that predate the
 /// <c>DataSource</c> column still count. Device status used to match on <c>Device</c> alone, which a

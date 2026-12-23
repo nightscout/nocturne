@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Connectors;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -66,7 +67,44 @@ public class ConnectorHealthEnabledStateTests
         statuses.Should().OnlyContain(status => status.TotalEntriesWindowDays == null);
     }
 
+    [Fact]
+    public async Task OnlyAListedConfigurationIsRead()
+    {
+        var error = new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
+        var connectorConfig = new Mock<IConnectorConfigurationService>();
+        connectorConfig
+            .Setup(s => s.GetAllConnectorStatusAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. ConnectorMetadataService.GetAll().Select(c => new ConnectorStatusInfo
+            {
+                ConnectorName = c.ConnectorName.ToLowerInvariant(),
+                HasDatabaseConfig = c.ConnectorName.Equals("Dexcom", StringComparison.OrdinalIgnoreCase),
+            })]);
+        connectorConfig
+            .Setup(s => s.GetConfigurationAsync("dexcom", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectorConfigurationResponse { ConnectorName = "dexcom", IsActive = true, IsHealthy = false, LastErrorAt = error });
+
+        var statuses = await Service(connectorConfig).GetConnectorStatusesAsync();
+
+        var dexcom = statuses.Should().ContainSingle().Subject;
+        (dexcom.Id, dexcom.State, dexcom.LastErrorAt).Should().Be(("dexcom", "Error", error));
+        connectorConfig.Verify(
+            s => s.GetConfigurationAsync(It.Is<string>(name => name != "dexcom"), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     private static ConnectorHealthService Service(params (string Key, string Value)[] settings)
+    {
+        var connectorConfig = new Mock<IConnectorConfigurationService>();
+        connectorConfig
+            .Setup(s => s.GetAllConnectorStatusAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        connectorConfig
+            .Setup(s => s.GetConfigurationAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ConnectorConfigurationResponse?)null);
+        return Service(connectorConfig, settings);
+    }
+
+    private static ConnectorHealthService Service(
+        Mock<IConnectorConfigurationService> connectorConfig, params (string Key, string Value)[] settings)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value)))
@@ -77,14 +115,6 @@ public class ConnectorHealthEnabledStateTests
             .Setup(s => s.GetDataSourceStatsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> asked, CancellationToken _) =>
                 asked.ToDictionary(dataSource => dataSource, DataSourceStats.Empty));
-
-        var connectorConfig = new Mock<IConnectorConfigurationService>();
-        connectorConfig
-            .Setup(s => s.GetAllConnectorStatusAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        connectorConfig
-            .Setup(s => s.GetConfigurationAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ConnectorConfigurationResponse?)null);
 
         return new ConnectorHealthService(
             configuration,
