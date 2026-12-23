@@ -218,20 +218,28 @@ internal static class GlucoseCadence
     /// </summary>
     internal static double LocalCadenceMinutes(double[] intervals, int index)
     {
-        var around = new List<double>(LocalCadenceRadius * 2);
-        for (var j = index - LocalCadenceRadius; j <= index + LocalCadenceRadius; j++)
+        // Runs for every reading of a report's window, so it must not allocate.
+        Span<double> around = stackalloc double[LocalCadenceRadius * 2];
+        var count = 0;
+        var last = Math.Min(index + LocalCadenceRadius, intervals.Length - 1);
+        for (var j = Math.Max(index - LocalCadenceRadius, 0); j <= last; j++)
         {
-            if (j != index && j >= 0 && j < intervals.Length
-                && intervals[j] >= MinCadenceEvidenceMinutes && intervals[j] <= MaxCadenceEvidenceMinutes)
-            {
-                around.Add(intervals[j]);
-            }
+            var interval = intervals[j];
+            if (j == index || interval is not (>= MinCadenceEvidenceMinutes and <= MaxCadenceEvidenceMinutes))
+                continue;
+
+            var at = count++;
+            for (; at > 0 && around[at - 1] > interval; at--)
+                around[at] = around[at - 1];
+            around[at] = interval;
         }
 
-        if (around.Count == 0)
+        if (count == 0)
             return DefaultCadenceMinutes;
 
-        around.Sort();
-        return Math.Min(GlucoseStatistics.Median(around), MaxCadenceMinutes);
+        var median = count % 2 == 0
+            ? (around[count / 2 - 1] + around[count / 2]) / 2.0
+            : around[count / 2];
+        return Math.Min(median, MaxCadenceMinutes);
     }
 }
