@@ -369,7 +369,7 @@ public class MyLifeConnectorService(
             {
                 next = await read.MoveNextAsync() ? read.Current : null;
             }
-            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 failure = ExceptionDispatchInfo.Capture(ex);
             }
