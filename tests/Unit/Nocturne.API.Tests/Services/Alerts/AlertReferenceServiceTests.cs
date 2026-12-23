@@ -51,7 +51,8 @@ public class AlertReferenceServiceTests
     }
 
     private async Task<Guid> SeedRuleAsync(
-        AlertConditionType type, object conditionPayload, List<Guid>? supersedes = null)
+        AlertConditionType type, object conditionPayload, List<Guid>? supersedes = null,
+        AlertRuleSeverity severity = AlertRuleSeverity.Warning, string name = "Test")
     {
         await using var db = new NocturneDbContext(_options) { TenantId = _tenantId };
         var id = Guid.NewGuid();
@@ -59,7 +60,8 @@ public class AlertReferenceServiceTests
         {
             Id = id,
             TenantId = _tenantId,
-            Name = "Test",
+            Name = name,
+            Severity = severity,
             ConditionType = type,
             ConditionParams = ConditionSchema.Stamp(JsonSerializer.Serialize(conditionPayload, JsonOptions)),
             ClientConfiguration = "{}",
@@ -83,8 +85,8 @@ public class AlertReferenceServiceTests
         var lower = await SeedThresholdAsync();
         var higher = await SeedThresholdAsync();
 
-        (await _sut.CheckSupersedesAsync(higher, [lower], CancellationToken.None)).Should().BeNull();
-        (await _sut.CheckSupersedesAsync(null, [lower], CancellationToken.None)).Should().BeNull();
+        (await _sut.CheckSupersedesAsync(higher, AlertRuleSeverity.Warning, [lower], CancellationToken.None)).Should().BeNull();
+        (await _sut.CheckSupersedesAsync(null, AlertRuleSeverity.Warning, [lower], CancellationToken.None)).Should().BeNull();
     }
 
     [NativeFact]
@@ -92,7 +94,7 @@ public class AlertReferenceServiceTests
     {
         var rule = await SeedThresholdAsync();
 
-        (await _sut.CheckSupersedesAsync(rule, [rule], CancellationToken.None)).Should().NotBeNull();
+        (await _sut.CheckSupersedesAsync(rule, AlertRuleSeverity.Warning, [rule], CancellationToken.None)).Should().NotBeNull();
     }
 
     [NativeFact]
@@ -100,7 +102,7 @@ public class AlertReferenceServiceTests
     {
         var rule = await SeedThresholdAsync();
 
-        (await _sut.CheckSupersedesAsync(rule, [Guid.NewGuid()], CancellationToken.None)).Should().NotBeNull();
+        (await _sut.CheckSupersedesAsync(rule, AlertRuleSeverity.Warning, [Guid.NewGuid()], CancellationToken.None)).Should().NotBeNull();
     }
 
     [NativeFact]
@@ -109,7 +111,7 @@ public class AlertReferenceServiceTests
         var top = await SeedThresholdAsync();
         var middle = await SeedThresholdAsync(top);
 
-        (await _sut.CheckSupersedesAsync(top, [middle], CancellationToken.None)).Should().NotBeNull();
+        (await _sut.CheckSupersedesAsync(top, AlertRuleSeverity.Warning, [middle], CancellationToken.None)).Should().NotBeNull();
     }
 
     [NativeFact]
@@ -119,7 +121,70 @@ public class AlertReferenceServiceTests
         await SeedThresholdAsync(lower);
         var other = await SeedThresholdAsync();
 
-        (await _sut.CheckSupersedesAsync(other, [lower], CancellationToken.None)).Should().BeNull();
+        (await _sut.CheckSupersedesAsync(other, AlertRuleSeverity.Warning, [lower], CancellationToken.None)).Should().BeNull();
+    }
+
+    private Task<Guid> SeedAsync(string name, AlertRuleSeverity severity, params Guid[] supersedes) =>
+        SeedRuleAsync(AlertConditionType.Threshold, new ThresholdCondition("<", 70m), [.. supersedes], severity, name);
+
+    [NativeTheory]
+    [InlineData(AlertRuleSeverity.Info, false)]
+    [InlineData(AlertRuleSeverity.Warning, false)]
+    [InlineData(AlertRuleSeverity.Critical, true)]
+    public async Task CheckSupersedes_ALessSevereRuleOverACriticalOne_IsRefused(AlertRuleSeverity severity, bool accepted)
+    {
+        var lower = await SeedAsync("Urgent low", AlertRuleSeverity.Critical);
+        var higher = await SeedAsync("Low", AlertRuleSeverity.Critical);
+
+        foreach (var rule in new Guid?[] { higher, null })
+        {
+            var refusal = await _sut.CheckSupersedesAsync(rule, severity, [lower], CancellationToken.None);
+            if (accepted)
+                refusal.Should().BeNull();
+            else
+                refusal.Should().Contain("'Urgent low'");
+        }
+    }
+
+    [NativeFact]
+    public async Task CheckSupersedes_AMoreSevereRuleBehindAnotherRule_IsRefused()
+    {
+        var lowest = await SeedAsync("Lowest", AlertRuleSeverity.Critical);
+        var middle = await SeedAsync("Middle", AlertRuleSeverity.Critical, lowest);
+        var top = await SeedAsync("Top", AlertRuleSeverity.Warning);
+        var bridge = await SeedAsync("Bridge", AlertRuleSeverity.Info);
+
+        (await _sut.CheckSupersedesAsync(top, AlertRuleSeverity.Warning, [middle], CancellationToken.None))
+            .Should().NotBeNull();
+        (await _sut.CheckSupersedesAsync(bridge, AlertRuleSeverity.Info, [], CancellationToken.None)).Should().BeNull();
+    }
+
+    [NativeFact]
+    public async Task CheckSupersedes_ASeverityChangeAloneThatPutsALessSevereRuleAbove_IsRefusedOnEitherRule()
+    {
+        var lower = await SeedAsync("Lower", AlertRuleSeverity.Warning);
+        var higher = await SeedAsync("Higher", AlertRuleSeverity.Warning, lower);
+
+        (await _sut.CheckSupersedesAsync(higher, AlertRuleSeverity.Info, null, CancellationToken.None))
+            .Should().Contain("this rule would supersede rule 'Lower'");
+        (await _sut.CheckSupersedesAsync(lower, AlertRuleSeverity.Critical, null, CancellationToken.None))
+            .Should().Contain("rule 'Higher' would supersede this rule");
+        (await _sut.CheckSupersedesAsync(higher, AlertRuleSeverity.Critical, null, CancellationToken.None)).Should().BeNull();
+        (await _sut.CheckSupersedesAsync(lower, AlertRuleSeverity.Info, null, CancellationToken.None)).Should().BeNull();
+        (await _sut.CheckSupersedesAsync(higher, AlertRuleSeverity.Info, [], CancellationToken.None)).Should().BeNull();
+    }
+
+    [NativeFact]
+    public async Task CheckSupersedes_APairStoredBeforeTheRule_DoesNotStopAnEditThatKeepsIt()
+    {
+        var lower = await SeedAsync("Lower", AlertRuleSeverity.Critical);
+        var other = await SeedAsync("Other", AlertRuleSeverity.Critical);
+        var higher = await SeedAsync("Higher", AlertRuleSeverity.Warning, lower);
+
+        (await _sut.CheckSupersedesAsync(higher, AlertRuleSeverity.Warning, [lower], CancellationToken.None)).Should().BeNull();
+        (await _sut.CheckSupersedesAsync(lower, AlertRuleSeverity.Critical, null, CancellationToken.None)).Should().BeNull();
+        (await _sut.CheckSupersedesAsync(higher, AlertRuleSeverity.Warning, [lower, other], CancellationToken.None))
+            .Should().Contain("'Other'");
     }
 
     // ---- FindReferencingRulesAsync ----

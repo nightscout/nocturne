@@ -6,16 +6,19 @@
    */
   import { scaleTime } from "d3-scale";
   import {
-    LegacyConsumableKind,
     ProfileAttribute,
+    type StateSpanCategory,
     type BasalDeliverySpanDto,
     type DeviceRenewalEvent,
-    type GlucoseTracePoint,
+    type GlucoseTrace,
     type ProfileChange,
     type ProfileLaneStep,
     type ProfileLanes,
   } from "#lib/api/index.js";
+  import { stateSpanCategoryLabel } from "#lib/components/alerts/alert-labels.svelte.js";
+  import { chartSpanStateLabel } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { getRenewalLabel } from "#lib/constants/device-event-types.svelte.js";
   import { renewalIcons } from "@nocturne/charts/icons";
   import {
     bgLabel,
@@ -25,10 +28,18 @@
     hourLabel,
     bgText,
   } from "#lib/utils/formatting.js";
-  import { glucoseAxisMax, highestGlucose, type GlucoseThresholds } from "@nocturne/charts/core";
+  import {
+    glucoseAxisMax,
+    glucoseMarks,
+    highestGlucose,
+    type GlucoseThresholds,
+    type RunPoint,
+  } from "@nocturne/charts/core";
   import TimelineLane, { type LaneBandPoint, type LanePoint } from "./TimelineLane.svelte";
   import SpanLane from "./SpanLane.svelte";
+  import GapNote from "./GapNote.svelte";
   import { closeRoundedEnds, stepRuns } from "./step-runs.js";
+  import { DOT_RADIUS, drawnPointAt, nearestDot, tracePoints } from "./trace-runs.js";
   import {
     DAY_MS,
     attributeUnit,
@@ -37,9 +48,10 @@
     isSwitch,
   } from "./timeline-format.js";
 
-  interface LaneSpan {
+  interface StageSpan {
     id: string;
-    label: string;
+    state: string;
+    category?: StateSpanCategory;
     startMills: number;
     endMills: number;
     color: string;
@@ -50,12 +62,12 @@
   interface Props {
     window: [number, number];
     lanes: ProfileLanes | null;
-    glucose: GlucoseTracePoint[] | null;
+    glucose: GlucoseTrace | null;
     basalDelivery: BasalDeliverySpanDto[] | null;
-    pumpModes: LaneSpan[] | null;
-    overrides: LaneSpan[] | null;
-    activities: LaneSpan[] | null;
-    sleep: LaneSpan[] | null;
+    pumpModes: StageSpan[] | null;
+    overrides: StageSpan[] | null;
+    activities: StageSpan[] | null;
+    sleep: StageSpan[] | null;
     deviceEvents: Required<Pick<DeviceRenewalEvent, "id" | "mills" | "renewal">>[] | null;
     changes: ProfileChange[];
     selectedChange: number | null;
@@ -141,8 +153,14 @@
 
   const sensitivityScheduled = $derived(stepPoints(lanes?.sensitivity));
   const sensitivityLoop = $derived(
-    (lanes?.loop ?? []).map((p) => ({ t: p.mills ?? 0, v: p.sensitivity ?? 0 }))
+    (lanes?.loop ?? []).map((p) => ({
+      t: p.mills ?? 0,
+      time: new Date(p.mills ?? 0),
+      v: p.sensitivity ?? 0,
+      startsRun: p.startsRun,
+    }))
   );
+  const loopMarks = $derived(glucoseMarks(sensitivityLoop, false));
   const sensitivityDomain = $derived(
     domain(
       [...sensitivityScheduled, ...sensitivityLoop].map((p) => p.v),
@@ -172,14 +190,8 @@
     )
   );
 
-  const trace = $derived(
-    (glucose ?? []).map((p) => ({
-      t: p.mills ?? 0,
-      v: p.average ?? 0,
-      low: p.min ?? 0,
-      high: p.max ?? 0,
-    }))
-  );
+  const trace = $derived(tracePoints(glucose?.points ?? null));
+  const traceMarks = $derived(glucoseMarks(trace, false));
 
   const glucoseMax = $derived(glucoseAxisMax(highestGlucose(trace.map((p) => p.high))));
 
@@ -209,38 +221,97 @@
     return isMidnight(tick) ? formatShortDate(tick) : hourLabel(tick);
   }
 
-  function renewalTitle(renewal: LegacyConsumableKind): string {
-    switch (renewal) {
-      case LegacyConsumableKind.Sensor:
-        return "Sensor change";
-      case LegacyConsumableKind.Site:
-        return "Site change";
-      case LegacyConsumableKind.Reservoir:
-        return "Reservoir change";
-      case LegacyConsumableKind.PumpBattery:
-        return "Pump battery change";
-    }
+  const worded = (spans: StageSpan[], label: (span: StageSpan) => string) =>
+    spans.map((span) => ({ ...span, label: label(span) }));
+
+  /** An activity's own words, unless they only repeat its category or it has none. */
+  function activityLabel({ state, category }: StageSpan): string {
+    return category && (!state || state.toLowerCase() === category.toLowerCase())
+      ? stateSpanCategoryLabel(category)
+      : chartSpanStateLabel(state);
   }
 
   const deviceMarkers = $derived(
     (deviceEvents ?? []).map((e) => ({
       id: e.id,
       mills: e.mills,
-      title: renewalTitle(e.renewal),
+      title: getRenewalLabel(e.renewal),
     }))
   );
   const iconOf = $derived(
     new Map((deviceEvents ?? []).map((e) => [e.id, renewalIcons[e.renewal]]))
   );
 
+  /** How far from a dot a finger still takes it, in pixels: half a comfortable touch target. */
+  const FINGER_REACH = 22;
+
+  /** How far a finger may move between touching and lifting for it to be a tap, in pixels. */
+  const TAP_SLOP = 10;
+
   let plot = $state<HTMLDivElement | null>(null);
-  let hoverAt = $state<number | null>(null);
+  let pointedAt = $state<number | null>(null);
+  // A tapped time outlives a move of the window, so it can lie outside the one now drawn.
+  const readingAt = $derived(
+    pointedAt !== null && pointedAt >= from && pointedAt <= to ? pointedAt : null
+  );
+  /** How far from a dot's middle the pointer is still on it. */
+  let dotReachMs = $state(0);
+
+  /** The time under the pointer, or null off the plot, and how many milliseconds a pixel spans. */
+  function timeUnder(event: PointerEvent, box: DOMRect) {
+    const msPerPixel = (to - from) / box.width;
+    const at = from + (event.clientX - box.left) * msPerPixel;
+    return { at: at >= from && at <= to ? at : null, msPerPixel };
+  }
+
+  /** Whether the pointer reads by pressing: a finger, or a pen, which can also hover. */
+  const taps = (event: PointerEvent) =>
+    event.pointerType === "touch" || event.pointerType === "pen";
 
   function onPointerMove(event: PointerEvent) {
-    if (!plot) return;
-    const box = plot.getBoundingClientRect();
-    const fraction = (event.clientX - box.left) / box.width;
-    hoverAt = fraction >= 0 && fraction <= 1 ? from + fraction * (to - from) : null;
+    const hovering = event.pointerType !== "touch" && !(taps(event) && event.buttons > 0);
+    if (!plot || !hovering) return;
+    const { at, msPerPixel } = timeUnder(event, plot.getBoundingClientRect());
+    dotReachMs = DOT_RADIUS * msPerPixel;
+    pointedAt = at;
+  }
+
+  let readoutBox = $state<HTMLDivElement | null>(null);
+  let pressed: { x: number; y: number } | null = null;
+
+  function onPointerDown(event: PointerEvent) {
+    pressed = { x: event.clientX, y: event.clientY };
+  }
+
+  /**
+   * A tap, which stays until the next one. A swipe is none: one that scrolls the page ends in no
+   * pointerup, and one at the end of the page lifts away from where it began.
+   */
+  function onPointerUp(event: PointerEvent) {
+    if (!plot || !pressed || !taps(event)) return;
+    if (event.target instanceof Node && readoutBox?.contains(event.target)) return;
+    if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > TAP_SLOP) return;
+    const { at, msPerPixel } = timeUnder(event, plot.getBoundingClientRect());
+    dotReachMs = DOT_RADIUS * msPerPixel;
+    const dot = at === null ? null : nearestDot(dotsUnder(event), at, FINGER_REACH * msPerPixel);
+    pointedAt = dot?.time.getTime() ?? at;
+  }
+
+  function onPointerLeave(event: PointerEvent) {
+    if (!taps(event)) pointedAt = null;
+  }
+
+  /** The points of the lane under the pointer that can be drawn as dots. */
+  function dotsUnder({ target }: PointerEvent): RunPoint[] {
+    const lane = target instanceof Element && target.closest<HTMLElement>("[data-lane]");
+    switch (lane && lane.dataset.lane) {
+      case "sensitivity":
+        return sensitivityLoop;
+      case "glucose":
+        return trace;
+      default:
+        return [];
+    }
   }
 
   function stepAt(steps: ProfileLaneStep[] | undefined, at: number): ProfileLaneStep | undefined {
@@ -282,14 +353,7 @@
         }
         case "sensitivity": {
           const sensitivity = stepAt(lanes?.sensitivity, at);
-          const loop = (lanes?.loop ?? []).reduce<{ mills?: number; sensitivity?: number } | null>(
-            (nearest, p) =>
-              Math.abs((p.mills ?? 0) - at) < Math.abs((nearest?.mills ?? Infinity) - at)
-                ? p
-                : nearest,
-            null
-          );
-          const near = loop && Math.abs((loop.mills ?? 0) - at) <= 10 * 60_000 ? loop : null;
+          const loop = drawnPointAt(sensitivityLoop, at, dotReachMs);
           const unit = attributeUnit(ProfileAttribute.Sensitivity);
           return {
             key,
@@ -297,7 +361,7 @@
             value: sensitivity
               ? `${attributeValue(ProfileAttribute.Sensitivity, sensitivity.value)} ${unit}`
               : null,
-            detail: near ? `${bgText(near.sensitivity ?? 0)} ${unit} from the loop` : null,
+            detail: loop ? `${bgText(loop.v)} ${unit} from the loop` : null,
           };
         }
         case "carbRatio": {
@@ -322,22 +386,19 @@
           };
         }
         case "glucose": {
-          let value: string | null = null;
-          if (trace.length > 0) {
-            const nearest = trace.reduce((a, b) =>
-              Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a
-            );
-            const bucket = trace.length > 1 ? trace[1].t - trace[0].t : 0;
-            if (Math.abs(nearest.t - at) <= Math.max(bucket, 5 * 60_000))
-              value = `${bgText(nearest.v)} ${bgLabel()}`;
-          }
-          return { key, label: "Glucose", value, detail: null };
+          const average = drawnPointAt(trace, at, dotReachMs);
+          return {
+            key,
+            label: "Glucose",
+            value: average ? `${bgText(average.v)} ${bgLabel()}` : null,
+            detail: null,
+          };
         }
       }
     });
   }
 
-  const readout = $derived(hoverAt === null ? null : readoutAt(hoverAt));
+  const readout = $derived(readingAt === null ? null : readoutAt(readingAt));
 </script>
 
 <div
@@ -345,18 +406,25 @@
   role="group"
   aria-label="Therapy timeline lanes"
   onpointermove={onPointerMove}
-  onpointerleave={() => (hoverAt = null)}
+  onpointerdown={onPointerDown}
+  onpointerup={onPointerUp}
+  onpointerleave={onPointerLeave}
 >
   <!-- Every slot is three single lines in a column whose width follows the stage, never the
        values, so neither the lanes nor the slots move while the pointer reads across them. -->
-  <div class="relative pb-2 text-xs" aria-live="off" data-testid="timeline-readout">
+  <div
+    bind:this={readoutBox}
+    class="relative pb-2 text-xs"
+    aria-live="off"
+    data-testid="timeline-readout"
+  >
     <dl class="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-4 gap-y-1 tabular-nums">
       <div class="min-w-0">
         <dt class="h-4 truncate leading-4 text-muted-foreground">
           {#if readout}Time{/if}
         </dt>
         <dd class="h-4 truncate leading-4 font-medium">
-          {hoverAt === null ? "" : formatMediumDateTime(new Date(hoverAt))}
+          {readingAt === null ? "" : formatMediumDateTime(new Date(readingAt))}
         </dd>
       </div>
       {#each readoutKeys as key, i (key)}
@@ -375,9 +443,9 @@
         </div>
       {/each}
     </dl>
-    {#if hoverAt === null}
+    {#if readingAt === null}
       <p class="absolute inset-x-0 top-0 leading-4 text-muted-foreground">
-        Point at the lanes to read the values at a time.
+        Point at the lanes, or select a time in them, to read the values.
       </p>
     {/if}
   </div>
@@ -413,11 +481,17 @@
         />
         <TimelineLane
           label="Sensitivity"
+          lane="sensitivity"
           unit={attributeUnit(ProfileAttribute.Sensitivity)}
           xDomain={stageWindow}
           yDomain={sensitivityDomain}
           lines={[
-            { key: "loop", points: sensitivityLoop, class: "stroke-insulin stroke-1" },
+            {
+              key: "loop",
+              points: loopMarks.line,
+              dots: { points: loopMarks.dots, class: "fill-insulin" },
+              class: "stroke-insulin stroke-1",
+            },
             {
               key: "scheduled",
               points: sensitivityScheduled,
@@ -469,9 +543,10 @@
     {/if}
 
     {#if !hidden.has("glucose") && glucose !== null}
-      {#if trace.length > 1 && glucoseMax !== null}
+      {#if trace.length > 0 && glucoseMax !== null}
         <TimelineLane
           label="Glucose"
+          lane="glucose"
           unit={bgLabel()}
           xDomain={stageWindow}
           yDomain={[0, glucoseMax]}
@@ -490,14 +565,18 @@
               : []),
             {
               key: "spread",
-              points: trace,
+              points: traceMarks.line,
               class: thresholds ? "fill-glucose-in-range/25" : "fill-muted-foreground/25",
             },
           ]}
           lines={[
             {
               key: "average",
-              points: trace,
+              points: traceMarks.line,
+              dots: {
+                points: traceMarks.dots,
+                class: thresholds ? "fill-glucose-in-range" : "fill-muted-foreground",
+              },
               class: thresholds
                 ? "stroke-glucose-in-range stroke-2"
                 : "stroke-muted-foreground stroke-2",
@@ -505,7 +584,7 @@
           ]}
           axisFormat={(v) => bgText(v)}
         />
-      {:else if trace.length <= 1}
+      {:else if trace.length === 0}
         <p class="border-t border-border py-3 text-sm text-muted-foreground">
           No glucose readings in this time.
         </p>
@@ -514,19 +593,31 @@
 
     {#if !hidden.has("pump")}
       {#if pumpModes !== null}
-        <SpanLane label="Pump mode" xDomain={stageWindow} spans={pumpModes} />
+        <SpanLane
+          label="Pump mode"
+          xDomain={stageWindow}
+          spans={worded(pumpModes, (s) => chartSpanStateLabel(s.state))}
+        />
       {/if}
       {#if overrides !== null}
-        <SpanLane label="Override" xDomain={stageWindow} spans={overrides} />
+        <SpanLane
+          label="Override"
+          xDomain={stageWindow}
+          spans={worded(overrides, (s) => chartSpanStateLabel(s.state))}
+        />
       {/if}
     {/if}
 
     {#if !hidden.has("life")}
       {#if activities !== null}
-        <SpanLane label="Activity" xDomain={stageWindow} spans={activities} />
+        <SpanLane
+          label="Activity"
+          xDomain={stageWindow}
+          spans={worded(activities, activityLabel)}
+        />
       {/if}
       {#if sleep !== null}
-        <SpanLane label="Sleep" xDomain={stageWindow} spans={sleep} />
+        <SpanLane label="Sleep" xDomain={stageWindow} spans={worded(sleep, () => "")} />
       {/if}
     {/if}
 
@@ -574,10 +665,10 @@
           </Button>
         </div>
       {/each}
-      {#if hoverAt !== null}
+      {#if readingAt !== null}
         <div
           class="absolute top-5 bottom-0 left-(--hover-left) w-px bg-muted-foreground/60"
-          style:--hover-left="{fractionOf(hoverAt, from, to) * 100}%"
+          style:--hover-left="{fractionOf(readingAt, from, to) * 100}%"
         ></div>
       {/if}
     </div>
@@ -601,4 +692,9 @@
     </div>
     <div></div>
   </div>
+
+  <!-- Under the axis and not under its lane, so no lane moves when a window has a note and the next has none. -->
+  {#if !hidden.has("glucose")}
+    <GapNote {glucose} drawing="lane" />
+  {/if}
 </div>

@@ -47,6 +47,52 @@ public class ActiveAtReadsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_temporary_target_is_active_until_its_cancel()
+    {
+        await SeedAsync(db => db.StateSpans.AddRange(
+            new StateSpanEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Category = "TemporaryTarget",
+                State = "Active",
+                Source = "a",
+                StartTimestamp = Instant.AddMinutes(-30),
+                EndTimestamp = Instant.AddMinutes(30),
+            },
+            new StateSpanEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Category = "TemporaryTarget",
+                State = "Cancelled",
+                Source = "b",
+                StartTimestamp = Instant,
+            }));
+
+        (await WithScopeAsync(s => StateSpans(s).GetActiveAtAsync(StateSpanCategory.TemporaryTarget, null, Instant))).Should().BeNull();
+        (await WithScopeAsync(s => StateSpans(s).GetActiveAtAsync(StateSpanCategory.TemporaryTarget, "Cancelled", Instant))).Should().BeNull();
+        (await WithScopeAsync(s => StateSpans(s).GetActiveAtAsync(StateSpanCategory.TemporaryTarget, null, Instant.AddMilliseconds(-1))))
+            .Should().NotBeNull().And.Match<StateSpan>(t => t.State == "Active");
+    }
+
+    [Theory]
+    [InlineData("Illness")]
+    [InlineData("Override")]
+    public async Task A_state_a_person_ends_is_still_active_after_three_weeks(string category)
+    {
+        await SeedAsync(db => db.StateSpans.Add(new StateSpanEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Category = category,
+            State = "Custom",
+            Source = "a",
+            StartTimestamp = Instant.AddDays(-21),
+        }));
+
+        (await WithScopeAsync(s => StateSpans(s).GetActiveAtAsync(Enum.Parse<StateSpanCategory>(category), null, Instant)))
+            .Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task An_alert_excursion_ending_exactly_at_the_instant_was_open_at_it()
     {
         var rule = new AlertRuleEntity { Id = Guid.CreateVersion7(), Name = "Low" };

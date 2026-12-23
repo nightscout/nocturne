@@ -1077,9 +1077,9 @@ function unknownCookieFields(): {
 
 /**
  * Mirror a preference set into this device's cookies: units into the host-only
- * {@link UNITS_COOKIE_NAME}, everything else into `nocturne-prefs` on the base domain. A known field
- * takes the payload's value, absent when the payload has none; a field the cookie holds that the
- * store has no preference for, nested ones included, is carried over.
+ * {@link UNITS_COOKIE_NAME}, everything else into `nocturne-prefs` on the base domain. A known
+ * field takes the payload's value, absent when the payload has none; a field the cookie holds that
+ * the store has no preference for, nested ones included, is carried over.
  */
 function writePrefsCookie(prefs: UserDisplayPreferences): void {
   const { glucoseUnits: units, ...shared } = prefs;

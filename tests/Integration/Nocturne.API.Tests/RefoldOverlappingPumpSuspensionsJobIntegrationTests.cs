@@ -121,6 +121,43 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : PumpModeRefol
     }
 
     /// <summary>
+    /// Statuses that do not say whether the pump is suspended, one of them sent more than a day after the last that said
+    /// suspended, each in an upload of its own. The rebuild folds the uploads that open and end the suspension again.
+    /// </summary>
+    [Theory]
+    [InlineData("in-order")]
+    [InlineData("suspend-late")]
+    [InlineData("first-unset-late")]
+    public async Task A_suspension_statuses_that_do_not_say_expired_ends_there_again(string order)
+    {
+        var tenant = await NewTenantAsync();
+        var start = -2000;
+        var delivering = Status("a", At(start - 5), suspended: false);
+        var suspend = Status("b", At(start), suspended: true);
+        var unset = Status("c", At(start + 5), suspended: null);
+        var dayLater = Status("d", At(start + 1500), suspended: null);
+        var resume = Status("e", At(start + 1510), suspended: false);
+        DeviceStatus[] uploads = order switch
+        {
+            "suspend-late" => [delivering, unset, dayLater, suspend, resume],
+            "first-unset-late" => [delivering, suspend, dayLater, unset, resume],
+            _ => [delivering, suspend, unset, dayLater, resume],
+        };
+        foreach (var status in uploads)
+            await StoreStatusesAsync(tenant, status);
+        var folded = await SuspensionsAsync(tenant);
+        folded.Select(s => (s.Start, s.End)).Should().Equal((At(start), At(start + 5)));
+
+        await RunToDoneAsync(
+            new RefoldOverlappingPumpSuspensionsJob(NullLogger<RefoldOverlappingPumpSuspensionsJob>.Instance), tenant,
+            new JobCursor(Page: PumpModeSpanRefold.WholeMinutes(At(start - 10))));
+
+        var rebuilt = await SuspensionsAsync(tenant);
+        rebuilt.Select(Content).Should().Equal(folded.Select(Content));
+        rebuilt.Select(s => s.Id).Should().NotIntersectWith(folded.Select(s => s.Id));
+    }
+
+    /// <summary>
     /// Two statuses that say delivering would end the suspension at 70. A person ended it at 30 before they arrived, so
     /// the live fold leaves it, and the rebuild, which opens it again, keeps that end.
     /// </summary>

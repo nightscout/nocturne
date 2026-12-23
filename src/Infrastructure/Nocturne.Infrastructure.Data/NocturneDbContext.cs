@@ -143,10 +143,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public Guid? TenantIdOrNull => TenantId == Guid.Empty ? null : TenantId;
 
     /// <summary>
-    /// The subject whose own rows a subject-scoped cross-tenant read may reach (the tenant switcher,
-    /// the caregiver overview, membership enumeration), carried to the <c>app.current_subject_id</c>
-    /// GUC. <see cref="Guid.Empty"/> writes it empty, which the <c>subject_pin</c> policy reads as unset,
-    /// admitting every row.
+    /// The subject whose own rows a subject-scoped cross-tenant read may reach, carried to the
+    /// <c>app.current_subject_id</c> GUC. <see cref="Guid.Empty"/> writes it empty, which the
+    /// <c>subject_pin</c> policy reads as unset, admitting every row.
     /// </summary>
     public Guid SubjectId { get; internal set; }
 
@@ -611,6 +610,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
         ModelConventions.ConfigureDuplicateFlags(modelBuilder);
 
+        ModelConventions.ConfigureEditedFields(modelBuilder);
+
         ModelConventions.ConfigureLegacyIdCase(modelBuilder);
 
         ModelConventions.ConfigureCurrentTimestampDefaults(modelBuilder);
@@ -856,7 +857,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// it: on production the index went unscanned on each while it held hundreds of megabytes on
     /// the two largest record tables. The reads that do filter by correlation here are rare (the
     /// v4 correlation endpoint, adoption of a legacy id by correlation, write-back's sent-row
-    /// lookup) and every one is tenant-scoped, so it falls back to a tenant-leading index.
+    /// lookup, the notes of a treatment group that moves) and every one is tenant-scoped, so it falls back to a tenant-leading index.
     /// </summary>
     internal static readonly Type[] V4CorrelationUnindexedEntities =
     [

@@ -83,7 +83,7 @@
   <div class="grid grid-cols-2 gap-3 @md:grid-cols-3 @3xl:grid-cols-5">
     <div class="flex flex-col gap-1">
       <Label for="{uid}-fat" size="sm" variant="muted">
-        Fat <span class="text-2xs font-normal text-foreground/30"> optional </span>
+        Fat <span class="text-2xs font-normal text-foreground/30">optional</span>
       </Label>
       <div class="flex items-center gap-2">
         <Input type="number" id="{uid}-fat" name="fat" bind:value={draft.fat} min="0" step="0.1" />
@@ -93,7 +93,7 @@
 
     <div class="flex flex-col gap-1">
       <Label for="{uid}-protein" size="sm" variant="muted">
-        Protein <span class="text-2xs font-normal text-foreground/30"> optional </span>
+        Protein <span class="text-2xs font-normal text-foreground/30">optional</span>
       </Label>
       <div class="flex items-center gap-2">
         <Input
@@ -110,7 +110,7 @@
 
     <div class="flex flex-col gap-1">
       <Label for="{uid}-energy" size="sm" variant="muted">
-        Energy <span class="text-2xs font-normal text-foreground/30"> optional </span>
+        Energy <span class="text-2xs font-normal text-foreground/30">optional</span>
       </Label>
       <div class="flex items-center gap-2">
         <Input
@@ -147,9 +147,7 @@
     class="grid grid-cols-2 items-start gap-3 @md:grid-cols-[1.6fr_110px_110px] @6xl:grid-cols-[1.6fr_110px_110px_1fr_1.4fr]"
   >
     <div class="col-span-2 flex flex-col gap-1 @md:col-span-1">
-      <Label for="{uid}-name" size="sm" variant="muted">
-        Name {@render required()}
-      </Label>
+      <Label for="{uid}-name" size="sm" variant="muted">Name {@render required()}</Label>
       <Input
         id="{uid}-name"
         name="name"
@@ -185,9 +183,7 @@
     </div>
 
     <div class="flex flex-col gap-1">
-      <Label for="{uid}-portion" size="sm" variant="muted">
-        Portion {@render required()}
-      </Label>
+      <Label for="{uid}-portion" size="sm" variant="muted">Portion {@render required()}</Label>
       <InputGroup.Root>
         <InputGroup.Input
           id="{uid}-portion"

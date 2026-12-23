@@ -85,6 +85,25 @@ public interface ITempBasalRepository
         Guid id, double percent, double? readRate, double? rate, double? scheduledRate, CancellationToken ct = default);
 
     /// <summary>
+    /// Writes what each of <paramref name="completed"/> was stored without onto its live row, by id, and announces
+    /// the rows written as updates. A <see cref="TempBasalOrigin.Suspended"/> one gives its
+    /// <see cref="TempBasal.EndTimestamp"/>, to a suspended row that has no end and does not start after it. Any
+    /// other gives its <see cref="TempBasal.Rate"/> and <see cref="TempBasal.ScheduledRate"/>, to a row that is not
+    /// suspended and has no rate, scheduled rate or percent. The conditions are part of the write, so an end, a rate
+    /// or a delete that landed since the row was read stands.
+    /// </summary>
+    /// <returns>The rows written.</returns>
+    Task<int> CompleteAsync(
+        IReadOnlyCollection<TempBasal> completed, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live temp basal of <paramref name="source"/> that starts last, or null when none starts at
+    /// <paramref name="from"/> or later. A copy that reads hide counts: the question is what the source reported, not
+    /// what is served.
+    /// </summary>
+    Task<TempBasal?> GetNewestFromSourceAsync(string source, DateTime from, CancellationToken ct = default);
+
+    /// <summary>
     /// Sets <see cref="TempBasal.ScheduledRate"/>, from <paramref name="scheduledRateAt"/> at the span
     /// start, on each live temp basal of <paramref name="source"/> that has none and is not of origin
     /// <see cref="TempBasalOrigin.Scheduled"/>, in one save. For the sample-data seeder only.

@@ -77,8 +77,9 @@
   }
 
   /**
-   * Why this profile cannot be deleted, or null when it can. Mirrors the guard the API enforces, so
-   * the control can say what is wrong instead of failing on submit.
+   * Why this profile cannot be deleted, or null when it can. Covers the guard the API enforces,
+   * which reads the default mark, so the control can say what is wrong instead of failing on
+   * submit.
    */
   function deleteBlockedReason(profileNames: string[], isDefault: boolean): string | null {
     if (profileNames.length <= 1)
@@ -104,19 +105,11 @@
   const data = $derived(summaryQuery.current);
   const loadError = $derived(summaryQuery.error);
 
-  // Selected profile name from URL or default
   const urlProfileName = $derived(page.url.searchParams.get("name"));
 
   // Extract unique profile names from therapy settings (the canonical source)
   function getProfileNames(data: Summary): string[] {
     return distinct((data?.therapySettings ?? []).map((ts) => String(ts.profileName ?? "Default")));
-  }
-
-  // Determine the default (active) profile name
-  function getDefaultProfileName(data: Summary): string | null {
-    const settings = data?.therapySettings ?? [];
-    const defaultSettings = settings.find((ts) => ts.isDefault) ?? settings[0] ?? null;
-    return defaultSettings?.profileName ?? null;
   }
 
   // Helper to extract data from the summary for a given profile name
@@ -188,8 +181,8 @@
   </div>
 {:else if data}
   {@const profileNames = getProfileNames(data)}
-  {@const defaultProfileName = getDefaultProfileName(data)}
-  {@const selectedProfileName = urlProfileName ?? defaultProfileName ?? profileNames[0] ?? null}
+  {@const defaultProfileName = data.defaultProfileName ?? null}
+  {@const selectedProfileName = urlProfileName ?? defaultProfileName}
   {@const therapy = selectedProfileName ? getTherapyForProfile(data, selectedProfileName) : null}
   {@const basal = selectedProfileName ? getBasalForProfile(data, selectedProfileName) : null}
   {@const carbRatio = selectedProfileName
@@ -239,8 +232,8 @@
     {:else}
       <ActiveProfileActivation />
 
-      <!-- Profile Name Tabs (when multiple profiles exist) -->
-      {#if profileNames.length > 1}
+      <!-- Profile Name Tabs (when there is a profile to choose) -->
+      {#if profileNames.length > 1 || therapy === null}
         <Card>
           <CardHeader class="pb-3">
             <CardTitle class="text-lg flex items-center gap-2">
@@ -254,7 +247,7 @@
               {#each profileNames as profileName (profileName)}
                 {@const profileTherapy = getTherapyForProfile(data, profileName)}
                 {@const isSelected = selectedProfileName === profileName}
-                {@const isDefault = profileTherapy?.isDefault === true}
+                {@const isDefault = profileName === defaultProfileName}
                 {@const isExternal = profileTherapy?.isExternallyManaged === true}
                 <a
                   href={resolve(`settings/profile?name=${encodeURIComponent(profileName)}`)}
@@ -334,7 +327,11 @@
 
       <!-- Selected Profile Details -->
       {#if selectedProfileName && therapy}
-        {@const blockedReason = deleteBlockedReason(profileNames, therapy.isDefault === true)}
+        {@const isDefault = selectedProfileName === defaultProfileName}
+        {@const blockedReason = deleteBlockedReason(
+          profileNames,
+          isDefault || therapy.isDefault === true
+        )}
         {@const sourceName = getDataSourceDisplayName(therapy.dataSource)}
         {@const relayedBy = profileSourceName(therapy)}
         {@const showEnteredBy =
@@ -363,7 +360,7 @@
               <div class="min-w-0">
                 <CardTitle class="flex flex-wrap items-center gap-2">
                   {selectedProfileName}
-                  {#if therapy.isDefault}
+                  {#if isDefault}
                     <Badge variant="success">Default</Badge>
                   {/if}
                   {#if therapy.isExternallyManaged}
@@ -390,8 +387,10 @@
                   <Button
                     variant="outline"
                     size="sm"
-                    onclick={() => openSwitch(selectedProfileName)}>Switch…</Button
+                    onclick={() => openSwitch(selectedProfileName)}
                   >
+                    Switch…
+                  </Button>
 
                   <Button
                     variant="ghost-destructive"

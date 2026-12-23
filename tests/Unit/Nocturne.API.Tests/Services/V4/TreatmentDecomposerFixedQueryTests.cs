@@ -61,15 +61,16 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
         one.Should().BeGreaterThan(0);
     }
 
-    /// <summary>The echoes a pull left out are read only for a batch that deletes carbs.</summary>
+    /// <summary>What a pull left out is read only for a batch that deletes a row.</summary>
     [Theory]
     [InlineData("Meal Bolus")]
     [InlineData("Note")]
-    public async Task Control_ABatchThatDeletesNoCarbsCostsTheSameWithEchoesLeftOut(string kind)
+    public async Task Control_ABatchThatDeletesNothingCostsTheSameWithTreatmentsLeftOut(string kind)
     {
         var alone = await CallsAsync(Batch(kind, 1));
 
-        using (EchoedTreatments.Open(["echoed-1", "echoed-2"]))
+        using (LeftOutTreatments.Open(
+                   [Treatment("Meal Bolus", 1)], [Treatment("Meal Bolus", 2)], [Treatment("Temporary Target", 3)]))
             (await CallsAsync(Batch(kind, 1))).Should().Be(alone);
     }
 
@@ -232,7 +233,7 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
         basal.Setup(r => r.FindBasalRatesAsync(It.IsAny<IReadOnlyList<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<long> times, CancellationToken _) => [.. times.Select(_ => (double?)1.0)]);
         var deviceEvents = Table<IDeviceEventRepository, V4Models.DeviceEvent>();
-        deviceEvents.Setup(r => r.GetDecomposedTimelineAsync(
+        deviceEvents.Setup(r => r.GetKeyedTimelineAsync(
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<DeviceEventType>>(),
                 It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);

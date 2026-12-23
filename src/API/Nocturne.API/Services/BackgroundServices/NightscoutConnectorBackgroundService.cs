@@ -54,13 +54,13 @@ public class NightscoutConnectorBackgroundService
     /// The tenants whose listener is being connected now, so a supervision pass and a reconnect after a
     /// lost connection never connect one tenant twice at once.
     /// </summary>
-    private readonly ConcurrentDictionary<Guid, byte> _connecting = new();
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource> _connecting = new();
 
     /// <summary>
     /// The tenants whose lost connection is being retried on <see cref="RealtimeReconnectBackoff.QuickRetries"/>,
-    /// which a supervision pass leaves to that series.
+    /// which a supervision pass leaves to that series, and the series that retries it.
     /// </summary>
-    private readonly ConcurrentDictionary<Guid, byte> _reconnecting = new();
+    private readonly ConcurrentDictionary<Guid, ReconnectSeries> _reconnecting = new();
 
     /// <summary>Cancels the reconnects of lost connections that are still waiting, at shutdown.</summary>
     private CancellationTokenSource _reconnects = new();
@@ -121,7 +121,7 @@ public class NightscoutConnectorBackgroundService
                 try
                 {
                     await StartListenerForTenantAsync(
-                        new ListenerTenant(tenant.Id, tenant.Slug, tenant.DisplayName), reconnect: false, ct);
+                        new ListenerTenant(tenant.Id, tenant.Slug, tenant.DisplayName), series: null, ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -145,30 +145,38 @@ public class NightscoutConnectorBackgroundService
 
     /// <summary>
     /// Connects the tenant's listener unless one is connected or being connected. A supervision pass
-    /// honours the tenant's hold and records a failed connect in it; a <paramref name="reconnect"/>
-    /// does neither, as its series records its own outcome.
+    /// honours the tenant's hold and records a failed connect in it; a connect of a
+    /// <paramref name="series"/> does neither, as the series records its own outcome, and it waits for a
+    /// connect under way, which can be the end of the one whose connection the series retries.
     /// </summary>
     private async Task<ListenerStart> StartListenerForTenantAsync(
-        ListenerTenant listener, bool reconnect, CancellationToken cancellationToken)
+        ListenerTenant listener, ReconnectSeries? series, CancellationToken cancellationToken)
     {
-        if (!_connecting.TryAdd(listener.Id, 0))
-            return ListenerStart.Settled;
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        while (!_connecting.TryAdd(listener.Id, ended))
+        {
+            if (series is null)
+                return ListenerStart.Settled;
+            if (_connecting.TryGetValue(listener.Id, out var underWay))
+                await underWay.Task.WaitAsync(cancellationToken);
+        }
 
         try
         {
-            return await StartListenerCoreAsync(listener, reconnect, cancellationToken);
+            return await StartListenerCoreAsync(listener, series, cancellationToken);
         }
         finally
         {
             _connecting.TryRemove(listener.Id, out _);
+            ended.SetResult();
         }
     }
 
     private async Task<ListenerStart> StartListenerCoreAsync(
-        ListenerTenant listener, bool reconnect, CancellationToken cancellationToken)
+        ListenerTenant listener, ReconnectSeries? series, CancellationToken cancellationToken)
     {
         var (tenantId, tenantSlug, displayName) = listener;
-        if (!reconnect && _reconnecting.ContainsKey(tenantId))
+        if (series is null && _reconnecting.ContainsKey(tenantId))
             return ListenerStart.Settled;
 
         if (!await ListenerNeedsStartAsync(
@@ -215,7 +223,7 @@ public class NightscoutConnectorBackgroundService
         var address = NightscoutAddress.Resolve(resolvedUrl);
         var target = ListenerTarget.Of(address, config.ApiSecret);
 
-        if (!reconnect && _backoff.HeldUntil(tenantId, target) is { } heldUntil)
+        if (series is null && _backoff.HeldUntil(tenantId, target) is { } heldUntil)
         {
             Logger.LogDebug(
                 "Not connecting Socket.IO for tenant {TenantSlug} before {NextAttempt}, as its last connect failed",
@@ -279,7 +287,7 @@ public class NightscoutConnectorBackgroundService
 
         if (client is null)
         {
-            if (!reconnect)
+            if (series is null)
             {
                 Logger.LogInformation(
                     "Not connecting Socket.IO for tenant {TenantSlug} again before {NextAttempt}",
@@ -288,6 +296,11 @@ public class NightscoutConnectorBackgroundService
 
             return ListenerStart.Failed;
         }
+
+        // The series ends before its client is one that can be lost: a loss reported while the series still
+        // held the tenant would start no series of its own.
+        if (series is not null)
+            EndSeries(tenantId, series);
 
         if (!_socketClients.TryAdd(tenantId, client))
         {
@@ -409,13 +422,14 @@ public class NightscoutConnectorBackgroundService
             return;
         }
 
-        if (stopping.IsCancellationRequested || !_reconnecting.TryAdd(listener.Id, 0))
+        var series = new ReconnectSeries();
+        if (stopping.IsCancellationRequested || !_reconnecting.TryAdd(listener.Id, series))
             return;
 
         Logger.LogInformation(
             "The Socket.IO listener for tenant {TenantSlug} lost its connection ({Reason}); connecting it again",
             listener.Slug, reason);
-        _ = ReconnectAsync(listener, target, stopping);
+        _ = ReconnectAsync(listener, target, series, stopping);
     }
 
     /// <summary>
@@ -423,7 +437,8 @@ public class NightscoutConnectorBackgroundService
     /// <see cref="RealtimeReconnectBackoff.QuickRetries"/> until a connect settles, and records one
     /// failed connect when none did. Stops when the tenant is no longer active.
     /// </summary>
-    private async Task ReconnectAsync(ListenerTenant listener, ListenerTarget target, CancellationToken cancellationToken)
+    private async Task ReconnectAsync(
+        ListenerTenant listener, ListenerTarget target, ReconnectSeries series, CancellationToken cancellationToken)
     {
         try
         {
@@ -442,7 +457,7 @@ public class NightscoutConnectorBackgroundService
                 if (!tenants.Any(t => t.Id == listener.Id))
                     return;
 
-                if (await StartListenerForTenantAsync(listener, reconnect: true, cancellationToken) == ListenerStart.Settled)
+                if (await StartListenerForTenantAsync(listener, series, cancellationToken) == ListenerStart.Settled)
                     return;
             }
 
@@ -459,9 +474,16 @@ public class NightscoutConnectorBackgroundService
         }
         finally
         {
-            _reconnecting.TryRemove(listener.Id, out _);
+            EndSeries(listener.Id, series);
         }
     }
+
+    /// <summary>Ends <paramref name="series"/>, and leaves a later one the tenant already has.</summary>
+    private void EndSeries(Guid tenantId, ReconnectSeries series) =>
+        _reconnecting.TryRemove(new KeyValuePair<Guid, ReconnectSeries>(tenantId, series));
+
+    /// <summary>The retries of one lost connection, told apart from the tenant's next by reference.</summary>
+    private sealed class ReconnectSeries;
 
     private sealed record ListenerTenant(Guid Id, string Slug, string DisplayName);
 

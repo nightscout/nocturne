@@ -49,6 +49,12 @@ public interface IBolusRepository
     Task<IEnumerable<DateTime>> GetAlgorithmTimesAsync(
         DateTime from, DateTime to, IReadOnlyCollection<string>? dataSources, CancellationToken ct = default);
 
+    /// <summary>
+    /// Each <see cref="BolusType.Square"/> or <see cref="BolusType.Dual"/> bolus that started before
+    /// <paramref name="at"/> and still ran then, oldest first.
+    /// </summary>
+    Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default);
+
     // Explicit base-interface bridge — delegates to the extended overload
     Task<IEnumerable<Bolus>> IV4Repository<Bolus>.GetAsync(
         DateTime? from, DateTime? to, string? device, string? source,
@@ -60,6 +66,14 @@ public interface IBolusRepository
     /// <param name="syncIdentifier">The external sync identifier (e.g., UUID from the uploading system).</param>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// Delete only <paramref name="dataSource"/>'s own record under <paramref name="syncIdentifier"/>.
+    /// Unlike <see cref="DeleteBySyncIdentifierAsync"/>, which takes every copy deduplication linked
+    /// to it, a copy another source reported survives and becomes its group's primary.
+    /// </summary>
+    /// <returns>Number of records deleted.</returns>
+    Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
     /// Retrieve the timestamp of the most recently stored <see cref="Bolus"/>, optionally scoped to a data source.

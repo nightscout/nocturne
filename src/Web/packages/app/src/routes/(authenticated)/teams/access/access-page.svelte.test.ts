@@ -107,7 +107,7 @@ describe("team access page", () => {
   });
 
   it("names the team and the manager who made the link, and says Nocturne does not check who runs a team", async () => {
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect.element(page.getByText("Alex", { exact: true }).first()).toBeVisible();
     await expect.element(page.getByText("Clinic", { exact: true })).toBeVisible();
@@ -123,7 +123,7 @@ describe("team access page", () => {
 
   it("tells a person who owns no site that only an owner can give access, and offers no control", async () => {
     live.info = details([]);
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect
       .element(
@@ -136,7 +136,7 @@ describe("team access page", () => {
   });
 
   it("opens the one site the person can use, with its roles and the API's default chosen", async () => {
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect.element(page.getByRole("checkbox", { name: "Viewer" })).toBeChecked();
     await expect.element(page.getByRole("checkbox", { name: "Caretaker" })).not.toBeChecked();
@@ -146,7 +146,7 @@ describe("team access page", () => {
 
   it("gives the team access with the defaults and goes to the site's member list on its own host", async () => {
     mocks.approveAccessLink.mockResolvedValue({ accessId: "a", tenantId: samSite });
-    render(AccessPage);
+    await render(AccessPage);
 
     await approveButton().click();
 
@@ -168,7 +168,7 @@ describe("team access page", () => {
   });
 
   it("offers the three staff rules with the team deciding chosen", async () => {
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect
       .element(
@@ -199,7 +199,7 @@ describe("team access page", () => {
       }),
     ]);
     mocks.approveAccessLink.mockResolvedValue({ accessId: "a", tenantId });
-    render(AccessPage);
+    await render(AccessPage);
 
     await page.getByRole("radio", { name: /I trust the whole team/ }).click();
     await approveButton().click();
@@ -214,7 +214,7 @@ describe("team access page", () => {
 
   it("sends the roles the person ticked, and no role they cleared", async () => {
     mocks.approveAccessLink.mockResolvedValue({ accessId: "a", tenantId: samSite });
-    render(AccessPage);
+    await render(AccessPage);
 
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByRole("checkbox", { name: "Viewer" }).click();
@@ -225,7 +225,7 @@ describe("team access page", () => {
   });
 
   it("disables the approve control, with the reason, when no role is chosen", async () => {
-    render(AccessPage);
+    await render(AccessPage);
 
     await page.getByRole("checkbox", { name: "Viewer" }).click();
 
@@ -235,7 +235,7 @@ describe("team access page", () => {
 
   it("offers no default role and no control for a site whose roles the link does not allow", async () => {
     live.info = details([site({ roles: [], defaultRoleId: undefined })]);
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect
       .element(
@@ -249,7 +249,7 @@ describe("team access page", () => {
 
   it("chooses no default role when the API names none", async () => {
     live.info = details([site({ defaultRoleId: undefined })]);
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect.element(page.getByRole("checkbox", { name: "Viewer" })).not.toBeChecked();
     await expect.element(approveButton()).toBeDisabled();
@@ -257,7 +257,7 @@ describe("team access page", () => {
 
   it("asks which site first when the person owns several, and shows no form until one is chosen", async () => {
     live.info = details([site(), site({ tenantId: joSite, displayName: "Jo's site" })]);
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect.element(page.getByRole("radio", { name: "Sam's site" })).toBeVisible();
     expect(approveButton().elements()).toHaveLength(0);
@@ -277,7 +277,7 @@ describe("team access page", () => {
       site({ alreadyGiven: true }),
       site({ tenantId: joSite, displayName: "Jo's site" }),
     ]);
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect
       .element(page.getByText("This team already has access to this site."))
@@ -288,7 +288,7 @@ describe("team access page", () => {
 
   it("offers no approve control when the team has access to every site the person owns", async () => {
     live.info = details([site({ alreadyGiven: true })]);
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect
       .element(page.getByText("This team already has access to this site."))
@@ -300,7 +300,7 @@ describe("team access page", () => {
   it("shows a forced 24-hour limit as on and disabled, with the reason, and sends it", async () => {
     live.info = details([site({ limitForced: true })]);
     mocks.approveAccessLink.mockResolvedValue({ accessId: "a", tenantId: samSite });
-    render(AccessPage);
+    await render(AccessPage);
 
     const limit = page.getByRole("checkbox", { name: "Only the last 24 hours" });
     await expect.element(limit).toBeChecked();
@@ -316,7 +316,7 @@ describe("team access page", () => {
 
   it("lets the person add the 24-hour limit when it is not forced", async () => {
     mocks.approveAccessLink.mockResolvedValue({ accessId: "a", tenantId: samSite });
-    render(AccessPage);
+    await render(AccessPage);
 
     const limit = page.getByRole("checkbox", { name: "Only the last 24 hours" });
     await expect.element(limit).not.toBeChecked();
@@ -331,7 +331,7 @@ describe("team access page", () => {
   it("requires an end date no later than the API's latest end, and shows why", async () => {
     live.info = details([site({ latestEnd: "2099-06-15T12:00:00Z" })]);
     mocks.approveAccessLink.mockResolvedValue({ accessId: "a", tenantId: samSite });
-    render(AccessPage);
+    await render(AccessPage);
 
     const end = page.getByLabelText("Access ends", { exact: true });
     await expect.element(end).toBeVisible();
@@ -342,7 +342,7 @@ describe("team access page", () => {
     await expect.element(note).toBeVisible();
     await expect
       .element(note)
-      .toHaveTextContent(`on ${formatMediumDate(new Date(year!, month! - 1, day))} or before`);
+      .toMatchTextContent(`on ${formatMediumDate(new Date(year!, month! - 1, day))} or before`);
     await expect.element(approveButton()).toBeDisabled();
 
     await end.fill("2099-06-01");
@@ -357,7 +357,7 @@ describe("team access page", () => {
 
   it("disables approval, with the reason, when the latest end leaves no day to choose", async () => {
     live.info = details([site({ latestEnd: "2000-01-01T12:00:00Z" })]);
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect
       .element(page.getByText("No end date is left that this link and your own access allow."))
@@ -367,7 +367,7 @@ describe("team access page", () => {
   });
 
   it("leaves the end optional when the API gives no latest end", async () => {
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect.element(page.getByLabelText("Access ends (optional)")).toBeVisible();
     await expect.element(approveButton()).toBeEnabled();
@@ -380,7 +380,7 @@ describe("team access page", () => {
       await new Promise<void>((resolve) => (finish = resolve));
       return { accessId: "a", tenantId: samSite };
     });
-    render(AccessPage);
+    await render(AccessPage);
 
     await approveButton().click();
     await vi.waitFor(() => expect(mocks.approveAccessLink).toHaveBeenCalled());
@@ -402,7 +402,7 @@ describe("team access page", () => {
       live.error = refused(400, "team_invite_used_up");
       return { accessId: "a", tenantId: samSite };
     });
-    render(AccessPage);
+    await render(AccessPage);
 
     await approveButton().click();
 
@@ -416,7 +416,7 @@ describe("team access page", () => {
   it("shows the done state when the site is not among the person's reachable sites", async () => {
     live.tenants = [{ id: joSite, slug: "jo" }];
     mocks.approveAccessLink.mockResolvedValue({ accessId: "a", tenantId: samSite });
-    render(AccessPage);
+    await render(AccessPage);
 
     await approveButton().click();
 
@@ -427,7 +427,7 @@ describe("team access page", () => {
   it("shows the done state when the list of sites cannot be read", async () => {
     live.tenantsError = new Error("down");
     mocks.approveAccessLink.mockResolvedValue({ accessId: "a", tenantId: samSite });
-    render(AccessPage);
+    await render(AccessPage);
 
     await approveButton().click();
 
@@ -482,7 +482,7 @@ describe("team access page", () => {
     mocks.approveAccessLink.mockRejectedValue(
       refused(code.includes("not_owner") ? 403 : 400, code)
     );
-    render(AccessPage);
+    await render(AccessPage);
 
     await approveButton().click();
 
@@ -494,7 +494,7 @@ describe("team access page", () => {
 
   it("says the link is not valid when the approval finds it gone", async () => {
     mocks.approveAccessLink.mockRejectedValue(refused(404));
-    render(AccessPage);
+    await render(AccessPage);
 
     await approveButton().click();
 
@@ -508,7 +508,7 @@ describe("team access page", () => {
 
   it("tells the person to wait when the approval is rate limited", async () => {
     mocks.approveAccessLink.mockRejectedValue(refused(429));
-    render(AccessPage);
+    await render(AccessPage);
 
     await approveButton().click();
 
@@ -519,7 +519,7 @@ describe("team access page", () => {
 
   it("does not tell a person with no site that the site is theirs", async () => {
     live.info = details([]);
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect.element(page.getByText("You do not own a site.", { exact: false })).toBeVisible();
     expect(page.getByText("that you own", { exact: false }).elements()).toHaveLength(0);
@@ -543,7 +543,7 @@ describe("team access page", () => {
         ],
       }),
     ]);
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect.element(page.getByText("View glucose readings")).toBeVisible();
     await expect
@@ -564,7 +564,7 @@ describe("team access page", () => {
     [409, "team_changed_meanwhile", "The team changed at the same time. Try again."],
   ])("keeps what the person chose after a %i %s", async (status, code, sentence) => {
     mocks.approveAccessLink.mockRejectedValue(refused(status, code));
-    render(AccessPage);
+    await render(AccessPage);
 
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await approveButton().click();
@@ -602,7 +602,7 @@ describe("team access page", () => {
     ],
   ])("words a link that %s from its code, with no control", async (_case, code, sentence) => {
     live.error = refused(400, code);
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect.element(page.getByText("Link unavailable")).toBeVisible();
     await expect.element(page.getByText(sentence)).toBeVisible();
@@ -613,7 +613,7 @@ describe("team access page", () => {
 
   it("says a link the API does not know is not valid", async () => {
     live.error = refused(404);
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect.element(page.getByText("This link is not valid.", { exact: false })).toBeVisible();
     expect(approveButton().elements()).toHaveLength(0);
@@ -621,7 +621,7 @@ describe("team access page", () => {
 
   it("does not call a refused sign-in a bad link", async () => {
     live.error = refused(403);
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect.element(page.getByText("Your sign-in cannot give a team access.")).toBeVisible();
     expect(page.getByText("This link is not valid.", { exact: false }).elements()).toHaveLength(0);
@@ -629,7 +629,7 @@ describe("team access page", () => {
 
   it("asks for a new sign-in when the session came from a sign-in link", async () => {
     live.error = refused(403, "sign_in_required");
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect
       .element(page.getByText("Sign in again to do this.", { exact: false }))
@@ -640,7 +640,7 @@ describe("team access page", () => {
 
   it("tells the person to wait when the lookup is rate limited", async () => {
     live.error = refused(429);
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect
       .element(page.getByText("Wait a few minutes and try again.", { exact: false }))
@@ -649,7 +649,7 @@ describe("team access page", () => {
 
   it("shows one sentence, and asks the API for nothing, for the demo visitor", async () => {
     pageState.data = { refusedAsDemoSubject: true };
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect.element(page.getByText("Teams are not available in the demo.")).toBeVisible();
     expect(mocks.getAccessLinkInfo).not.toHaveBeenCalled();
@@ -662,7 +662,7 @@ describe("team access page", () => {
       refusedStaffWritesAsDemoSubject: false,
       demoPersona: "clinic",
     };
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect.element(page.getByText("Teams are not available in the demo.")).toBeVisible();
     expect(mocks.getAccessLinkInfo).not.toHaveBeenCalled();
@@ -671,7 +671,7 @@ describe("team access page", () => {
 
   it("says so, and asks for nothing, when the link has no token", async () => {
     openLink("");
-    render(AccessPage);
+    await render(AccessPage);
 
     await expect
       .element(page.getByText("This link has no access token.", { exact: false }))

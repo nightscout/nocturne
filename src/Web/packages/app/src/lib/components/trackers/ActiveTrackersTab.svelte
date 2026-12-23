@@ -115,9 +115,8 @@
                 <div class="min-w-0">
                   <div class="font-medium break-words">{instance.definitionName}</div>
                   <div class="text-sm text-muted-foreground break-words">
-                    {formatAge(instance.ageHours ?? 0)} old · Started {formatDate(
-                      instance.startedAt
-                    )}
+                    {formatAge(instance.ageHours ?? 0)} old · Started
+                    {formatDate(instance.startedAt)}
                     {#if instance.startNotes}
                       · {instance.startNotes}
                     {/if}
@@ -125,7 +124,10 @@
                 </div>
               </div>
               <div class="flex flex-wrap items-center gap-2 @md:shrink-0 @md:flex-nowrap">
-                {#if definitions.find((d: TrackerDefinitionDto) => d.id === instance.definitionId)?.category === TrackerCategory.Reservoir}
+                {#if
+                  definitions.find((d: TrackerDefinitionDto) => d.id === instance.definitionId)
+                    ?.category === TrackerCategory.Reservoir
+                }
                   <Button
                     variant="outline"
                     size="touch-sm"

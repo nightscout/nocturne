@@ -20,7 +20,7 @@ import ProfilePage from "./+page.svelte";
 
 describe("settings/profile error view", () => {
   it("has one top-level heading, and it names the failure", async () => {
-    render(ProfilePage, {});
+    await render(ProfilePage, {});
 
     await expect
       .element(page.getByRole("heading", { level: 1, name: "Could not load profiles" }))

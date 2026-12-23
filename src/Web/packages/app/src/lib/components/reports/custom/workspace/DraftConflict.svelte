@@ -105,8 +105,9 @@
       Your changes stay on this page. If you save them, they replace the other changes. If you
       discard your changes, the report opens as it is now.
     {:else if kind === "open"}
-      If you keep your changes, "{theirs.name}" does not open. If you discard your changes, "{theirs.name}"
-      opens in their place.
+      If you keep your changes, "{theirs.name}" does not open. If you discard your changes, "{
+        theirs.name
+      }" opens in their place.
     {:else}
       If you keep your changes and save them, they replace the other changes. If you discard your
       changes, the report opens as it is now.

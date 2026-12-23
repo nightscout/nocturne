@@ -44,9 +44,6 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
 
     internal void Invalidate(int index) => _invalidated.Add(index);
 
-    /// <summary>The stored carbs the batch deleted because the treatment they were part of no longer has any.</summary>
-    internal List<CarbIntake> RemovedCarbs { get; } = [];
-
     /// <summary>
     /// The batch indices of the treatments that leave a record stored, as <see cref="Of"/> reports them:
     /// created, updated or unchanged. Each call walks every record once, so a caller testing many

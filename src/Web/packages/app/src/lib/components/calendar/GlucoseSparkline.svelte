@@ -17,11 +17,12 @@
   import { ChartAreaMode, ChartColorMode, type ChartThresholdsDto } from "@nocturne/api-client";
   import { resolveChartThresholds } from "@nocturne/charts/core";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
+  import type { SparklineEntry } from "#lib/components/calendar/sparkline-entry.js";
   import { hourLabel } from "#lib/utils/formatting.js";
 
   interface Props {
-    /** Glucose entries for the day: { mills, mgdl } */
-    entries: Array<{ mills: number; mgdl: number }>;
+    /** Glucose entries for the day */
+    entries: SparklineEntry[];
     /**
      * The calendar day in Unix milliseconds: its start and its exclusive end, the next local
      * midnight
@@ -63,7 +64,7 @@
   const glucoseData = $derived(
     entries
       .filter((e) => e.mgdl > 0)
-      .map((e) => ({ time: new Date(e.mills), sgv: e.mgdl, color: "" }))
+      .map((e) => ({ time: new Date(e.mills), sgv: e.mgdl, startsRun: e.startsRun, color: "" }))
       .sort((a, b) => a.time.getTime() - b.time.getTime())
   );
 
@@ -139,9 +140,11 @@
       xScale={scaleTime()}
       {xDomain}
       yDomain={[0, glucoseYMax]}
-      padding={detailed
-        ? { top: 8, bottom: 20, left: 32, right: 8 }
-        : { top: 1, bottom: 1, left: 1, right: 1 }}
+      padding={
+        detailed
+          ? { top: 8, bottom: 20, left: 32, right: 8 }
+          : { top: 1, bottom: 1, left: 1, right: 1 }
+      }
     >
       {#snippet children({ context })}
         {((chartHeight = context.height), "")}

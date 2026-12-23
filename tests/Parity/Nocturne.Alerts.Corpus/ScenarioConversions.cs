@@ -82,7 +82,7 @@ public static class ScenarioConversions
                 ?? (IReadOnlyList<GlucoseSeriesPoint>)[],
             ActiveAlerts = ctx.ActiveAlerts?.ToDictionary(
                     a => a.AlertId,
-                    a => new ActiveAlertSnapshot(a.State, Utc(a.TriggeredAt)!.Value, Utc(a.AcknowledgedAt)))
+                    a => new ActiveAlertSnapshot(a.State, Utc(a.TriggeredAt)!.Value, Utc(a.AcknowledgedAt), Utc(a.UnacknowledgedSince)))
                 ?? new Dictionary<Guid, ActiveAlertSnapshot>(),
             LastApsCycleAt = Utc(ctx.LastApsCycleAt),
             LastApsEnactedAt = Utc(ctx.LastApsEnactedAt),
@@ -99,13 +99,16 @@ public static class ScenarioConversions
             ActiveOverride = ctx.ActiveOverride is { } ov
                 ? new OverrideSnapshot(Utc(ov.StartedAt)!.Value)
                 : null,
+            ActiveOverrideUnknown = ctx.ActiveOverrideUnknown ?? false,
             ActivePumpSuspension = ctx.ActivePumpSuspension is { } ps
                 ? new PumpSuspensionSnapshot(Utc(ps.StartedAt)!.Value)
                 : null,
+            ActivePumpSuspensionUnknown = ctx.ActivePumpSuspensionUnknown ?? false,
             SensitivityRatio = ctx.SensitivityRatio,
             ActiveDoNotDisturb = ctx.ActiveDoNotDisturb is { } dnd
                 ? new DoNotDisturbSnapshot(Utc(dnd.StartedAt)!.Value, dnd.Source)
                 : null,
+            ActiveDoNotDisturbUnknown = ctx.ActiveDoNotDisturbUnknown ?? false,
             HasEverApsCycled = ctx.HasEverApsCycled,
             HasEverPumpSnapshot = ctx.HasEverPumpSnapshot,
             HasEverUploaderSnapshot = ctx.HasEverUploaderSnapshot,
@@ -121,6 +124,10 @@ public static class ScenarioConversions
                     .Select(m => new PumpModeSnapshot(m.Mode, Utc(m.StartedAt)!.Value))
                     .ToList()
                 ?? [],
+            ActivePumpModesUnknown = ctx.ActivePumpModesUnknown ?? false,
+            ActiveStateSpansUnknown = (ctx.ActiveStateSpansUnknown ?? [])
+                .Select(s => (ParseWireEnum<StateSpanCategory>(s.Category)!.Value, s.State))
+                .ToHashSet(),
             ActiveStateSpans = ctx.ActiveStateSpans?.ToDictionary(
                     s => (ParseWireEnum<StateSpanCategory>(s.Category)!.Value, s.State),
                     s => new StateSpanSnapshot(
@@ -133,6 +140,7 @@ public static class ScenarioConversions
                     t => new ActiveTrackerReference(Utc(t.ReferenceAt)!.Value, Utc(t.RecordedAt), t.Scheduled))
                 ?? new Dictionary<Guid, ActiveTrackerReference>(),
             SleepSessionActive = ctx.SleepSessionActive,
+            SleepSessionUnknown = ctx.SleepSessionUnknown ?? false,
             SensorState = ctx.SensorState is { } sensor
                 ? new SensorStateSnapshot(
                     ParseWireEnum<SensorState>(sensor.State)!.Value, Utc(sensor.Since), Utc(sensor.Until),

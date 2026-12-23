@@ -74,11 +74,13 @@
     {#if written.has(glyph.key)}
       <Text
         x={glyph.x}
-        y={glyph.kind === "carbs"
-          ? glyph.y - 11
-          : glyph.kind === "bg_check"
-            ? glyph.y - 8
-            : glyph.y + 20}
+        y={
+          glyph.kind === "carbs"
+            ? glyph.y - 11
+            : glyph.kind === "bg_check"
+              ? glyph.y - 8
+              : glyph.y + 20
+        }
         value={amountText(glyph.kind, glyph.amount, labels)}
         textAnchor="middle"
         fontSize={10}

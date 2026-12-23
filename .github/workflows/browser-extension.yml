@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-dotnet
         with:
-          nuget-cache-key: nuget-browser-extension
+          nuget-cache: restore
       - uses: ./.github/actions/setup-pnpm
         with:
           install: src/Web

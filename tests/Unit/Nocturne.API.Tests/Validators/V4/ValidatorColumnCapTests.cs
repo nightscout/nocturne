@@ -79,6 +79,7 @@ public class ValidatorColumnCapTests
         ["ConnectorFoodImport.BrandName"] = "Category",
         ["DismissSetupStripRequest.Revision"] = "SetupStripDismissedRevision",
         ["MarkFailedRequest.Error"] = "LastError",
+        ["AcknowledgeRequest.App"] = "AcknowledgedApp",
         ["Food.DataSource"] = "ExternalSource",
     };
 
@@ -227,6 +228,7 @@ public class ValidatorColumnCapTests
         ["MarkFailedRequest.RelayError"] = "read to tell the member whose Discord account Nocturne Relay holds no link for, and never stored",
         ["CreateLabHbA1cResultRequest.Unit"] = "refused unless it is percent or mmol/mol, and converted to the stored percent value",
         ["Food.CreatedAt"] = "read back from the food's own created timestamp and never stored from the body",
+        ["ConnectorFoodEntryImport.StoredMealName"] = "kept out of JSON, so no body carries it, and never written to the entry",
         ["BodyWeight.UpstreamIdentifier"] = "read from an upstream document and never mapped onto the body weight entity",
         ["CreateProfileActivationRequest.Notes"] = "kept in the activation's additional properties, which are jsonb",
         ["UpsertProfileActivationRequest.Notes"] = "kept in the activation's additional properties, which are jsonb",

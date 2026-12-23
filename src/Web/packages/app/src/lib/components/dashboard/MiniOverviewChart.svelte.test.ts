@@ -37,25 +37,34 @@ const draw = (data: ReturnType<typeof reading>[], areaMode: "off" | "full") =>
 
 describe("MiniOverviewChart line and area", () => {
   it("splits the line at a reading that starts a run", async () => {
-    const { container } = draw([reading(0), reading(5), reading(60, true), reading(65)], "off");
+    const { container } = await draw(
+      [reading(0), reading(5), reading(60, true), reading(65)],
+      "off"
+    );
 
     await expect.poll(() => moveCommands(container)).toEqual([2]);
   });
 
   it("splits the area and its line at the same reading", async () => {
-    const { container } = draw([reading(0), reading(5), reading(60, true), reading(65)], "full");
+    const { container } = await draw(
+      [reading(0), reading(5), reading(60, true), reading(65)],
+      "full"
+    );
 
     await expect.poll(() => moveCommands(container)).toEqual([2, 2]);
   });
 
   it("draws a run of one reading as a point, and no point for a run the line draws", async () => {
-    const { container } = draw([reading(0), reading(5), reading(60, true)], "off");
+    const { container } = await draw([reading(0), reading(5), reading(60, true)], "off");
 
     await expect.poll(() => container.querySelectorAll("circle").length).toBe(1);
   });
 
   it("draws no point when every run has a line", async () => {
-    const { container } = draw([reading(0), reading(5), reading(60, true), reading(65)], "off");
+    const { container } = await draw(
+      [reading(0), reading(5), reading(60, true), reading(65)],
+      "off"
+    );
 
     await expect.poll(() => moveCommands(container)).toEqual([2]);
     expect(container.querySelectorAll("circle")).toHaveLength(0);
@@ -79,7 +88,7 @@ describe("MiniOverviewChart while the thresholds are not known", () => {
     });
 
   it("draws its line and its lone reading in one neutral colour, with no deviation area", async () => {
-    const { container } = drawUnknown("default", "deviation");
+    const { container } = await drawUnknown("default", "deviation");
 
     await expect.poll(() => container.querySelectorAll("circle").length).toBe(1);
     expect(moveCommands(container)).toEqual([2]);
@@ -91,7 +100,7 @@ describe("MiniOverviewChart while the thresholds are not known", () => {
   it.each(["threshold", "continuous"] as const)(
     "fills a full area in the neutral colour, with a %s line",
     async (lineColorMode) => {
-      const { container } = drawUnknown("default", "full", lineColorMode);
+      const { container } = await drawUnknown("default", "full", lineColorMode);
 
       await expect.poll(() => container.querySelectorAll("linearGradient").length).toBe(1);
       expect(container.innerHTML).not.toMatch(/--glucose-|oklch\(/);
@@ -99,7 +108,7 @@ describe("MiniOverviewChart while the thresholds are not known", () => {
   );
 
   it("draws Nightscout's dots with no limit lines", async () => {
-    const { container } = drawUnknown("nightscout", "full");
+    const { container } = await drawUnknown("nightscout", "full");
 
     await expect.poll(() => container.querySelectorAll("circle").length).toBe(3);
     expect(container.querySelector('line[stroke-dasharray="3,3"]')).toBeNull();

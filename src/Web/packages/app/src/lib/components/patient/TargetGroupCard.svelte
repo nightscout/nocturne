@@ -20,8 +20,9 @@
   /** The default profile, whose target range the offer writes. */
   const profiles = getProfileSummary(undefined);
   const defaultProfile = $derived.by(() => {
-    const settings = profiles.current?.therapySettings ?? [];
-    return settings.find((ts) => ts.isDefault) ?? settings[0];
+    const name = profiles.current?.defaultProfileName;
+    if (name == null) return undefined;
+    return profiles.current?.therapySettings?.find((ts) => ts.profileName === name);
   });
   const profileName = $derived(defaultProfile?.profileName ?? undefined);
   /** Another app manages the profile, so its target range does not change here. */
@@ -134,9 +135,13 @@
               This range becomes the target range of your default profile, “{profileName}”.
             {/if}
           </p>
-        {:else if profiles.current}
+        {:else if profiles.current?.therapySettings?.length === 0}
           <p class="basis-full text-xs text-muted-foreground">
             You have no profile, so there is no target range to change.
+          </p>
+        {:else if profiles.current || profiles.error}
+          <p class="basis-full text-xs text-muted-foreground">
+            We could not find your default profile, so its target range cannot change here.
           </p>
         {/if}
       </div>

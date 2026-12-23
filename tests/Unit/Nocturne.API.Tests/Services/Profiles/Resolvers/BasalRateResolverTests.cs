@@ -230,6 +230,22 @@ public class BasalRateResolverTests : BasalRateResolverTestBase
         }
 
         [Fact]
+        public async Task ATemporarySwitch_ReadsItsOwnRateWhileItRuns_AndTheProfileUnderItAgainAfter()
+        {
+            _repo.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync([MakeSchedule((0, 1.0))]);
+            _repo.Setup(r => r.GetByProfileNameAsync("Exercise", It.IsAny<CancellationToken>())).ReturnsAsync([MakeSchedule((0, 0.5))]);
+            const long hour = 3_600_000;
+            SetupSpans(
+                new ProfileSpan("Default", MidnightMills, MidnightMills + 8 * hour, null),
+                new ProfileSpan("Exercise", MidnightMills + 8 * hour, MidnightMills + 10 * hour, null),
+                new ProfileSpan("Default", MidnightMills + 10 * hour, EndOfDayMills, null));
+
+            var rateAt = await _sut.BuildResolverAsync(MidnightMills, EndOfDayMills);
+
+            new[] { 1, 9, 12 }.Select(h => rateAt(MidnightMills + h * hour)).Should().Equal(1.0, 0.5, 1.0);
+        }
+
+        [Fact]
         public async Task CircadianAdjustment_ScalesRate()
         {
             var schedule = MakeSchedule((0, 1.0));

@@ -52,9 +52,9 @@
 
 <SetupChrome>
   {#snippet actions()}
-    <Button variant="ghost-muted" size="xs" href={resolve("setup")}
-      ><ArrowLeft class="h-4 w-4" />Back to setup</Button
-    >
+    <Button variant="ghost-muted" size="xs" href={resolve("setup")}>
+      <ArrowLeft class="h-4 w-4" />Back to setup
+    </Button>
   {/snippet}
 
   <Card.Root size="flush" class="@container mx-auto w-full max-w-3xl" data-testid="guided-item">
@@ -75,9 +75,9 @@
     <div
       class="flex flex-wrap items-center justify-between gap-3 border-t bg-muted/40 px-5 py-4 @xl:px-7"
     >
-      <Button variant="outline" href={resolve("setup")}
-        ><ArrowLeft class="h-4 w-4" />Back to setup</Button
-      >
+      <Button variant="outline" href={resolve("setup")}>
+        <ArrowLeft class="h-4 w-4" />Back to setup
+      </Button>
 
       <div class="flex items-center gap-3">
         <FormError issues={error} />

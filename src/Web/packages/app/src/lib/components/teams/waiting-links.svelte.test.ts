@@ -69,13 +69,13 @@ describe("WaitingLinks", () => {
   });
 
   it("says so when no link works", async () => {
-    render(WaitingLinks, { teamId, roles });
+    await render(WaitingLinks, { teamId, roles });
 
     await expect.element(page.getByText("No link works now.")).toBeVisible();
   });
 
   it("lists each link with its kind, uses and maker", async () => {
-    render(WaitingLinks, {
+    await render(WaitingLinks, {
       teamId,
       roles,
       managerInvites: [managerInvite()],
@@ -93,7 +93,7 @@ describe("WaitingLinks", () => {
   });
 
   it("revokes a link one person can still use at once", async () => {
-    render(WaitingLinks, { teamId, roles, managerInvites: [managerInvite()] });
+    await render(WaitingLinks, { teamId, roles, managerInvites: [managerInvite()] });
 
     await revoke("For Kim").click();
 
@@ -101,24 +101,28 @@ describe("WaitingLinks", () => {
       expect(mocks.revokeManagerInvite).toHaveBeenCalledWith({ teamId, inviteId: "m1" })
     );
     expect(dialog().elements()).toHaveLength(0);
-    await expect.element(page.getByRole("status")).toHaveTextContent("Link revoked.");
+    await expect.element(page.getByRole("status")).toMatchTextContent("Link revoked.");
   });
 
   it("says that a link has no label in the button and the question", async () => {
-    render(WaitingLinks, { teamId, roles, staffInvites: [staffInvite({ label: undefined })] });
+    await render(WaitingLinks, {
+      teamId,
+      roles,
+      staffInvites: [staffInvite({ label: undefined })],
+    });
 
     await page.getByRole("button", { name: "Revoke the link with no label" }).click();
 
-    await expect.element(dialog()).toHaveTextContent("Revoke the link with no label?");
+    await expect.element(dialog()).toMatchTextContent("Revoke the link with no label?");
   });
 
   it("asks before it revokes a link several people can still use", async () => {
-    render(WaitingLinks, { teamId, roles, staffInvites: [staffInvite()] });
+    await render(WaitingLinks, { teamId, roles, staffInvites: [staffInvite()] });
 
     await revoke("Nurses").click();
 
     await expect.element(dialog()).toBeVisible();
-    await expect.element(dialog()).toHaveTextContent("7 more people can use it.");
+    await expect.element(dialog()).toMatchTextContent("7 more people can use it.");
     expect(mocks.revokeStaffInvite).not.toHaveBeenCalled();
 
     await dialog().getByRole("button", { name: "Revoke link" }).click();
@@ -128,10 +132,10 @@ describe("WaitingLinks", () => {
   });
 
   it("asks before it revokes a link with no limit, and revokes nothing on cancel", async () => {
-    render(WaitingLinks, { teamId, roles, accessLinks: [accessLink()] });
+    await render(WaitingLinks, { teamId, roles, accessLinks: [accessLink()] });
 
     await revoke("Parents").click();
-    await expect.element(dialog()).toHaveTextContent("No one else can use it.");
+    await expect.element(dialog()).toMatchTextContent("No one else can use it.");
     await dialog().getByRole("button", { name: "Cancel" }).click();
 
     await expect.element(dialog()).not.toBeInTheDocument();
@@ -141,7 +145,7 @@ describe("WaitingLinks", () => {
   it("moves focus to the next link once one is revoked", async () => {
     const first = managerInvite({ id: "m1", label: "For Kim" });
     const second = managerInvite({ id: "m2", label: "For Lee" });
-    const screen = render(WaitingLinks, { teamId, roles, managerInvites: [first, second] });
+    const screen = await render(WaitingLinks, { teamId, roles, managerInvites: [first, second] });
     mocks.revokeManagerInvite.mockImplementation(async () => {
       await screen.rerender({ managerInvites: [second] });
     });
@@ -152,7 +156,7 @@ describe("WaitingLinks", () => {
   });
 
   it("moves focus to the heading once the last link is revoked", async () => {
-    const screen = render(WaitingLinks, { teamId, roles, managerInvites: [managerInvite()] });
+    const screen = await render(WaitingLinks, { teamId, roles, managerInvites: [managerInvite()] });
     mocks.revokeManagerInvite.mockImplementation(async () => {
       await screen.rerender({ managerInvites: [] });
     });
@@ -164,12 +168,12 @@ describe("WaitingLinks", () => {
 
   it("shows why a revoke failed", async () => {
     mocks.revokeManagerInvite.mockRejectedValue({ status: 500, body: {} });
-    render(WaitingLinks, { teamId, roles, managerInvites: [managerInvite()] });
+    await render(WaitingLinks, { teamId, roles, managerInvites: [managerInvite()] });
 
     await revoke("For Kim").click();
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("Could not revoke the link. Try again.");
+      .toMatchTextContent("Could not revoke the link. Try again.");
   });
 });

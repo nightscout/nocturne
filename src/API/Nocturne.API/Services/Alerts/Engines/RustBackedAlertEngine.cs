@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -13,9 +14,10 @@ namespace Nocturne.API.Services.Alerts.Engines;
 /// between calls: this adapter reads the rule's persisted state (sustained timers and tracker state
 /// via <see cref="IAlertTrackerRepository"/>) and threads it through the envelope. A rule
 /// evaluation and an auto-resolve pass persist their tracker decision and timer deltas together
-/// through <see cref="ExcursionTransitionWriter"/>, which drops both when the rule changed since it
-/// was read. <see cref="EvaluateSnoozeAsync"/> makes no tracker decision, and the writer drops its
-/// timer deltas when the rule's snooze conditions changed since it read them.
+/// through <see cref="ExcursionTransitionWriter"/>, which drops both when the rule or its state changed
+/// since it was read; one dropped for its timers is evaluated again (<see cref="UntilTimersStandAsync"/>).
+/// <see cref="EvaluateSnoozeAsync"/> makes no tracker decision, and is evaluated and written under the
+/// rule's transition lock.
 /// </summary>
 /// <remarks>
 /// Excursion identity: the FFI tracker uses opaque ordinals and this host owns the GUIDs, so
@@ -27,16 +29,35 @@ internal sealed class RustBackedAlertEngine(
     AlertEngineErrors errors,
     ConditionVersionLog conditionLog,
     NotTrueRecordingFloor notTrueFloor,
+    ICanonicalGlucoseService canonicalGlucose,
     TimeProvider timeProvider,
     ILogger<RustBackedAlertEngine> logger)
     : IAlertEvaluationEngine
 {
     /// <summary>
-    /// The rule's stored sustained state, as every evaluation here reads it: through
-    /// <see cref="NotTrueRecordingFloor.Raise"/>.
+    /// How often a rule is evaluated before a pass gives up on it. Each repeat takes another process
+    /// that moved the rule's timers between this one's read and its write.
     /// </summary>
-    private async Task<ConditionTimers> ReadTimersAsync(Guid ruleId, CancellationToken ct) =>
-        notTrueFloor.Raise(await trackerRepository.Timers.GetAllForRuleAsync(ruleId, ct));
+    internal const int MaxEvaluations = 5;
+
+    /// <summary>
+    /// Runs <paramref name="evaluate"/>, which reads the rule's state afresh each time, until the timers
+    /// it read still stood when it was written; it returns null when they had moved.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// They moved every time. The rule is undecided, and the caller must not take it as decided.
+    /// </exception>
+    private static async Task<T> UntilTimersStandAsync<T>(Guid ruleId, Func<Task<T?>> evaluate)
+        where T : class
+    {
+        for (var evaluations = 0; evaluations < MaxEvaluations; evaluations++)
+        {
+            if (await evaluate() is { } stands)
+                return stands;
+        }
+        throw new InvalidOperationException(
+            $"The sustained timers of alert rule {ruleId} changed under each of {MaxEvaluations} evaluations");
+    }
 
     /// <inheritdoc/>
     public async Task<AlertEngineEvaluation> EvaluateRuleAsync(
@@ -46,7 +67,15 @@ internal sealed class RustBackedAlertEngine(
         CancellationToken ct)
     {
         using var lease = await gate.AcquireAsync(rule.Id, ct);
+        return await UntilTimersStandAsync(rule.Id, () => EvaluateRuleOnceAsync(rule, context, options, ct));
+    }
 
+    private async Task<AlertEngineEvaluation?> EvaluateRuleOnceAsync(
+        AlertRuleSnapshot rule,
+        SensorContext context,
+        AlertEngineOptions options,
+        CancellationToken ct)
+    {
         var ruleRow = await trackerRepository.GetRuleAsync(rule.Id, ct);
         if (ruleRow is null)
         {
@@ -60,8 +89,10 @@ internal sealed class RustBackedAlertEngine(
         }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var timers = await ReadTimersAsync(rule.Id, ct);
+        var stored = await trackerRepository.Timers.GetAllForRuleAsync(rule.Id, ct);
+        var timers = notTrueFloor.Raise(stored);
         var trackerState = await trackerRepository.GetTrackerStateAsync(rule.Id, ct);
+        var arrivals = await ReadArrivalsAsync(trackerState?.Answer, context, ct);
 
         var (response, result) = errors.Track("evaluate", () =>
         {
@@ -73,7 +104,8 @@ internal sealed class RustBackedAlertEngine(
                 RustEnvelopeMapper.BuildTracker(trackerState),
                 options.IncludeLeafValues,
                 RustEnvelopeMapper.BuildTimers(timers.NotTrue),
-                RustEnvelopeMapper.BuildSupersession(options.Supersession));
+                RustEnvelopeMapper.BuildSupersession(options.Supersession),
+                arrivals);
             return (response, RustAlertEngine.GetRuleResult(response, options.IncludeLeafValues));
         });
 
@@ -95,12 +127,20 @@ internal sealed class RustBackedAlertEngine(
             RustEnvelopeMapper.TransitionFromWire(result.Transition!.Value),
             result.CloseReason is { } reason ? RustEnvelopeMapper.CloseReasonFromWire(reason) : null,
             RustEnvelopeMapper.PostStateFromWire(response.Tracker!, heldFacts),
-            result.Silent);
+            result.Silent ? new ExcursionSilence(now, response.SupersededBy) : null);
         // The engine decided on the row read under the lease, which an edit can have changed
         // since the snapshot was loaded.
-        var (transition, autoResolveTransition) = await ExcursionTransitionWriter.ApplyAsync(
+        var write = await ExcursionTransitionWriter.ApplyAsync(
             trackerRepository, logger, rule.Id, trackerState, decision, AlertRuleConditions.Of(ruleRow), now, ct,
-            result.AutoResolved, result.TimerOps, RecordedNextChange(rule, result, context), result.HeldTooLong);
+            result.AutoResolved, result.TimerOps, RecordedNextChange(rule, result, context), result.HeldTooLong,
+            new AnswerDecision(
+                result.AcknowledgementEnded,
+                result.Renotify is { AfterGap: true },
+                response.Tracker!.WatchedUntil,
+                response.Tracker.RenotifyFrom),
+            stored);
+        if (write.TimersMoved)
+            return null;
 
         return new AlertEngineEvaluation
         {
@@ -108,8 +148,8 @@ internal sealed class RustBackedAlertEngine(
             ConditionUnknown = result.Unknown,
             UnknownFacts = result.UnknownFacts?.Select(f => new HeldFact(f.Fact, f.Reason)).ToList() ?? [],
             HeldTooLong = result.HeldTooLong,
-            Transition = transition,
-            AutoResolveTransition = autoResolveTransition,
+            Transition = write.Transition,
+            AutoResolveTransition = write.AutoResolve,
             LeafValues = options.IncludeLeafValues
                 ? result.Leaves!.ToDictionary(l => l.LeafId, l => l.Unknown ? null : (bool?)l.Value)
                 : null,
@@ -119,6 +159,33 @@ internal sealed class RustBackedAlertEngine(
                 .ToList() ?? [],
             MetBy = RustEnvelopeMapper.MetByFromWire(result.MetBy),
         };
+    }
+
+    /// <summary>How long one batch of readings can take to store.</summary>
+    private static readonly TimeSpan BatchSpread = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// The readings with a value that were stored with the context's, which can fill the gap since the
+    /// reading an answered alert's rule was last judged on (docs/alerts/engine-semantics.md §6.5.8): an
+    /// uploader that was offline sends them in one batch, and only its newest is evaluated. A reading
+    /// stored before the batch had an evaluation of its own, which could not judge the rule on it. Read
+    /// only when the gap is over <see cref="RustAlertEngine.LongGap"/>, and not when it is over
+    /// <see cref="AlertReadings.UsableReadingLookback"/>, which no batch that counts can fill.
+    /// </summary>
+    private async Task<List<RustArrival>?> ReadArrivalsAsync(
+        ExcursionAnswer? answer, SensorContext context, CancellationToken ct)
+    {
+        if (answer is null || context is not { LatestTimestamp: { } newest, LatestReceivedAt: { } receivedAt })
+            return null;
+        var since = answer.WatchedUntil ?? answer.At;
+        if (newest - since <= RustAlertEngine.LongGap() || newest - since > AlertReadings.UsableReadingLookback)
+            return null;
+        return (await canonicalGlucose.GetRecentAsync(since, ct))
+            .Where(r => r.Timestamp > since && r.Timestamp < newest
+                        && r.CreatedAt >= receivedAt - BatchSpread && AlertReadings.HasValue(r))
+            .Select(r => new RustArrival(
+                DateTime.SpecifyKind(r.Timestamp, DateTimeKind.Utc), DateTime.SpecifyKind(r.CreatedAt, DateTimeKind.Utc)))
+            .ToList();
     }
 
     /// <summary>
@@ -171,14 +238,15 @@ internal sealed class RustBackedAlertEngine(
     {
         using var lease = await gate.AcquireAsync(ruleId, ct);
 
-        var response = RustAuxiliaryEvaluation.EvaluateNode(
-            errors, ruleId, SmartSnoozeConditions.ConditionTree(conditions), Conditions.AlertConditionTypeNames.SnoozePathRoot,
-            context, timeProvider.GetUtcNow().UtcDateTime, await ReadTimersAsync(ruleId, ct));
-        var held = await ExcursionTransitionWriter.ApplyTimerOpsAsync(
+        var response = await ExcursionTransitionWriter.EvaluateUnderLockAsync(
             trackerRepository, logger, ruleId,
             rule => SmartSnoozeConditions.SameConditions(SmartSnoozeConditions.StoredConditions(rule.ClientConfiguration), conditions),
-            response.TimerOps, ct);
-        return held && response.Value!.Value;
+            timers => RustAuxiliaryEvaluation.EvaluateNode(
+                errors, ruleId, SmartSnoozeConditions.ConditionTree(conditions),
+                Conditions.AlertConditionTypeNames.SnoozePathRoot,
+                context, timeProvider.GetUtcNow().UtcDateTime, notTrueFloor.Raise(timers)),
+            ct);
+        return response is { Value: true };
     }
 
     /// <inheritdoc/>
@@ -187,23 +255,29 @@ internal sealed class RustBackedAlertEngine(
         SensorContext context,
         CancellationToken ct)
     {
-        var none = new ExcursionTransition(ExcursionTransitionType.None);
         using var lease = await gate.AcquireAsync(rule.Id, ct);
+        return await UntilTimersStandAsync(rule.Id, () => EvaluateAutoResolveOnceAsync(rule, context, ct));
+    }
 
+    private async Task<ExcursionTransition?> EvaluateAutoResolveOnceAsync(
+        AlertRuleSnapshot rule,
+        SensorContext context,
+        CancellationToken ct)
+    {
         var state = await trackerRepository.GetTrackerStateAsync(rule.Id, ct);
         if (!RustAuxiliaryEvaluation.AttemptsAutoResolve(rule, state))
-            return none;
+            return new ExcursionTransition(ExcursionTransitionType.None);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var timers = await ReadTimersAsync(rule.Id, ct);
+        var stored = await trackerRepository.Timers.GetAllForRuleAsync(rule.Id, ct);
         var outcome = RustAuxiliaryEvaluation.AutoResolve(
-            errors, rule, context, now, timers, state, logger);
+            errors, rule, context, now, notTrueFloor.Raise(stored), state, logger);
 
         var decision = outcome.Close ?? new TrackerDecision(ExcursionTransitionType.None, null, null);
-        var (transition, _) = await ExcursionTransitionWriter.ApplyAsync(
+        var write = await ExcursionTransitionWriter.ApplyAsync(
             trackerRepository, logger, rule.Id, state, decision, AlertRuleConditions.Of(rule), now, ct,
-            timerOps: outcome.Node?.TimerOps);
-        return transition;
+            timerOps: outcome.Node?.TimerOps, timers: stored);
+        return write.TimersMoved ? null : write.Transition;
     }
 
     /// <summary>

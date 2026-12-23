@@ -164,6 +164,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                     Rssi = e.Rssi,
                     Quality = SensorGlucoseWireFields.ParseQuality(e.Quality),
                     SensorStatus = e.SensorStatus,
+                    OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(e.OutsideSensorRange),
                 },
                 e.AdditionalPropertiesJson,
                 Deleted = e.DeletedAt != null || e.Quality == SensorGlucoseQualityRules.InvalidStored,
@@ -363,6 +364,22 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 narrow: query => query.Trusted())
             .ToListAsync(ct);
         return entities.Select(SensorGlucoseMapper.ToDomainModel);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Walks <c>ix_sensor_glucose_tenant_visible_timestamp_id</c> back from <paramref name="to"/> and stops
+    /// at the first usable reading, so it passes over only the readings with no value since then.
+    /// </remarks>
+    public async Task<SensorGlucose?> GetLatestUsableAsync(
+        DateTime from, DateTime to, string? source, GlucoseStreams streams, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entity = await BuildReadQuery(ctx, from, to, device: null, source, limit: 1, offset: 0,
+                descending: true, afterTimestamp: null, afterId: null, patientDeviceId: null, streams,
+                narrow: query => query.WithUsableValue())
+            .FirstOrDefaultAsync(ct);
+        return entity is null ? null : SensorGlucoseMapper.ToDomainModel(entity);
     }
 
     /// <inheritdoc />

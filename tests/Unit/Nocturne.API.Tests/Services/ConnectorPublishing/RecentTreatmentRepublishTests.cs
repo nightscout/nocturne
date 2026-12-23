@@ -249,6 +249,19 @@ public class RecentTreatmentRepublishTests : IDisposable
     }
 
     [Fact]
+    public async Task A_loop_suspension_a_resume_shortened_is_served_with_its_new_duration()
+    {
+        await CrawlAsync(LoopSuspension(120));
+
+        var written = await PublishAsync(LoopSuspension(20));
+
+        written.Should().Be(1);
+        (await ServedAsync()).Duration.Should().Be(20);
+        (await StoredSpanAsync()).EndTimestamp.Should().Be(At.AddMinutes(20));
+        (await PublishAsync(LoopSuspension(20))).Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_shortened_temporary_target_is_served_with_its_new_duration()
     {
         await CrawlAsync(TemporaryTarget(60));
@@ -503,6 +516,12 @@ public class RecentTreatmentRepublishTests : IDisposable
         treatment.Carbs = 20;
         return treatment;
     }
+
+    private static Treatment LoopSuspension(double duration) => new()
+    {
+        Id = "ov-1", EventType = "OpenAPS Offline", Duration = duration, Reason = "OTHER",
+        Created_at = "2026-03-01T12:00:00.000Z", DataSource = Source,
+    };
 
     private static Treatment TemporaryTarget(double duration) => new()
     {

@@ -136,37 +136,32 @@ msgstr "No se pudo denegar la solicitud."
 #~ msgid "Quick Connect"
 #~ msgstr "Conexión rápida"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Automatically configure xDrip+ with your Nocturne instance."
 msgstr "Configura automáticamente xDrip+ con tu instancia de Nocturne."
 
-#: src/lib/components/XdripQuickConnect.svelte
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "<0/> Open in xDrip+"
-msgstr "<0/> Abrir en xDrip+"
+#~ msgid "<0/> Open in xDrip+"
+#~ msgstr "<0/> Abrir en xDrip+"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Or scan from another device"
 msgstr "O escanea desde otro dispositivo"
 
-#: src/lib/components/XdripQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "QR code to connect xDrip+"
-msgstr "Código QR para conectar xDrip+"
+#~ msgid "QR code to connect xDrip+"
+#~ msgstr "Código QR para conectar xDrip+"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Scan this QR code with your phone's camera"
 msgstr "Escanea este código QR con la cámara de tu teléfono"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Or open this link on your phone"
 msgstr "O abre este enlace en tu teléfono"
 
 #~ msgid "Enter Authorization Code"
 #~ msgstr "Introduce el código de autorización"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "If xDrip+ shows an authorization code, enter it here."
 msgstr "Si xDrip+ muestra un código de autorización, introdúcelo aquí."
 
@@ -207,9 +202,8 @@ msgstr "<0/> Aprobar"
 msgid "<0/> Continue"
 msgstr "<0/> Continuar"
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "<0/> Waiting for data from xDrip+..."
-msgstr "<0/> Esperando datos de xDrip+..."
+#~ msgid "<0/> Waiting for data from xDrip+..."
+#~ msgstr "<0/> Esperando datos de xDrip+..."
 
 #~ msgid "<0/> Connected! Data is flowing from xDrip+."
 #~ msgstr "<0/> ¡Conectado! Los datos están llegando desde xDrip+."
@@ -217,7 +211,7 @@ msgstr "<0/> Esperando datos de xDrip+..."
 #~ msgid "No data from xDrip+ yet. This is normal if xDrip+ hasn't had a new reading."
 #~ msgstr "Aún no hay datos de xDrip+. Es normal si xDrip+ todavía no ha recibido una nueva lectura."
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/WaitForData.svelte
 msgid "Check now"
 msgstr "Comprobar ahora"
 
@@ -453,9 +447,11 @@ msgstr "Última actualización: 21 de febrero de 2026"
 #: src/lib/components/members/TeamStaffBlocksSection.svelte
 #: src/lib/components/members/TeamStaffList.svelte
 #: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/labels.svelte.ts
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
+#: src/lib/components/status-pills/PumpValuePill.svelte
 #: src/lib/components/status-pills/TrackerPill.svelte
 #: src/lib/utils/compatibility-match.svelte.ts
 #: src/lib/utils/data-source-display.svelte.ts
@@ -530,7 +526,6 @@ msgstr "Código de verificación"
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/connectors/ConnectorSelectionGrid.svelte
 #: src/lib/components/connectors/DataSourceManageDialog.svelte
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 #: src/lib/components/food/AddFoodDialog.svelte
@@ -587,7 +582,6 @@ msgstr "Código de verificación"
 #: src/lib/components/treatments/TreatmentFoodEntryEditDialog.svelte
 #: src/lib/components/treatments/TreatmentFoodSelectorDialog.svelte
 #: src/lib/components/ui/confirm-dialog/confirm-dialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 #: src/lib/forms/FormActions.svelte
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
@@ -2312,12 +2306,9 @@ msgid "BG checks"
 msgstr "Mediciones de glucosa"
 
 #: src/lib/components/connectors/ConnectorDangerZone.svelte
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 msgid "Failed to delete configuration"
 msgstr "No se pudo eliminar la configuración"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
@@ -2350,41 +2341,33 @@ msgstr "Eliminar permanentemente todos los datos sincronizados por este conector
 #~ msgid "Delete {0} Configuration"
 #~ msgstr "Eliminar configuración de {0}"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "You are about to permanently delete all configuration and credentials for this connector. The connector will stop syncing data."
-msgstr "Vas a eliminar permanentemente toda la configuración y las credenciales de este conector. El conector dejará de sincronizar datos."
+#~ msgid "You are about to permanently delete all configuration and credentials for this connector. The connector will stop syncing data."
+#~ msgstr "Vas a eliminar permanentemente toda la configuración y las credenciales de este conector. El conector dejará de sincronizar datos."
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Configuration deleted successfully"
-msgstr "Configuración eliminada correctamente"
+#~ msgid "Configuration deleted successfully"
+#~ msgstr "Configuración eliminada correctamente"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Redirecting..."
-msgstr "Redirigiendo..."
+#~ msgid "Redirecting..."
+#~ msgstr "Redirigiendo..."
 
 #~ msgid "Delete {0} Data"
 #~ msgstr "Eliminar datos de {0}"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "You are about to permanently delete all data synchronized by this connector."
-msgstr "Vas a eliminar permanentemente todos los datos sincronizados por este conector."
+#~ msgid "You are about to permanently delete all data synchronized by this connector."
+#~ msgstr "Vas a eliminar permanentemente todos los datos sincronizados por este conector."
 
 #~ msgid "Delete All Data"
 #~ msgstr "Eliminar todos los datos"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Data to be deleted:"
-msgstr "Datos que se eliminarán:"
+#~ msgid "Data to be deleted:"
+#~ msgstr "Datos que se eliminarán:"
 
-#. 0: formatNumber(dataSummary.total)
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #, python-brace-format
-msgid "Total: {0} records"
-msgstr "Total: {0} registros"
+#~ msgid "Total: {0} records"
+#~ msgstr "Total: {0} registros"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Data deleted successfully"
-msgstr "Datos eliminados correctamente"
+#~ msgid "Data deleted successfully"
+#~ msgstr "Datos eliminados correctamente"
 
 #~ msgid "Connected Devices"
 #~ msgstr ""
@@ -2449,9 +2432,8 @@ msgstr "Alimento"
 msgid "Connector health and data metrics"
 msgstr "Estado del conector y métricas de datos"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> Syncing..."
-msgstr "<0/> Sincronizando..."
+#~ msgid "<0/> Syncing..."
+#~ msgstr "<0/> Sincronizando..."
 
 #~ msgid "BackingOff"
 #~ msgstr "En espera"
@@ -2459,14 +2441,12 @@ msgstr "<0/> Sincronizando..."
 #~ msgid "<0/> Backing Off"
 #~ msgstr "<0/> En espera"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "<0/> Healthy"
 msgstr "<0/> Correcto"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> Disabled"
-msgstr "<0/> Desactivado"
+#~ msgid "<0/> Disabled"
+#~ msgstr "<0/> Desactivado"
 
 #~ msgid "Unreachable"
 #~ msgstr "Inaccesible"
@@ -2474,9 +2454,8 @@ msgstr "<0/> Desactivado"
 #~ msgid "Offline"
 #~ msgstr "Sin conexión"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> Offline"
-msgstr "<0/> Sin conexión"
+#~ msgid "<0/> Offline"
+#~ msgstr "<0/> Sin conexión"
 
 #, python-brace-format
 #~ msgid "Recent data only (last {0} days)."
@@ -2618,7 +2597,6 @@ msgstr "<0/> Descargando..."
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
 #: src/lib/components/wrapped/engine/StoryPlayer.svelte
 msgid "Close"
 msgstr "Cerrar"
@@ -2692,9 +2670,8 @@ msgstr "Inactivo"
 #~ msgid "<0/> Permanently Delete Data"
 #~ msgstr "<0/> Eliminar datos permanentemente"
 
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
-msgid "THIS ACTION CANNOT BE UNDONE"
-msgstr "ESTA ACCIÓN NO SE PUEDE DESHACER"
+#~ msgid "THIS ACTION CANNOT BE UNDONE"
+#~ msgstr "ESTA ACCIÓN NO SE PUEDE DESHACER"
 
 #~ msgid "You are about to permanently delete <0>all data</0> from <1/> . This includes:"
 #~ msgstr "Vas a eliminar permanentemente <0>todos los datos</0> de <1/>. Esto incluye:"
@@ -2720,8 +2697,6 @@ msgstr "Se eliminaron {0} registros"
 #~ msgid "Type DELETE"
 #~ msgstr "Escribe DELETE"
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-#: src/lib/components/connectors/DemoDataSection.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 msgid "<0/> Deleting..."
 msgstr "<0/> Eliminando..."
@@ -2926,9 +2901,8 @@ msgstr "No se pudieron eliminar los datos de demostración"
 msgid "Manage the simulated demo data in your Nocturne instance"
 msgstr "Gestiona los datos simulados de demostración de tu instancia de Nocturne"
 
-#: src/lib/components/connectors/DemoDataSection.svelte
-msgid "Demo data cleared successfully"
-msgstr "Datos de demostración eliminados correctamente"
+#~ msgid "Demo data cleared successfully"
+#~ msgstr "Datos de demostración eliminados correctamente"
 
 #~ msgid "<0>This is demo data</0> — synthetic glucose readings generated for testing and demonstration purposes."
 #~ msgstr "<0>Estos son datos de demostración</0> — lecturas de glucosa sintéticas generadas para pruebas y demostraciones."
@@ -3146,6 +3120,7 @@ msgstr "Sincronización completada"
 #: src/lib/components/entries/FoodBreakdown.svelte
 #: src/lib/components/meals/MealsTable.svelte
 #: src/lib/components/meals/MealsTable.svelte
+#: src/lib/components/patient/labels.svelte.ts
 #: src/lib/components/trackers/TrackerCompletionDialog.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 #: src/lib/components/treatments/CarbBreakdownBar.svelte
@@ -3279,7 +3254,9 @@ msgid "Scan this QR code with your phone's camera to open {0} and start the conn
 msgstr "Escanea este código QR con la cámara del teléfono para abrir {0} e iniciar la conexión."
 
 #. 0: app ? app.name \\: ''
+#. 0: app.name
 #: src/lib/components/connectors/UploaderSetupView.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 #, python-brace-format
 msgid "QR code to connect {0}"
 msgstr "Código QR para conectar {0}"
@@ -3496,6 +3473,7 @@ msgstr "Últimas 24 horas"
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/dashboard/widgets/TddWidget.svelte
+#: src/lib/components/patient/labels.svelte.ts
 #: src/lib/components/people/PersonEntries.svelte
 #: src/lib/components/reports/InsulinDonutChart.svelte
 #: src/lib/components/reports/InsulinDonutChart.svelte
@@ -4144,6 +4122,7 @@ msgstr "Tentempié"
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
 #: src/lib/components/dashboard/widgets/TddWidget.svelte
+#: src/lib/components/patient/labels.svelte.ts
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/InsulinDeliveryChart.svelte
 #: src/lib/components/reports/InsulinDonutChart.svelte
@@ -4152,6 +4131,7 @@ msgstr "Tentempié"
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
+#: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/year-overview/YearHeatmap.svelte
@@ -4993,7 +4973,7 @@ msgstr "Añadiendo..."
 msgid "Current"
 msgstr "Actual"
 
-#. 0: aidAlgorithmLabels[device.aidAlgorithm] ?? device.aidAlgorithm
+#. 0: aidAlgorithmLabels()[device.aidAlgorithm] ?? device.aidAlgorithm
 #: src/lib/components/patient/PatientDeviceManager.svelte
 #, python-brace-format
 msgid "AID: {0}"
@@ -7178,7 +7158,7 @@ msgstr "No hay seguimientos activos"
 msgid "Start a tracker from your definitions"
 msgstr "Inicia un seguimiento a partir de tus definiciones"
 
-#. 0: formatAge(instance.ageHours ?? 0); 1: formatDate( instance.startedAt )
+#. 0: formatAge(instance.ageHours ?? 0); 1: formatDate(instance.startedAt)
 #: src/lib/components/trackers/ActiveTrackersTab.svelte
 #, python-brace-format
 msgid "{0} old · Started {1} <0/>"
@@ -7685,8 +7665,9 @@ msgstr "IG"
 #~ msgid "Edit the details of this {0} record."
 #~ msgstr "Edita los datos de este registro de {0}."
 
-#~ msgid "Both"
-#~ msgstr "Ambos"
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Both"
+msgstr "Ambos"
 
 #~ msgid "Add New Insulin"
 #~ msgstr "Añadir nueva insulina"
@@ -8066,6 +8047,7 @@ msgid "{0} minor"
 msgstr "{0} menores"
 
 #: src/lib/components/admin/JobsTabContent.svelte
+#: src/lib/components/patient/labels.svelte.ts
 #: src/lib/components/reports/custom/workspace/ChartOptions.svelte
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
 #: src/lib/components/trackers/TrackerEventIntegrationFields.svelte
@@ -8213,13 +8195,13 @@ msgstr "Ordenar: añadidos recientemente"
 #. 0: current; 1: total
 #. 0: formatNumber(index + 1); 1: formatNumber(goals.length)
 #. 0: formatNumber(count.met); 1: formatNumber(count.judged)
-#. 0: r.wentBelowRange ?? 0; 1: plural(r.wentBelowRangeObserved ?? 0, [ "# event", "# events", ])
+#. 0: r.wentBelowRange ?? 0; 1: plural(r.wentBelowRangeObserved ?? 0, ["# event", "# events"])
 #. 0: b.count ?? 0; 1: of
 #. 0: tracked; 1: nights
 #. 0: state.filteredFoods.length; 1: state.foods.length
 #. 0: s?.nightCount ?? 0; 1: s?.daysInRange ?? 0
 #. 0: filteredRows.length; 1: allRows.length
-#. 0: typedPercent(capacity.usedPercent ?? 0); 1: formatFileSize( capacity.budgetBytes ?? 0 )
+#. 0: typedPercent(capacity.usedPercent ?? 0); 1: formatFileSize(capacity.budgetBytes ?? 0)
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/coach-marks/copy.svelte.ts
 #: src/lib/components/dashboard/widgets/GoalsWidget.svelte
@@ -9444,7 +9426,7 @@ msgstr "Paso {0} de {1}"
 #~ msgid "Save & exit"
 #~ msgstr "Guardar y salir"
 
-#. 0: String(stepIndex + 1).padStart(2, "0"); 1: String(STEPS.length).padStart( 2, "0" )
+#. 0: String(stepIndex + 1).padStart(2, "0"); 1: String(STEPS.length).padStart(2, "0")
 #: src/routes/(unauthenticated)/start/+page@.svelte
 #, python-brace-format
 msgid "Step {0} / {1}"
@@ -9632,6 +9614,7 @@ msgstr "Error:"
 #~ msgid "Duration: {0}"
 #~ msgstr "Duración: {0}"
 
+#: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
 #: src/routes/(authenticated)/alerts/new/+page.svelte
 msgid "Delivery"
@@ -10187,24 +10170,19 @@ msgid "Note text..."
 msgstr "Texto de la nota..."
 
 #: src/lib/components/ui/confirm-dialog/confirm-dialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
 msgid "Confirm"
 msgstr "Confirmar"
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
+#: src/lib/components/ui/confirm-dialog/confirm-dialog.svelte
 msgid "Type <0/> to confirm:"
 msgstr "Escribe <0/> para confirmar:"
 
-#. 0: confirmationPhrase
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
 #, python-brace-format
-msgid "Type {0}"
-msgstr "Escribe {0}"
+#~ msgid "Type {0}"
+#~ msgstr "Escribe {0}"
 
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
-msgid "<0/> Processing..."
-msgstr "<0/> Procesando..."
+#~ msgid "<0/> Processing..."
+#~ msgstr "<0/> Procesando..."
 
 #: src/lib/components/ui/duration-input/duration-input.svelte
 msgid "Show supported formats"
@@ -11512,6 +11490,7 @@ msgstr "No hay análisis de glucosa disponible"
 msgid "Automated insulin delivery system metrics"
 msgstr "Métricas del sistema automatizado de administración de insulina"
 
+#: src/lib/components/patient/labels.svelte.ts
 #: src/lib/components/reports/AidSystemUseCard.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/tools/packing/packing-labels.svelte.ts
@@ -11749,11 +11728,19 @@ msgstr "Buscar"
 msgid "Report generated from {0} records between {1} and {2}"
 msgstr "Informe generado a partir de {0} registros entre {1} y {2}"
 
+#. 0: deviceName(device)
+#. 0: deviceName(device)
+#. 0: insulinLabel(insulin)
+#. 0: insulinLabel(insulin)
 #. 0: view.name
 #. 0: sound.name
 #. 0: def.name
 #. 0: preset.name
 #. 0: report.name
+#: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/PatientInsulinManager.svelte
+#: src/lib/components/patient/PatientInsulinManager.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
@@ -13239,27 +13226,23 @@ msgstr "Estas notas aparecerán ya rellenadas al aplicar este preajuste."
 #~ msgid "Delete Preset"
 #~ msgstr "Eliminar preajuste"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Opening xDrip+"
-msgstr "Abriendo xDrip+"
+#~ msgid "Opening xDrip+"
+#~ msgstr "Abriendo xDrip+"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Redirecting to xDrip+ to start the connection..."
-msgstr "Redirigiendo a xDrip+ para iniciar la conexión..."
+#~ msgid "Redirecting to xDrip+ to start the connection..."
+#~ msgstr "Redirigiendo a xDrip+ para iniciar la conexión..."
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Connect xDrip+"
-msgstr "Conectar xDrip+"
+#~ msgid "Connect xDrip+"
+#~ msgstr "Conectar xDrip+"
 
 #~ msgid "xDrip+ didn't open automatically. You can try these options:"
 #~ msgstr "xDrip+ no se ha abierto automáticamente. Puedes probar estas opciones:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/ConnectPage.svelte
 msgid "Manual setup"
 msgstr "Configuración manual"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In xDrip+, go to Settings > Cloud Upload > Nocturne, enter this URL:"
 msgstr "En xDrip+, ve a Ajustes > Subida a la nube > Nocturne e introduce esta URL:"
 
@@ -13269,9 +13252,8 @@ msgstr "En xDrip+, ve a Ajustes > Subida a la nube > Nocturne e introduce esta U
 #~ msgid "Don't have xDrip+ installed?"
 #~ msgstr "¿No tienes xDrip+ instalado?"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "<0/> Download xDrip+"
-msgstr "<0/> Descargar xDrip+"
+#~ msgid "<0/> Download xDrip+"
+#~ msgstr "<0/> Descargar xDrip+"
 
 #~ msgid "Connect a Data Source - Setup - Nocturne"
 #~ msgstr "Conectar una fuente de datos - Configuración - Nocturne"
@@ -13729,7 +13711,7 @@ msgstr "Glucosa eventual"
 msgid "Target BG"
 msgstr "Glucosa objetivo"
 
-#. 0: snapshot.basalIob.toFixed( 2 )
+#. 0: snapshot.basalIob.toFixed(2)
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #, python-brace-format
 msgid "basal {0}"
@@ -15224,22 +15206,18 @@ msgstr "Visitar GitHub"
 #~ msgid "Check the documentation for environment variable configuration."
 #~ msgstr "Consulta la documentación para configurar las variables de entorno."
 
-#: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
-msgid "Healthy"
-msgstr "Correcto"
+#~ msgid "Healthy"
+#~ msgstr "Correcto"
 
-#: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
-msgid "Unhealthy"
-msgstr "Con problemas"
+#~ msgid "Unhealthy"
+#~ msgstr "Con problemas"
 
 #~ msgid "Remove this connector's configuration. The connector will need to be set up again to resume syncing."
 #~ msgstr "Eliminar la configuración de este conector. Será necesario configurarlo de nuevo para reanudar la sincronización."
 
-#. 0: formatNumber(deleteDataResult.totalDeleted)
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #, python-brace-format
-msgid "Total: {0} records deleted"
-msgstr "Total: {0} registros eliminados"
+#~ msgid "Total: {0} records deleted"
+#~ msgstr "Total: {0} registros eliminados"
 
 #. 0: value.toFixed(2)
 #. 0: m
@@ -15602,24 +15580,20 @@ msgstr "Se produjo un error inesperado"
 msgid "Go home"
 msgstr "Ir al inicio"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Scan the QR with Prelude, then approve the code it shows you here."
 msgstr "Escanea el QR con Prelude y después aprueba aquí el código que te muestre."
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/PreludeQuickConnect.svelte
-msgid "QR code to connect Prelude"
-msgstr "Código QR para conectar Prelude"
+#~ msgid "QR code to connect Prelude"
+#~ msgstr "Código QR para conectar Prelude"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "<0/> Open in Prelude"
-msgstr "<0/> Abrir en Prelude"
+#~ msgid "<0/> Open in Prelude"
+#~ msgstr "<0/> Abrir en Prelude"
 
 #~ msgid "In Prelude, tap Settings → Account → Connect with QR and scan this code"
 #~ msgstr "En Prelude, pulsa Ajustes → Cuenta → Conectar con QR y escanea este código"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Prelude displays a short code after it scans. Enter it here to approve."
 msgstr "Prelude muestra un código corto después de escanear. Introdúcelo aquí para aprobarlo."
 
@@ -15987,9 +15961,8 @@ msgstr "Modo salvapantallas (rebote)"
 msgid "This connector is not currently enabled, but historical data from previous syncs is still stored. Enable the connector in your server configuration to resume syncing, or delete the data below."
 msgstr "Este conector no está habilitado actualmente, pero los datos históricos de sincronizaciones anteriores siguen almacenados. Habilita el conector en la configuración del servidor para reanudar la sincronización o elimina los datos de abajo."
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "This connector is not currently running, but data from previous syncs is still stored. You can delete this data below."
-msgstr "Este conector no se está ejecutando actualmente, pero los datos de sincronizaciones anteriores siguen almacenados. Puedes eliminar esos datos abajo."
+#~ msgid "This connector is not currently running, but data from previous syncs is still stored. You can delete this data below."
+#~ msgstr "Este conector no se está ejecutando actualmente, pero los datos de sincronizaciones anteriores siguen almacenados. Puedes eliminar esos datos abajo."
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "Last successful sync"
@@ -15999,9 +15972,8 @@ msgstr "Última sincronización correcta"
 msgid "Last sync attempt"
 msgstr "Último intento de sincronización"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "This connector is not currently running or cannot be reached. Check your server configuration and logs."
-msgstr "Este conector no se está ejecutando actualmente o no se puede acceder a él. Comprueba la configuración y los registros del servidor."
+#~ msgid "This connector is not currently running or cannot be reached. Check your server configuration and logs."
+#~ msgstr "Este conector no se está ejecutando actualmente o no se puede acceder a él. Comprueba la configuración y los registros del servidor."
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "Download food data from MyFitnessPal for the date range above, without creating treatments. Useful for populating your food database."
@@ -16262,9 +16234,8 @@ msgstr "<0/> Marcar todo como leído"
 #~ msgid "Recorded to your weight history when you save — only if it's changed."
 #~ msgstr "Se registra en tu historial de peso al guardar, solo si ha cambiado."
 
-#: src/lib/components/patient/PatientInsulinManager.svelte
-msgid "Are you sure you want to delete this insulin? This action cannot be undone."
-msgstr "¿Seguro que quieres eliminar esta insulina? Esta acción no se puede deshacer."
+#~ msgid "Are you sure you want to delete this insulin? This action cannot be undone."
+#~ msgstr "¿Seguro que quieres eliminar esta insulina? Esta acción no se puede deshacer."
 
 #~ msgid "Diabetes type is required"
 #~ msgstr "El tipo de diabetes es obligatorio"
@@ -16303,9 +16274,8 @@ msgstr "Visto por última vez {0}"
 msgid "Register as device"
 msgstr "Registrar como dispositivo"
 
-#: src/lib/components/patient/PatientDeviceManager.svelte
-msgid "Are you sure you want to delete this device? This action cannot be undone."
-msgstr "¿Seguro que quieres eliminar este dispositivo? Esta acción no se puede deshacer."
+#~ msgid "Are you sure you want to delete this device? This action cannot be undone."
+#~ msgstr "¿Seguro que quieres eliminar este dispositivo? Esta acción no se puede deshacer."
 
 #: src/lib/components/patient/TimezoneCombobox.svelte
 msgid "Select timezone..."
@@ -17558,9 +17528,8 @@ msgstr "Corregir datos ya importados"
 #~ msgid "Changing your timezone history only affects new data automatically. Re-import recent Glooko data to correct readings that were already saved."
 #~ msgstr "Cambiar tu historial de zonas horarias solo afecta automáticamente a los datos nuevos. Reimporta datos recientes de Glooko para corregir lecturas que ya se hayan guardado."
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "<0/> Re-import recent data"
-msgstr "<0/> Reimportar datos recientes"
+#~ msgid "<0/> Re-import recent data"
+#~ msgstr "<0/> Reimportar datos recientes"
 
 #. 0: pendingDelete.timezone; 1: formatEffective(pendingDelete)
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
@@ -17573,9 +17542,8 @@ msgstr "Eliminar {0} ({1}) de tu historial de zonas horarias."
 msgid "Delete this entry?"
 msgstr "¿Eliminar esta entrada?"
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "Re-import recent data?"
-msgstr "¿Reimportar datos recientes?"
+#~ msgid "Re-import recent data?"
+#~ msgstr "¿Reimportar datos recientes?"
 
 #~ msgid "This re-pulls your recent Glooko data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
 #~ msgstr "Esto vuelve a obtener tus datos recientes de Glooko y corrige de nuevo las marcas de tiempo usando tu historial de zonas horarias. Las lecturas existentes se actualizan en su sitio, no se duplican."
@@ -17761,35 +17729,31 @@ msgstr "Elige un slug y un nombre visible para tu instancia de Nocturne. El slug
 #~ msgid "We're streaming entries, treatments, and profiles from your Nightscout into Nocturne's store. You can navigate away — this continues in the background."
 #~ msgstr "Estamos transfiriendo entradas, tratamientos y perfiles desde tu Nightscout al almacenamiento de Nocturne. Puedes salir de esta página; el proceso continúa en segundo plano."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Opening Prelude"
-msgstr "Abriendo Prelude"
+#~ msgid "Opening Prelude"
+#~ msgstr "Abriendo Prelude"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Redirecting to Prelude to start the connection..."
-msgstr "Redirigiendo a Prelude para iniciar la conexión..."
+#~ msgid "Redirecting to Prelude to start the connection..."
+#~ msgstr "Redirigiendo a Prelude para iniciar la conexión..."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Connect Prelude"
-msgstr "Conectar Prelude"
+#~ msgid "Connect Prelude"
+#~ msgstr "Conectar Prelude"
 
 #~ msgid "Prelude didn't open automatically. You can try these options:"
 #~ msgstr "Prelude no se abrió automáticamente. Puedes probar estas opciones:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In Prelude, open Settings > Account > Connect with QR (or use Manual setup), and enter this URL:"
 msgstr "En Prelude, abre Ajustes > Cuenta > Conectar con QR (o usa Configuración manual) e introduce esta URL:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Then approve the code Prelude shows you back on this site."
 msgstr "Después aprueba en este sitio el código que te muestre Prelude."
 
 #~ msgid "Don't have Prelude installed?"
 #~ msgstr "¿No tienes Prelude instalado?"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "<0/> Download Prelude"
-msgstr "<0/> Descargar Prelude"
+#~ msgid "<0/> Download Prelude"
+#~ msgstr "<0/> Descargar Prelude"
 
 #~ msgid "GlucoseChartContext"
 #~ msgstr ""
@@ -18450,6 +18414,8 @@ msgid "VLO"
 msgstr "MUY BAJO"
 
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/utils/shown-glucose.svelte.ts
 msgid "LOW"
 msgstr "BAJO"
 
@@ -18457,6 +18423,8 @@ msgstr "BAJO"
 #~ msgstr ""
 
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/utils/shown-glucose.svelte.ts
 msgid "HIGH"
 msgstr "ALTO"
 
@@ -18521,7 +18489,6 @@ msgstr "Bolo 4,5 U"
 msgid "Carbs 52g · oatmeal"
 msgstr "Carbohidratos 52 g · avena"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Sensor change"
 msgstr "Cambio de sensor"
@@ -20040,7 +20007,6 @@ msgstr "84% en rango durante la noche · sin bajadas"
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/reports/SiteChangeImpactChart.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Site change"
 msgstr "Cambio de sitio"
@@ -21260,7 +21226,7 @@ msgstr "No hay noche registrada"
 #~ msgid "Typical range{0} {1}–{2}%"
 #~ msgstr "Rango habitual{0} {1}–{2}%"
 
-#. 0: deepMinutesDelta > 0 ? "+" \\: deepMinutesDelta < 0 ? "−" \\: "±"; 1: Math.abs(Math.round(deepMinutesDelta))
+#. 0: deepMinutesDelta > 0 ? "+" \\: deepMinutesDelta < 0 ? "−" \\: "±"; 1: Math.abs( Math.round(deepMinutesDelta) )
 #: src/lib/components/reports/sleep/SleepCompositionChart.svelte
 #, python-brace-format
 msgid "Deep sleep vs prior 7 nights: {0}{1}m"
@@ -21574,9 +21540,8 @@ msgstr "Las actualizaciones en directo no están permitidas para esta vista"
 msgid "current bg"
 msgstr "glucosa actual"
 
-#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
-msgid "glucose chart"
-msgstr "gráfico de glucosa"
+#~ msgid "glucose chart"
+#~ msgstr "gráfico de glucosa"
 
 #: src/lib/test-stubs/RecentEntriesCard.test-stub.svelte
 msgid "recent entries"
@@ -21628,7 +21593,7 @@ msgstr "Ocultar el enlace"
 msgid "Show the link"
 msgstr "Mostrar el enlace"
 
-#. 0: formatDate( share?.lastAccessedAt )
+#. 0: formatDate(share?.lastAccessedAt)
 #: src/lib/components/members/PublicAccessCard.svelte
 #, python-brace-format
 msgid "Anyone you send this link to can open the read-only view without signing in. It stays hidden here until you show or copy it. Last viewed {0}."
@@ -22500,7 +22465,7 @@ msgstr "Alto {0}"
 msgid "Zone {0} ({1})"
 msgstr "Zona {0} ({1})"
 
-#. 0: formatPeriodLabel(point.periodStart); 1: Math.round( point.gri?.score ?? 0 )
+#. 0: formatPeriodLabel(point.periodStart); 1: Math.round(point.gri?.score ?? 0)
 #: src/lib/components/reports/GlycemicRiskIndexChart.svelte
 #, python-brace-format
 msgid "<0/> {0} · GRI {1}"
@@ -24788,9 +24753,8 @@ msgstr "Eliminar datos importados"
 #~ msgid "Measurements imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
 #~ msgstr "Las mediciones importadas a través de Google Health se eliminarán de Nocturne. Los datos almacenados por Google no se modifican."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
-msgid "Delete imported Google Health data"
-msgstr "Eliminar datos importados de Google Health"
+#~ msgid "Delete imported Google Health data"
+#~ msgstr "Eliminar datos importados de Google Health"
 
 #~ msgid "<0/>Connectors & Apps"
 #~ msgstr "<0/>Conectores y aplicaciones"
@@ -25764,7 +25728,6 @@ msgstr "Rellena solo el espacio entre la línea de glucemia y el rango objetivo 
 
 #: src/lib/components/audit/AuditMutationsTable.svelte
 #: src/lib/components/audit/AuditMutationsTable.svelte
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Allow re-import"
 msgstr "Permitir volver a importar"
@@ -26277,7 +26240,7 @@ msgstr "Bolo automático (U)"
 #~ msgid "Automatic bolus {0}U"
 #~ msgstr ""
 
-#. 0: (insulinStats?.manualBolus ?? 0).toFixed(1); 1: ( insulinStats?.automaticBolus ?? 0 ).toFixed(1)
+#. 0: (insulinStats?.manualBolus ?? 0).toFixed(1); 1: (insulinStats?.automaticBolus ?? 0).toFixed(1)
 #: src/routes/(authenticated)/reports/idp/+page.svelte
 #, python-brace-format
 msgid "Bolus total: manual {0} U / automatic {1} U"
@@ -27442,7 +27405,7 @@ msgstr "{0} a {1}, n {2}"
 msgid "{0} of {1} returned to the start glucose"
 msgstr "{0} de {1} volvieron a la glucemia inicial"
 
-#. 0: value?.n ?? 0; 1: plural(events, ["# event", "# events"]); 2: bgText( backToStartMgdl ); 3: bgLabel()
+#. 0: value?.n ?? 0; 1: plural(events, ["# event", "# events"]); 2: bgText(backToStartMgdl); 3: bgLabel()
 #: src/lib/components/reports/loop-analysis/EventMetricsTable.svelte
 #, python-brace-format
 msgid "{0} of {1} returned to within {2} {3} of the start glucose"
@@ -28311,7 +28274,7 @@ msgstr "Los ajustes temporales, los objetivos temporales o el ejercicio incluyen
 msgid "The bias, MAE and n do not include interrupted predictions."
 msgstr "El sesgo, el MAE y n no incluyen las predicciones interrumpidas."
 
-#. 0: spanHoursText( response.contextLookbackMs )
+#. 0: spanHoursText(response.contextLookbackMs)
 #: src/lib/components/reports/loop-analysis/PredictionAccuracyBody.svelte
 #, python-brace-format
 msgid "The context of a prediction is what occurred in the {0} before it. <0/> <1/>"
@@ -28666,7 +28629,7 @@ msgstr "La relación de sensibilidad del propio algoritmo por hora, en Estado de
 msgid "Middle half"
 msgstr "Mitad central"
 
-#. 0: section.format( compared.observed ); 1: compared.n ?? 0; 2: confidenceLabel(compared.confidence)
+#. 0: section.format(compared.observed); 1: compared.n ?? 0; 2: confidenceLabel(compared.confidence)
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
 #, python-brace-format
 msgid "{0}, n {1}, {2}"
@@ -28865,6 +28828,7 @@ msgstr "Requiere acceso a los dispositivos"
 msgid "Needs access to therapy settings"
 msgstr "Requiere acceso a los ajustes del tratamiento"
 
+#: src/lib/components/dashboard/widgets/StatisticsReadFailed.svelte
 #: src/lib/components/reports/loop-analysis/filter-labels.svelte.ts
 msgid "Not available with your access"
 msgstr "No disponible con tus permisos de acceso"
@@ -29535,13 +29499,11 @@ msgstr "Cada fila corresponde a una hora del día y cada columna a un horizonte 
 #~ msgid "The link expires in {0}. They must sign in or create an account to accept."
 #~ msgstr ""
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "<0/> Connected. Data is flowing from xDrip+."
-msgstr "<0/> Conectado. Se están recibiendo datos de xDrip+."
+#~ msgid "<0/> Connected. Data is flowing from xDrip+."
+#~ msgstr "<0/> Conectado. Se están recibiendo datos de xDrip+."
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "No data from xDrip+ yet. This is normal when xDrip+ has no new reading."
-msgstr "Aún no hay datos de xDrip+. Es normal si xDrip+ no tiene lecturas nuevas."
+#~ msgid "No data from xDrip+ yet. This is normal when xDrip+ has no new reading."
+#~ msgstr "Aún no hay datos de xDrip+. Es normal si xDrip+ no tiene lecturas nuevas."
 
 #: src/lib/connectors/google-health-error.svelte.ts
 msgid "A page or connection error occurred. Reload the page. If this continues, report the technical code."
@@ -30271,21 +30233,17 @@ msgstr "Dónde estabas"
 msgid "Are you sure you want to delete this tracker definition? This action cannot be undone. Any active instances using this definition will remain, but you will not be able to start new ones."
 msgstr "¿Seguro que quieres eliminar esta definición de seguimiento? Esta acción no se puede deshacer. Las instancias activas que la utilicen permanecerán, pero no podrás iniciar otras nuevas."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Prelude did not open automatically. You can try these options:"
-msgstr "Prelude no se abrió automáticamente. Puedes probar estas opciones:"
+#~ msgid "Prelude did not open automatically. You can try these options:"
+#~ msgstr "Prelude no se abrió automáticamente. Puedes probar estas opciones:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Prelude not installed?"
-msgstr "¿No tienes Prelude instalado?"
+#~ msgid "Prelude not installed?"
+#~ msgstr "¿No tienes Prelude instalado?"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "xDrip+ did not open automatically. You can try these options:"
-msgstr "xDrip+ no se abrió automáticamente. Puedes probar estas opciones:"
+#~ msgid "xDrip+ did not open automatically. You can try these options:"
+#~ msgstr "xDrip+ no se abrió automáticamente. Puedes probar estas opciones:"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "xDrip+ not installed?"
-msgstr "¿No tienes xDrip+ instalado?"
+#~ msgid "xDrip+ not installed?"
+#~ msgstr "¿No tienes xDrip+ instalado?"
 
 #: src/routes/(unauthenticated)/auth/handoff/+page.svelte
 msgid "This sign-in link did not work"
@@ -32033,7 +31991,7 @@ msgstr "No hemos podido leer los ajustes de tu Nightscout, así que comprueba qu
 msgid "Example reading"
 msgstr "Lectura de ejemplo"
 
-#. 0: formatGlucoseRange( EXAMPLE_RANGE_MGDL[0], EXAMPLE_RANGE_MGDL[1], option.value )
+#. 0: formatGlucoseRange(EXAMPLE_RANGE_MGDL[0], EXAMPLE_RANGE_MGDL[1], option.value)
 #: src/routes/(unauthenticated)/setup/steps/UnitsAndTimezone.svelte
 #, python-brace-format
 msgid "Example range: {0}"
@@ -32463,6 +32421,7 @@ msgstr "Selecciona el sensor y la bomba que están en uso."
 msgid "Sensor and pump"
 msgstr "Sensor y bomba"
 
+#: src/lib/components/patient/labels.svelte.ts
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "Insulin pump"
 msgstr "Bomba de insulina"
@@ -33019,18 +32978,16 @@ msgstr "Código de dispositivo no válido o caducado. Comprueba el código e int
 msgid "Could not approve the device. The code possibly expired."
 msgstr "No se pudo autorizar el dispositivo. Es posible que el código haya caducado."
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Quick connect"
 msgstr "Conexión rápida"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In Prelude, select Settings → Account → Connect with QR and scan this code"
 msgstr "En Prelude, selecciona Ajustes → Cuenta → Conectar con QR y escanea este código"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
 #: src/lib/components/connectors/UploaderSetupView.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Enter authorization code"
 msgstr "Introduce el código de autorización"
 
@@ -33816,33 +33773,26 @@ msgstr "<0/> Eliminar datos"
 msgid "Delete {0} configuration"
 msgstr "Eliminar la configuración de {0}"
 
-#. 0: displayName
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #, python-brace-format
-msgid "Delete {0} data"
-msgstr "Eliminar los datos de {0}"
+#~ msgid "Delete {0} data"
+#~ msgstr "Eliminar los datos de {0}"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Delete and allow re-import"
 msgstr "Eliminar y permitir la reimportación"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Delete all data"
 msgstr "Eliminar todos los datos"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> Backing off"
-msgstr "<0/> En espera antes de reintentar"
+#~ msgid "<0/> Backing off"
+#~ msgstr "<0/> En espera antes de reintentar"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "Connector not running"
-msgstr "El conector no está en ejecución"
+#~ msgid "Connector not running"
+#~ msgstr "El conector no está en ejecución"
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "Connector offline"
-msgstr "Conector sin conexión"
+#~ msgid "Connector offline"
+#~ msgstr "Conector sin conexión"
 
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 msgid "<0/> Sync now"
@@ -33876,9 +33826,8 @@ msgstr "Capacidades de sincronización"
 msgid "<0/> Delete data..."
 msgstr "<0/> Eliminar datos..."
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-msgid "<0/> Permanently delete data"
-msgstr "<0/> Eliminar datos permanentemente"
+#~ msgid "<0/> Permanently delete data"
+#~ msgstr "<0/> Eliminar datos permanentemente"
 
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 msgid "CGM apps"
@@ -33924,9 +33873,8 @@ msgstr "<0/> Iniciar eliminación de duplicados"
 msgid "<0/> Demo data"
 msgstr "<0/> Datos de demostración"
 
-#: src/lib/components/connectors/DemoDataSection.svelte
-msgid "<0/> Clear demo data"
-msgstr "<0/> Borrar datos de demostración"
+#~ msgid "<0/> Clear demo data"
+#~ msgstr "<0/> Borrar datos de demostración"
 
 #~ msgid "<0/> Manual sync results"
 #~ msgstr "<0/> Resultados de la sincronización manual"
@@ -34043,7 +33991,6 @@ msgstr "Detención del sensor"
 msgid "Insulin change"
 msgstr "Cambio de insulina"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pump battery change"
 msgstr "Cambio de batería de la bomba"
@@ -34052,7 +33999,6 @@ msgstr "Cambio de batería de la bomba"
 msgid "Pod change"
 msgstr "Cambio de pod"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Reservoir change"
 msgstr "Cambio de reservorio"
@@ -34252,6 +34198,7 @@ msgid "Delete device"
 msgstr "Eliminar dispositivo"
 
 #: src/lib/components/patient/PatientInsulinManager.svelte
+#: src/lib/components/patient/PatientInsulinManager.svelte
 msgid "Unknown insulin"
 msgstr "Insulina desconocida"
 
@@ -34336,7 +34283,7 @@ msgstr "<0/> Solicitudes pendientes"
 msgid "Could not disable public access. Try again."
 msgstr "No se pudo desactivar el acceso público. Inténtalo de nuevo."
 
-#. 0: formatDate( share?.lastAccessedAt )
+#. 0: formatDate(share?.lastAccessedAt)
 #: src/lib/components/members/PublicAccessCard.svelte
 #, python-brace-format
 msgid "Anyone who already has your link can still open the read-only view without signing in. Nocturne can no longer show you what the link is. To get a link you can send, regenerate it. This stops the current link from working. Last viewed {0}."
@@ -34688,9 +34635,8 @@ msgstr "<0/> Ejecutar eliminación de duplicados"
 msgid "Deduplicate records"
 msgstr "Eliminar registros duplicados"
 
-#: src/lib/components/settings/DataMaintenanceCard.svelte
-msgid "Remove demo data"
-msgstr "Eliminar datos de demostración"
+#~ msgid "Remove demo data"
+#~ msgstr "Eliminar datos de demostración"
 
 #~ msgid "<0/> Remove demo data"
 #~ msgstr ""
@@ -35070,7 +35016,7 @@ msgstr "<0>Almacenamiento.</0> Las imágenes de los contenedores ocupan unos 2,5
 msgid "Full installation guide <0/>"
 msgstr "Guía de instalación completa <0/>"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Then select \"Connect to Nocturne\" to authorize."
 msgstr "Después, selecciona «Conectar con Nocturne» para autorizar."
 
@@ -38517,7 +38463,9 @@ msgstr "<0/> Copiar el archivo"
 #~ msgstr "Primero descarga el archivo. Después podrás copiarlo."
 
 #. 0: guide.fileName
+#. 0: app.name
 #: ../portal/src/lib/components/docs/EnvFileGenerator.svelte
+#: src/lib/components/quick-connect/ConnectPage.svelte
 #, python-brace-format
 msgid "<0/> Download {0}"
 msgstr "<0/> Descargar {0}"
@@ -38613,9 +38561,8 @@ msgstr "Genera tus claves y contraseñas"
 msgid "For more details, see our <0>privacy policy</0> ."
 msgstr "Para obtener más información, consulta nuestra <0>política de privacidad</0>."
 
-#: src/lib/components/settings/DataMaintenanceCard.svelte
-msgid "<0/>Remove demo data"
-msgstr "<0/>Eliminar datos de demostración"
+#~ msgid "<0/>Remove demo data"
+#~ msgstr "<0/>Eliminar datos de demostración"
 
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
 msgid "Scheduled windows are interpreted in your timezone, set on your <0>patient record</0> ."
@@ -39015,7 +38962,7 @@ msgstr "Canales de alerta"
 msgid "PlatformSettings"
 msgstr "Ajustes de la plataforma"
 
-#. 0: formatList( platforms )
+#. 0: formatList(platforms)
 #: src/lib/components/notifications/InstanceKeyChanged.svelte
 #, python-brace-format
 msgid "The instance key changed. Nocturne cannot read the saved credentials for {0}. Enter them again in the platform settings."
@@ -39936,9 +39883,8 @@ msgstr "{0} U/h administradas"
 msgid "Therapy timeline lanes"
 msgstr "Pistas de la cronología del tratamiento"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
-msgid "Point at the lanes to read the values at a time."
-msgstr "Señala las pistas para consultar los valores en un momento determinado."
+#~ msgid "Point at the lanes to read the values at a time."
+#~ msgstr "Señala las pistas para consultar los valores en un momento determinado."
 
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "No profile is recorded for this time."
@@ -41263,13 +41209,11 @@ msgstr "Registros de las últimas 24 horas"
 msgid "Records in the last {0} days:"
 msgstr "Registros de los últimos {0} días:"
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-msgid "You cannot undo this action."
-msgstr "Esta acción no se puede deshacer."
+#~ msgid "You cannot undo this action."
+#~ msgstr "Esta acción no se puede deshacer."
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-msgid "Nocturne deletes all records from <0/>."
-msgstr "Nocturne elimina todos los registros de <0/>."
+#~ msgid "Nocturne deletes all records from <0/>."
+#~ msgstr "Nocturne elimina todos los registros de <0/>."
 
 #: src/lib/components/connectors/ManualSyncDialog.svelte
 msgid "Syncing connectors"
@@ -42471,7 +42415,7 @@ msgstr "Mensaje para el propietario"
 msgid "<0/> Send request"
 msgstr "<0/> Enviar solicitud"
 
-#. 0: formatClock( waitUntil )
+#. 0: formatClock(waitUntil)
 #: src/lib/components/tenants/SiteAddressCard.svelte
 msgid "You can change the address one time each hour. You can change it again at {0}."
 msgstr "Puedes cambiar la dirección una vez por hora. Podrás volver a cambiarla a las {0}."
@@ -46041,7 +45985,7 @@ msgstr "Datos limitados"
 msgid "No figure"
 msgstr "Sin valor"
 
-#. 0: formatMediumDateRange( new Date(reviewData.from), new Date(reviewData.to) )
+#. 0: formatMediumDateRange(new Date(reviewData.from), new Date(reviewData.to))
 #: src/lib/components/people/PeoplePage.svelte
 msgid "Statistics for {0}."
 msgstr "Estadísticas de {0}."
@@ -48849,7 +48793,7 @@ msgstr "Sugiere un rol que ya no está disponible"
 msgid "· Only the last 24 hours"
 msgstr "· Solo las últimas 24 horas"
 
-#. 0: formatMediumDate( accessEndDate(row.link.suggestion.accessEndsAt) )
+#. 0: formatMediumDate(accessEndDate(row.link.suggestion.accessEndsAt))
 #: src/lib/components/teams/WaitingLinks.svelte
 msgid "· Access ends by {0}"
 msgstr "· El acceso termina como muy tarde el {0}"
@@ -49549,6 +49493,7 @@ msgid "Hours:"
 msgstr "Horas:"
 
 #: src/lib/clock-builder/labels.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Forecast"
 msgstr "Previsión"
@@ -50546,7 +50491,7 @@ msgstr "Solo un propietario de este sitio puede cambiar el acceso de un equipo."
 msgid "You cannot give a team any role of this site, so you cannot change this access."
 msgstr "No puedes asignar al equipo ningún rol de este sitio, así que no puedes cambiar este acceso."
 
-#. 0: formatList( heldNotOffered.flatMap((r) => r.name ?? []) )
+#. 0: formatList(heldNotOffered.flatMap((r) => r.name ?? []))
 #: src/lib/components/members/TeamAccessEditForm.svelte
 msgid "The team has roles that you cannot give: {0}. If you save, the team loses them."
 msgstr "El equipo tiene roles que no puedes conceder: {0}. Si guardas, el equipo perderá esos roles."
@@ -55306,7 +55251,7 @@ msgstr "Cada objetivo usa su propio número de días, independientemente del per
 msgid "You cannot remove the last platform admin. Make another person a platform admin first."
 msgstr "No puedes eliminar al último administrador de la plataforma. Primero asigna ese rol a otra persona."
 
-#. 0: figure ? measureName(figure) \\: draft.measure.label; 1: plural(draft.days, [ "# day", "# days", ])
+#. 0: figure ? measureName(figure) \\: draft.measure.label; 1: plural(draft.days, ["# day", "# days"])
 #: src/lib/components/goals/GoalEditorForm.svelte
 msgid "{0}, last {1}"
 msgstr "{0}, último periodo de {1}"
@@ -55938,7 +55883,7 @@ msgstr[1] "Tu intervalo medio entre cambios es de # días"
 #~ msgid "Data collected from {0} device{1} over {2}"
 #~ msgstr "Datos recogidos de {0} dispositivo{1} durante {2}"
 
-#. 0: offer.deviceName; 1: daysText( days )
+#. 0: offer.deviceName; 1: daysText(days)
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "{0}: no rated wear time. The tracker uses a typical wear time of {1}."
 msgstr "{0}: sin duración de uso especificada. El seguimiento utiliza una duración de uso habitual de {1}."
@@ -56748,7 +56693,7 @@ msgstr "Máxima: {0} {1}, {2}"
 msgid "Lowest {0} {1}, {2}"
 msgstr "Mínima: {0} {1}, {2}"
 
-#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText( view.range.high, view.unit ); 2: view.unitLabel
+#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText(view.range.high, view.unit); 2: view.unitLabel
 #: src/lib/components/wrapped/slides/Moments.svelte
 msgid "in range, {0} to {1} {2}, from midnight to midnight"
 msgstr "en rango, de {0} a {1} {2}, de medianoche a medianoche"
@@ -56775,7 +56720,7 @@ msgstr "<0/> en rango de principio a fin."
 msgid "Each column is one day of your year, a week to a row, as tall as its time in range. The bright ones never left {0} to {1} {2}."
 msgstr "Cada columna representa un día y su altura indica el tiempo en rango. Cada fila es una semana. Las columnas resaltadas corresponden a días enteros entre {0} y {1} {2}."
 
-#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText( view.range.high, view.unit ); 2: view.unitLabel
+#. 0: glucoseText(view.range.low, view.unit); 1: glucoseText(view.range.high, view.unit); 2: view.unitLabel
 #: src/lib/components/wrapped/slides/Moments.svelte
 msgid "of the time in range, {0} to {1} {2}. Each dot is one day."
 msgstr "del tiempo en rango, de {0} a {1} {2}. Cada punto representa un día."
@@ -56824,7 +56769,7 @@ msgstr "<0/>Sin caminar"
 msgid "You went for a walk after <0>{0} meals</0>."
 msgstr "Saliste a caminar después de <0>{0} comidas</0>."
 
-#. 0: glucoseText( walks.smallerRiseMgdl ?? 0, view.unit ); 1: view.unitLabel
+#. 0: glucoseText(walks.smallerRiseMgdl ?? 0, view.unit); 1: view.unitLabel
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "After a walk, the rise after your meal was {0} {1} smaller."
 msgstr "Después de caminar, la subida tras la comida fue {0} {1} menor."
@@ -56976,7 +56921,7 @@ msgstr "Tu día más representativo fue el <0/>."
 msgid "The faint dots are a sample of readings from across your year, by time of day. The bright line is that one day. If your year were one day, it would look like this."
 msgstr "Los puntos tenues muestran una muestra de tus lecturas del año por hora del día. La línea resaltada corresponde a ese día. Si tu año fuese un día, se vería así."
 
-#. 0: shownText(columnWidth(scale), view.unit); 1: view.unitLabel; 2: shownText( fav.value ?? 0, view.unit )
+#. 0: shownText(columnWidth(scale), view.unit); 1: view.unitLabel; 2: shownText(fav.value ?? 0, view.unit)
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "Each column is {0} {1} wide, as tall as the count of readings in it. The bright column holds {2}."
 msgstr "Cada columna abarca {0} {1} y su altura indica el número de lecturas. La columna resaltada contiene {2}."
@@ -57018,7 +56963,7 @@ msgstr "Tu glucemia coincidió con la hora <0>{0} veces</0>."
 msgid "<0/> Each bright dot is one of them, at its time of day."
 msgstr "<0/> Cada punto brillante representa una coincidencia, situada a la hora en que ocurrió."
 
-#. 0.0: clockText(startMinute, view.hour12); 0.1: clockText( (startMinute + 60) % 1440, view.hour12 ); 0: weekdayDateText(parseIsoDate(flat.date))
+#. 0.0: clockText(startMinute, view.hour12); 0.1: clockText((startMinute + 60) % 1440, view.hour12); 0: weekdayDateText(parseIsoDate(flat.date))
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "Your flattest hour: <0>{0} to {1}</0> on {0}."
 msgstr "Tu hora más estable: <0>de {0} a {1}</0> del {0}."
@@ -57744,7 +57689,7 @@ msgstr "Cada columna abarca {0} {1} y su altura indica el número de lecturas. E
 msgid "Each column is one value in {0}, as tall as the count of readings that showed it. The bright columns are the values with the same digit two times."
 msgstr "Cada columna representa un valor en {0} y su altura indica cuántas lecturas dieron ese valor. Las columnas resaltadas corresponden a valores con una cifra repetida dos veces."
 
-#. 0: numberText(example.length ?? 0); 1: shownText( example.value ?? 0, view.unit ); 2: view.unitLabel; 3: clockText(example.minute ?? 0, view.hour12); 4: weekdayDateText( dateOfDay(view, example.day) )
+#. 0: numberText(example.length ?? 0); 1: shownText(example.value ?? 0, view.unit); 2: view.unitLabel; 3: clockText(example.minute ?? 0, view.hour12); 4: weekdayDateText(dateOfDay(view, example.day))
 #: src/lib/components/wrapped/slides/Trivia.svelte
 msgid "The longest: {0} readings at {1} {2}, from {3} on {4}."
 msgstr "La racha más larga: {0} lecturas de {1} {2}, desde las {3} del {4}."
@@ -57758,7 +57703,7 @@ msgstr "Cinco lecturas seguidas, todas iguales. <0>{0} veces</0>."
 msgid "Each bright dash is a run of readings with no change, at its time of day. <0/>"
 msgstr "Cada raya resaltada representa una serie de lecturas sin cambios y se sitúa a la hora en que ocurrió. <0/>"
 
-#. 0: hourText(0, view.hour12); 1: glucoseText(NOON.lo, view.unit); 2: glucoseText( NOON.hi, view.unit ); 3: view.unitLabel
+#. 0: hourText(0, view.hour12); 1: glucoseText(NOON.lo, view.unit); 2: glucoseText(NOON.hi, view.unit); 3: view.unitLabel
 #: src/lib/components/wrapped/slides/Trivia.svelte
 msgid "At {0}, {1} to {2} {3}"
 msgstr "A las {0}, de {1} a {2} {3}"
@@ -58088,7 +58033,7 @@ msgstr[1] "# minutos o menos"
 msgid "The page counts only rises with extra loop insulin."
 msgstr "La página solo cuenta las subidas en las que el bucle administró insulina adicional."
 
-#. 0: rules.minimumMealGrams; 1: plural(minutes(rules.mealMergeMs), ["# minute or less", "# minutes or less"]); 2: bgText(rules.riseMgdl ?? 0); 3: bgLabel(); 4: plural(minutes(rules.riseWindowMs), ["# minute", "# minutes"]); 5: plural(minutes(rules.stableMs), ["# minute", "# minutes"]); 6: plural(hours(rules.carbsBeforeMs), ["# hour", "# hours"]); 7: plural(minutes(rules.carbsAfterMs), ["# minute", "# minutes"]); 8: plural( minutes(rules.bolusBeforeRiseMs), ["# minute", "# minutes"] ); 9: plural(minutes(rules.bolusAfterRiseMs), [ "# minute", "# minutes", ])
+#. 0: rules.minimumMealGrams; 1: plural(minutes(rules.mealMergeMs), ["# minute or less", "# minutes or less"]); 2: bgText(rules.riseMgdl ?? 0); 3: bgLabel(); 4: plural(minutes(rules.riseWindowMs), ["# minute", "# minutes"]); 5: plural(minutes(rules.stableMs), ["# minute", "# minutes"]); 6: plural(hours(rules.carbsBeforeMs), ["# hour", "# hours"]); 7: plural(minutes(rules.carbsAfterMs), ["# minute", "# minutes"]); 8: plural(minutes(rules.bolusBeforeRiseMs), ["# minute", "# minutes"]); 9: plural(minutes(rules.bolusAfterRiseMs), ["# minute", "# minutes"])
 #: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
 msgid "A logged meal has {0} g of carbs or more. Carb entries {1} after the first entry of a meal are part of that meal. A rise with no logged carbs is an increase of {2} {3} or more in {4} after glucose stays steady for {5}. No carbs are logged from {6} before the rise to {7} after it, and no carbs are on board. <0/> A manual bolus is near the start of a rise from {8} before the rise to {9} after it."
 msgstr "Una comida registrada contiene al menos {0} g de hidratos. Las entradas de hidratos hasta {1} después de la primera entrada de una comida se consideran parte de esa misma comida. Una subida sin hidratos registrados es un aumento de al menos {2} {3} en {4}, después de que la glucemia se haya mantenido estable durante {5}. No se han registrado hidratos desde {6} antes de la subida hasta {7} después, ni hay hidratos activos. <0/> Se considera que un bolus manual está cerca del inicio de la subida si se administró entre {8} antes y {9} después."
@@ -58101,7 +58046,7 @@ msgstr "{0} {1} y {2}. <0/> <1/> <2/>"
 #~ msgid "CGM readings cover {0}% of this range."
 #~ msgstr "Las lecturas del sensor cubren el {0}% de este intervalo."
 
-#. 0: plural(own.hours ?? 0, ["# hour", "# hours"]); 1: plural(own.boluses ?? 0, [ "# bolus", "# boluses", ]); 2: plural(own.tempBasals ?? 0, ["# temp basal", "# temp basals"])
+#. 0: plural(own.hours ?? 0, ["# hour", "# hours"]); 1: plural(own.boluses ?? 0, ["# bolus", "# boluses"]); 2: plural(own.tempBasals ?? 0, ["# temp basal", "# temp basals"])
 #: src/lib/components/reports/loop-analysis/RangeDataFacts.svelte
 msgid "{0}: {1} and {2}"
 msgstr "{0}: {1} y {2}"
@@ -58667,7 +58612,7 @@ msgstr "Tu servidor de Mastodon"
 msgid "Post on Mastodon"
 msgstr "Publicar en Mastodon"
 
-#. 0: dayMonthYearText( parseIsoDate(linkEndDay(link.year ?? year)) )
+#. 0: dayMonthYearText(parseIsoDate(linkEndDay(link.year ?? year)))
 #. 0: endDay
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 #: src/lib/components/wrapped/share/ShareDialog.svelte
@@ -58838,7 +58783,7 @@ msgid_plural "# records"
 msgstr[0] "# registro"
 msgstr[1] "# registros"
 
-#. 0: plural(result.totalDeleted ?? 0, ["# record", "# records"]); 1: name
+#. 0: plural(result.totalDeleted ?? 0, ["# record", "# records"]); 1: deletedName
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Deleted {0} from {1}"
 msgstr "Se ha eliminado lo siguiente de {1}: {0}"
@@ -58998,7 +58943,7 @@ msgid_plural "# teams"
 msgstr[0] "# equipo"
 msgstr[1] "# equipos"
 
-#. 0: plural(ruleTeams.length, [ "# team", "# teams", ]); 1: formatList(ruleTeams.map((team) => team.name ?? ""))
+#. 0: plural(ruleTeams.length, ["# team", "# teams"]); 1: formatList(ruleTeams.map((team) => team.name ?? ""))
 #: src/lib/components/people/PeopleWall.svelte
 msgid "Flagged by Nocturne's fixed rules and the rules of {0}: {1}."
 msgstr "Las reglas fijas de Nocturne y las de {0} han marcado a esta persona. Equipos: {1}."
@@ -59167,7 +59112,7 @@ msgid_plural "# devices"
 msgstr[0] "# dispositivo"
 msgstr[1] "# dispositivos"
 
-#. 0: plural(allDevices.length, ["# device", "# devices"]); 1: plural( reportsParams.dayCount, ["# day", "# days"] )
+#. 0: plural(allDevices.length, ["# device", "# devices"]); 1: plural(reportsParams.dayCount, ["# day", "# days"])
 #: src/routes/(authenticated)/reports/battery/+page.svelte
 msgid "Data collected from {0} over {1}"
 msgstr "Datos recogidos de {0} durante {1}"
@@ -59227,8 +59172,8 @@ msgid_plural "# entries"
 msgstr[0] "# entrada"
 msgstr[1] "# entradas"
 
-#. 0: mutations.length; 1: plural(mutationsTotal, [ "# entry", "# entries", ])
-#. 0: reads.length; 1: plural(readsTotal, [ "# entry", "# entries", ])
+#. 0: mutations.length; 1: plural(mutationsTotal, ["# entry", "# entries"])
+#. 0: reads.length; 1: plural(readsTotal, ["# entry", "# entries"])
 #: src/routes/(authenticated)/settings/audit/+page.svelte
 #: src/routes/(authenticated)/settings/audit/+page.svelte
 msgid "Showing the {0} most recent of {1} in this range. Narrow the dates to see the rest."
@@ -59291,7 +59236,7 @@ msgstr[1] "# señales necesitan"
 msgid "Meal habits"
 msgstr "Hábitos alimentarios"
 
-#. 0: comparison.deviceAName; 1: plural(comparison.readingCountA ?? 0, [ "# reading", "# readings", ]); 2: comparison.unpairedCountA; 3: comparison.deviceBName; 4: plural(comparison.readingCountB ?? 0, [ "# reading", "# readings", ]); 5: comparison.unpairedCountB
+#. 0: comparison.deviceAName; 1: plural(comparison.readingCountA ?? 0, ["# reading", "# readings"]); 2: comparison.unpairedCountA; 3: comparison.deviceBName; 4: plural(comparison.readingCountB ?? 0, ["# reading", "# readings"]); 5: comparison.unpairedCountB
 #: src/routes/(authenticated)/reports/data-quality/cgm-comparison/+page.svelte
 msgid "{0}: {1}, {2} unpaired. {3}: {4}, {5} unpaired."
 msgstr "{0}: {1}, {2} sin correspondencia. {3}: {4}, {5} sin correspondencia."
@@ -59572,9 +59517,8 @@ msgstr "Los ajustes que dejes en blanco quedarán sin configurar. La insulina ac
 msgid "The sync works, but the source sends no glucose readings. Make sure that sharing is on in the app for your sensor."
 msgstr "La sincronización funciona, pero la fuente no envía lecturas de glucemia. Asegúrate de que la función de compartir datos esté activada en la aplicación de tu sensor."
 
-#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
-msgid "<0/> No new readings"
-msgstr "<0/> No hay lecturas nuevas"
+#~ msgid "<0/> No new readings"
+#~ msgstr "<0/> No hay lecturas nuevas"
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "No new readings"
@@ -59936,7 +59880,7 @@ msgstr "Introduce una fecha de inicio y otra de fin."
 #~ msgid "Sign in again to connect Nightscout."
 #~ msgstr "Vuelve a iniciar sesión para conectar Nightscout."
 
-#: src/lib/components/connectors/ManualSyncDialog.svelte
+#: src/lib/components/connectors/SyncedTotal.svelte
 msgid "# item synced"
 msgid_plural "# items synced"
 msgstr[0] "# elemento sincronizado"
@@ -61428,21 +61372,17 @@ msgstr "Consolidar hidratos de carbono de las comidas"
 msgid "Combine multiple carb entries from the same meal"
 msgstr "Combinar varias entradas de hidratos de carbono de una misma comida"
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Consolidate temp basals"
-msgstr "Consolidar basales temporales"
+#~ msgid "Consolidate temp basals"
+#~ msgstr "Consolidar basales temporales"
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Combine consecutive temporary basal segments"
-msgstr "Combinar segmentos consecutivos de basal temporal"
+#~ msgid "Combine consecutive temporary basal segments"
+#~ msgstr "Combinar segmentos consecutivos de basal temporal"
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Temp basal window"
-msgstr "Intervalo de basal temporal"
+#~ msgid "Temp basal window"
+#~ msgstr "Intervalo de basal temporal"
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Time window in minutes for consolidating temp basals"
-msgstr "Intervalo de tiempo en minutos para consolidar basales temporales"
+#~ msgid "Time window in minutes for consolidating temp basals"
+#~ msgstr "Intervalo de tiempo en minutos para consolidar basales temporales"
 
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "App platform"
@@ -61972,7 +61912,7 @@ msgstr "Por ver"
 msgid "See what went well in 2026."
 msgstr "Descubre qué fue bien en 2026."
 
-#. 0: getPropertyMeta( propSchema["x-needsSecret"] ?? "", connectorId ).label
+#. 0: getPropertyMeta(propSchema["x-needsSecret"] ?? "", connectorId).label
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 msgid "Write-back needs an API secret. Enter one in the {0} field."
 msgstr "La escritura en el origen necesita un secreto de API. Introduce uno en el campo {0}."
@@ -62020,7 +61960,7 @@ msgstr "Este rango pasará a ser el rango objetivo de tu perfil predeterminado, 
 msgid "You have no profile, so there is no target range to change."
 msgstr "No tienes ningún perfil, así que no hay ningún rango objetivo que cambiar."
 
-#. 0: bgText(near.sensitivity ?? 0); 1: unit
+#. 0: bgText(loop.v); 1: unit
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "{0} {1} from the loop"
 msgstr "{0} {1} del lazo"
@@ -62065,7 +62005,7 @@ msgstr "No se ha podido comprobar {0}"
 msgid "{0} is not valid"
 msgstr "{0} no es válido"
 
-#. 0: formatList( categoriesIn(link.scopes).map((c) => dataCategoryName(c)) )
+#. 0: formatList(categoriesIn(link.scopes).map((c) => dataCategoryName(c)))
 #: src/lib/components/members/GuestLinksSection.svelte
 msgid "Sees: {0}"
 msgstr "Puede ver: {0}"
@@ -63539,9 +63479,8 @@ msgstr "Si está activado, Nocturne registra cada comida de Google Health como u
 msgid "A date requests a one-time import of older data shared with Google Health, back to that day. Choose an earlier date and save to request more history. The field clears once the requested history is complete. {0} Automatic sync does not import that period again each time, and an empty field does not remove older records. Each automatic sync reads your meals and drinks from today and yesterday again. Thus, Nocturne gets the changes that you make to them in Google Health. Empty results are not errors. To pause imports, clear all selections and save. Data that was already imported is kept."
 msgstr "Una fecha solicita una importación única de los datos anteriores compartidos con Google Health, hasta ese día. Elige una fecha anterior y guarda para solicitar más historial. El campo se vacía cuando se completa el historial solicitado. {0} La sincronización automática no vuelve a importar ese periodo cada vez, y un campo vacío no elimina los registros anteriores. Cada sincronización automática vuelve a leer tus comidas y bebidas de hoy y de ayer. Así Nocturne recibe los cambios que hagas en ellas en Google Health. Los resultados vacíos no son errores. Para pausar las importaciones, borra todas las selecciones y guarda. Los datos ya importados se conservan."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
-msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
-msgstr "Las mediciones, comidas e ingesta de líquidos importadas a través de Google Health se eliminarán de Nocturne. Los datos almacenados por Google no cambian."
+#~ msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
+#~ msgstr "Las mediciones, comidas e ingesta de líquidos importadas a través de Google Health se eliminarán de Nocturne. Los datos almacenados por Google no cambian."
 
 #: src/lib/api/predictions-messages.svelte.ts
 msgid "Predictions are unavailable right now."
@@ -63954,12 +63893,12 @@ msgstr "Muy bajo < {0}{1}"
 msgid "({0}) buffer"
 msgstr "margen de {0}"
 
-#. 0: onePlacePercent(steady.percent ?? 0); 1: curves.length; 2: glucoseText( view.range.low, view.unit ); 3: glucoseText(view.range.high, view.unit); 4: view.unitLabel
+#. 0: onePlacePercent(steady.percent ?? 0); 1: curves.length; 2: glucoseText(view.range.low, view.unit); 3: glucoseText(view.range.high, view.unit); 4: view.unitLabel
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "That is {0} of the meals with enough readings. Here are {1} of them. For three hours after each one, glucose stayed between {2} and {3} {4}."
 msgstr "Eso representa el {0} de las comidas con suficientes lecturas. Aquí tienes {1} de ellas. Durante las tres horas posteriores a cada una, la glucemia se mantuvo entre {2} y {3} {4}."
 
-#. 0: numberText( typical ); 1: onePlacePercent(pre.percent ?? 0)
+#. 0: numberText(typical); 1: onePlacePercent(pre.percent ?? 0)
 #: src/lib/components/wrapped/slides/Meals.svelte
 msgid "Each dot is one meal, placed by the minutes before it that the insulin went in. Typically {0} minutes before you ate. That is {1} of the meals you gave insulin for."
 msgstr "Cada punto representa una comida y su posición indica cuántos minutos antes de ella se administró la insulina. Lo habitual fue {0} minutos antes de comer. Eso ocurrió en el {1} de las comidas para las que administraste insulina."
@@ -63969,7 +63908,7 @@ msgstr "Cada punto representa una comida y su posición indica cuántos minutos 
 msgid "From {0} to {1}, glucose was in range {2} of the time."
 msgstr "Entre {0} y {1}, la glucemia estuvo en rango el {2} del tiempo."
 
-#. 0: wholePercent( slide.goldenHour.tirPercent ?? 0 )
+#. 0: wholePercent(slide.goldenHour.tirPercent ?? 0)
 #: src/lib/components/wrapped/slides/Rhythm.svelte
 msgid "A sample of readings from across your year, by time of day. In this hour you were in range {0} of the time, more than in any other waking hour."
 msgstr "Una muestra de lecturas de todo el año, agrupadas por hora del día. Durante esta hora estuviste en rango el {0} del tiempo, más que en cualquier otra hora de vigilia."
@@ -64165,9 +64104,8 @@ msgstr "Estas fuentes registran las horas según la hora local del reloj: {0}."
 msgid "Some sources record times in local clock time."
 msgstr "Algunas fuentes registran las horas según la hora local del reloj."
 
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "<0/> Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
-msgstr "<0/> Indica a Nocturne dónde te encontrabas en cada momento para que esas lecturas se asignen a la hora correcta. Añade una entrada cuando te mudes o viajes. Nocturne gestiona automáticamente los cambios de horario."
+#~ msgid "<0/> Tell Nocturne where you were over time so those readings land at the right moment. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
+#~ msgstr "<0/> Indica a Nocturne dónde te encontrabas en cada momento para que esas lecturas se asignen a la hora correcta. Añade una entrada cuando te mudes o viajes. Nocturne gestiona automáticamente los cambios de horario."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Could not load the connected sources."
@@ -64177,19 +64115,15 @@ msgstr "No se han podido cargar las fuentes conectadas."
 msgid "Loading the connected sources."
 msgstr "Cargando las fuentes conectadas."
 
-#. 0: connectorNames
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "Changing your timezone history only affects new data automatically. Re-import recent {0} data to correct readings that were already saved."
-msgstr "El cambio del historial de zonas horarias solo afecta automáticamente a los datos nuevos. Vuelve a importar los datos recientes de {0} para corregir las lecturas que ya se habían guardado."
+#~ msgid "Changing your timezone history only affects new data automatically. Re-import recent {0} data to correct readings that were already saved."
+#~ msgstr "El cambio del historial de zonas horarias solo afecta automáticamente a los datos nuevos. Vuelve a importar los datos recientes de {0} para corregir las lecturas que ya se habían guardado."
 
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "No connected source can re-import its past data with a changed timezone history."
 msgstr "Ninguna fuente conectada puede volver a importar sus datos anteriores aplicando el historial de zonas horarias modificado."
 
-#. 0: connectorNames
-#: src/routes/(authenticated)/settings/timezone/+page.svelte
-msgid "This re-pulls your recent {0} data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
-msgstr "Esto vuelve a obtener tus datos recientes de {0} y corrige de nuevo sus marcas de tiempo utilizando tu historial de zonas horarias. Las lecturas existentes se actualizan en su sitio, no se duplican."
+#~ msgid "This re-pulls your recent {0} data and re-corrects timestamps using your timezone history. Existing readings are updated in place, not duplicated."
+#~ msgstr "Esto vuelve a obtener tus datos recientes de {0} y corrige de nuevo sus marcas de tiempo utilizando tu historial de zonas horarias. Las lecturas existentes se actualizan en su sitio, no se duplican."
 
 #: src/lib/components/admin/RelayCard.svelte
 msgid "The connection was refused in your Nocturne account."
@@ -66976,7 +66910,7 @@ msgstr "Quitar alimento"
 msgid ", no rate for each week"
 msgstr ", sin frecuencia semanal"
 
-#. 0: twoPlaces( event.perWeek )
+#. 0: twoPlaces(event.perWeek)
 #: src/lib/components/reports/loop-analysis/RecurringEventsBody.svelte
 msgid ", {0} each week"
 msgstr ", {0} por semana"
@@ -67595,4 +67529,429 @@ msgstr ""
 
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "You can see this alert but you cannot change it. Changing it needs the alerts.readwrite permission."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "Public access is off, so your change was not saved."
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Type 1"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Type 2"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Gestational"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Female"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Male"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Glucose meter"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Insulin pen"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Smart pen"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Uploader"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Rapid acting"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Short acting"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Intermediate acting"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Long acting"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Ultra long acting"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Premixed"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Examples: Humalog, NovoRapid, Fiasp"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Examples: Humulin R, Actrapid"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Examples: Humulin N, Insulatard"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Examples: Lantus, Levemir"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Examples: Tresiba, Toujeo"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Examples: NovoMix 30, Humalog Mix"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Used for meal and correction boluses"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Used for background insulin coverage"
+msgstr ""
+
+#: src/lib/components/patient/labels.svelte.ts
+msgid "Used for both basal and bolus"
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The last re-import did not reach all the stored data. It corrected only the entries changed most recently."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "Public access is off, so there is no link to replace."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "Public access is off, so there is no link to show or copy."
+msgstr ""
+
+#. 0: name; 1: name; 2: formatDateTime(result.unreadBefore)
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: the re-import did not reach all the stored entries. It corrected only entries last changed in {1} on or after {2}."
+msgstr ""
+
+#. 0: name
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: the re-import did not reach all the stored entries. It corrected only the entries changed most recently."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "<0/> Tell Nocturne where you were over time so that data gets the correct time. Add an entry when you move or travel. Nocturne handles daylight saving automatically."
+msgstr ""
+
+#. 0: connectorNames
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "A change to your timezone history does not correct all the data that is already stored. Re-import {0} data to correct it."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "<0/> Re-import data"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Re-import data?"
+msgstr ""
+
+#. 0: c.displayName ?? c.connectorId; 1: formatMediumDate(c.leavesDataBefore)
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "{0}: the re-import starts at about {1}. Data from before then is not changed."
+msgstr ""
+
+#. 0: connectorNames
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Nocturne reads your {0} data again and corrects the times with your timezone history. Stored data is corrected in place and is not duplicated. <0/>"
+msgstr ""
+
+#: src/lib/reports/DocumentAnswersHarness.test.svelte
+msgid "Refresh"
+msgstr ""
+
+#. 0: length
+#: src/lib/components/therapy-timeline/GapNote.svelte
+msgid "In this strip, the glucose line breaks at each gap of {0} or more. It can hide shorter gaps."
+msgstr ""
+
+#. 0: length
+#: src/lib/components/therapy-timeline/GapNote.svelte
+msgid "In the Glucose lane, the glucose line breaks at each gap of {0} or more. It can hide shorter gaps."
+msgstr ""
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "We could not find your default profile, so its target range cannot change here."
+msgstr ""
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
+msgstr ""
+
+#. 0: app.name
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
+msgid "<0/> Open in {0}"
+msgstr "<0/> Abrir en {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Opening {0}"
+msgstr "Abriendo {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Redirecting to {0} to start the connection..."
+msgstr "Redirigiendo a {0} para iniciar la conexión..."
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Connect {0}"
+msgstr "Conectar {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "{0} did not open automatically. You can try these options:"
+msgstr "{0} no se abrió automáticamente. Puedes probar estas opciones:"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "{0} not installed?"
+msgstr "¿No tienes {0} instalado?"
+
+#. 0: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "<0/> Waiting for data from {0}..."
+msgstr "<0/> Esperando datos de {0}..."
+
+#. 0: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "<0/> Connected. Data is flowing from {0}."
+msgstr "<0/> Conectado. Se están recibiendo datos de {0}."
+
+#. 0: name; 1: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "No data from {0} yet. This is normal when {1} has no new reading."
+msgstr "Aún no hay datos de {0}. Es normal si {1} no tiene lecturas nuevas."
+
+#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
+msgid "Next window"
+msgstr ""
+
+#: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
+msgid "glucose chart <0/>"
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service refused to give the data. Nocturne will try again at the next sync. If this message stays, make sure that this account can see the data."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service got too many requests and refused this one. Nocturne will try again at the next sync."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not answer. Nocturne will try again at the next sync."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service has a problem and did not give the data. Nocturne will try again at the next sync."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service sent an answer that Nocturne cannot read. Nocturne will try again at the next sync."
+msgstr ""
+
+#. 0: formatNumber(hours)
+#: src/lib/components/reports/BasalScheduleNote.svelte
+msgid "Basal schedule missing for {0} h"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Nocturne could not read # record. If Nocturne already has a copy of it, the time of that copy did not change."
+msgid_plural "Nocturne could not read # records. If Nocturne already has a copy of a record, the time of that copy did not change."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+msgid "Basal not known"
+msgstr ""
+
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+msgid "No basal schedule"
+msgstr ""
+
+#: src/lib/components/alerts/SupersedesSection.svelte
+msgid "That alert is more severe than this alert. This alert cannot replace it."
+msgstr ""
+
+#. 0: entry.supersededBy
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "Silenced because \"{0}\" was active"
+msgstr ""
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "Silenced because an alert that replaces this one was active"
+msgstr ""
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "The silence ended. The alert was still active."
+msgstr ""
+
+#. 0: displayName
+#: src/lib/components/connectors/ConnectorDangerZone.svelte
+msgid "Deleted the configuration of {0}"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDangerZone.svelte
+msgid "Nocturne permanently deletes all configuration and credentials for this connector. The connector stops syncing data. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDangerZone.svelte
+msgid "Nocturne deletes all the records that this connector imported from <0/>. You cannot undo this action."
+msgstr ""
+
+#. 0: name
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+msgid "Permanently delete {0} data"
+msgstr ""
+
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+msgid "Nocturne deletes all records from <0/>. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+msgid "Records to delete:"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "Demo data deleted"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "<0/> Delete demo data"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "Permanently delete demo data"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+#: src/lib/components/settings/DataMaintenanceCard.svelte
+msgid "Delete demo data"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "Nocturne deletes all demo data. Your real health data is not affected. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/patient/PatientInsulinManager.svelte
+msgid "Failed to delete the insulin."
+msgstr ""
+
+#. 0: deviceName(deleted)
+#. 0: insulinLabel(deleted)
+#: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/PatientInsulinManager.svelte
+msgid "Failed to delete {0}"
+msgstr ""
+
+#: src/lib/components/patient/PatientInsulinManager.svelte
+msgid "Nocturne deletes <0/> from your insulin list. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/patient/PatientDeviceManager.svelte
+msgid "Failed to delete the device."
+msgstr ""
+
+#: src/lib/components/patient/PatientDeviceManager.svelte
+msgid "Nocturne deletes <0/> from your device list. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/settings/DataMaintenanceCard.svelte
+msgid "<0/>Delete demo data"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "This connector has no records from the last 24 hours."
+msgstr ""
+
+#. 0: program.name
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "Nocturne could not read a rate in the basal program \"{0}\" and did not update it. The last version that Nocturne could read stays in use."
+msgstr ""
+
+#. 0: program.name
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "Nocturne could not read a rate in the basal program \"{0}\" and has no earlier version of it. There is no basal rate for this program."
+msgstr ""
+
+#: src/lib/components/status-pills/PumpValuePill.svelte
+msgid "Last report"
+msgstr ""
+
+#. 0: state; 1: age
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+msgid "{0}, {1}"
+msgstr ""
+
+#: src/lib/utils/extended-bolus-text.svelte.ts
+msgid "Counted as given all at once, because its details are not known. The IOB can be too high or too low."
+msgstr ""
+
+#. 0: extendedBolusCountedWholeText()
+#: src/lib/components/reports/RetrospectiveStats.svelte
+msgid "Extended bolus: {0}"
+msgstr ""
+
+#: src/lib/components/status-pills/IOBPill.svelte
+msgid "Extended bolus"
+msgstr ""
+
+#: src/lib/components/alerts/alert-labels.svelte.ts
+msgid "Loop suspension"
+msgstr ""
+
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Loop suspended"
+msgstr ""
+
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Loop not suspended"
+msgstr ""
+
+#: src/lib/components/therapy-timeline/TimelineStage.svelte
+msgid "Point at the lanes, or select a time in them, to read the values."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The last sync stopped before it read the full date range. Some entries in the range can be missing. Try a later start date. For scheduled syncs, decrease Lookback days in the connector settings."
+msgstr ""
+
+#: src/lib/utils/glucose-reading-text.svelte.ts
+msgid "Below the range of the sensor"
+msgstr ""
+
+#: src/lib/utils/glucose-reading-text.svelte.ts
+msgid "Above the range of the sensor"
 msgstr ""

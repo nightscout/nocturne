@@ -17,6 +17,7 @@ using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Tests.Filters;
 
@@ -69,6 +70,17 @@ public class RefusalFilterTests
 
         problem.Title.Should().Be("Conflict");
         problem.Detail.Should().Be("Taken.");
+    }
+
+    [Fact]
+    public void AHistoryClampRefusal_Is409WithItsText()
+    {
+        var refusal = new HistoryClampRefusalException();
+
+        var problem = ProblemOf(Run(refusal), 409);
+
+        problem.Title.Should().Be("Conflict");
+        problem.Detail.Should().Be(refusal.Message);
     }
 
     [Fact]

@@ -24,7 +24,7 @@ const tintOf = (value: string) =>
 
 describe("PredictionAccuracyBody", () => {
   it("draws each curve's error by horizon with the figures and the framing", async () => {
-    render(PredictionAccuracyBody, { props: { response: predictionResponse() } });
+    await render(PredictionAccuracyBody, { props: { response: predictionResponse() } });
 
     for (const curve of ["IOB", "Zero temp", "COB", "UAM"])
       await expect.element(slider(curve)).toBeVisible();
@@ -49,7 +49,7 @@ describe("PredictionAccuracyBody", () => {
   });
 
   it("reads a horizon's bias, MAE and n as the slider's value and in its tooltip", async () => {
-    render(PredictionAccuracyBody, { props: { response: predictionResponse() } });
+    await render(PredictionAccuracyBody, { props: { response: predictionResponse() } });
 
     const tooltip = await focusHorizon("IOB", 1);
     await expect
@@ -65,7 +65,7 @@ describe("PredictionAccuracyBody", () => {
   });
 
   it("moves between horizons with the arrows, Home and End", async () => {
-    render(PredictionAccuracyBody, { props: { response: predictionResponse() } });
+    await render(PredictionAccuracyBody, { props: { response: predictionResponse() } });
 
     await focusHorizon("COB", 2);
     await userEvent.keyboard("{ArrowLeft}");
@@ -84,7 +84,7 @@ describe("PredictionAccuracyBody", () => {
   });
 
   it("shows the tooltip for the horizon under the pointer", async () => {
-    render(PredictionAccuracyBody, { props: { response: predictionResponse() } });
+    await render(PredictionAccuracyBody, { props: { response: predictionResponse() } });
 
     await slider("UAM").hover();
     await expect.element(page.getByRole("tooltip").getByText(/^UAM, \+\d+ min$/)).toBeVisible();
@@ -93,7 +93,7 @@ describe("PredictionAccuracyBody", () => {
   });
 
   it("tints the hourly bias by sign and size, and marks the settings-signal columns", async () => {
-    render(PredictionAccuracyBody, { props: { response: predictionResponse() } });
+    await render(PredictionAccuracyBody, { props: { response: predictionResponse() } });
 
     await expect.element(page.getByText("IOB bias by hour of day", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Settings signal", { exact: true }).first()).toBeVisible();
@@ -110,13 +110,15 @@ describe("PredictionAccuracyBody", () => {
     const response = predictionResponse();
     const cell = response.primary!.curves![0].byHour![0].horizons![0];
     cell.biasScale = 1;
-    render(PredictionAccuracyBody, { props: { response } });
+    await render(PredictionAccuracyBody, { props: { response } });
 
     expect(tintOf("-16")).toBe("color-mix(in oklab, var(--bias-low) 55%, transparent)");
   });
 
   it("fades and italicises sparse cells, keeping their text in the foreground ink", async () => {
-    render(PredictionAccuracyBody, { props: { response: predictionResponse({ sparse: true }) } });
+    await render(PredictionAccuracyBody, {
+      props: { response: predictionResponse({ sparse: true }) },
+    });
 
     expect(tintOf("-16")).toBe("color-mix(in oklab, var(--bias-low) 12%, transparent)");
     const cell = heatmapCell("-16").element() as HTMLElement;
@@ -128,7 +130,7 @@ describe("PredictionAccuracyBody", () => {
   });
 
   it("lists each context for the curve picked, with the Adjusted note", async () => {
-    render(PredictionAccuracyBody, { props: { response: predictionResponse() } });
+    await render(PredictionAccuracyBody, { props: { response: predictionResponse() } });
 
     await expect.element(page.getByText("After a correction")).toBeVisible();
     await page.getByRole("radio", { name: "UAM" }).click();
@@ -142,7 +144,7 @@ describe("PredictionAccuracyBody", () => {
   });
 
   it("outlines the comparison and reads its bias beside the range's", async () => {
-    render(PredictionAccuracyBody, {
+    await render(PredictionAccuracyBody, {
       props: { response: predictionResponse({ comparison: true }) },
     });
 
@@ -162,7 +164,7 @@ describe("PredictionAccuracyBody", () => {
     response.comparison!.curves!.push(
       ...predictionResponse({ curves: [PredictionCurve.Default] }).primary!.curves!
     );
-    render(PredictionAccuracyBody, { props: { response } });
+    await render(PredictionAccuracyBody, { props: { response } });
 
     await expect.element(slider("Prediction")).toBeVisible();
     await expect.element(page.getByText("Only in the compared range")).toBeVisible();
@@ -175,7 +177,7 @@ describe("PredictionAccuracyBody", () => {
     const response = predictionResponse({ comparison: true });
     response.primary!.predictions = undefined;
     response.comparison!.predictions = undefined;
-    render(PredictionAccuracyBody, { props: { response } });
+    await render(PredictionAccuracyBody, { props: { response } });
 
     await expect.element(page.getByText("From", { exact: true })).toBeVisible();
     expect(page.getByText("Predictions analyzed").elements()).toHaveLength(0);
@@ -185,14 +187,14 @@ describe("PredictionAccuracyBody", () => {
   it("explains the count with the cadence when the compared range has none", async () => {
     const response = predictionResponse({ comparison: true });
     response.comparison!.predictions = undefined;
-    render(PredictionAccuracyBody, { props: { response } });
+    await render(PredictionAccuracyBody, { props: { response } });
 
     await expect.element(page.getByText("One per device per five minutes")).toBeVisible();
     expect(page.getByText(/in the compared range/).elements()).toHaveLength(0);
   });
 
   it("hides every curve when the caller cannot read the device data they come from", async () => {
-    render(PredictionAccuracyBody, {
+    await render(PredictionAccuracyBody, {
       props: { response: predictionResponse({ scopes: NO_DEVICES }) },
     });
 
@@ -204,7 +206,7 @@ describe("PredictionAccuracyBody", () => {
   });
 
   it("hides every curve when the caller cannot read glucose", async () => {
-    render(PredictionAccuracyBody, {
+    await render(PredictionAccuracyBody, {
       props: { response: predictionResponse({ scopes: NO_GLUCOSE }) },
     });
 
@@ -216,7 +218,7 @@ describe("PredictionAccuracyBody", () => {
   });
 
   it("without treatments keeps the curves read in every context and says why the rest are gone", async () => {
-    render(PredictionAccuracyBody, {
+    await render(PredictionAccuracyBody, {
       props: { response: predictionResponse({ scopes: NO_TREATMENTS, interrupted: 7 }) },
     });
 
@@ -233,7 +235,7 @@ describe("PredictionAccuracyBody", () => {
   });
 
   it("counts interrupted horizons in the context table", async () => {
-    render(PredictionAccuracyBody, {
+    await render(PredictionAccuracyBody, {
       props: {
         response: predictionResponse({ curves: [PredictionCurve.Default], interrupted: 7 }),
       },
@@ -247,7 +249,7 @@ describe("PredictionAccuracyBody", () => {
   });
 
   it("names the filters the caller's access ignored", async () => {
-    render(PredictionAccuracyBody, {
+    await render(PredictionAccuracyBody, {
       props: {
         response: { ...predictionResponse(), ignoredFilters: ["excludeExercise", "startDate"] },
       },
@@ -260,7 +262,7 @@ describe("PredictionAccuracyBody", () => {
   });
 
   it("explains a missing time zone in place of the figures", async () => {
-    render(PredictionAccuracyBody, {
+    await render(PredictionAccuracyBody, {
       props: {
         response: {
           ...predictionResponse(),
@@ -275,7 +277,7 @@ describe("PredictionAccuracyBody", () => {
   });
 
   it("says a clamped viewer sees only the last 24 hours", async () => {
-    render(PredictionAccuracyBody, {
+    await render(PredictionAccuracyBody, {
       props: { response: predictionResponse({ historyClamped: true }) },
     });
 
@@ -288,14 +290,14 @@ describe("PredictionAccuracyBody", () => {
   });
 
   it("says when the range has no predictions, without suggesting a longer range to a clamped viewer", async () => {
-    const view = render(PredictionAccuracyBody, {
+    const view = await render(PredictionAccuracyBody, {
       props: { response: predictionResponse({ curves: [] }) },
     });
     await expect.element(page.getByText("No predictions in this range")).toBeVisible();
     await expect.element(page.getByText(/Select a longer range/)).toBeVisible();
     view.unmount();
 
-    render(PredictionAccuracyBody, {
+    await render(PredictionAccuracyBody, {
       props: { response: predictionResponse({ curves: [], historyClamped: true }) },
     });
     await expect.element(page.getByText(/they have no predictions yet/)).toBeVisible();

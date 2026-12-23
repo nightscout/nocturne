@@ -202,6 +202,7 @@ public partial class TenantService : ITenantService
         return new TenantDetailDto(
             tenant.Id, tenant.Slug, tenant.DisplayName, tenant.IsActive, tenant.SysCreatedAt,
             members
+                .Select(m => m.WithLimitOfLink(linkOn: tenant.ShareTokenHash is not null || !m.IsPublicSubject()))
                 .Select(m => new TenantMemberDto(
                     m.Id,
                     m.SubjectId,

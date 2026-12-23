@@ -61,9 +61,9 @@
 
 {#snippet item()}
   {#if label}
-    <span class="{labelClasses} inline-flex items-center gap-1" data-pill-label
-      >{label}{#if LabelIcon}<LabelIcon class="size-3" aria-hidden="true" />{/if}</span
-    >
+    <span class="{labelClasses} inline-flex items-center gap-1" data-pill-label>
+      {label}{#if LabelIcon}<LabelIcon class="size-3" aria-hidden="true" />{/if}
+    </span>
   {/if}
   <span
     class="flex items-center gap-1 text-sm font-medium tabular-nums {SEVERITY_STYLES[level].text}"
@@ -110,7 +110,9 @@
                 {#if item.lead}<b>{item.lead}</b>{" "}{/if}{#if item.href}
                   <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- PillInfoItem.href is already resolved -->
                   <a href={item.href} class="underline underline-offset-4">{item.value}</a>
-                {:else}{item.value}{/if}
+                {:else}
+                  {item.value}
+                {/if}
               </span>
             </div>
           {/if}

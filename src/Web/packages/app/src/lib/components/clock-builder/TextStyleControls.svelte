@@ -49,9 +49,7 @@
   <h5 class="text-sm font-medium">Text style</h5>
 
   <div class="space-y-2">
-    <Label>
-      Size: {element.size || info?.defaultSize || 20}
-    </Label>
+    <Label>Size: {element.size || info?.defaultSize || 20}</Label>
     <Slider
       type="single"
       value={element.size || info?.defaultSize || 20}
@@ -106,7 +104,8 @@
       onValueChange={(v) =>
         onUpdateStyle({
           color: v === CUSTOM_COLOR_OPTION ? customColor : v,
-        })}
+        })
+      }
     >
       <Select.Trigger>
         {colorLabel(colorOption)}
@@ -126,7 +125,8 @@
           oninput={(e) =>
             onUpdateStyle({
               color: e.currentTarget.value,
-            })}
+            })
+          }
           class="h-9 w-12 shrink-0 cursor-pointer rounded border"
         />
         <Input
@@ -135,7 +135,8 @@
           oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
             onUpdateStyle({
               color: e.currentTarget.value,
-            })}
+            })
+          }
           placeholder={DEFAULT_ELEMENT_COLOR}
           class="min-w-0 flex-1"
         />
@@ -144,9 +145,7 @@
   </div>
 
   <div class="space-y-2">
-    <Label>
-      Opacity: {wholePercent((element.style?.opacity ?? 1.0) * 100)}
-    </Label>
+    <Label>Opacity: {wholePercent((element.style?.opacity ?? 1.0) * 100)}</Label>
     <Slider
       type="single"
       value={Math.round((element.style?.opacity ?? 1.0) * 100)}
@@ -185,7 +184,8 @@
             type="text"
             {value}
             oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-              onUpdateCustomStyle(key, e.currentTarget.value)}
+              onUpdateCustomStyle(key, e.currentTarget.value)
+            }
             placeholder={/* @wc-include */ "value"}
             class="min-w-0 flex-1"
           />

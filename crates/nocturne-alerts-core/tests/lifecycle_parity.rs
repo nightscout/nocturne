@@ -1,8 +1,8 @@
 //! Lifecycle corpus parity: every scenario in
 //! `tests/Parity/AlertEngineCorpus/lifecycle/` must match its committed
 //! `.expected.json` snapshot exactly. A scenario is one rule's tracker driven
-//! by the tracker entry points' requests in order; a step's snapshot is its
-//! transition and the tracker's state and lifecycle after it. A new scenario
+//! by the tracker entry points' and `evaluate`'s requests in order; a step's
+//! snapshot is its transition, or its evaluation's result, and the tracker's state and lifecycle after it. A new scenario
 //! gets its snapshot from the engine under `NOCTURNE_CORPUS_BLESS=1`; a
 //! committed snapshot is never rewritten.
 
@@ -22,8 +22,11 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use nocturne_alerts_core::context::SensorContext;
+use nocturne_alerts_core::engine::{EngineState, Rule, WireRule, evaluate_rule};
 use nocturne_alerts_core::excursion::{CloseReason, ExcursionTracker};
 use nocturne_alerts_core::lifecycle::Action;
+use nocturne_alerts_core::long_gap::Arrival;
 use nocturne_alerts_core::renotify::Renotify;
 use nocturne_alerts_core::supersession::Supersession;
 
@@ -59,6 +62,13 @@ struct Step {
     /// step.
     #[serde(default)]
     renotify: Option<Renotify>,
+    /// An `evaluate` step's rule, whose id is the tracker's.
+    #[serde(default)]
+    rule: Option<WireRule>,
+    #[serde(default)]
+    context: Option<SensorContext>,
+    #[serde(default)]
+    arrivals: Vec<Arrival>,
 }
 
 fn lifecycle_corpus_dir() -> PathBuf {
@@ -68,9 +78,26 @@ fn lifecycle_corpus_dir() -> PathBuf {
         .expect("lifecycle corpus directory exists")
 }
 
-fn step(tracker: &mut ExcursionTracker, step: &Step) -> Value {
+/// One evaluation: its snapshot is the `evaluate` result.
+fn evaluate(state: &mut EngineState, step: &Step) -> Value {
+    let rule = step.rule.clone().expect("evaluate carries a rule");
+    let rule = Rule::try_from(rule).expect("a usable rule");
+    assert_eq!(rule.id, step.rule_id.unwrap_or(RULE), "one rule a scenario");
+    let context = step.context.as_ref().expect("evaluate carries a context");
+    state.supersession = step.supersession.clone().unwrap_or_default();
+    state.arrivals.clone_from(&step.arrivals);
+    evaluate_rule(&rule, context, step.now, state, false).to_json()
+}
+
+fn step(state: &mut EngineState, step: &Step) -> Value {
     let mut o = Map::new();
     let rule = step.rule_id.unwrap_or(RULE);
+    if step.call == "evaluate" {
+        o.insert("result".into(), evaluate(state, step));
+        o.insert("tracker".into(), project(&state.tracker, rule));
+        return Value::Object(o);
+    }
+    let tracker = &mut state.tracker;
     let transition = match step.call.as_str() {
         "tracker_process" => {
             let opened = tracker.process_evaluation(
@@ -108,25 +135,25 @@ fn step(tracker: &mut ExcursionTracker, step: &Step) -> Value {
         other => panic!("unknown call '{other}'"),
     };
     o.insert("transition".into(), transition);
+    o.insert("tracker".into(), project(tracker, rule));
+    Value::Object(o)
+}
+
+fn project(tracker: &ExcursionTracker, rule: Uuid) -> Value {
     let mut t = Map::new();
     if let Some(state) = tracker.state(rule) {
         t.insert("state".into(), state.state.wire().into());
         state.lifecycle.write(&mut t);
     }
-    o.insert("tracker".into(), Value::Object(t));
-    Value::Object(o)
+    Value::Object(t)
 }
 
 fn run(path: &Path) -> Result<(), String> {
     let scenario: LifecycleScenarioFile =
         serde_json::from_str(&fs::read_to_string(path).expect("read scenario"))
             .unwrap_or_else(|e| panic!("parse {}: {e}", path.display()));
-    let mut tracker = ExcursionTracker::new();
-    let steps: Vec<Value> = scenario
-        .steps
-        .iter()
-        .map(|s| step(&mut tracker, s))
-        .collect();
+    let mut state = EngineState::new();
+    let steps: Vec<Value> = scenario.steps.iter().map(|s| step(&mut state, s)).collect();
     let mut actual = Map::new();
     actual.insert("steps".into(), Value::Array(steps));
     let actual = Value::Object(actual);

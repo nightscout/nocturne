@@ -76,8 +76,6 @@ export const connectorPropertyMeta = {
   // MyLife-specific
   ServiceUrl: { category: "Advanced" },
   EnableMealCarbConsolidation: { category: "Advanced" },
-  EnableTempBasalConsolidation: { category: "Advanced" },
-  TempBasalConsolidationWindowMinutes: { category: "Advanced" },
   AppPlatform: { category: "Advanced" },
   AppVersion: { category: "Advanced" },
 

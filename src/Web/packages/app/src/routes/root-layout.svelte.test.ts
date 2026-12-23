@@ -59,7 +59,7 @@ describe("the root layout's page views", () => {
   it("reports no view of a page on the wrapped host, on mount or on a navigation", async () => {
     appState.page.route.id = PUBLIC_ROUTE;
 
-    render(RootLayoutHarness, { data: layoutData(true) });
+    await render(RootLayoutHarness, { data: layoutData(true) });
     await expect.element(page.getByText("page content")).toBeVisible();
     navigateTo(PUBLIC_ROUTE);
 
@@ -69,7 +69,7 @@ describe("the root layout's page views", () => {
   it("reports the page by route id on any other host", async () => {
     appState.page.route.id = APP_ROUTE;
 
-    render(RootLayoutHarness, { data: layoutData(false) });
+    await render(RootLayoutHarness, { data: layoutData(false) });
     await expect.element(page.getByText("page content")).toBeVisible();
     navigateTo(APP_ROUTE);
 
@@ -85,7 +85,7 @@ describe("the root layout's late sign-in dialog", () => {
 
   it("shows first recovery codes that landed after the sign-in form closed", async () => {
     appState.page.route.id = APP_ROUTE;
-    render(RootLayoutHarness, { data: layoutData(false) });
+    await render(RootLayoutHarness, { data: layoutData(false) });
     await expect.element(page.getByText("page content")).toBeVisible();
 
     await lateSignIn.land(["AAAAA-BBBBB"]);
@@ -95,7 +95,7 @@ describe("the root layout's late sign-in dialog", () => {
 
   it("offers the enrolment link of a recovery session that landed after the form closed", async () => {
     appState.page.route.id = APP_ROUTE;
-    render(RootLayoutHarness, { data: layoutData(false) });
+    await render(RootLayoutHarness, { data: layoutData(false) });
     await expect.element(page.getByText("page content")).toBeVisible();
 
     lateSignIn.holdRecoveryEnrolment("/auth/recovery/passkey?username=alex");
@@ -118,7 +118,7 @@ describe("the root layout's late sign-in dialog", () => {
   ])(
     "lets %s dismiss the enrolment link, since the person may choose not to follow it",
     async (_way, close) => {
-      render(RootLayoutHarness, { data: layoutData(false) });
+      await render(RootLayoutHarness, { data: layoutData(false) });
       lateSignIn.holdRecoveryEnrolment("/auth/recovery/passkey?username=alex");
       await expect.element(page.getByRole("link", { name: "Create a passkey" })).toBeVisible();
 
@@ -132,7 +132,7 @@ describe("the root layout's late sign-in dialog", () => {
   );
 
   it("keeps the codes on screen through a click outside", async () => {
-    render(RootLayoutHarness, { data: layoutData(false) });
+    await render(RootLayoutHarness, { data: layoutData(false) });
     await lateSignIn.land(["AAAAA-BBBBB"]);
     await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
 
@@ -149,7 +149,7 @@ describe("the root layout's late sign-in dialog, which must not wait on a chunk"
   });
 
   it("renders the moment something waits, with no import in between", async () => {
-    render(RootLayoutHarness, { data: layoutData(false) });
+    await render(RootLayoutHarness, { data: layoutData(false) });
     await expect.element(page.getByText("page content")).toBeVisible();
 
     lateSignIn.holdRecoveryEnrolment("/auth/recovery/passkey?username=alex");
@@ -172,7 +172,7 @@ describe("the root layout's confirm prompt when its chunk will not load", () => 
   });
 
   it("answers the caller as not signed in once the retries run out, and opens the dialog on the next request", async () => {
-    render(RootLayoutHarness, { data: layoutData(false) });
+    await render(RootLayoutHarness, { data: layoutData(false) });
     await expect.element(page.getByText("page content")).toBeVisible();
     chunk.broken = true;
     vi.useFakeTimers();

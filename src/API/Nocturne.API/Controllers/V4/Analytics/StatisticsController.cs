@@ -635,7 +635,7 @@ public class StatisticsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets comprehensive statistics for multiple time periods (1, 3, 7, 30, and 90 days).
+    /// Gets comprehensive statistics for multiple time periods (1, 3, 7, 14, 30, and 90 days).
     /// Reads sensor glucose, bolus, carb, and temp-basal data for the 90-day window once and slices each period from it,
     /// computes <see cref="GlucoseAnalytics"/>, <see cref="TreatmentSummary"/>, and
     /// <see cref="InsulinDeliveryStatistics"/>, and caches the result for 5 minutes. Profile basal
@@ -646,7 +646,7 @@ public class StatisticsController : ControllerBase
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A <see cref="MultiPeriodStatistics"/> containing a <see cref="PeriodStatistics"/>
-    /// entry for each of the five standard periods.</returns>
+    /// entry for each of the six standard periods.</returns>
     /// <remarks>
     /// Profile basal stands in for the time a period's pump reported nothing; see
     /// <see cref="InsulinDeliveryReader.DeliverAsync"/>.
@@ -676,7 +676,7 @@ public class StatisticsController : ControllerBase
     private async Task<MultiPeriodStatistics> ComputeMultiPeriodStatisticsAsync(CancellationToken cancellationToken)
     {
         // Calculate statistics for each period
-        var periods = new[] { 1, 3, 7, 30, 90 };
+        var periods = new[] { 1, 3, 7, 14, 30, 90 };
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var result = new MultiPeriodStatistics { LastUpdated = now };
 
@@ -730,7 +730,10 @@ public class StatisticsController : ControllerBase
                 UntilMills(endDate),
                 clock.Zone);
             if (statistics.InsulinDelivery is { } delivery)
+            {
                 delivery.IsBasalEstimated = basal.IsEstimated;
+                delivery.BasalScheduleMissingHours = basal.ScheduleMissingHours;
+            }
             periodResults.Add((days, statistics));
         }
 
@@ -750,6 +753,9 @@ public class StatisticsController : ControllerBase
                     break;
                 case 7:
                     result.LastWeek = periodResult.Statistics;
+                    break;
+                case 14:
+                    result.Last14Days = periodResult.Statistics;
                     break;
                 case 30:
                     result.LastMonth = periodResult.Statistics;
@@ -996,6 +1002,7 @@ public class StatisticsController : ControllerBase
         );
         result.TimeZoneUnavailableReason = clock.Reason;
         result.IsBasalEstimated = basal.IsEstimated;
+        result.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         return Ok(result);
     }
 

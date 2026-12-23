@@ -51,7 +51,7 @@ const existingLink: GuestLinkInfo = {
 };
 
 async function attemptCreate() {
-  render(GuestLinksSection);
+  await render(GuestLinksSection);
 
   await page.getByRole("button", { name: "Create guest link" }).click();
   await page.getByRole("textbox").fill("Dr Smith");
@@ -60,7 +60,7 @@ async function attemptCreate() {
 
 async function attemptReissue() {
   links = [existingLink];
-  render(GuestLinksSection);
+  await render(GuestLinksSection);
 
   await page.getByRole("button", { name: "New code" }).click();
 }
@@ -92,7 +92,7 @@ describe("GuestLinksSection", () => {
       sent = request?.scopes;
       return { code: "ABCD", fullUrl: "/guest/ABCD" };
     };
-    render(GuestLinksSection);
+    await render(GuestLinksSection);
 
     await page.getByRole("button", { name: "Create guest link" }).click();
     await page.getByRole("textbox").fill("Daycare");
@@ -154,17 +154,17 @@ describe("GuestLinksSection", () => {
   it("says the link could not be revoked when it is gone", async () => {
     revokeImpl = async () => error(404, "Not found");
     links = [existingLink];
-    render(GuestLinksSection);
+    await render(GuestLinksSection);
 
     await page.getByRole("button", { name: "Revoke" }).click();
 
-    await expect.element(page.getByRole("alert")).toHaveTextContent(REVOKE_FALLBACK);
+    await expect.element(page.getByRole("alert")).toMatchTextContent(REVOKE_FALLBACK);
   });
 
   it("keeps a server fault behind the revoke wording", async () => {
     revokeImpl = async () => error(500, "npgsql: connection reset");
     links = [existingLink];
-    render(GuestLinksSection);
+    await render(GuestLinksSection);
 
     await page.getByRole("button", { name: "Revoke" }).click();
 
@@ -175,17 +175,17 @@ describe("GuestLinksSection", () => {
   it("says the link could not be dismissed when it is gone", async () => {
     dismissImpl = async () => error(404, "Not found");
     links = [{ ...existingLink, status: GuestLinkStatus.Revoked }];
-    render(GuestLinksSection);
+    await render(GuestLinksSection);
 
     await page.getByRole("button", { name: "Dismiss" }).click();
 
-    await expect.element(page.getByRole("alert")).toHaveTextContent(DISMISS_FALLBACK);
+    await expect.element(page.getByRole("alert")).toMatchTextContent(DISMISS_FALLBACK);
   });
 
   it("keeps a server fault behind the dismiss wording", async () => {
     dismissImpl = async () => error(500, "npgsql: connection reset");
     links = [{ ...existingLink, status: GuestLinkStatus.Revoked }];
-    render(GuestLinksSection);
+    await render(GuestLinksSection);
 
     await page.getByRole("button", { name: "Dismiss" }).click();
 
@@ -196,7 +196,7 @@ describe("GuestLinksSection", () => {
   it("clears a revoke failure when the next revoke succeeds", async () => {
     revokeImpl = async () => error(404, "Not found");
     links = [existingLink];
-    render(GuestLinksSection);
+    await render(GuestLinksSection);
     await page.getByRole("button", { name: "Revoke" }).click();
     await expect.element(page.getByRole("alert")).toBeInTheDocument();
 
@@ -209,7 +209,7 @@ describe("GuestLinksSection", () => {
   it("clears a dismiss failure when the next dismiss succeeds", async () => {
     dismissImpl = async () => error(404, "Not found");
     links = [{ ...existingLink, status: GuestLinkStatus.Revoked }];
-    render(GuestLinksSection);
+    await render(GuestLinksSection);
     await page.getByRole("button", { name: "Dismiss" }).click();
     await expect.element(page.getByRole("alert")).toBeInTheDocument();
 
@@ -221,7 +221,7 @@ describe("GuestLinksSection", () => {
 
   it("shows a refused re-issue beside the links while a created code is still on screen", async () => {
     links = [existingLink];
-    render(GuestLinksSection);
+    await render(GuestLinksSection);
     await page.getByRole("button", { name: "Create guest link" }).click();
     await page.getByRole("textbox").fill("Dr Smith");
     await page.getByRole("button", { name: "Create link" }).click();
@@ -232,7 +232,7 @@ describe("GuestLinksSection", () => {
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("You already have 5 active links.");
+      .toMatchTextContent("You already have 5 active links.");
   });
 
   it("words the expiry of a live link and of an expired one through the regional formatter", async () => {
@@ -254,7 +254,7 @@ describe("GuestLinksSection", () => {
         expiresAt: new Date(Date.now() - offset).toISOString() as never,
       },
     ];
-    render(GuestLinksSection);
+    await render(GuestLinksSection);
 
     await expect.element(page.getByText(`Expires ${narrow.format(3, "hour")}`)).toBeInTheDocument();
     await expect
@@ -265,7 +265,7 @@ describe("GuestLinksSection", () => {
   it("refreshes the guest links the section reads when a link is revoked", async () => {
     links = [existingLink];
     updatedBy(revokeGuestLink).length = 0;
-    render(GuestLinksSection);
+    await render(GuestLinksSection);
 
     await page.getByRole("button", { name: "Revoke" }).click();
 
@@ -275,7 +275,7 @@ describe("GuestLinksSection", () => {
   it("refreshes the guest links the section reads when a finished link is dismissed", async () => {
     links = [{ ...existingLink, status: GuestLinkStatus.Revoked }];
     updatedBy(dismissGuestLink).length = 0;
-    render(GuestLinksSection);
+    await render(GuestLinksSection);
 
     await page.getByRole("button", { name: "Dismiss" }).click();
 
@@ -300,7 +300,7 @@ describe("GuestLinksSection", () => {
 
   it("lists the categories a link sees with each name in its own casing", async () => {
     links = [{ ...existingLink, scopes: ["glucose.read", "therapy.read"] }];
-    render(GuestLinksSection);
+    await render(GuestLinksSection);
 
     await expect.element(page.getByText("Sees: Blood glucose and Therapy settings")).toBeVisible();
   });

@@ -20,7 +20,7 @@ describe("stepping down from the setup hub", () => {
   });
 
   it("offers Step down to the person's own sign-in", async () => {
-    render(HubStepDown);
+    await render(HubStepDown);
 
     await expect.element(page.getByRole("button", { name: "Step down" })).toBeVisible();
     expect(page.getByTestId("sign-in-gate").elements()).toHaveLength(0);
@@ -28,7 +28,7 @@ describe("stepping down from the setup hub", () => {
 
   it("offers a handed-off session a sign-in in place of Step down", async () => {
     pageState.data.isHandedOffSession = true;
-    render(HubStepDown);
+    await render(HubStepDown);
 
     await expect.element(page.getByText("Sign in again to step down.")).toBeVisible();
     expect(page.getByRole("button", { name: "Step down" }).elements()).toHaveLength(0);

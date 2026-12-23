@@ -98,6 +98,15 @@ public static partial class RustAlertEngine
     /// </summary>
     public static TimeSpan HoldBound() => Bound.Value;
 
+    private static readonly Lazy<TimeSpan> Gap = new(AlertsInterop.GetLongGap);
+
+    /// <summary>
+    /// The longest gap in what a rule is judged on that an acknowledgement outlasts
+    /// (docs/alerts/engine-semantics.md §6.5.8); a host reads the readings that arrived late only for a
+    /// longer one.
+    /// </summary>
+    public static TimeSpan LongGap() => Gap.Value;
+
     private static readonly Lazy<TimeSpan> TrendHistory = new(AlertsInterop.GetSnoozeTrendHistory);
 
     /// <summary>
@@ -190,10 +199,12 @@ public static partial class RustAlertEngine
         RustTrackerState? tracker = null,
         bool includeLeaves = false,
         IReadOnlyDictionary<string, DateTime>? notTrue = null,
-        RustSupersession? supersession = null)
+        RustSupersession? supersession = null,
+        List<RustArrival>? arrivals = null)
     {
         return Evaluate(new RustEvaluateRequest
         {
+            Arrivals = arrivals,
             Supersession = supersession,
             Rule = rule,
             Context = context,
@@ -234,8 +245,11 @@ public static partial class RustAlertEngine
         Require(result.Transition is not null, "evaluate", "result.transition");
         Require((result.Transition == RustTransition.Closed) == (result.CloseReason is not null), "evaluate", "result.close_reason");
         Require(
-            result.Renotify is null || result.Renotify is { Type: RustLifecycleOutcome.Renotify, Interval: true },
+            result.Renotify is null
+                || (result.Renotify.Type == RustLifecycleOutcome.Renotify
+                    && result.Renotify.Interval != result.Renotify.AfterGap),
             "evaluate", "result.renotify");
+        Require(result.Renotify is not { AfterGap: true } || result.AcknowledgementEnded, "evaluate", "result.acknowledgement_ended");
         return result;
     }
 

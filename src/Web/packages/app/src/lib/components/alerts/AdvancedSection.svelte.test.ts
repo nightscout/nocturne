@@ -18,17 +18,17 @@ const caution = () => page.getByTestId("alert-on-unknown-caution");
 
 describe("AdvancedSection, the caution for a choice that is not the default", () => {
   it("tells a reader who can change the rule to set a bound", async () => {
-    show(true);
+    await show(true);
 
     await page.getByRole("button", { name: "Advanced" }).click();
 
-    await expect.element(caution()).toHaveTextContent("set a bound for this rule");
+    await expect.element(caution()).toMatchTextContent("set a bound for this rule");
   });
 
   it("tells a reader who cannot change the rule only what can go wrong", async () => {
-    show(false);
+    await show(false);
 
-    await expect.element(caution()).toHaveTextContent("this choice can give a wrong result");
-    await expect.element(caution()).not.toHaveTextContent("set a bound");
+    await expect.element(caution()).toMatchTextContent("this choice can give a wrong result");
+    await expect.element(caution()).not.toMatchTextContent("set a bound");
   });
 });

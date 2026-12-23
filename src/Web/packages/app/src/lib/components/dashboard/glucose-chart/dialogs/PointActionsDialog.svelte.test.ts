@@ -37,7 +37,7 @@ function props(
 describe("PointActionsDialog", () => {
   it("lists the data to inspect and the entries to edit in one dialog", async () => {
     const p = props();
-    render(PointActionsDialog, p);
+    await render(PointActionsDialog, p);
 
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("button", { name: /Glucose/ }).click();
@@ -49,38 +49,38 @@ describe("PointActionsDialog", () => {
 
   it("offers Log event to a viewer who can record entries", async () => {
     const p = props();
-    render(PointActionsDialog, p);
+    await render(PointActionsDialog, p);
 
     await page.getByRole("button", { name: "Log event" }).click();
     expect(p.onLog).toHaveBeenCalled();
   });
 
   it("hides Log event from a viewer who cannot record entries", async () => {
-    render(PointActionsDialog, props({ canLog: false }));
+    await render(PointActionsDialog, props({ canLog: false }));
 
     await expect.element(page.getByRole("dialog")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Log event" })).not.toBeInTheDocument();
   });
 
   it("names only what it offers at a point with nothing to inspect", async () => {
-    render(PointActionsDialog, props({ inspectOptions: [] }));
+    await render(PointActionsDialog, props({ inspectOptions: [] }));
 
     await expect.element(page.getByText("Select an entry to edit.")).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Inspect" })).not.toBeInTheDocument();
   });
 
   it("shows the fingerstick reading beside the data to inspect, and offers nothing to open for it", async () => {
-    render(PointActionsDialog, props({ bgCheck: "126 mg/dL" }));
+    await render(PointActionsDialog, props({ bgCheck: "126 mg/dL" }));
 
     const reading = page.getByTestId("point-bg-check");
-    await expect.element(reading).toHaveTextContent("Fingerstick BG");
-    await expect.element(reading).toHaveTextContent("126 mg/dL");
+    await expect.element(reading).toMatchTextContent("Fingerstick BG");
+    await expect.element(reading).toMatchTextContent("126 mg/dL");
     expect(reading.element().querySelector("button")).toBeNull();
     expect(reading.element().querySelector("svg.lucide-chevron-right")).toBeNull();
   });
 
   it("lists the reading as data to inspect when it is all there is", async () => {
-    render(
+    await render(
       PointActionsDialog,
       props({
         bgCheck: "126 mg/dL",

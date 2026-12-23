@@ -1244,6 +1244,7 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(Memb
     public async Task EditingThePublicMember_byACallerWithNoEnd_isAllowedAndWrites(string edit)
     {
         await MakeTargetThePublicSubjectAsync();
+        await TurnLinkAsync(on: true);
         var before = await TargetStateAsync();
         var controller = BuildController(Scope.FullAccess);
 

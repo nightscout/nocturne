@@ -20,7 +20,7 @@ describe("data quality page", () => {
   it("links a member to the erroneous readings", async () => {
     pageState.data = {};
 
-    render(DataQualityPage, {});
+    await render(DataQualityPage, {});
 
     await expect.element(erroneousReadings()).toBeVisible();
   });
@@ -28,7 +28,7 @@ describe("data quality page", () => {
   it("does not link a share to the erroneous readings, which the server refuses it", async () => {
     pageState.data = { isShareHost: true };
 
-    render(DataQualityPage, {});
+    await render(DataQualityPage, {});
 
     await expect.element(page.getByRole("link", { name: "Signal integrity" })).toBeVisible();
     await expect.element(erroneousReadings()).not.toBeInTheDocument();

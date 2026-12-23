@@ -60,7 +60,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// (<see cref="UpstreamFingerprintScope"/>), which <see cref="PublishRecentTreatmentsAsync"/>
     /// compares against. The fingerprints are keyed by the id each treatment will be stored under
     /// (<see cref="ITreatmentService.ResolveStoredIdentitiesAsync"/>), and write-back echoes are
-    /// dropped there, their ids kept for the write (<see cref="EchoedTreatments"/>). Rows stored under a
+    /// dropped there, but named to the write (<see cref="LeftOutTreatments"/>). Rows stored under a
     /// treatment's client id are moved onto its id first
     /// (<see cref="ITreatmentService.RekeyClientIdRecordsAsync"/>), so the write lands on them.
     /// </remarks>
@@ -83,7 +83,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 await _treatmentService.RekeyClientIdRecordsAsync(source, list, cancellationToken);
 
             using var scope = UpstreamFingerprintScope.Open(fingerprints);
-            using var echoed = EchoedTreatments.Open(echoes.Select(e => e.Id));
+            using var leftOut = LeftOutTreatments.Open(echoes, unchanged: [], unwritten: []);
             var written = await _treatmentService.CreateTreatmentsAsync(list, origin, cancellationToken);
             RecordSkippedDeleted(written.SkippedDeleted);
             RecordRefused(written.Rejected.Count);
@@ -101,10 +101,10 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             Logger.LogError(ex, "Failed to publish treatments for {Source}", source);
             return false;
         }
-        catch (MealCarbsUnansweredException ex)
+        catch (RecordUnansweredException ex)
         {
             Logger.LogWarning(
-                ex, "Did not write {Count} treatments of {Source}: the source did not say whether it still holds the carbs of a meal among them",
+                ex, "Did not write {Count} treatments of {Source}: the source did not say whether it still holds a record they would delete",
                 list.Count, source);
             return false;
         }
@@ -151,6 +151,132 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         => PublishAsync(
             records, _repositories.TempBasals, source, origin, cancellationToken,
             beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, positionOf, cancellationToken));
+
+    public async Task<bool> CompleteTempBasalsAsync(
+        IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default,
+        DateTime? resumedAt = null)
+    {
+        var read = records.ToList();
+        var ends = StoredRedate.ByLegacyId(
+            read.Where(record => record is { Origin: TempBasalOrigin.Suspended, EndTimestamp: not null }));
+        var rates = StoredRedate.ByLegacyId(
+            read.Where(record => record is { Origin: not TempBasalOrigin.Suspended, Rate: not null, ScheduledRate: not null }));
+        if (ends.Count == 0 && rates.Count == 0 && resumedAt is null)
+            return true;
+
+        List<TempBasal> completed = [];
+        try
+        {
+            var stored = await StoredRedate.ReadAsync(
+                _repositories.TempBasals, rates.Keys.Concat(ends.Keys), source, cancellationToken);
+            completed =
+            [
+                .. WithRatesFilled(stored.Where(pair => !ends.ContainsKey(pair.Key)), rates),
+                .. WithEndsFilled(stored, ends),
+            ];
+            if (resumedAt is { } resumed && await ResumedAsync(read, source, resumed, cancellationToken) is { } suspension)
+                completed.Add(suspension);
+            if (completed.Count == 0)
+                return true;
+
+            using (PushSystemAudit())
+            {
+                var written = await _repositories.TempBasals.CompleteAsync(completed, origin, cancellationToken);
+                if (written > 0)
+                {
+                    Logger.LogInformation(
+                        "Gave {Count} stored temp basals of {Source} the rate or end they were stored without", written, source);
+                }
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            LogPublishFailure(ex, completed, source);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The rows of <paramref name="stored"/> whose unknown rate <paramref name="reported"/> gives, with it set, by the
+    /// rule of <see cref="ITreatmentPublisher.CompleteTempBasalsAsync"/>.
+    /// </summary>
+    private static List<TempBasal> WithRatesFilled(
+        IEnumerable<KeyValuePair<string, TempBasal>> stored, Dictionary<string, TempBasal> reported)
+    {
+        List<TempBasal> filled = [];
+        List<(string LegacyId, TempBasal Row)> rows =
+            [.. stored.OrderBy(pair => pair.Value.StartTimestamp).Select(pair => (pair.Key, pair.Value))];
+        var scheduledAfter = new double?[rows.Count];
+        for (var i = rows.Count - 2; i >= 0; i--)
+            scheduledAfter[i] = rows[i + 1].Row.ScheduledRate ?? scheduledAfter[i + 1];
+
+        double? scheduledBefore = null;
+        foreach (var ((legacyId, row), after) in rows.Zip(scheduledAfter))
+        {
+            if (row.ScheduledRate is { } known)
+            {
+                scheduledBefore = known;
+                continue;
+            }
+
+            if (row is not { Rate: null, Percent: null, Origin: not TempBasalOrigin.Suspended }
+                || !reported.TryGetValue(legacyId, out var record)
+                || scheduledBefore is null
+                || scheduledBefore != record.ScheduledRate
+                || (after is not null && after != scheduledBefore))
+                continue;
+
+            row.Rate = record.Rate;
+            row.ScheduledRate = record.ScheduledRate;
+            filled.Add(row);
+        }
+
+        return filled;
+    }
+
+    /// <summary>The open suspensions of <paramref name="stored"/> that <paramref name="ends"/> closes, with the end set.</summary>
+    private static List<TempBasal> WithEndsFilled(
+        Dictionary<string, TempBasal> stored, Dictionary<string, TempBasal> ends)
+    {
+        List<TempBasal> filled = [];
+        foreach (var (legacyId, row) in stored)
+        {
+            if (row is not { Origin: TempBasalOrigin.Suspended, EndTimestamp: null }
+                || !ends.TryGetValue(legacyId, out var record)
+                || record.EndTimestamp < row.StartTimestamp)
+                continue;
+
+            row.EndTimestamp = record.EndTimestamp;
+            filled.Add(row);
+        }
+
+        return filled;
+    }
+
+    /// <summary>
+    /// The stored suspension that <paramref name="resumedAt"/> ends, with the end set, or null, by the rule of
+    /// <see cref="ITreatmentPublisher.CompleteTempBasalsAsync"/>.
+    /// </summary>
+    private async Task<TempBasal?> ResumedAsync(
+        List<TempBasal> read, string source, DateTime resumedAt, CancellationToken cancellationToken)
+    {
+        var newest = await _repositories.TempBasals.GetNewestFromSourceAsync(
+            source, resumedAt - TempBasal.MaxDuration, cancellationToken);
+        if (newest is not { Origin: TempBasalOrigin.Suspended, EndTimestamp: null }
+            || newest.StartTimestamp >= resumedAt
+            || read.Any(record => record.LegacyId == newest.LegacyId || DeliversBetween(record, newest.StartTimestamp)))
+            return null;
+
+        // The interval the pump resumed in starts before the Resume and can have a rate.
+        bool DeliversBetween(TempBasal record, DateTime suspendedAt) =>
+            record is { Origin: not TempBasalOrigin.Suspended, Rate: not 0 }
+            && record.StartTimestamp > suspendedAt && record.EndTimestamp <= resumedAt;
+
+        newest.EndTimestamp = resumedAt;
+        return newest;
+    }
 
     public Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default,
@@ -295,7 +421,10 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         => FingerprintsOf(treatments, source, t => t.DataSource, TreatmentDecomposer.UpstreamFingerprint);
 
     /// <inheritdoc />
-    /// <remarks>The conflict rule is <see cref="TreatmentDecomposer.SelectForRepublishAsync"/>'s.</remarks>
+    /// <remarks>
+    /// The conflict rule is <see cref="TreatmentDecomposer.SelectForRepublishAsync"/>'s. The echoes are published with
+    /// what is decomposed again, which drops them, but first gives a record with no legacy id the id its echo names.
+    /// </remarks>
     public async Task<int?> PublishRecentTreatmentsAsync(
         IEnumerable<Treatment> treatments,
         string source,
@@ -317,9 +446,10 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             return 0;
 
         var spansWritten = await RepublishSpansAsync(selected.Spans, source, origin, cancellationToken);
-        using var echoed = EchoedTreatments.Open(selected.Echoes.Select(e => e.Id));
+        using var leftOut = LeftOutTreatments.Open(echoes: [], selected.Unchanged, selected.Unwritten);
         var decomposed = selected.Decompose.Count == 0
-                         || await PublishTreatmentsAsync(selected.Decompose, source, origin, cancellationToken);
+                         || await PublishTreatmentsAsync(
+                             [.. selected.Decompose, .. selected.Echoes], source, origin, cancellationToken);
         return spansWritten && decomposed ? selected.Count : null;
     }
 

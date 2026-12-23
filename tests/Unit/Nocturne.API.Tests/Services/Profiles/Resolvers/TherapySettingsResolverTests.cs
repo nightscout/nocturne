@@ -399,6 +399,34 @@ public class TherapySettingsResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task GetCarbAbsorptionRate_AnActivationsOwnRate_WinsOverTheStoredOne_UnlessAProfileIsNamed()
+    {
+        _activeProfileResolver
+            .Setup(r => r.GetActiveSchedulesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileActivationSnapshot { CarbsHr = 40 });
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([MakeSettings(carbsHr: 20)]);
+        _repo.Setup(r => r.GetByProfileNameAsync("Weekend", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([MakeSettings(carbsHr: 25)]);
+
+        (await _sut.GetCarbAbsorptionRateAsync(NoonMills)).Should().Be(40);
+        (await _sut.GetCarbAbsorptionRateAsync(NoonMills, "Weekend")).Should().Be(25);
+    }
+
+    [Fact]
+    public async Task GetDIAAndGetTimezoneAt_OfANamedProfile_ReadThatProfileAndNotTheActivation()
+    {
+        _activeProfileResolver
+            .Setup(r => r.GetActiveSchedulesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProfileActivationSnapshot { Dia = 7, Timezone = "America/New_York" });
+        _repo.Setup(r => r.GetByProfileNameAsync("Weekend", It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TherapySettings { ProfileName = "Weekend", Dia = 4, Timezone = "Europe/Berlin" }]);
+
+        (await _sut.GetDIAAsync(NoonMills, "Weekend")).Should().Be(4);
+        (await _sut.GetTimezoneAtAsync(NoonMills, "Weekend")).Should().Be("Europe/Berlin");
+    }
+
+    [Fact]
     public async Task GetCarbAbsorptionRate_AnActivationThatSetsNone_FallsThroughToTheStoredRate()
     {
         _activeProfileResolver

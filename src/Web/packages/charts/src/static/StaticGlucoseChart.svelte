@@ -22,7 +22,7 @@
     type StaticKeyItem,
   } from "../report/static/StaticFrame.svelte";
   import { glucoseLinePath, markerPath } from "../report/static/static-marks.js";
-  import { loneRunPoints } from "../view/glucose-runs.js";
+  import { glucoseMarks, pointsFit } from "../view/glucose-runs.js";
 
   interface Props {
     still: StaticRender;
@@ -57,7 +57,16 @@
         shape: "line",
       },
     ];
-    if (hasBasal) items.push({ label: labels.basal, color: paint(theme, basal[0].fillColor) });
+    if (hasBasal)
+      items.push({
+        label: labels.basal,
+        color: paint(theme, basal.find((p) => p.rate != null)?.fillColor ?? "var(--insulin-basal)"),
+      });
+    if (view.basalGaps.length > 0)
+      items.push({
+        label: labels.noBasalSchedule,
+        color: paint(theme, "var(--insulin-basal-unknown)"),
+      });
     if (view.bolusMarkers.length > 0)
       items.push({ label: labels.bolus, color: paint(theme, "var(--insulin-bolus)") });
     if (view.carbMarkers.length > 0)
@@ -112,6 +121,24 @@
       });
     }
     return steps;
+  }
+
+  /** The time with no known rate, hatched over the depth of the lane. */
+  function gapHatches(xScale: (d: Date) => number): string {
+    const depth = lane - 4;
+    return view.basalGaps
+      .map(({ start, end }) => {
+        const x0 = xScale(start);
+        const x1 = xScale(end);
+        let path = `M${x0},0 L${x1},0 L${x1},${depth} L${x0},${depth} Z`;
+        for (let x = x0 - depth + 6; x < x1; x += 6) {
+          const from = Math.max(x, x0);
+          const to = Math.min(x + depth, x1);
+          if (to > from) path += ` M${from},${from - x} L${to},${to - x}`;
+        }
+        return path;
+      })
+      .join(" ");
   }
 
   /**
@@ -189,7 +216,7 @@
       />
       <Rule
         y={thresholds.low}
-        stroke={paint(theme, "var(--glucose-very-low)", undefined, 0.5)}
+        stroke={paint(theme, "var(--glucose-low)", undefined, 0.5)}
         dashArray={dashOf("target-range-limit")}
       />
       {#each [...new Set([thresholds.targetLow, thresholds.targetHigh])] as target (target)}
@@ -204,6 +231,14 @@
       {#each basalSteps(chart.xScale) as step, i (i)}
         <Path pathData={step.path} fill={step.fill} stroke="none" />
       {/each}
+      {#if view.basalGaps.length > 0 && lane > 0}
+        <Path
+          pathData={gapHatches(chart.xScale)}
+          stroke={paint(theme, "var(--insulin-basal-unknown)")}
+          strokeWidth={1}
+          fill="none"
+        />
+      {/if}
       {#if lane > 0}
         <Text x={4} y={14} value={labels.basal} fill={text.muted} fontSize={11} style={text.font} />
       {/if}
@@ -218,8 +253,7 @@
         strokeWidth={2}
         fill="none"
       />
-      {@const points =
-        glucose.length / Math.max(chart.width, 1) < 0.5 ? glucose : loneRunPoints(glucose)}
+      {@const points = glucoseMarks(glucose, pointsFit(glucose.length, chart.width)).dots}
       {#if points.length > 0}
         <Circle
           data={points}
