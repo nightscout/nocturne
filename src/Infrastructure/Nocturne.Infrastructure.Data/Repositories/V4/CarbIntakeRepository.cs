@@ -81,8 +81,12 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     /// does (<see cref="V4RepositoryBase{TModel,TEntity}.AsSent"/>). A hidden half is always answered as updated,
     /// since telling the writer a row it cannot read equals its upload would reveal the row.
     /// </remarks>
-    public async Task<BulkWrite<CarbIntake>> UpdateMealHalvesAsync(
-        IReadOnlyList<(Guid Id, CarbIntake Sent)> halves, WriteOrigin origin, CancellationToken ct = default)
+    public Task<BulkWrite<CarbIntake>> UpdateMealHalvesAsync(
+        IReadOnlyList<(Guid Id, CarbIntake Sent)> halves, WriteOrigin origin, CancellationToken ct = default) =>
+        AgainAfterAnEditAsync(() => UpdateStoredMealHalvesAsync(halves, origin, ct));
+
+    private async Task<BulkWrite<CarbIntake>> UpdateStoredMealHalvesAsync(
+        IReadOnlyList<(Guid Id, CarbIntake Sent)> halves, WriteOrigin origin, CancellationToken ct)
     {
         if (halves.Count == 0)
             return new BulkWrite<CarbIntake>([], 0);
