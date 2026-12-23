@@ -188,7 +188,7 @@ public class RecordDatasetTests
                 new TenantClockResolver(Therapy.Object, new CategoryReadContext(), new ShareClockDouble(Therapy.Object), NullLogger<TenantClockResolver>.Instance),
                 TargetRangeResolvers.Over(Profiles.Object, TargetRanges.Object),
                 new InsulinDeliveryReader(Boluses.Object, Carbs.Object, Temps.Object, Injections.Object, MockStateSpans.Empty().Object,
-                    MockBasalSegments.None().Object, statistics, time),
+                    MockBasalSegments.None().Object, statistics, new CategoryReadContext(), time),
                 NullLogger<RangeAnalyticsReader>.Instance);
         }
 
@@ -410,6 +410,58 @@ public class RecordDatasetTests
         new() { Timestamp = from + 1_800_000, Rate = 1.5, ScheduledRate = 0.8, Origin = BasalDeliveryOrigin.Algorithm },
         new() { Timestamp = from + 3_600_000, Rate = 0, ScheduledRate = 0.8, Origin = BasalDeliveryOrigin.Algorithm },
     ];
+
+    private static async Task<ReportLayerResult> BasalLayer(Harness harness, List<BasalPoint> series, string? grid = null)
+    {
+        harness.Chart.Setup(c => c.GetBasalSeriesAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(series);
+        var (runner, context, _) = harness.Arrange(Scope.TreatmentsRead, Scope.TherapyRead);
+        return (await runner.RunAsync(Spec($$"""
+            { "version": 1, "range": { "hours": 6 }, "panels": [ { "kind": "chart"{{grid}}, "tracks": [ { "layers": [ { "dataset": { "name": "basal_delivery" }, "mark": "line" } ] } ] } ] }
+            """), context, CancellationToken.None)).Panels.Single().Tracks[0].Layers[0];
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(", \"grid\": 60")]
+    public async Task Basal_delivery_gives_a_gap_as_no_rate_and_leaves_it_out_of_the_extremes(string? grid)
+    {
+        var from = Now.AddHours(-6).ToUnixTimeMilliseconds();
+        const long hour = 3_600_000;
+
+        var layer = await BasalLayer(new Harness(),
+        [
+            new() { Timestamp = from, Rate = 0.8, ScheduledRate = 0.8, Origin = BasalDeliveryOrigin.Inferred },
+            new() { Timestamp = from + hour, Origin = BasalDeliveryOrigin.Unknown },
+            new() { Timestamp = from + 3 * hour, Rate = 1.5, Origin = BasalDeliveryOrigin.Algorithm },
+        ], grid);
+
+        layer.Rows.Select(r => r["delivered"]).Should().Equal(0.8, null, 1.5);
+        layer.Summary.Should().Contain("Delivered rate from 0.8 to 1.5 U/h.")
+            .And.Contain("Unknown marks time with no basal schedule and no pump record.");
+        layer.Facts.Single(f => f.Label == "Lowest delivered").Value.Should().Be("0.8");
+    }
+
+    [Fact]
+    public async Task Basal_delivery_with_no_known_rate_has_no_basal_records()
+    {
+        var layer = await BasalLayer(new Harness(), [new() { Timestamp = Now.AddHours(-6).ToUnixTimeMilliseconds(), Origin = BasalDeliveryOrigin.Unknown }]);
+
+        layer.Rows.Should().BeEmpty();
+        layer.Summary.Should().Contain("No basal records in this period.");
+    }
+
+    [Fact]
+    public void Basal_delivery_thinned_keeps_the_change_that_starts_or_ends_a_gap_inside_a_slot()
+    {
+        const long minute = 60_000;
+        BasalPoint At(long minutes, double? rate) => new() { Timestamp = minutes * minute, Rate = rate };
+        var steady = Enumerable.Range(0, BasalDeliveryDataset.Budget).Select(i => At(100 + i, 1.0));
+
+        var kept = BasalDeliveryDataset.Thin([At(0, 0.8), At(2, 0.9), At(4, null), At(20, null), At(25, 1.1), .. steady], 0, 10);
+
+        kept.Take(4).Select(p => (p.Timestamp / minute, p.Rate)).Should().Equal((0, 0.8), (4, null), (20, null), (25, 1.1));
+        kept.Skip(4).Should().HaveCount(BasalDeliveryDataset.Budget / 10);
+    }
 
     [Fact]
     public async Task Basal_delivery_reads_the_dashboards_basal_series_over_the_panel_range()

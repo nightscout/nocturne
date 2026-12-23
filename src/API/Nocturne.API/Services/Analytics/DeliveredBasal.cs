@@ -268,8 +268,8 @@ public sealed class DeliveredBasal
     public double ScheduleMissingHours => HoursOf(_withoutSchedule);
 
     /// <summary>
-    /// How many hours of <c>[fromMills, toMills)</c> no basal schedule covers and no record gives a rate for, to one
-    /// decimal. Zero when the schedule was not read: the caller cannot tell whether there is one.
+    /// How many hours of <c>[fromMills, toMills)</c> had basal only a schedule could tell, and no schedule in force, to
+    /// one decimal. Zero when the schedule was not read: the caller cannot tell whether there is one.
     /// </summary>
     public double ScheduleMissingHoursWithin(long fromMills, long toMills) =>
         HoursOf(_withoutSchedule.Intersect(IntervalSet.Of(fromMills, toMills)));

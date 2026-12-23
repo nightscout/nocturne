@@ -463,9 +463,9 @@ export function createChartDataView(
     if (!maxBasalRate) return [];
     return basalData.flatMap((d, i) => {
       if (d.rate != null) return [];
-      const start = new Date(d.timestamp ?? 0);
-      const end = new Date(basalData[i + 1]?.timestamp ?? displayDateRange.to);
-      return end > start ? [{ start, end }] : [];
+      const start = d.timestamp ?? 0;
+      const end = basalData[i + 1]?.timestamp ?? displayDateRange.to.getTime();
+      return end > start ? [dateSpan(start, end)] : [];
     });
   });
 

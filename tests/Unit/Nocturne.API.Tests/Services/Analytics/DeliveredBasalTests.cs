@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Services;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.TestDoubles;
@@ -86,6 +87,65 @@ public class DeliveredBasalTests
         Hours(basal.Fill).Should().Equal((1, 3, 1.0));
         basal.UncountedTime.Should().Be(TimeSpan.FromHours(3));
         basal.IsEstimated.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ScheduleMissingHours_CountTheTimeNeitherAScheduleNorARateCovers()
+    {
+        var basal = await DeliverAsync(
+            Records(10, [Temp(0, 1, 3.0), Temp(4, 5, null), Temp(6, 7, 0.5)]), Known(Schedule(0, 3, 1.0), Schedule(8, 9.5, 1.0)));
+
+        basal.ScheduleMissingHours.Should().Be(4.5, "3 to 6 with the temp of unknown rate, 7 to 8, and 9.5 to 10");
+        basal.ScheduleMissingHoursWithin(T0 + 5 * Hour, T0 + 8 * Hour).Should().Be(2);
+        basal.ScheduleMissingHoursWithin(T0, T0 + 3 * Hour).Should().Be(0);
+        basal.Pieces.Sum(p => StatisticsService.GetTempBasalInsulin(p) ?? 0).Should()
+            .BeApproximately(3.0 + 2.0 + 0.5 + 1.5, 1e-9, "the total covers only what is known");
+    }
+
+    [Fact]
+    public async Task ATempWhoseRateIsNotKnown_WithNoSchedule_IsMissingScheduleThoughNoGapIsLeft()
+    {
+        var basal = await DeliverAsync(Records(6, [Temp(-1, 6, null)]), Known());
+
+        basal.ScheduleMissingHours.Should().Be(6);
+    }
+
+    [Fact]
+    public async Task ATempWhoseRateIsNotKnown_UnderASchedule_IsNotMissingASchedule()
+    {
+        var basal = await DeliverAsync(Records(6, [Temp(0, 2, null)]), Flat());
+
+        basal.ScheduleMissingHours.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AScheduleThatMayNotBeRead_IsNotCalledMissing()
+    {
+        var basal = await DeliverAsync(Records(6, [Temp(0, 1, 3.0)]), BasalScheduleAccess.NotReadable);
+
+        basal.UncountedTime.Should().Be(TimeSpan.FromHours(5));
+        basal.ScheduleMissingHours.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false, 5)]
+    [InlineData(true, 0)]
+    public async Task OnAPublicShare_NoScheduleIsReadAndNoneIsCalledMissing(bool share, double missing)
+    {
+        var context = new CategoryReadContext();
+        if (share)
+            context.MarkShare();
+        var segments = MockBasalSegments.None();
+        var reader = InsulinDeliveryReaders.Over(
+            time: new FakeTimeProvider(new DateTimeOffset(Start.AddHours(100))), basalSegments: segments.Object, readContext: context);
+        var records = Records(6, [Temp(0, 1, 3.0)]);
+
+        var basal = await reader.DeliverAsync(
+            records, records.From, records.To, reader.ScheduleOver(records.From, records.To), CancellationToken.None);
+
+        basal.ScheduleMissingHours.Should().Be(missing);
+        basal.IsEstimated.Should().BeTrue();
+        segments.Invocations.Should().HaveCount(share ? 0 : 1);
     }
 
     [Fact]

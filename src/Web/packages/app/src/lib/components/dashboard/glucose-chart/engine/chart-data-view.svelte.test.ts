@@ -243,6 +243,34 @@ describe("createStaticChartView", () => {
     expect(engine.hasScheduledBasal).toBe(false);
   });
 
+  it("marks each stretch with no known rate as a gap, up to the next point or the window's end", () => {
+    const engine = engineFor({
+      maxBasalRate: 2,
+      basalSeries: [
+        { timestamp: at(0), rate: 0.8 },
+        { timestamp: at(20), origin: "Unknown" },
+        { timestamp: at(30), rate: 2 },
+        { timestamp: at(40), origin: "Unknown" },
+      ],
+    });
+
+    expect(engine.basalGaps).toEqual([
+      { start: date(20), end: date(30) },
+      { start: date(40), end: new Date(TO) },
+    ]);
+    expect(engine.finders.findBasalValue(engine.basalData, date(25))?.rate).toBeUndefined();
+  });
+
+  it("has no gap where no basal track is drawn", () => {
+    const basalSeries = [{ timestamp: at(0), origin: "Unknown" as const }];
+
+    expect(engineFor({ basalSeries }).basalData).toEqual([]);
+    expect(engineFor({ basalSeries, maxBasalRate: 2 }).basalGaps).toEqual([]);
+    expect(
+      engineFor({ basalSeries: [{ timestamp: at(0), rate: 0 }, { timestamp: at(9) }] }).basalGaps
+    ).toEqual([]);
+  });
+
   it("marks basal stale from the last pump sync to the end of the window", () => {
     const lastSync = TO - PUMP_SYNC_STALE_MS - 10 * MINUTE;
     const engine = engineFor({ lastPumpSyncMills: lastSync });

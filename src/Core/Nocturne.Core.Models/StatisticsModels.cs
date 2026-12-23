@@ -1853,7 +1853,7 @@ public class InsulinDeliveryStatistics
     public bool IsBasalEstimated { get; set; }
 
     /// <summary>
-    /// Hours of the window that no basal schedule covers and no record gives a rate for, to one decimal, so
+    /// Hours whose basal could only come from the basal schedule, where no schedule is in force, to one decimal.
     /// <see cref="TotalBasal"/> leaves them out. Zero when the caller may not read the schedule.
     /// </summary>
     public double BasalScheduleMissingHours { get; set; }
