@@ -84,7 +84,7 @@ public sealed class RawMmolProfileNotifier(
                     .AnyBySourceAsync(owner, InAppNotificationType.ProfileRawMmolValues.ToWireString(), sourceId, cancellationToken))
                 return;
 
-            // Title, subtitle and action label are i18n keys resolved by notification-labels.ts.
+            // Title, subtitle and action label are i18n keys resolved by notification-labels.svelte.ts.
             await provider.GetRequiredService<IInAppNotificationService>().CreateNotificationAsync(
                 userId: owner,
                 type: InAppNotificationType.ProfileRawMmolValues,

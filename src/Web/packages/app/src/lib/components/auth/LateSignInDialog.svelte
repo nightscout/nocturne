@@ -24,10 +24,14 @@
         </Dialog.Description>
       </Dialog.Header>
 
-      <FirstRecoveryCodes
-        codes={[...lateSignIn.recoveryCodes]}
-        onContinue={() => lateSignIn.dismiss()}
-      />
+      <!-- The next set starts with its own save gate closed. -->
+      {#key lateSignIn.recoveryCodes}
+        <FirstRecoveryCodes
+          codes={[...lateSignIn.recoveryCodes]}
+          onContinue={() => lateSignIn.dismiss()}
+          survivesNavigation
+        />
+      {/key}
     {:else if lateSignIn.recoveryEnrolment}
       <Dialog.Header>
         <Dialog.Title>Finish your account recovery</Dialog.Title>

@@ -42,6 +42,7 @@ public class SystemEventEntity : ITenantScoped
     /// </summary>
     [Column("description")]
     [MaxLength(ColumnLengths.SystemEvent.Description)]
+    [FitToColumn]
     public string? Description { get; set; }
 
     /// <summary>

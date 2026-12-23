@@ -243,6 +243,7 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
             Bindings = panel.Bindings,
             Status = ReportPanelStatus.Ok,
             Window = output.Window ?? new ReportWindow(from.ToUnixTimeMilliseconds(), to.ToUnixTimeMilliseconds()),
+            Periods = output.Periods,
             Fields = fields,
             Rows = [.. output.Rows.Select(row => (IReadOnlyDictionary<string, object?>)names.ToDictionary(n => n, n => row.GetValueOrDefault(n)))],
             Thresholds = output.Thresholds ?? (fields.Any(f => f.GlucoseScale) ? ReportThresholds.Of(null, useMmol) : null),

@@ -59,9 +59,9 @@ public record AlertSetupMember(Guid SubjectId, string Name, bool AlertedToUrgent
 /// Whether alerts come to the caller's own account in Nocturne rather than to <paramref name="Channels"/>.
 /// Before the rules are saved, whether that is the suggested choice.
 /// </param>
-/// <param name="Channels">Where alerts go when not to this device.</param>
+/// <param name="Channels">Where alerts go when not to this device, each with the state the rule editor shows for it.</param>
 /// <param name="ChannelTypesOffered">The channel types that can be chosen instead of this device: those that deliver while Nocturne is closed.</param>
-/// <param name="DeliversWhileClosed">Whether a saved destination reaches the caller with no Nocturne page open.</param>
+/// <param name="DeliversWhileClosed">Whether a saved destination that delivers now reaches the caller with no Nocturne page open.</param>
 /// <param name="NeedsDeliveryWhileClosed">Whether the item needs such a destination to be done, as a caregiver's does.</param>
 /// <param name="Verified">Whether a confirmed test alert went to the destination saved now (<see cref="AlertDeliveryCheck"/>).</param>
 /// <param name="Members">The people who can also be sent urgent low alerts; only listed for <see cref="AlertRouting.ToYou"/>.</param>

@@ -28,21 +28,6 @@ public class OrefService
     /// </summary>
     public static string HealthCheck() => OrefInterop.HealthCheck();
 
-    /// <param name="readings">Recent glucose readings (most recent first)</param>
-    /// <returns>Glucose status with delta calculations.</returns>
-    public static GlucoseStatus? CalculateGlucoseStatus(IEnumerable<GlucoseReading> readings)
-    {
-        var json = JsonSerializer.Serialize(readings, JsonOptions);
-        var result = OrefInterop.CalculateGlucoseStatus(json);
-
-        if (string.IsNullOrEmpty(result) || result.Contains("\"error\""))
-        {
-            return null;
-        }
-
-        return JsonSerializer.Deserialize<GlucoseStatus>(result, JsonOptions);
-    }
-
     /// <summary>
     /// Calculate Insulin on Board from treatment history.
     /// </summary>
@@ -155,7 +140,6 @@ public class OrefService
         return new GlucosePredictions
         {
             CurrentBg = glucoseStatus.Glucose,
-            EventualBg = result.EventualBg,
             Iob = result.Iob,
             Cob = result.Cob,
             PredictedBg = result.PredictedBg,
@@ -172,9 +156,6 @@ public class GlucosePredictions
 {
     /// <summary>Current blood glucose (mg/dL)</summary>
     public double CurrentBg { get; set; }
-
-    /// <summary>Eventual BG if current trend continues (mg/dL)</summary>
-    public double EventualBg { get; set; }
 
     /// <summary>Current IOB (U)</summary>
     public double Iob { get; set; }

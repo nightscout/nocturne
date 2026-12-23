@@ -198,6 +198,8 @@ describe("the reads a page opens with", () => {
       },
     ],
     ["steps", "", { getActogramRange: FORTNIGHT }],
+    // A link that names only a number of days asks for the days it stands for, as the page does.
+    ["treatments", "?days=7&isDefault=false", { getTreatmentsData: { days: 7, ...SEVEN_DAYS } }],
     ["heart-rate", "", { getActogramRange: FORTNIGHT }],
     ["treatments", "", { getTreatmentsData: { days: 7, ...SEVEN_DAYS } }],
     ["battery", "", { getBatteryReportData: { ...SEVEN_DAYS, cycleLimit: 50 } }],

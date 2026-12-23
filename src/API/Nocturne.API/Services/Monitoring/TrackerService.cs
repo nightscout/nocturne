@@ -61,7 +61,8 @@ public interface ITrackerService
     /// <summary>
     /// Starts a run of <paramref name="definitionId"/> at <paramref name="startedAt"/>, or now, which
     /// replaces the running one (<see cref="TrackerSuccession"/>), then records the definition's
-    /// start event.
+    /// start event. <paramref name="replaced"/> is the reason a person gave for the end of the
+    /// running one, null for the inferred reason.
     /// </summary>
     Task<TrackerStartResult> StartInstanceAsync(
         Guid definitionId,
@@ -70,11 +71,19 @@ public interface ITrackerService
         string? startTreatmentId,
         DateTime? startedAt,
         DateTime? scheduledAt,
+        ReplacedRunReason? replaced,
         CancellationToken ct);
+
+    /// <summary>
+    /// The run a start of <paramref name="definitionId"/> at <paramref name="startedAt"/>, or now, would
+    /// complete (<see cref="TrackerSuccession.Replaces"/>).
+    /// </summary>
+    Task<TrackerReplacementPreview> PreviewReplacementAsync(Guid definitionId, DateTime? startedAt, CancellationToken ct);
 
     /// <summary>Starts a run now with the preset's definition and notes, as <see cref="StartInstanceAsync"/> does.</summary>
     /// <returns>Null when there is no such preset.</returns>
-    Task<TrackerStartResult?> ApplyPresetAsync(Guid presetId, string userId, string? overrideNotes, CancellationToken ct);
+    Task<TrackerStartResult?> ApplyPresetAsync(
+        Guid presetId, string userId, string? overrideNotes, ReplacedRunReason? replaced, CancellationToken ct);
 
     /// <summary>Completes a running instance, then records the definition's completion event and broadcasts the run.</summary>
     Task<TrackerCompletion> CompleteInstanceAsync(
@@ -84,6 +93,12 @@ public interface ITrackerService
         string? completeTreatmentId,
         DateTime? completedAt,
         CancellationToken ct);
+
+    /// <summary>
+    /// Corrects which definition a completed run is of, and the notes of any run, then broadcasts the run.
+    /// The device events its start and completion recorded are records of their own and are not changed.
+    /// </summary>
+    Task<TrackerCorrection> CorrectInstanceAsync(Guid id, TrackerRunEdit edit, CancellationToken ct);
 
     /// <summary>
     /// Records the acknowledgement and snooze on the instance, acknowledges the open excursions of the
@@ -122,6 +137,10 @@ public sealed record TrackerStartResult(
     public TrackerInstance? Started => Succession?.Started;
 }
 
+/// <param name="Definition">The definition asked about; null when there is none.</param>
+/// <param name="Replaced">Null when a start would complete no run.</param>
+public sealed record TrackerReplacementPreview(TrackerDefinition? Definition, ReplacedRun? Replaced = null);
+
 /// <summary>How a completion ended.</summary>
 public enum TrackerCompletionOutcome
 {
@@ -132,6 +151,36 @@ public enum TrackerCompletionOutcome
 
 /// <param name="Completed">The completed run, when <paramref name="Outcome"/> is Completed.</param>
 public sealed record TrackerCompletion(TrackerCompletionOutcome Outcome, TrackerInstance? Completed = null);
+
+/// <summary>How a correction of a run ended. Only <see cref="Corrected"/> stores anything.</summary>
+public enum TrackerCorrectionOutcome
+{
+    Corrected,
+    NotFound,
+    DefinitionNotFound,
+
+    /// <summary><see cref="TrackerInstance.CannotMoveTo"/> refuses the definition.</summary>
+    CannotMove,
+
+    /// <summary>A running run has no completion to have notes on.</summary>
+    NotCompleted,
+
+    /// <summary>The run was completed, reopened or moved since the person read it.</summary>
+    ChangedElsewhere,
+}
+
+/// <summary>A run's definition and notes as a person set them. Blank notes clear the stored ones.</summary>
+/// <param name="CompletedAt">
+/// When the run they read was completed, null for a running one: an edit of the running run knows
+/// nothing of the notes its completion has since stored, and would clear them.
+/// </param>
+public sealed record TrackerRunEdit(
+    Guid DefinitionId, DateTime? CompletedAt, string? StartNotes, string? CompletionNotes);
+
+/// <param name="Corrected">The run as stored, when <paramref name="Outcome"/> is Corrected.</param>
+/// <param name="Invalid">Why the definition was refused, when <paramref name="Outcome"/> is CannotMove.</param>
+public sealed record TrackerCorrection(
+    TrackerCorrectionOutcome Outcome, TrackerInstance? Corrected = null, string? Invalid = null);
 
 /// <inheritdoc />
 public sealed class TrackerService(
@@ -240,6 +289,7 @@ public sealed class TrackerService(
         string? startTreatmentId,
         DateTime? startedAt,
         DateTime? scheduledAt,
+        ReplacedRunReason? replaced,
         CancellationToken ct)
     {
         if (await repository.GetDefinitionByIdAsync(definitionId, ct) is not { } definition)
@@ -249,7 +299,7 @@ public sealed class TrackerService(
             return new TrackerStartResult(definition, invalid);
 
         var succession = await StartSuccessorAsync(
-            definition, userId, startNotes, startTreatmentId, startedAt ?? UtcNow, scheduledAt, ct);
+            definition, userId, startNotes, startTreatmentId, startedAt ?? UtcNow, scheduledAt, replaced, ct);
         if (succession.Started is { } instance)
             logger.LogInformation(
                 "Started tracker instance {Id} for definition {DefinitionId}", instance.Id, definitionId);
@@ -257,14 +307,26 @@ public sealed class TrackerService(
     }
 
     /// <inheritdoc />
+    public async Task<TrackerReplacementPreview> PreviewReplacementAsync(
+        Guid definitionId, DateTime? startedAt, CancellationToken ct)
+    {
+        if (await repository.GetDefinitionByIdAsync(definitionId, ct) is not { } definition)
+            return new TrackerReplacementPreview(null);
+
+        var running = await repository.GetActiveInstancesForDefinitionAsync(definitionId, ct);
+        return new TrackerReplacementPreview(
+            definition, TrackerSuccession.Replaces(definition, running, startedAt ?? UtcNow));
+    }
+
+    /// <inheritdoc />
     public async Task<TrackerStartResult?> ApplyPresetAsync(
-        Guid presetId, string userId, string? overrideNotes, CancellationToken ct)
+        Guid presetId, string userId, string? overrideNotes, ReplacedRunReason? replaced, CancellationToken ct)
     {
         if (await repository.GetPresetByIdAsync(presetId, ct) is not { Definition: { } definition } preset)
             return null;
 
         var succession = await StartSuccessorAsync(
-            definition, userId, overrideNotes ?? preset.DefaultStartNotes, startTreatmentId: null, UtcNow, scheduledAt: null, ct);
+            definition, userId, overrideNotes ?? preset.DefaultStartNotes, startTreatmentId: null, UtcNow, scheduledAt: null, replaced, ct);
         if (succession.Started is { } instance)
             logger.LogInformation(
                 "Applied preset {PresetId}, created instance {InstanceId}", presetId, instance.Id);
@@ -298,6 +360,7 @@ public sealed class TrackerService(
         string? startTreatmentId,
         DateTime startedAt,
         DateTime? scheduledAt,
+        ReplacedRunReason? replaced,
         CancellationToken ct)
     {
         return await TrackerSuccession.StartAsync(
@@ -330,7 +393,8 @@ public sealed class TrackerService(
                     TrackerDeviceEventWriter.StartKey(started.Id),
                     CancellationToken.None);
                 return written is { } id ? await WithdrawCopiesRunsAsync(definition, succession, id) : succession;
-            }
+            },
+            replaced: replaced
         );
     }
 
@@ -412,6 +476,43 @@ public sealed class TrackerService(
 
         await broadcast.BroadcastTrackerUpdateAsync(TrackerRealtimeAction.Complete, TrackerInstanceDto.From(completed, UtcNow));
         return new TrackerCompletion(TrackerCompletionOutcome.Completed, completed);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Holds the lock of the run's definition, under which a deleted event reopens a run.</remarks>
+    public async Task<TrackerCorrection> CorrectInstanceAsync(Guid id, TrackerRunEdit edit, CancellationToken ct)
+    {
+        if (await repository.GetInstanceByIdAsync(id, ct) is not { } existing)
+            return new TrackerCorrection(TrackerCorrectionOutcome.NotFound);
+        if (await repository.GetDefinitionByIdAsync(edit.DefinitionId, ct) is not { } definition)
+            return new TrackerCorrection(TrackerCorrectionOutcome.DefinitionNotFound);
+        if (existing.CompletedAt != edit.CompletedAt)
+            return new TrackerCorrection(TrackerCorrectionOutcome.ChangedElsewhere);
+        if (existing.CannotMoveTo(definition) is { } invalid)
+            return new TrackerCorrection(TrackerCorrectionOutcome.CannotMove, Invalid: invalid);
+        if (existing.IsActive && !string.IsNullOrWhiteSpace(edit.CompletionNotes))
+            return new TrackerCorrection(TrackerCorrectionOutcome.NotCompleted);
+
+        var corrected = await repository.ExecuteUnderDefinitionLockAsync(
+            existing.DefinitionId,
+            (tx, token) => tx.CorrectInstanceAsync(
+                id,
+                existing.DefinitionId,
+                existing.CompletedAt,
+                definition.Id,
+                NullIfBlank(edit.StartNotes),
+                NullIfBlank(edit.CompletionNotes),
+                token),
+            standsWithoutCheck: attempt => attempt is null,
+            ct);
+        if (corrected is null)
+            return new TrackerCorrection(TrackerCorrectionOutcome.ChangedElsewhere);
+
+        logger.LogInformation("Corrected tracker instance {Id}, now of definition {DefinitionId}", id, definition.Id);
+        await broadcast.BroadcastTrackerUpdateAsync(TrackerRealtimeAction.Update, TrackerInstanceDto.From(corrected, UtcNow));
+        return new TrackerCorrection(TrackerCorrectionOutcome.Corrected, corrected);
+
+        static string? NullIfBlank(string? notes) => string.IsNullOrWhiteSpace(notes) ? null : notes;
     }
 
     /// <inheritdoc />

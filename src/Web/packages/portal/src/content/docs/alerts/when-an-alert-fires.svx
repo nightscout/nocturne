@@ -157,6 +157,11 @@ While Do not disturb is on:
 - Every other alert still **fires** and is recorded in history as silenced by
   Do not disturb. It is just not sent.
 
+When Do not disturb ends, Nocturne sends an alert that it held back if the alert
+is still active, its condition is still true and nobody acknowledged it. The alert
+is sent one time, and history then does not show it as silenced. If the rule uses glucose, Nocturne waits for a recent reading that
+shows that the condition is true.
+
 Some apps that connect to Nocturne can also hold back only low alerts, or only
 high alerts, for a while. A rule that watches for both lows and highs, or for
 something that is neither, is only held back by Do not disturb for everything.
