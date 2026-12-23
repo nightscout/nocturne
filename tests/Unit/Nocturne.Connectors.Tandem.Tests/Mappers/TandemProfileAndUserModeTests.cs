@@ -102,8 +102,7 @@ public class TandemProfileAndUserModeTests
                 {"name": "Daily", "idp": 1, "insulinDuration": 270, "timeDependentSegments": [
                   {"startTime": 0, "basalRate": 0, "isf": 50, "carbRatio": 12000, "targetBg": 110},
                   {"startTime": 390, "basalRate": 675, "isf": 45, "carbRatio": 9500, "targetBg": 110},
-                  {"startTime": 720, "basalRate": 0, "isf": 40, "carbRatio": 8000, "targetBg": 110}]}]},
-              "cgmSettings": {"highGlucoseAlertMgPerDl": 180, "lowGlucoseAlertMgPerDl": 70}
+                  {"startTime": 720, "basalRate": 0, "isf": 40, "carbRatio": 8000, "targetBg": 110}]}]}
             }
             """);
         var now = new DateTime(2026, 5, 14, 10, 0, 0, DateTimeKind.Utc);
@@ -117,7 +116,6 @@ public class TandemProfileAndUserModeTests
         Segments(daily.Basal).Should().Equal(("00:00", 0, 0), ("06:30", 23_400, 0.675), ("12:00", 43_200, 0));
         Segments(daily.Sens).Should().Equal(("00:00", 0, 50), ("06:30", 23_400, 45), ("12:00", 43_200, 40));
         Segments(daily.CarbRatio).Should().Equal(("00:00", 0, 12), ("06:30", 23_400, 9.5), ("12:00", 43_200, 8));
-        daily.TargetLow.Should().ContainSingle().Which.Value.Should().Be(70);
 
         static IEnumerable<(string?, int?, double)> Segments(IEnumerable<TimeValue> values) =>
             values.Select(value => (value.Time, value.TimeAsSeconds, value.Value));

@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
@@ -9,10 +10,12 @@ namespace Nocturne.Connectors.Tandem.Tests.Services;
 
 public partial class TandemE2eSyncTests
 {
-    private static async Task<RecordingPublisher> StoredFrom(params string[] events)
+    /// <summary>A sync of one type from a service that sends only the event codes it is asked for.</summary>
+    private static async Task<RecordingPublisher> StoredFrom(SyncDataType type, params string[] events)
     {
-        var fixture = new Fixture(pumpLogsJson: TandemPumpLogJson.PumpLogs(events, []));
-        (await fixture.RunAsync()).Success.Should().BeTrue();
+        var fixture = new Fixture(pumpLogsJson: TandemPumpLogJson.PumpLogs(events, []), honoursEventCodes: true);
+        (await fixture.RunAsync(new SyncRequest { DataTypes = [type] })).Success.Should().BeTrue();
+        fixture.Requests.Should().Contain(request => request.Path.Contains("eventCodes=229"), "the type needs no full log");
         return fixture.Publisher;
     }
 
@@ -23,7 +26,7 @@ public partial class TandemE2eSyncTests
     [InlineData(480)] // Libre 3
     public async Task A_sync_stores_the_readings_of_every_sensor_the_pump_works_with(int eventCode)
     {
-        var stored = await StoredFrom(Logs.Event(eventCode, 1, "2026-05-14T10:00:00",
+        var stored = await StoredFrom(SyncDataType.Glucose, Logs.Event(eventCode, 1, "2026-05-14T10:00:00",
             """{"glucoseValueStatus": 0, "currentGlucoseDisplayValue": 123, "rate": -15}"""));
 
         var reading = stored.SensorGlucoses.Should().ContainSingle().Subject;
@@ -44,21 +47,27 @@ public partial class TandemE2eSyncTests
     [InlineData(447, DeviceEventType.SensorStop)]
     [InlineData(486, DeviceEventType.SensorStop)]
     public async Task A_sync_stores_a_resume_and_the_start_and_stop_of_every_sensor(int eventCode, DeviceEventType type) =>
-        (await StoredFrom(Logs.Event(eventCode, 1, "2026-05-14T10:00:00", "{}")))
+        (await StoredFrom(SyncDataType.DeviceEvents, Logs.Event(eventCode, 1, "2026-05-14T10:00:00", "{}")))
             .DeviceEvents.Should().ContainSingle().Which.EventType.Should().Be(type);
 
     [Theory]
-    [InlineData(6, """{"malfId": 9}""")]
-    [InlineData(171, """{"dalertId": 3}""")]
-    [InlineData(369, """{"dalertId": 3}""")]
-    [InlineData(460, """{"dalertId": 3}""")]
-    public async Task A_sync_stores_a_malfunction_and_the_alerts_of_every_sensor(int eventCode, string properties) =>
-        (await StoredFrom(Logs.Event(eventCode, 1, "2026-05-14T10:00:00", properties)))
-            .SystemEvents.Should().ContainSingle();
+    [InlineData(6, """{"malfId": 9}""", SystemEventType.Hazard, "9")]
+    [InlineData(171, """{"dalertId": 3}""", SystemEventType.Warning, "3")]
+    [InlineData(369, """{"dalertId": 3}""", SystemEventType.Warning, "3")]
+    [InlineData(460, """{"dalertId": 3}""", SystemEventType.Warning, "3")]
+    public async Task A_sync_stores_a_malfunction_and_a_cgm_alert_with_its_code(
+        int eventCode, string properties, SystemEventType type, string code)
+    {
+        var stored = (await StoredFrom(SyncDataType.DeviceEvents, Logs.Event(eventCode, 1, "2026-05-14T10:00:00", properties)))
+            .SystemEvents.Should().ContainSingle().Subject;
+
+        stored.EventType.Should().Be(type);
+        stored.Code.Should().Be(code);
+    }
 
     [Fact]
     public async Task A_sync_stores_both_parts_of_an_extended_bolus() =>
-        (await StoredFrom(
+        (await StoredFrom(SyncDataType.Boluses,
             Logs.Event(20, 1, "2026-05-14T10:00:00", """{"bolusId": 7, "completionStatus": 3, "insulinDelivered": 2, "insulinRequested": 2}"""),
             Logs.Event(21, 2, "2026-05-14T12:00:00", """{"bolusId": 7, "completionStatus": 3, "insulinDelivered": 4, "insulinRequested": 4}""")))
             .Boluses.Should().ContainSingle().Which.Insulin.Should().Be(6);
@@ -103,13 +112,13 @@ public partial class TandemE2eSyncTests
     [Theory]
     [InlineData("US", "https://source.tandemdiabetes.com")]
     [InlineData("EU", "https://source.eu.tandemdiabetes.com")]
-    public async Task An_account_is_read_from_the_service_of_its_region(string region, string origin)
+    public async Task An_account_is_read_from_the_service_of_its_region(string region, string server)
     {
         var fixture = new Fixture(region: region);
 
         await fixture.RunAsync();
 
-        fixture.Requests.Select(request => request.Origin).Distinct().Should().Equal(origin);
+        fixture.Requests.Select(request => request.Server).Distinct().Should().Equal(server);
     }
 
     [Fact]

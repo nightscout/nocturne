@@ -529,6 +529,8 @@ public class CareLinkTreatmentMapperTests
             Data(Marker("2026-06-10T11:08:00"), Marker("2026-06-10T11:04:00"), Marker("2026-06-10T11:00:00")), NoOffset);
 
         basals.Select(basal => (basal.StartTimestamp.Minute, basal.EndTimestamp!.Value.Minute)).Should().Equal((0, 4), (4, 8), (8, 13));
-        basals.Select(basal => Math.Round(basal.Rate!.Value, 3)).Should().Equal(1.5, 1.5, 1.2);
+        basals.Select(basal => basal.Rate!.Value).Should().BeEquivalentTo(
+            [1.5, 1.5, 1.2],
+            options => options.WithStrictOrdering().Using<double>(rate => rate.Subject.Should().BeApproximately(rate.Expectation, 1e-9)).WhenTypeIs<double>());
     }
 }

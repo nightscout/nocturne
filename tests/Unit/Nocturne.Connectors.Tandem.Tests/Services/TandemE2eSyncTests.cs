@@ -1927,7 +1927,7 @@ public partial class TandemE2eSyncTests
     private static DateTime Utc(int y, int mo, int d, int h, int mi, int s) =>
         new(y, mo, d, h, mi, s, DateTimeKind.Utc);
 
-    private sealed record CapturedRequest(string Path, string? Authorization, string? Origin, string? Referer);
+    private sealed record CapturedRequest(string Path, string? Authorization, string? Origin, string? Referer, string? Server);
 
     /// <param name="servesEveryWindow">
     ///     Whether the pump-logs payload is served whole however narrow the requested window is.
@@ -1959,7 +1959,8 @@ public partial class TandemE2eSyncTests
                 pathAndQuery,
                 request.Headers.Authorization?.ToString(),
                 request.Headers.TryGetValues("Origin", out var origin) ? origin.First() : null,
-                request.Headers.TryGetValues("Referer", out var referer) ? referer.First() : null));
+                request.Headers.TryGetValues("Referer", out var referer) ? referer.First() : null,
+                request.RequestUri?.GetLeftPart(UriPartial.Authority)));
 
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
             if (timesOutOn is not null && path.Contains(timesOutOn, StringComparison.OrdinalIgnoreCase))
