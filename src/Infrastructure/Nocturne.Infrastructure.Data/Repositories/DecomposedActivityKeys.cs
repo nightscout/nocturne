@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
@@ -20,7 +21,8 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// in the same categories under the same source.
 /// </summary>
 public sealed class DecomposedActivityKeys(
-    INocturneDbContextFactory contexts, TimeProvider time, IRecordChangePublisher? changes = null) : IDecomposedActivityKeys
+    INocturneDbContextFactory contexts, TimeProvider time, IRecordChangePublisher? changes = null,
+    ILogger<DecomposedActivityKeys>? logger = null) : IDecomposedActivityKeys
 {
     /// <inheritdoc />
     public async Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
@@ -118,6 +120,7 @@ public sealed class DecomposedActivityKeys(
         string[] keys = [.. ids];
         var scope = $"data_source={source};legacy_id={string.Join(",", keys)}";
         await using var db = await contexts.CreateAsync(ct);
+        var reopened = new HashSet<Guid>();
         var (deleted, written) = await db.ExecuteInTransactionAsync(async token =>
         {
             var spans = Spans(db).FromSource(SourcedLegacyRows.Spans, source, keys);
@@ -133,7 +136,7 @@ public sealed class DecomposedActivityKeys(
             ];
 
             List<Type> tables = [];
-            if (await db.AuditedSoftDeleteAsync(spans, db.AuditContext, scope, ct: token) > 0)
+            if (await db.AuditedSoftDeleteAsync(spans, db.AuditContext, scope, reopened: reopened, ct: token) > 0)
                 tables.Add(typeof(StateSpan));
             if (await db.AuditedSoftDeleteAsync(heartRates, db.AuditContext, scope, ct: token) > 0)
                 tables.Add(typeof(HeartRate));
@@ -146,6 +149,7 @@ public sealed class DecomposedActivityKeys(
 
         if (written.Count > 0)
             await changes.PublishWrittenAsync(written);
+        await ReopenedSpans.AnnounceAsync(db, reopened, changes, logger);
 
         return deleted;
     }

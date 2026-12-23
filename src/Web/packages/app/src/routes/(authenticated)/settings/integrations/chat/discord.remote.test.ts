@@ -37,10 +37,10 @@ const relayDiscord = {
 function request(locals: Record<string, unknown>) {
   const set = vi.fn();
   event = {
-    url: new URL("https://sleepy.nocturne.test/settings/integrations/discord"),
-    request: new Request("https://sleepy.nocturne.test/settings/integrations/discord"),
+    url: new URL("https://sleepy.nocturne.test/settings/integrations/chat"),
+    request: new Request("https://sleepy.nocturne.test/settings/integrations/chat"),
     locals: {
-      ...signInLocals(false, "/settings/integrations/discord"),
+      ...signInLocals(false, "/settings/integrations/chat"),
       apiClient: { relayDiscord },
       isPlatformAdmin: false,
       ...locals,

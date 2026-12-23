@@ -25,7 +25,6 @@ public static class MatchCriteriaMapper
     private const double GlucoseTolerance = 1.0;
 
     private const double InsulinTolerance = 0.05;
-    private const double CarbsTolerance = 1.0;
     private const double RateTolerance = 0.05;
 
     /// <summary>Criteria for a sensor glucose reading.</summary>
@@ -42,14 +41,14 @@ public static class MatchCriteriaMapper
 
     /// <summary>Criteria for a carb intake.</summary>
     public static MatchCriteria From(CarbIntakeEntity entity) =>
-        new() { Carbs = entity.Carbs, CarbsTolerance = CarbsTolerance };
+        new() { Carbs = entity.Carbs, CarbsTolerance = DuplicateMatchingWindow.CarbsTolerance };
 
     /// <summary>
     /// Criteria for a bolus calculation. A correction-only calculation carries no carb input and is
     /// reported as zero; <c>DuplicateMatching.CriteriaMatch</c> refuses to wide-match those.
     /// </summary>
     public static MatchCriteria From(BolusCalculationEntity entity) =>
-        new() { Carbs = entity.CarbInput ?? 0, CarbsTolerance = CarbsTolerance };
+        new() { Carbs = entity.CarbInput ?? 0, CarbsTolerance = DuplicateMatchingWindow.CarbsTolerance };
 
     /// <summary>Criteria for a device event.</summary>
     public static MatchCriteria From(DeviceEventEntity entity) =>
