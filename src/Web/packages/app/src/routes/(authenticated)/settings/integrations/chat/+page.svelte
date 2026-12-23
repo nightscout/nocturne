@@ -106,7 +106,7 @@
   {#if actionError}
     <Card.Root variant="destructive">
       <Card.Content class="pt-6">
-        <p class="text-sm text-destructive">{actionError}</p>
+        <p class="text-sm text-destructive" role="alert">{actionError}</p>
       </Card.Content>
     </Card.Root>
   {/if}
@@ -126,7 +126,7 @@
         <EmptyState
           art="chat-bubble"
           title="No chat accounts linked yet"
-          body="Send /connect to the Nocturne bot in your chat app."
+          body="To link Discord, use the Discord section below. In another chat app, send /connect to the Nocturne bot."
         />
       {:else}
         {#each links as link (link.id)}

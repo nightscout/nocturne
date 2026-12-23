@@ -52,7 +52,7 @@ authorization link on your instance. Signing in there ties their chat user ID to
 account. One chat user can link **several** accounts (for example, a parent following two children),
 each given a short **label** used to disambiguate: `/bg lily`. One link is the **default**
 and is used when no label is given. To see the linked accounts of every platform, or to change the
-default, open **Settings > Chat accounts** in Nocturne.
+default, open **My settings > Chat accounts** in Nocturne.
 
 <Callout type="info" title="BASE_DOMAIN is required">
 

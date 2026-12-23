@@ -88,6 +88,23 @@ describe("the chat accounts page", () => {
     expect(held.setDefault).toHaveBeenCalledExactlyOnceWith("link-telegram");
   });
 
+  it("names both ways to link when there is no link yet", async () => {
+    await render(ChatAccountsPage, {});
+
+    await expect.element(page.getByText("To link Discord, use the Discord section")).toBeVisible();
+    await expect.element(page.getByText("send /connect to the Nocturne bot")).toBeVisible();
+  });
+
+  it("says why the default could not be set", async () => {
+    held.setDefault.mockRejectedValue({ status: 409, body: { message: "That link is gone." } });
+    held.links = [link("telegram")];
+    await render(ChatAccountsPage, {});
+
+    await row("telegram").getByTitle("Set as default").click();
+
+    await expect.element(page.getByRole("alert")).toMatchTextContent("That link is gone.");
+  });
+
   it("offers no change on the link of another member", async () => {
     held.links = [link("slack", { isOwnedByCaller: false, platformUserId: undefined })];
     await render(ChatAccountsPage, {});

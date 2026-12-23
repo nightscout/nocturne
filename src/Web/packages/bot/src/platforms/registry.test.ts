@@ -15,6 +15,7 @@ describe("the platform registry", () => {
   it("names a platform as its users know it, and an unknown one by its adapter name", () => {
     expect(platformName("whatsapp")).toBe("WhatsApp");
     expect(platformName("matrix")).toBe("Matrix");
+    expect(PLATFORMS.map((p) => platformName(p.name))).toEqual(PLATFORMS.map((p) => p.displayName));
   });
 
   it("points to the default-link setting on every platform that takes commands, and on no other", () => {
