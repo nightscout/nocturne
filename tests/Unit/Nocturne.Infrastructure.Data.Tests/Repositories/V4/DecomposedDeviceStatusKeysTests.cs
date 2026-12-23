@@ -114,7 +114,9 @@ public class DecomposedDeviceStatusKeysTests : IDisposable
 
         await keys.StampUnfingerprintedAsync(Connector, new Dictionary<string, string>
         {
-            ["id"] = "new", ["theirs"] = "new", ["unsourced"] = "new",
+            ["id"] = "new",
+            ["theirs"] = "new",
+            ["unsourced"] = "new",
         });
 
         await using var db = _db.CreateContext(_tenant);
@@ -136,7 +138,10 @@ public class DecomposedDeviceStatusKeysTests : IDisposable
 
         (await Keys().GetStoredFromSourceAsync(Connector, from, to)).Should().BeEquivalentTo(new Dictionary<string, DateTime>
         {
-            ["both"] = Stamp, ["aps-at-from"] = from, ["pump-at-to"] = to, ["uploader"] = Stamp,
+            ["both"] = Stamp,
+            ["aps-at-from"] = from,
+            ["pump-at-to"] = to,
+            ["uploader"] = Stamp,
         });
     }
 }

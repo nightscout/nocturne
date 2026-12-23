@@ -190,7 +190,11 @@ public class NightscoutConnectorFollowsStatusAndSleepEditsIntegrationTests(ApiIn
         var id = await ImportStatusAsync();
         (await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new
         {
-            _id = id, device = _device, created_at = _at.UtcDateTime.ToString("o"), pump = new { reservoir = 77 },
+            _id = id,
+            device = _device,
+            created_at = _at.UtcDateTime.ToString("o"),
+            pump = new { reservoir = 77 },
+            uploader = new { battery = 80 },
         })).IsSuccessStatusCode.Should().BeTrue();
         (await PumpAsync(id))!.UpstreamFingerprint.Should().BeNull();
 
@@ -267,8 +271,12 @@ public class NightscoutConnectorFollowsStatusAndSleepEditsIntegrationTests(ApiIn
         var stored = (await SleepAsync(id))!;
         (await AuthenticatedClient.PutAsJsonAsync($"/api/v4/sleep/sessions/{stored.Id}", new
         {
-            startTime = stored.StartTime, endTime = stored.StartTime.AddMinutes(45), type = "Overnight", detectionMethod = "Manual",
-            durationMs = 45 * 60_000, totalSleepMs = 45 * 60_000,
+            startTime = stored.StartTime,
+            endTime = stored.StartTime.AddMinutes(45),
+            type = "Overnight",
+            detectionMethod = "Manual",
+            durationMs = 45 * 60_000,
+            totalSleepMs = 45 * 60_000,
         })).IsSuccessStatusCode.Should().BeTrue();
         var edited = (await SleepAsync(id))!;
         (edited.DataSource, edited.UpstreamFingerprint, Minutes(edited)).Should().Be((Source, stored.UpstreamFingerprint, 45d));

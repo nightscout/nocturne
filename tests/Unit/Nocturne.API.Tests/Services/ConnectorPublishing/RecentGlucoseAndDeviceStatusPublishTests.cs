@@ -210,7 +210,11 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
 
     private static DeviceStatus Status(string id, double reservoir = 100, string? identifier = null, bool? isValid = null) => new()
     {
-        Id = id, Device = "loop://iPhone", CreatedAt = "2026-03-01T12:00:00.000Z", UpstreamIdentifier = identifier, IsValid = isValid,
+        Id = id,
+        Device = "loop://iPhone",
+        CreatedAt = "2026-03-01T12:00:00.000Z",
+        UpstreamIdentifier = identifier,
+        IsValid = isValid,
         Pump = new PumpStatus { Reservoir = reservoir },
     };
 

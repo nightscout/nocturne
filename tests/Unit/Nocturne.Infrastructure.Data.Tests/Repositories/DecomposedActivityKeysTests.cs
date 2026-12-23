@@ -260,7 +260,11 @@ public class DecomposedActivityKeysTests : IDisposable
 
         await keys.StampUnfingerprintedAsync(Connector, new Dictionary<string, string>
         {
-            ["id"] = "new", ["treatment"] = "new", ["sleep"] = "new", ["nap"] = "new", ["their-nap"] = "new",
+            ["id"] = "new",
+            ["treatment"] = "new",
+            ["sleep"] = "new",
+            ["nap"] = "new",
+            ["their-nap"] = "new",
         });
 
         await using var db = _db.CreateContext(_tenant);
