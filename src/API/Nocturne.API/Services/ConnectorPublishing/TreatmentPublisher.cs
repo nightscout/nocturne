@@ -153,17 +153,29 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, positionOf, cancellationToken));
 
     public async Task<bool> CompleteTempBasalsAsync(
-        IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
+        IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default,
+        DateTime? resumedAt = null)
     {
-        var reported = StoredRedate.ByLegacyId(records.Where(record => record is { Rate: not null, ScheduledRate: not null }));
-        if (reported.Count == 0)
+        var read = records.ToList();
+        var ends = StoredRedate.ByLegacyId(
+            read.Where(record => record is { Origin: TempBasalOrigin.Suspended, EndTimestamp: not null }));
+        var rates = StoredRedate.ByLegacyId(
+            read.Where(record => record is { Origin: not TempBasalOrigin.Suspended, Rate: not null, ScheduledRate: not null }));
+        if (ends.Count == 0 && rates.Count == 0 && resumedAt is null)
             return true;
 
         List<TempBasal> completed = [];
         try
         {
-            var stored = await StoredRedate.ReadAsync(_repositories.TempBasals, reported.Keys, source, cancellationToken);
-            completed = WithRatesFilled(stored, reported);
+            var stored = await StoredRedate.ReadAsync(
+                _repositories.TempBasals, rates.Keys.Concat(ends.Keys), source, cancellationToken);
+            completed =
+            [
+                .. WithRatesFilled(stored.Where(pair => !ends.ContainsKey(pair.Key)), rates),
+                .. WithEndsFilled(stored, ends),
+            ];
+            if (resumedAt is { } resumed && await ResumedAsync(read, source, resumed, cancellationToken) is { } suspension)
+                completed.Add(suspension);
             if (completed.Count == 0)
                 return true;
 
@@ -173,7 +185,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 if (written > 0)
                 {
                     Logger.LogInformation(
-                        "Gave {Count} stored temp basals of {Source} the rate they were stored without", written, source);
+                        "Gave {Count} stored temp basals of {Source} the rate or end they were stored without", written, source);
                 }
             }
 
@@ -191,7 +203,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// rule of <see cref="ITreatmentPublisher.CompleteTempBasalsAsync"/>.
     /// </summary>
     private static List<TempBasal> WithRatesFilled(
-        Dictionary<string, TempBasal> stored, Dictionary<string, TempBasal> reported)
+        IEnumerable<KeyValuePair<string, TempBasal>> stored, Dictionary<string, TempBasal> reported)
     {
         List<TempBasal> filled = [];
         List<(string LegacyId, TempBasal Row)> rows =
@@ -222,6 +234,48 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         }
 
         return filled;
+    }
+
+    /// <summary>The open suspensions of <paramref name="stored"/> that <paramref name="ends"/> closes, with the end set.</summary>
+    private static List<TempBasal> WithEndsFilled(
+        Dictionary<string, TempBasal> stored, Dictionary<string, TempBasal> ends)
+    {
+        List<TempBasal> filled = [];
+        foreach (var (legacyId, row) in stored)
+        {
+            if (row is not { Origin: TempBasalOrigin.Suspended, EndTimestamp: null }
+                || !ends.TryGetValue(legacyId, out var record)
+                || record.EndTimestamp < row.StartTimestamp)
+                continue;
+
+            row.EndTimestamp = record.EndTimestamp;
+            filled.Add(row);
+        }
+
+        return filled;
+    }
+
+    /// <summary>
+    /// The stored suspension that <paramref name="resumedAt"/> ends, with the end set, or null, by the rule of
+    /// <see cref="ITreatmentPublisher.CompleteTempBasalsAsync"/>.
+    /// </summary>
+    private async Task<TempBasal?> ResumedAsync(
+        List<TempBasal> read, string source, DateTime resumedAt, CancellationToken cancellationToken)
+    {
+        var newest = await _repositories.TempBasals.GetNewestFromSourceAsync(
+            source, resumedAt - TempBasal.MaxDuration, cancellationToken);
+        if (newest is not { Origin: TempBasalOrigin.Suspended, EndTimestamp: null }
+            || newest.StartTimestamp >= resumedAt
+            || read.Any(record => record.LegacyId == newest.LegacyId || DeliversBetween(record, newest.StartTimestamp)))
+            return null;
+
+        // The interval the pump resumed in starts before the Resume and can have a rate.
+        bool DeliversBetween(TempBasal record, DateTime suspendedAt) =>
+            record is { Origin: not TempBasalOrigin.Suspended, Rate: not 0 }
+            && record.StartTimestamp > suspendedAt && record.EndTimestamp <= resumedAt;
+
+        newest.EndTimestamp = resumedAt;
+        return newest;
     }
 
     public Task<bool> RedateTempBasalsAsync(

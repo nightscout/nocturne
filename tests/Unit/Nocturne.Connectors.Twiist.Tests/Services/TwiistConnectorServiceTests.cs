@@ -281,6 +281,37 @@ public class TwiistConnectorServiceTests
     }
 
     [Fact]
+    public async Task SyncDataAsync_AResumeWithoutItsSuspend_IsHandedToTheStoredSuspension_WhichIsNotReconciled()
+    {
+        var at = new DateTime(2026, 6, 16, 22, 42, 0, DateTimeKind.Utc);
+        var store = new StoringConnectorPublisher();
+        var fixture = new ServiceFixture(
+            responses: new()
+            {
+                ["/package"] = Json(new TwiistPackage
+                {
+                    PwdId = PwdId,
+                    Status = new TwiistStatus
+                    {
+                        InsulinDelivery = new TwiistRawBlob
+                        {
+                            Data = TwiistTempBasalMapperTests.BuildBlob((at, at.AddMinutes(5), 0.5)),
+                        },
+                        InsulinHistory = [new() { DoseType = "Resume", StartDate = at.AddMinutes(20) }],
+                    },
+                }),
+            },
+            patientId: PwdId, publisher: store);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.TempBasals] }, fixture.Config, CancellationToken.None);
+
+        store.Resumes.Should().Equal(at.AddMinutes(20));
+        var positionOf = store.PositionReaders.Should().ContainSingle().Subject!;
+        positionOf($"twiist_suspend_{at.AddMinutes(10).Ticks}").Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task SyncDataAsync_WithoutTheScheduledRate_DoesNotTakeTheOtherField()
     {
         var at = new DateTime(2026, 6, 16, 22, 42, 0, DateTimeKind.Utc);
