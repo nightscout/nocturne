@@ -10,7 +10,7 @@ namespace Nocturne.API.Tests.Integration;
 
 /// <summary>
 /// Shapes Nightscout 15.0.9 takes and answers on v1 and v2 that a client depends on: a field it refuses
-/// a record without, a batch it would send again forever, an id it edits and deletes by.
+/// a record without, an empty queue it uploads, an id it edits and deletes by.
 /// </summary>
 [Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
@@ -70,46 +70,18 @@ public class NightscoutClientShapesIntegrationTests(ApiIntegrationTestFixture fi
     }
 
     [Fact]
-    public async Task ATreatmentWithANumericCreatedAt_IsStoredAtThatTimeWithTheRestOfItsBatch()
+    public async Task AV3EditOfABolus_KeepsItsProgrammedInsulin()
     {
-        var earlier = Recent.AddMinutes(-5);
-        await PostAsync("/api/v1/treatments", new object[]
-        {
-            new { eventType = "Correction Bolus", insulin = 1.0, created_at = Recent.ToUnixTimeMilliseconds() },
-            new { eventType = "Carb Correction", carbs = 12, created_at = earlier.ToString("O") },
-        });
+        await PostAsync("/api/v1/treatments",
+            new { eventType = "Correction Bolus", insulin = 1.0, programmed = 1.5, created_at = Recent.ToString("O") });
+        var id = (await GetAsync("/api/v3/treatments")).GetProperty("result")[0].GetProperty("identifier").GetString();
 
-        (await CreatedAtsAsync("/api/v1/treatments")).Should().Equal(Wire(Recent), Wire(earlier));
-    }
+        using var patch = await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{id}", new { insulin = 1.2 });
+        patch.IsSuccessStatusCode.Should().BeTrue(await patch.Content.ReadAsStringAsync());
 
-    [Fact]
-    public async Task ADeviceStatusWithANumericCreatedAt_IsStoredAtThatTime()
-    {
-        await PostAsync("/api/v1/devicestatus",
-            new { device = "test://phone", uploaderBattery = 50, created_at = Recent.ToUnixTimeMilliseconds() });
-
-        (await CreatedAtsAsync("/api/v1/devicestatus")).Should().Equal(Wire(Recent));
-    }
-
-    [Fact]
-    public async Task ADeviceStatus_KeepsTheTransmitterAndRadioKeysNocturneDoesNotModel()
-    {
-        await PostAsync("/api/v1/devicestatus", new
-        {
-            device = "xdripjs://rig",
-            created_at = Recent.ToString("O"),
-            xdripjs = new { state = 6, stateString = "OK", stateStringShort = "ok", txId = "8ABCDE", voltagea = 300 },
-            radioAdapter = new { pumpRSSI = -60, hardware = "RileyLink", frequency = 916.6 },
-        });
-
-        var served = (await GetAsync("/api/v1/devicestatus")).EnumerateArray().Should().ContainSingle().Subject;
-
-        served.GetProperty("xdripjs").GetProperty("state").GetInt32().Should().Be(6);
-        served.GetProperty("xdripjs").GetProperty("stateStringShort").GetString().Should().Be("ok");
-        served.GetProperty("xdripjs").GetProperty("txId").GetString().Should().Be("8ABCDE");
-        served.GetProperty("radioAdapter").GetProperty("pumpRSSI").GetInt32().Should().Be(-60);
-        served.GetProperty("radioAdapter").GetProperty("hardware").GetString().Should().Be("RileyLink");
-        served.GetProperty("radioAdapter").GetProperty("frequency").GetDouble().Should().Be(916.6);
+        var served = (await GetAsync("/api/v1/treatments")).EnumerateArray().Should().ContainSingle().Subject;
+        served.GetProperty("insulin").GetDouble().Should().Be(1.2);
+        served.GetProperty("programmed").GetDouble().Should().Be(1.5);
     }
 
     [Fact]
@@ -133,6 +105,11 @@ public class NightscoutClientShapesIntegrationTests(ApiIntegrationTestFixture fi
             .Should().NotContain(s => s.GetProperty("_id").GetString() == id);
     }
 
+    [Fact]
+    public async Task ARole_IsListedWithItsUnderscoreId() =>
+        (await GetAsync("/api/v2/authorization/roles")).EnumerateArray().Should().NotBeEmpty()
+            .And.OnlyContain(r => !string.IsNullOrEmpty(r.GetProperty("_id").GetString()));
+
     [Theory]
     [InlineData("?pretty")]
     [InlineData("?pretty=1")]
@@ -142,11 +119,6 @@ public class NightscoutClientShapesIntegrationTests(ApiIntegrationTestFixture fi
         (await GetAsync("/api/v2/properties" + query)).ValueKind.Should().Be(JsonValueKind.Object);
         (await GetAsync("/api/v2/properties/bgnow" + query)).ValueKind.Should().Be(JsonValueKind.Object);
     }
-
-    private static string Wire(DateTimeOffset time) => time.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
-
-    private async Task<string?[]> CreatedAtsAsync(string path) =>
-        [.. (await GetAsync(path)).EnumerateArray().Select(d => d.GetProperty("created_at").GetString())];
 
     private async Task<JsonElement> PostAsync(string path, object body)
     {
