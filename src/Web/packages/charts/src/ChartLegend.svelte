@@ -107,6 +107,8 @@
     /** Part of the time in view has no known basal rate, so the basal track hatches it. */
     hasBasalGap?: boolean;
     hasScheduledBasal?: boolean;
+    /** The basal track draws an extended bolus on top of the scheduled basal. */
+    hasExtendedBolus?: boolean;
     /** Toggles left out, for tracks the host has no data for (e.g. a scope it was not granted). */
     omitted?: readonly LegendToggle[];
   }
@@ -152,6 +154,7 @@
     hasUnreportedBasal = false,
     hasBasalGap = false,
     hasScheduledBasal = false,
+    hasExtendedBolus = false,
     glucoseUnits,
     locale,
     labels,
@@ -254,6 +257,9 @@
 {/snippet}
 {#snippet hatchSwatch()}<TextureSwatch texture="basal-unreported" color="transparent" />{/snippet}
 {#snippet basalGapSwatch()}<BasalGapSwatch />{/snippet}
+{#snippet extendedBolusSwatch()}
+  <div class="h-2.5 w-3 bg-insulin-extended-bolus"></div>
+{/snippet}
 {#snippet overrideIcon()}
   <div class="w-3 h-2 rounded border border-pump-mode-boost bg-pump-mode-boost opacity-30"></div>
 {/snippet}
@@ -324,6 +330,9 @@
   <!-- Data toggles -->
   {#if !omitted.includes("basal")}
     {@render legendToggle(showBasal, onToggleBasal, labels.basal, basalIcon)}
+  {/if}
+  {#if hasExtendedBolus}
+    {@render legendIndicator(extendedBolusSwatch, labels.extendedBolus)}
   {/if}
   {#if hasScheduledBasal}
     {@render printKey(scheduledBasalSwatch, labels.scheduledBasal)}

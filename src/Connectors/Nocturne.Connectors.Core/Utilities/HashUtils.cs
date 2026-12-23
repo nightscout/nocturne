@@ -33,4 +33,13 @@ public static class HashUtils
         var hashBytes = sha1.ComputeHash(Encoding.UTF8.GetBytes(input));
         return Convert.ToHexString(hashBytes).ToLowerInvariant();
     }
+
+    /// <summary>The version 5 (SHA-1, name-based) UUID of <paramref name="name"/>.</summary>
+    public static Guid StableGuid(string name)
+    {
+        var bytes = SHA1.HashData(Encoding.UTF8.GetBytes(name))[..16];
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x50);
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);
+        return new Guid(bytes, bigEndian: true);
+    }
 }

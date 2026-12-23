@@ -66,7 +66,7 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
                         // Correlate bolus and carb at the same timestamp
                         var batch = new DecompositionBatch
                         {
-                            Id = Guid.CreateVersion7(),
+                            Id = LegacyIds.GroupOf(food.Id),
                             Source = LegacyIds.Prefix,
                             SourceRecordId = food.Id,
                         };

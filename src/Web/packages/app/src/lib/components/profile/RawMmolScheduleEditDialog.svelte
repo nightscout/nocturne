@@ -2,7 +2,7 @@
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import Target from "@lucide/svelte/icons/target";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
-  import GlucoseScheduleEditor from "#lib/components/schedule/GlucoseScheduleEditor.svelte";
+  import ScheduleEditor from "#lib/components/schedule/ScheduleEditor.svelte";
   import {
     getSensitivityScheduleById,
     getTargetRangeScheduleById,
@@ -51,14 +51,15 @@
     {:else if item?.id && targetQuery?.current}
       {@const schedule = targetQuery.current}
       {@const id = item.id}
-      <GlucoseScheduleEditor
+      <ScheduleEditor
         title="Target range"
         description="Desired blood glucose range"
         unit="mg/dL"
         icon={Target}
         iconClass="text-glucose-in-range"
         range
-        raw
+        step={0.1}
+        fromMidnight={false}
         entries={schedule.entries ?? []}
         save={async (entries) => {
           await updateTargetRangeSchedule({ id, request: { ...schedule, entries } });
@@ -70,13 +71,13 @@
     {:else if item?.id && isfQuery?.current}
       {@const schedule = isfQuery.current}
       {@const id = item.id}
-      <GlucoseScheduleEditor
+      <ScheduleEditor
         title="Insulin sensitivity (ISF)"
         description="BG drop per unit of insulin"
         unit="mg/dL/U"
         icon={TrendingUp}
-        range={false}
-        raw
+        step={0.1}
+        fromMidnight={false}
         entries={schedule.entries ?? []}
         save={async (entries) => {
           await updateSensitivitySchedule({ id, request: { ...schedule, entries } });

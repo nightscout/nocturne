@@ -198,7 +198,7 @@ public class TwiistConnectorService
             .ToList();
 
         var resumedAt = _tempBasalMapper.LoneResume(status.InsulinHistory);
-        var unread = _tempBasalMapper.UnreadSuspensions(status.InsulinHistory);
+        var positionOf = _tempBasalMapper.PositionReader(status.InsulinHistory);
 
         // Every package holds the last hours again, so an interval first read without a scheduled rate can still get
         // its rate, and a suspension first read while it ran its end.
@@ -210,7 +210,7 @@ public class TwiistConnectorService
                     var completed = await publisher.Treatments.CompleteTempBasalsAsync(
                         spans, source, origin, token, resumedAt);
                     return await publisher.Treatments.PublishTempBasalsAsync(
-                        spans, source, origin, token, positionOf: unread) && completed;
+                        spans, source, origin, token, positionOf: positionOf) && completed;
                 });
     }
 

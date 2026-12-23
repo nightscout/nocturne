@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
@@ -222,10 +223,14 @@ internal sealed class LegacyTreatmentStore(
 
         var rekeyed = named.Values.Where(s => s.Record.LegacyId != s.Id).ToList();
         var together = await ServedTogetherAsync(rekeyed, ct);
+        // Reads serve a meal under its bolus's id, so an id that names its carbs takes back only those.
+        var carbsTakenBack = named.Values.Where(s => s.Record is CarbIntake).Select(s => s.Id)
+            .Where(id => treatments.Last(t => t.Id == id).IsValid == false)
+            .ToHashSet(StringComparer.Ordinal);
         var keys = new Dictionary<string, KeyedRecords>(StringComparer.Ordinal);
         foreach (var stored in rekeyed)
         {
-            var records = together[stored];
+            var records = carbsTakenBack.Contains(stored.Id) ? [stored] : together[stored];
             keys[stored.Id] = new KeyedRecords(KeyFor(records), records);
         }
 
@@ -535,32 +540,56 @@ internal sealed class LegacyTreatmentStore(
 
     /// <summary>
     /// The LegacyId the decomposer upserts a stored record on, with every record served beside it
-    /// (<see cref="ServedTogetherAsync"/>): the first one held, else the id the wire already shows.
+    /// (<see cref="ServedTogetherAsync"/>): that of the record the treatment is served under, a meal's bolus, else the id
+    /// the wire already shows. Never that of a meal's carbs: a client that deletes its carbs by it would take the bolus.
     /// </summary>
     /// <param name="records">A stored record and those served beside it, as <see cref="ServedTogetherAsync"/> finds them.</param>
     private static string KeyFor(IReadOnlyList<StoredRecord> records) =>
-        records.Select(r => r.Record.LegacyId).FirstOrDefault(id => !string.IsNullOrEmpty(id))
-            ?? MongoObjectId.FromGuid(records[0].Record.Id);
+        records[0].Record.LegacyId is { Length: > 0 } held ? held : MongoObjectId.FromGuid(records[0].Record.Id);
 
     /// <summary>
     /// Gives <paramref name="key"/> to each of <paramref name="records"/> without a legacy id. A native
     /// V4 row has none, so the decomposer could not match it and would insert a duplicate. A record
     /// that holds another keeps it: its source re-syncs it by that id, and the decomposer finds a
-    /// meal's carbs through their bolus.
+    /// meal's carbs through their bolus, which is also how it finds the carbs of <paramref name="ofAnotherWriter"/>, left
+    /// without a key (<see cref="MealCarbsOwnership"/>).
     /// </summary>
     /// <param name="key">The legacy id <see cref="KeyFor"/> chose.</param>
     /// <param name="records">A stored record and those served beside it.</param>
+    /// <param name="ofAnotherWriter">The carbs <see cref="CarbsOfAnotherWriterAsync"/> found.</param>
     /// <param name="given">Receives each record once its key is written, so a failure part-way through leaves it holding those that were.</param>
     /// <param name="ct">Cancels the operation.</param>
     private async Task UpsertKeyAsync(
-        string key, IReadOnlyList<StoredRecord> records, ICollection<StoredRecord>? given, CancellationToken ct)
+        string key, IReadOnlyList<StoredRecord> records, IReadOnlySet<Guid> ofAnotherWriter,
+        ICollection<StoredRecord>? given, CancellationToken ct)
     {
-        foreach (var record in records.Where(r => string.IsNullOrEmpty(r.Record.LegacyId)))
+        foreach (var record in records.Where(r => string.IsNullOrEmpty(r.Record.LegacyId) && !ofAnotherWriter.Contains(r.Record.Id)))
         {
             record.Record.LegacyId = key;
             await record.Table.Records.UpdateAsync(_repositories, record.Record, ct);
             given?.Add(record);
         }
+    }
+
+    /// <summary>
+    /// The carbs of the meals of <paramref name="keyed"/> that hold no legacy id and that the writer of their bolus did
+    /// not write, by row id.
+    /// </summary>
+    private async Task<IReadOnlySet<Guid>> CarbsOfAnotherWriterAsync(IReadOnlyList<KeyedRecords> keyed, CancellationToken ct)
+    {
+        var meals = keyed.Where(k => k.Records is [{ Record: Bolus }, { Record: CarbIntake { LegacyId: null or "" } }, ..])
+            .Select(k => (Bolus: k.Records[0].Record, CarbsId: k.Records[1].Record.Id))
+            .ToList();
+        if (meals.Count == 0)
+            return new HashSet<Guid>();
+
+        Guid[] groups = [.. meals.Select(m => m.Bolus.CorrelationId).OfType<Guid>().Distinct()];
+        var boluses = (await _repositories.Boluses.GetGroupBolusesAsync(groups, ct)).ToLookup(b => b.Id);
+        var carbs = (await _repositories.CarbIntakes.GetGroupCarbsAsync(groups, ct)).ToDictionary(c => c.Record.Id);
+        return meals
+            .Where(m => carbs.TryGetValue(m.CarbsId, out var stored) && !stored.AreOfTheWriterOf(boluses[m.Bolus.Id]))
+            .Select(m => m.CarbsId)
+            .ToHashSet();
     }
 
     /// <summary>
@@ -579,8 +608,9 @@ internal sealed class LegacyTreatmentStore(
         var applied = new HashSet<string>(StringComparer.Ordinal);
         try
         {
+            var ofAnotherWriter = await CarbsOfAnotherWriterAsync(keyed, ct);
             foreach (var records in keyed)
-                await UpsertKeyAsync(records.Key, records.Records, records.Given, ct);
+                await UpsertKeyAsync(records.Key, records.Records, ofAnotherWriter, records.Given, ct);
             using var named = NamedRecordScope.Open(keyed
                 .SelectMany(k => k.Records.Select(r => r.Record.LegacyId).Append(k.Key))
                 .OfType<string>()
@@ -599,8 +629,8 @@ internal sealed class LegacyTreatmentStore(
     /// <see cref="KeyedAsync{T}"/> for an edit of <paramref name="stored"/> and the records served beside
     /// it, whose key applies when <paramref name="write"/> answers <see langword="true"/>.
     /// </summary>
-    /// <returns>The key.</returns>
-    private async Task<string> KeyedAsync(StoredRecord stored, Func<string, Task<bool>> write, CancellationToken ct)
+    /// <returns>The key, then the other legacy ids of those records, which hold what a write that dropped the first left.</returns>
+    private async Task<IReadOnlyList<string>> KeyedAsync(StoredRecord stored, Func<string, Task<bool>> write, CancellationToken ct)
     {
         var records = await ServedTogetherAsync(stored, ct);
         var key = KeyFor(records);
@@ -608,7 +638,8 @@ internal sealed class LegacyTreatmentStore(
         {
             if (await write(key))
                 applied.Add(key);
-            return key;
+            return (IReadOnlyList<string>)
+                [key, .. records.Select(r => r.Record.LegacyId).OfType<string>().Where(id => id.Length > 0 && id != key).Distinct()];
         }, new HashSet<string>(StringComparer.Ordinal), ct);
     }
 
@@ -835,13 +866,22 @@ internal sealed class LegacyTreatmentStore(
                 return null;
 
             Treatment? invalidated = null;
-            var upsertKey = await Store.KeyedAsync(this, async key =>
+            var upsertKeys = await Store.KeyedAsync(this, async key =>
             {
                 invalidated = await Store.WriteUnderKeyAsync(treatment, key, existing, mode, ct);
                 return true;
             }, ct);
 
-            return invalidated ?? await Store.ReadAsync(upsertKey, ct) ?? throw ReadBackFailed(Id);
+            if (invalidated is not null)
+                return invalidated;
+
+            foreach (var upsertKey in upsertKeys)
+            {
+                if (await Store.ReadAsync(upsertKey, ct) is { } stored)
+                    return stored;
+            }
+
+            throw ReadBackFailed(Id);
         }
 
         internal override async Task<TreatmentDeletion?> DeleteAsync(bool findUpstreamCopies, CancellationToken ct)

@@ -337,6 +337,9 @@ public abstract class DecomposerBase
     /// </summary>
     protected static bool RemovesNothing => NightscoutImport.IsUnderWay;
 
+    /// <inheritdoc cref="NightscoutImport.Rows"/>
+    protected static ImportedRows? RowsOfImport => NightscoutImport.Rows;
+
     /// <summary>
     /// Whether the write under way leaves out and counts a record that carries no time of its own
     /// (<see cref="DecompositionResult.SkippedUndated"/>), as an import does: the time it arrives is not the

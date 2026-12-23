@@ -1848,6 +1848,8 @@ internal static class LegacyTreatmentTables
                 ?? TreatmentTypes.MealBolus,
             Mills = bolus.Mills,
             Insulin = bolus.Insulin,
+            Programmed = bolus.Programmed,
+            Unabsorbed = bolus.Unabsorbed,
             PreBolus = TreatmentUploadedPreBolus.Of(bolus.AdditionalProperties),
             Carbs = carb.Carbs,
             FoodType = TreatmentFood.DeriveFoodType(foods),
@@ -1860,8 +1862,6 @@ internal static class LegacyTreatmentTables
             InsulinType = bolus.InsulinType,
             UtcOffset = bolus.UtcOffset,
             Automatic = bolus.Automatic,
-            Programmed = bolus.Programmed,
-            Unabsorbed = bolus.Unabsorbed,
         };
         BolusUploadedFields.Restore(treatment, bolus);
         UploadedRest.RestoreCarbs(treatment, carb);
@@ -1880,6 +1880,8 @@ internal static class LegacyTreatmentTables
             EventType = TreatmentUploadedEventType.Of(bolus.AdditionalProperties) ?? TreatmentTypes.CorrectionBolus,
             Mills = bolus.Mills,
             Insulin = bolus.Insulin,
+            Programmed = bolus.Programmed,
+            Unabsorbed = bolus.Unabsorbed,
             PreBolus = TreatmentUploadedPreBolus.Of(bolus.AdditionalProperties),
             DataSource = bolus.DataSource,
             SyncIdentifier = bolus.SyncIdentifier,
@@ -1890,8 +1892,6 @@ internal static class LegacyTreatmentTables
             // `automatic` field so v1/v3 clients (LoopFollow, Trio import) can tell an SMB from a
             // user-initiated bolus.
             Automatic = bolus.Automatic,
-            Programmed = bolus.Programmed,
-            Unabsorbed = bolus.Unabsorbed,
         };
         BolusUploadedFields.Restore(treatment, bolus);
         return treatment;
