@@ -46,9 +46,11 @@ public class PumpSnapshotSpansIntegrationTests(ApiIntegrationTestFixture fixture
 
     private string Iso(int minute) => _start.AddMinutes(minute).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
 
-    private async Task PostAsync(string path, object body)
+    private Task PostAsync(string path, object body) => PostAsync(AuthenticatedClient, path, body);
+
+    private static async Task PostAsync(HttpClient client, string path, object body)
     {
-        using var response = await AuthenticatedClient.PostAsJsonAsync(path, body);
+        using var response = await client.PostAsJsonAsync(path, body);
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
     }
 
@@ -160,6 +162,43 @@ public class PumpSnapshotSpansIntegrationTests(ApiIntegrationTestFixture fixture
 
         before.Should().HaveCount(SeriesSpans.Length);
         (await SpanVersionsAsync()).Should().Equal(before);
+    }
+
+    /// <summary>The suspension and its resume are both older than the writer's window.</summary>
+    [Fact]
+    public async Task A_history_clamped_writer_ends_a_suspension_from_before_its_window()
+    {
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Pump Uploader");
+        object[] backlog = [Native(new(-1800, true, "Automatic")), Native(new(-1740, false, "Automatic")), Native(new(0, false, "Automatic"))];
+
+        await PostAsync(clamped, "/api/v4/device-status/pump", backlog);
+        (await SpansAsync()).Should().BeEquivalentTo("Automatic -1800-", "Suspended -1800--1740");
+
+        await PostAsync(clamped, "/api/v4/device-status/pump", backlog);
+        (await SpansAsync()).Should().BeEquivalentTo("Automatic -1800-", "Suspended -1800--1740");
+    }
+
+    [Theory]
+    [InlineData(-300, true)]
+    [InlineData(-300, false)]
+    [InlineData(600, true)]
+    [InlineData(600, false)]
+    [InlineData(345, false)]
+    public async Task A_v4_clock_sent_as_the_pumps_local_time_starts_the_suspension_when_it_began(int offset, bool offsetSent)
+    {
+        await PostAsync("/api/v4/device-status/pump", new[]
+        {
+            new
+            {
+                timestamp = Iso(6),
+                device = Device,
+                utcOffset = offsetSent ? offset : (int?)null,
+                clock = _start.AddMinutes(5 + offset).ToString("yyyy-MM-ddTHH:mm:ss"),
+                suspended = true,
+            },
+        });
+
+        (await SpansAsync()).Should().BeEquivalentTo("Suspended 5-");
     }
 
     [Fact]

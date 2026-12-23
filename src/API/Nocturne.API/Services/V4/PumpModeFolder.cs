@@ -1,12 +1,13 @@
 using System.Runtime.CompilerServices;
-using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.V4;
 
@@ -17,19 +18,38 @@ namespace Nocturne.API.Services.V4;
 public interface IPumpModeFolder
 {
     /// <summary>
-    /// Folds <paramref name="written"/>, snapshots one upload stored, and writes the spans that changed. Folding
-    /// them again writes nothing.
+    /// Folds the stored snapshots <paramref name="written"/> names, those of one upload, and writes the spans that
+    /// changed. Folding them again writes nothing.
     /// </summary>
     Task FoldWrittenAsync(IReadOnlyCollection<PumpSnapshot> written, WriteOrigin origin, CancellationToken ct = default);
 }
 
 /// <inheritdoc/>
-internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, IStateSpanService stateSpans) : IPumpModeFolder
+/// <remarks>
+/// The fold runs in a job scope of its own that reads as no one: under a history-clamped writer's clamp, a
+/// suspension before the window would open and the resume after it would not find it to end. It answers nothing.
+/// </remarks>
+internal sealed class WrittenPumpModeFolder(IServiceProvider scope, ITenantAccessor tenantAccessor) : IPumpModeFolder
 {
-    /// <inheritdoc/>
-    public Task FoldWrittenAsync(IReadOnlyCollection<PumpSnapshot> written, WriteOrigin origin, CancellationToken ct = default) =>
-        written.Count == 0 ? Task.CompletedTask : FoldAndWriteAsync(written, origin, ct);
+    public const string AuditEndpoint = "pump-mode-fold";
 
+    /// <inheritdoc/>
+    public async Task FoldWrittenAsync(IReadOnlyCollection<PumpSnapshot> written, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (written.Count == 0)
+            return;
+
+        await using var job = TenantJobScope.Open(scope, tenantAccessor.Context, AuditEndpoint);
+        var stored = await job.ServiceProvider.GetRequiredService<IPumpSnapshotRepository>()
+            .GetByIdsAsync([.. written.Select(p => p.Id)], ct);
+        if (stored.Count > 0)
+            await job.ServiceProvider.GetRequiredService<PumpModeFolder>().FoldAndWriteAsync(stored, origin, ct);
+    }
+}
+
+/// <summary>The fold behind <see cref="IPumpModeFolder"/>, for a caller that folds in its own scope.</summary>
+internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, IStateSpanService stateSpans)
+{
     /// <summary>
     /// Folds <paramref name="written"/> on their own, with no other fold sharing the spans, and writes what changed.
     /// The parameters are those of <see cref="FoldAsync"/>.
@@ -39,10 +59,10 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         IReadOnlyCollection<PumpSnapshot> written, WriteOrigin origin, CancellationToken ct,
         DateTime? storedBy = null, bool moveEndsWithStarts = false)
     {
-        var result = new DeviceStatusDecomposition();
+        var owners = new Dictionary<StateSpan, Guid>(ReferenceEqualityComparer.Instance);
         var spans = new SpanState(await SpansAroundAsync(written, ct));
-        await FoldAsync(written, spans, result.SpanOwners, ct, storedBy, moveEndsWithStarts);
-        await spans.WriteAsync(stateSpans, result, result.SpanOwners, origin, ct);
+        await FoldAsync(written, spans, owners, ct, storedBy, moveEndsWithStarts);
+        await spans.WriteAsync(stateSpans, new DecompositionResult(), owners, origin, ct);
         return spans;
     }
 
@@ -510,7 +530,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// orders it.
     /// </summary>
     private static PumpModeSpanClock.Transition TransitionOf(PumpSnapshot snapshot) =>
-        new(DeviceStatusDecomposer.ParseTimestampToDateTime(snapshot.Clock) ?? snapshot.Timestamp, snapshot.CreatedAt, snapshot.Timestamp);
+        new(RecordTime.ParseUploaded(snapshot.Clock) ?? snapshot.Timestamp, snapshot.CreatedAt, snapshot.Timestamp);
 
     /// <summary>
     /// The end of a suspension that expired. A pump clock that ran ahead when the pump last said suspended does not

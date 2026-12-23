@@ -189,7 +189,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     private static DateTime? DeclaredOverrideEnd(OverrideStatus reported, DateTime timestamp)
     {
         DateTime? end = reported.Duration is > 0
-            ? RecordTime.AtMillisecond((ParseTimestampToDateTime(reported.Timestamp) ?? timestamp)
+            ? RecordTime.AtMillisecond((RecordTime.ParseUploaded(reported.Timestamp) ?? timestamp)
                 .AddSeconds(reported.Duration.Value))
             : null;
         return end > timestamp ? end : null;
@@ -1737,35 +1737,28 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         if (ds.Mills > 0)
             return ds.Mills.ToUtcDateTime();
 
-        if (ParseTimestampToDateTime(ds.OpenAps?.Iob?.Time) is { } iobTime)
+        if (RecordTime.ParseUploaded(ds.OpenAps?.Iob?.Time) is { } iobTime)
             return iobTime;
 
         var command = ds.OpenAps is null ? null : ApsStoredColumns.FreshestCommand(ds.OpenAps);
-        if (ParseTimestampToDateTime(command?.Timestamp) is { } commandTime)
+        if (RecordTime.ParseUploaded(command?.Timestamp) is { } commandTime)
             return commandTime;
 
-        if (ParseTimestampToDateTime(ds.Loop?.Timestamp) is { } loopTime)
+        if (RecordTime.ParseUploaded(ds.Loop?.Timestamp) is { } loopTime)
             return loopTime;
 
-        if (ParseTimestampToDateTime(ds.Pump?.Clock) is { } pumpTime)
+        if (RecordTime.ParseUploaded(ds.Pump?.Clock) is { } pumpTime)
             return pumpTime;
 
-        if (ParseTimestampToDateTime(ds.CreatedAt) is { } createdTime)
+        if (RecordTime.ParseUploaded(ds.CreatedAt) is { } createdTime)
             return createdTime;
 
         // predicted.startDate is the latest reading's time, not the cycle's
-        if (ParseTimestampToDateTime(ds.Loop?.Predicted?.StartDate) is { } predictedTime)
+        if (RecordTime.ParseUploaded(ds.Loop?.Predicted?.StartDate) is { } predictedTime)
             return predictedTime;
 
         return RecordTime.AtMillisecond(_time.GetUtcNow().UtcDateTime);
     }
-
-    /// <summary>
-    /// An uploaded time as the store keeps a record time, so a fold compares it exactly with the spans it
-    /// reads back.
-    /// </summary>
-    internal static DateTime? ParseTimestampToDateTime(string? timestamp) =>
-        UploaderTimestamp.ParseUtcDateTime(timestamp) is { } parsed ? RecordTime.AtMillisecond(parsed) : null;
 
     private static Dictionary<string, object> BuildOverrideMetadata(OverrideStatus overrideStatus)
     {

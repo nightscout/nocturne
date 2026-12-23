@@ -1043,8 +1043,10 @@ in §3 plus:
   read whatever its mark says, and a host that sends no mark gets the results it always got. The mark is
   read by the condition leaf only: Do Not Disturb as a gate on delivery (§7) is the host's.
   **Host.** The backend marks what its own read of the store failed on. A pass that read such a mark
-  decides its rules and is not recorded as complete, so the sweep evaluates the reading again (§5.2)
-  and a read that failed once costs a rule one sweep, not one reading. Do Not Disturb also gates every
+  decides its rules and is not recorded as complete, so when it claimed a reading the sweep evaluates that
+  reading again (§5.2). A pass another write started leaves the rule to the sweep when it is wall-clock
+  (§5.1), and otherwise, as `sleep_session_active` is, to the next reading or write it reads. A replay (§8)
+  reads a failed read as unknown at that tick. Do Not Disturb also gates every
   delivery, so a failed read of its settings or windows fails the pass, as it always did, and nothing is
   decided as "off"; when only the tenant's time zone could not be read, the schedule is a guess in UTC,
   which the gate goes on to use, and the leaf is marked unless a manual window answers it.
@@ -1289,7 +1291,8 @@ The sweep makes good a reading whose evaluation never completed:
 
 - A pass on a reading it claimed records, per tenant and in one statement of its own, that reading
   (its timestamp, value and trend rate, the claim's key) once it has decided every enabled rule
-  (`alert_evaluated_readings`). A pass in which a rule threw records nothing and releases its claim;
+  (`alert_evaluated_readings`). A pass in which a rule threw, or that could not read a span, a
+  sleep session or Do Not Disturb (§4, unread facts), records nothing and releases its claim;
   a pass that skipped a rule a newer reading decided records nothing and keeps its claim; a pass
   that did not claim the reading records nothing. A record that fails to write is logged and the
   evaluation stands.
