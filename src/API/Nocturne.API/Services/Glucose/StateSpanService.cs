@@ -197,6 +197,10 @@ public class StateSpanService : IStateSpanService
         => _repository.WithdrawStateSpanAsync(id, origin, cancellationToken);
 
     /// <inheritdoc />
+    public Task<bool> EraseWithdrawnAsync(Guid recordId, CancellationToken cancellationToken = default)
+        => _repository.EraseWithdrawnAsync(recordId, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlySet<string>> GetTakenKeysAsync(
         IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default)
