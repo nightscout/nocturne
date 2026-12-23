@@ -79,6 +79,8 @@ internal static class RuleTrees
 
     private static readonly ConcurrentDictionary<NextChangeKey, bool> NextChangeVerdicts = new();
 
+    private static readonly ConcurrentDictionary<NextChangeKey, bool> FollowsRangeVerdicts = new();
+
     private static readonly ConcurrentDictionary<DescriptionKey, IReadOnlyList<string>> FactsRead = new();
 
     /// <summary>
@@ -163,6 +165,30 @@ internal static class RuleTrees
         return waits;
     }
 
+    /// <summary>
+    /// Whether the rule reads the target range and is not evaluated on the wall clock, so the sweep
+    /// evaluates it only where the range can have moved (docs/alerts/engine-semantics.md §5.1). Kept per condition, as descriptions are.
+    /// </summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static bool FollowsTargetRange(AlertRuleSnapshot rule)
+    {
+        if (!Reads(rule).Contains(ContextFactWrites.TargetRange))
+            return false;
+
+        var key = new NextChangeKey(
+            new DescriptionKey(
+                rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled ? rule.AutoResolveParams : null),
+            rule.OnUnknown);
+        if (FollowsRangeVerdicts.TryGetValue(key, out var kept))
+            return kept;
+
+        var follows = !ReferencesWallClock(rule);
+        if (FollowsRangeVerdicts.Count >= CacheLimit)
+            FollowsRangeVerdicts.Clear();
+        FollowsRangeVerdicts[key] = follows;
+        return follows;
+    }
+
     private static RustRuleConditionsRequest ConditionsRequest(AlertRuleSnapshot rule) => new()
     {
         ConditionType = AlertConditionTypeNames.ToWireString(rule.ConditionType),
@@ -208,6 +234,7 @@ internal static class RuleTrees
     {
         Descriptions.Clear();
         NextChangeVerdicts.Clear();
+        FollowsRangeVerdicts.Clear();
         FactsRead.Clear();
     }
 

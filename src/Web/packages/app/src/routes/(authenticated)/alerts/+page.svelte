@@ -43,6 +43,7 @@
   import MessageCircle from "@lucide/svelte/icons/message-circle";
   import { resolve } from "$app/paths";
 
+  import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
   import AlertRuleRow from "#lib/components/alerts/AlertRuleRow.svelte";
   import RelayFallbackCard from "#lib/components/alerts/RelayFallbackCard.svelte";
   import { getChannelStatuses } from "#lib/api/generated/systems.generated.remote.js";
@@ -66,13 +67,16 @@
   const rulesQuery = getRules();
   const settingOptionsQuery = getSettingOptions();
   const activeAlertsQuery = getActiveAlerts();
-  const historyQuery = getAlertHistory({ page: 1, pageSize: 50 });
+  // To the minute, so the server's render and the browser's ask for the same week.
+  const weekStart = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 7 * 24 * 60 * 60 * 1000);
+  // Only the count is shown.
+  const weekQuery = getAlertHistory({ page: 1, pageSize: 1, from: weekStart.toISOString() });
   const dndQuery = getTenantAlertSettings();
   const channelStatusQuery = getChannelStatuses();
   const anyRelayed = $derived(
     (channelStatusQuery.current?.channels ?? []).some((c) => c.viaRelay === true)
   );
-  startQueries(rulesQuery, activeAlertsQuery, historyQuery, dndQuery);
+  startQueries(rulesQuery, activeAlertsQuery, weekQuery, dndQuery);
   refreshOnReturn(() => void dndQuery.refresh());
 
   // ---- Mutation state ----
@@ -227,22 +231,11 @@
 
     {@const rules = (await rulesQuery) ?? []}
     {@const activeAlerts = (await activeAlertsQuery) ?? []}
-    {@const history = await historyQuery}
+    {@const firedThisWeek = (await weekQuery)?.startedCount ?? 0}
     {@const dnd = (await dndQuery) ?? null}
     {@const enabledCount = rules.filter((r) => r.isEnabled).length}
     {@const totalCount = rules.length}
     {@const ruleNamesById = new Map(rules.map((r) => [r.id ?? "", r.name ?? unnamedLabel()]))}
-    {@const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000}
-    {@const fetchedHistory = history?.items ?? []}
-    {@const firedThisWeek = fetchedHistory.filter((h) => {
-      const t = h.startedAt ? new Date(h.startedAt).getTime() : NaN;
-      return Number.isFinite(t) && t >= cutoff;
-    }).length}
-    <!-- The endpoint has no date filter, so the week is counted within one page
-         of history. When every row on that page is inside the week and the
-         server holds more, the real total is higher than we can see. -->
-    {@const firedThisWeekIsFloor =
-      firedThisWeek === fetchedHistory.length && (history?.totalCount ?? 0) > fetchedHistory.length}
     {@const needsReview = rules.filter(
       (r) => !!r.reviewReason || (r.conditionIssues?.length ?? 0) > 0
     ).length}
@@ -313,7 +306,7 @@
           <CardContent>
             <p class="text-xs uppercase tracking-wider text-muted-foreground">Fired this week</p>
             <p class="mt-1 text-2xl font-bold tabular-nums">
-              {firedThisWeek}{firedThisWeekIsFloor ? "+" : ""}
+              {firedThisWeek}
             </p>
           </CardContent>
         </Card>
@@ -365,6 +358,7 @@
                 <p class="text-xs text-muted-foreground">
                   Since {a.startedAt ? formatClock(a.startedAt, { seconds: true }) : "—"}
                 </p>
+                <AlertMetBy points={a.metBy} class="text-muted-foreground" />
               </div>
               {#if a.acknowledgedAt}
                 <Badge variant="secondary" class="shrink-0">Acknowledged</Badge>

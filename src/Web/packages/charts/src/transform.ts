@@ -49,6 +49,7 @@ export function transformChartData(data: DashboardChartDataDto) {
       timestamp: p.timestamp,
       rate: p.rate,
       scheduledRate: p.scheduledRate,
+      extendedBolusRate: p.extendedBolusRate,
       origin: p.origin,
       fillColor: resolveChartColor(p.fillColor ?? "insulin-basal"),
       strokeColor: resolveChartColor(p.strokeColor ?? "insulin-basal"),

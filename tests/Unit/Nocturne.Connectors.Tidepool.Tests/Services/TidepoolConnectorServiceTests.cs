@@ -28,7 +28,7 @@ public class TidepoolConnectorServiceTests
     /// </summary>
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, ConnectorSyncReason.SignInCredentialsRefused)]
-    [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.SignInCredentialsRefused)]
+    [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.SignInUnavailable)]
     [InlineData(HttpStatusCode.ServiceUnavailable, ConnectorSyncReason.SignInUnavailable)]
     [InlineData(HttpStatusCode.InternalServerError, ConnectorSyncReason.SignInUnavailable)]
     public async Task SyncDataAsync_LoginFails_ReportsWhatTheAnswerProves(
