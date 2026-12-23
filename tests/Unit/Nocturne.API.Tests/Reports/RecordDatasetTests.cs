@@ -590,6 +590,7 @@ public class RecordDatasetTests
         var facts = result.Panels.SelectMany(p => p.Facts.Select(f => (p.Id, f))).ToList();
         facts.Should().NotBeEmpty();
         facts.Should().OnlyContain(x => x.f.About != null && x.f.About.Count > 0);
+        ReportFactTests.ShouldCarryTheirNumbers(facts.Select(x => x.f));
 
         var loop = new Harness();
         var aggregate = new LoopAnalysisAggregate { P10 = 80, P25 = 100, P50 = 130, P75 = 160, P90 = 200, N = 12 };
@@ -636,6 +637,7 @@ public class RecordDatasetTests
             """), loopContext, CancellationToken.None);
 
         loopResult.Panels.Should().OnlyContain(p => p.Status == ReportPanelStatus.Ok);
+        ReportFactTests.ShouldCarryTheirNumbers(loopResult.Panels.SelectMany(p => p.Facts));
         foreach (var panel in loopResult.Panels)
             panel.Facts.Should().NotBeEmpty($"{panel.Id} has data").And.OnlyContain(f => f.About != null && f.About.Count > 0, panel.Id);
 
@@ -660,6 +662,7 @@ public class RecordDatasetTests
             """), context, CancellationToken.None);
 
         result.Panels.Should().OnlyContain(p => p.Facts.Count > 0 && p.Facts.Count <= ReportFacts.Max);
+        ReportFactTests.ShouldCarryTheirNumbers(result.Panels.SelectMany(p => p.Facts));
         result.Panels.Should().OnlyContain(p => !string.IsNullOrEmpty(p.Sentence) && !p.Sentence!.Contains('\n'));
         result.Panels.Should().OnlyContain(p => !string.IsNullOrEmpty(p.Context));
         var stats = result.Panels[0];
@@ -668,6 +671,11 @@ public class RecordDatasetTests
         stats.Facts[0].Note.Should().Be("70-180 mg/dL");
         stats.Context.Should().Be("2026-10-15 12:00 to 2026-10-29 12:00 UTC. 4032 readings.");
         result.Panels[2].Facts.Select(f => f.Label).Should().Equal("Very low", "Low", "In range", "High", "Very high");
+        var compared = result.Panels[4];
+        compared.Periods.Should().HaveCount(2, "the time between two periods is in neither");
+        (compared.Periods!.Min(p => p.From), compared.Periods!.Max(p => p.To)).Should().Be((compared.Window.From, compared.Window.To));
+        compared.Periods!.Should().OnlyContain(p => p.To - p.From < compared.Window.To - compared.Window.From);
+        result.Panels[0].Periods.Should().BeNull();
         result.Panels[4].Facts[0].Should().Match<ReportFact>(f => f.Label == "In range" && f.Value.Contains(" to ") && f.Unit == "%");
     }
 
@@ -995,7 +1003,7 @@ public class RecordDatasetTests
 
         harness.Profiles.Invocations
             .Where(i => i.Method.Name == nameof(IActiveProfileResolver.GetPermanentActiveAtAsync))
-            .Select(i => (long)i.Arguments[0])
+            .Select(i => Assert.IsType<long>(i.Arguments[0]))
             .Should().Equal(end.ToUnixTimeMilliseconds());
     }
 

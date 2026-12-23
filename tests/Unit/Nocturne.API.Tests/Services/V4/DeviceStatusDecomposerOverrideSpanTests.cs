@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.TestDoubles;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -790,8 +791,12 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
     [Fact]
     public async Task DeleteStoredAsync_StatusWithNoDevice_DoesNotGiveItsSpanToAnotherDevicesStatus()
     {
-        var unnamed = Snapshot(0, "Exercise");
-        unnamed.Device = null;
+        var named = Snapshot(0, "Exercise");
+        var unnamed = JsonSerializer.Deserialize<DeviceStatus>("""{"device":null}""")
+            ?? throw new InvalidOperationException("the status did not deserialize");
+        (unnamed.Id, unnamed.Mills, unnamed.CreatedAt) = (named.Id, named.Mills, named.CreatedAt);
+        (unnamed.Loop, unnamed.Override) = (named.Loop, named.Override);
+        unnamed.Device.Should().BeNull("the status names no device");
         await DecomposeEachAsync([unnamed, Snapshot(1, null)]);
         await EndAtAsync("ds-0", null);
 

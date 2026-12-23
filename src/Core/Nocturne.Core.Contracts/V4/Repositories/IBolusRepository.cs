@@ -15,7 +15,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IBolusCalculationRepository"/>
 /// <seealso cref="IV4Repository{T}"/>
 public interface IBolusRepository
-    : ILegacyKeyedRepository<Bolus>, IDeviceAttributedRepository<Bolus>, ISyncKeyedRepository<Bolus>
+    : ILegacyKeyedRepository<Bolus>, IDeviceAttributedRepository<Bolus>, ISyncKeyedRepository<Bolus>, IRepeatableCreateRepository<Bolus>
 {
     /// <summary>
     /// Retrieve a page of <see cref="Bolus"/> records filtered by time range, device, source, origin, and kind.

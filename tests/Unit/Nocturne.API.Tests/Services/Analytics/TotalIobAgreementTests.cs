@@ -250,7 +250,7 @@ public class TotalIobAgreementTests
             activeProfile.Object, schedules.Object, Mock.Of<ITherapySettingsRepository>(),
             Mock.Of<IPatientRecordRepository>(), new ProfileVersionCache(cache));
         _timeline = new TherapyTimelineResolver(
-            _therapy.Object, activeProfile.Object, Mock.Of<ITherapySettingsRepository>(),
+            _therapy.Object, activeProfile.Object, Mock.Of<ITherapySettingsRepository>(), Mock.Of<IPatientRecordRepository>(),
             Mock.Of<ISensitivityScheduleRepository>(), Mock.Of<ICarbRatioScheduleRepository>(),
             new ProfileVersionCache(cache), NullLogger<TherapyTimelineResolver>.Instance);
         _calculator = new IobCalculator(
@@ -298,7 +298,10 @@ public class TotalIobAgreementTests
         var basalRate = StoredScheduleWithoutTherapySettings();
         var entries = new Mock<IEntryService>();
         entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new Entry { Sgv = 110, Mgdl = 110, Mills = ReadingMills }]);
+            .ReturnsAsync([
+                new Entry { Sgv = 110, Mgdl = 110, Mills = ReadingMills },
+                new Entry { Sgv = 110, Mgdl = 110, Mills = ReadingMills - 5 * Minute },
+            ]);
         var treatments = new Mock<ITreatmentService>();
         treatments
             .Setup(t => t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
@@ -314,7 +317,6 @@ public class TotalIobAgreementTests
             new FakeTimeProvider(Reading), NullLogger<PredictionService>.Instance)
         {
             Version = "test",
-            Status = new Nocturne.Core.Oref.Models.GlucoseStatus { Glucose = 110 },
         };
 
         await Assert.ThrowsAsync<PredictionServiceTests.StopAtIob>(() => service.GetPredictionsAsync());
@@ -573,7 +575,7 @@ public class TotalIobAgreementTests
         var service = new SummaryService(
             ddata.Object, properties.Object, Reader(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
             ActiveProfileResolverMock.WithDefault().Object, therapySettings.Object,
-            Mock.Of<IProfileProjectionService>(), TimeProvider.System, NullLogger<SummaryService>.Instance);
+            new ProfileVersionCache(TestTenantCache.Create()), Mock.Of<IProfileProjectionService>(), TimeProvider.System, NullLogger<SummaryService>.Instance);
 
         return (await service.GetSummaryAsync()).State.Iob;
     }

@@ -13,6 +13,7 @@ using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Services;
@@ -173,7 +174,7 @@ public class BaseConnectorServiceTests
     private static string[] Messages(Mock<ILogger> logger) =>
         [.. logger.Invocations
             .Where(i => i.Method.Name == nameof(ILogger.Log))
-            .Select(i => i.Arguments[2]!.ToString()!)];
+            .Select(i => LoggedState.Text(i.Arguments[2]))];
 
     [Fact]
     public void TrackIfRefused_AFinalRefusal_RecordsItByOperationAndSaysSo()

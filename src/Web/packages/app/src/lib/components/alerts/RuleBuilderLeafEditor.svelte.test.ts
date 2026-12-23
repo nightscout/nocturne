@@ -412,6 +412,21 @@ describe("RuleBuilderLeafEditor durations", () => {
     await expect.element(page.getByLabelText("Unit")).toMatchTextContent("hours");
   });
 
+  it.each(["loop_stale", "loop_enaction_stale"] as const)(
+    "shows the stored comparison of %s and offers the others",
+    async (kind) => {
+      const leaf = $state<ConditionNode>({ type: kind, [kind]: { operator: "<", minutes: 15 } });
+      await render(RuleBuilderLeafEditor, { props: { node: leaf } });
+
+      await expect.element(page.getByLabelText("Comparison")).toMatchTextContent("less than");
+      expect(leaf[kind]?.operator).toBe("<");
+      await page.getByLabelText("Comparison").click();
+      await page.getByRole("option", { name: "at most" }).click();
+      flushSync();
+      expect(leaf[kind]?.operator).toBe("<=");
+    }
+  );
+
   it("keeps the unit typed in while the number grows past the next unit", async () => {
     const leaf = $state<ConditionNode>({
       type: "staleness",
@@ -591,8 +606,20 @@ describe("RuleBuilderLeafEditor forecast curve", () => {
     await expect.element(page.getByLabelText("Forecast curve")).toMatchTextContent("COB forecast");
     await expect
       .element(
+        page.getByText("If the loop does not send this curve, the rule waits and shows the cause.")
+      )
+      .toBeVisible();
+  });
+
+  it.each(["min_of", "max_of"])("says that %s leaves out an absent curve", async (choice) => {
+    await render(RuleBuilderLeafEditor, {
+      props: { node: forecast({ [choice]: [ForecastCurve.Iob, ForecastCurve.Cob] }) },
+    });
+
+    await expect
+      .element(
         page.getByText(
-          "If the loop does not send a curve that you select, the rule waits and shows the cause."
+          "If the loop does not send one of these curves, the rule uses the others. If it sends none of them, the rule waits and shows the cause."
         )
       )
       .toBeVisible();

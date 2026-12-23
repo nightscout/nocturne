@@ -1,3 +1,5 @@
+using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Services.Profiles.Resolvers;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -118,6 +120,7 @@ public class PropertiesDDataLoadingTests
             _iobCob.Object,
             ActiveProfileResolverMock.WithDefault().Object,
             _therapySettingsRepository.Object,
+            new ProfileVersionCache(TestTenantCache.Create()),
             Mock.Of<IProfileProjectionService>(),
             _time,
             NullLogger<SummaryService>.Instance);

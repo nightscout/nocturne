@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -13,7 +14,9 @@ using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -296,11 +299,11 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
             await cmd.ExecuteNonQueryAsync();
         }
         var shown = (AlertRuleResponse)((OkObjectResult)(await controller.GetRule(rule, CancellationToken.None)).Result!).Value!;
-        shown.ReviewReason.Should().Be(column switch
+        shown.ReviewReasons.Should().Equal(column switch
         {
-            "condition_type" => AlertRuleReviewReasons.ConditionTypeUnrecognized,
-            "severity" => AlertRuleReviewReasons.SeverityUnrecognized,
-            _ => null,
+            "condition_type" => [AlertRuleReviewReasons.ConditionTypeUnrecognized],
+            "severity" => [AlertRuleReviewReasons.SeverityUnrecognized],
+            _ => Array.Empty<string>(),
         });
 
         var saved = await controller.UpdateRule(rule, new UpdateAlertRuleRequest
@@ -314,7 +317,7 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
             AutoResolveParams = JsonSerializer.Deserialize<JsonElement>(Resolve),
         }, CancellationToken.None);
 
-        ((AlertRuleResponse)((OkObjectResult)saved.Result!).Value!).ReviewReason.Should().BeNull();
+        ((AlertRuleResponse)((OkObjectResult)saved.Result!).Value!).ReviewReasons.Should().BeEmpty();
         await using var db = Context(tenant, new Failure());
         (await db.Database
                 .SqlQuery<string>($"SELECT condition_type || ',' || severity || ',' || scope_class AS \"Value\" FROM alert_rules WHERE id = {rule}")
@@ -322,5 +325,54 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
             .Should().Be($"{conditionType},{severity},low", "the scope class is classified again, here as the stubbed classifier's low");
         (await db.AlertTrackerState.AsNoTracking().SingleAsync(s => s.AlertRuleId == rule)).AwaitingRearm
             .Should().BeFalse("the save made the rule evaluable, so it goes through the re-arm");
+    }
+
+    /// <summary>
+    /// The save read the stop before the keep and writes it, so a keep that did not wait would be
+    /// answered as done and leave the channel stopped.
+    /// </summary>
+    [Theory]
+    [InlineData("1234567890123456789", true)]
+    [InlineData("9876543210987654321", false)]
+    public async Task Keeping_a_channel_waits_for_a_save_in_progress_and_claims_only_what_it_kept(
+        string savedDestination, bool found)
+    {
+        var (controller, tenant, rule, _) = await CreateAsync();
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                Items = { ["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = Guid.CreateVersion7(), TenantId = tenant } },
+            },
+        };
+        var stopped = new AlertRuleChannelWrite(
+            ChannelType.DiscordChannel, "1234567890123456789", null, DateTime.UtcNow.AddDays(-1), null);
+        var contexts = new SuppliedContextFactory(() => Context(tenant, new Failure()));
+        await new AlertRuleRepository(contexts, TimeProvider.System).AddChannelAsync(rule, stopped, CancellationToken.None);
+        await using var db = Context(tenant, new Failure());
+        var channel = (await db.AlertRuleChannels.AsNoTracking().SingleAsync(c => c.AlertRuleId == rule)).Id;
+
+        Task<ActionResult<AlertRuleResponse>>? keep = null;
+        await using (var unit = await DbUnitOfWork.OpenAsync(contexts))
+        {
+            await unit.CommitAsync(async ct =>
+            {
+                var saving = new AlertRuleRepository(unit, TimeProvider.System);
+                await saving.LockRelationsAsync(ct);
+                await saving.ReplaceChannelsAsync(rule, [stopped with { Destination = savedDestination }], kept: null, ct);
+                await unit.Context.SaveChangesAsync(ct);
+                keep = controller.KeepChannel(rule, channel, CancellationToken.None);
+                await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, keep);
+            });
+        }
+
+        var answer = (await keep!).Result;
+        if (found)
+            answer.Should().BeOfType<OkObjectResult>();
+        else
+            answer.Should().BeOfType<NotFoundResult>();
+        var stored = await db.AlertRuleChannels.AsNoTracking().SingleAsync(c => c.AlertRuleId == rule);
+        (stored.Id == channel).Should().Be(found);
+        (stored.StopsAt is null).Should().Be(found, "a keep that is answered as done clears the stop the save wrote");
     }
 }

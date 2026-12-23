@@ -127,8 +127,8 @@ public interface IStateSpanRepository
     /// it was.
     /// </remarks>
     /// <returns>
-    /// Per input span, the row it updated, or <c>null</c> where no live row carries its id or that row is no longer the
-    /// span the caller read.
+    /// Per input span, the row it updated, or <c>null</c> where no live row carries its id, that row is no longer
+    /// the span the caller read, or the caller's history clamp hides it.
     /// </returns>
     Task<IReadOnlyList<StateSpan?>> UpdateStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,

@@ -380,9 +380,11 @@ public class SignalRBroadcastServiceTests
         );
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(AlarmClearReach.Every, "clear_alarm")]
+    [InlineData(AlarmClearReach.WebOverlay, "overlay_clear_alarm")]
     [Parity]
-    public async Task BroadcastClearAlarmAsync_ShouldSendToAlarmSubscribers()
+    public async Task BroadcastClearAlarmAsync_ShouldSendToAlarmSubscribers(AlarmClearReach reach, string eventName)
     {
         // Arrange
         var clearAlarm = new NotificationBase
@@ -394,14 +396,14 @@ public class SignalRBroadcastServiceTests
         };
 
         // Act
-        await _service.BroadcastClearAlarmAsync(clearAlarm);
+        await _service.BroadcastClearAlarmAsync(clearAlarm, reach);
 
         // Assert
         _mockAlarmClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:alarm-subscribers"), Times.Once);
         _mockAlarmGroupProxy.Verify(
             x =>
                 x.SendCoreAsync(
-                    "clear_alarm",
+                    eventName,
                     It.Is<object[]>(args => args[0] == clearAlarm),
                     default
                 ),
@@ -459,7 +461,7 @@ public class SignalRBroadcastServiceTests
                     LogLevel.Error,
                     It.IsAny<EventId>(),
                     It.Is<It.IsAnyType>(
-                        (v, t) => v!.ToString()!.Contains("Error broadcasting storage create event")
+                        (v, t) => LoggedState.Text(v).Contains("Error broadcasting storage create event")
                     ),
                     It.IsAny<Exception?>(),
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()
@@ -603,7 +605,7 @@ public class SignalRBroadcastServiceTests
         );
 
         var payload = _mockDataGroupProxy.Invocations
-            .Where(i => i.Method.Name == "SendCoreAsync" && (string)i.Arguments[0] == "notificationArchived")
+            .Where(i => i.Method.Name == "SendCoreAsync" && Assert.IsType<string>(i.Arguments[0]) == "notificationArchived")
             .Select(i => Assert.IsType<object[]>(i.Arguments[1])[0])
             .First();
         var wire = JsonSerializer.SerializeToElement(

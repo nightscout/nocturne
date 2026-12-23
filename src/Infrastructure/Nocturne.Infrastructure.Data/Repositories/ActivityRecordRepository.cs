@@ -38,12 +38,7 @@ public sealed class ActivityRecordRepository(INocturneDbContextFactory contexts,
         var stepCountPlan = Plan(db, db.StepCounts, stepCountRows, StepCountMapper.UpdateEntity);
 
         if (heartRatePlan.Writes || stepCountPlan.Writes)
-        {
-            if (heartRateRows.Hidden.Count == 0 && stepCountRows.Hidden.Count == 0)
-                await db.SaveChangesAsync(ct);
-            else
-                await db.WriteWithHistoryClampLiftedAsync(async token => await db.SaveChangesAsync(token), ct);
-        }
+            await db.WriteWithHistoryClampLiftedAsync(async token => await db.SaveChangesAsync(token), ct);
 
         return new ActivitySeriesWrites(
             heartRatePlan.Written(HeartRateMapper.ToDomainModel),
@@ -264,7 +259,7 @@ public sealed class ActivityRecordRepository(INocturneDbContextFactory contexts,
             stored.UpsertKeepingSyncKey(() => applyUpdate(stored, model));
             stored.DeletedAt = null;
             var entry = db.Entry(stored);
-            V4RecordTables.CutRecordTimes(entry);
+            db.CutToStored(entry);
             (NocturneDbContext.WritesNothing(entry) && !resolved.Hidden.Contains(stored) ? plan.Unchanged : plan.Updated)
                 .Add((index, stored));
         }

@@ -75,6 +75,7 @@ public class AlertSnoozeServiceTests
         contexts ?? _factory.AsNocturneFactory(),
         SettableTenantAccessor.Resolved(Tenant),
         _repository.Object,
+        new StoredSupersession(_repository.Object),
         _broadcast.Object,
         _alarmRelay.Object,
         new AlertRenotifier(
@@ -380,6 +381,21 @@ public class AlertSnoozeServiceTests
                 && p.GlucoseValue == 61m
                 && p.RuleName == "Low"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Resume_sends_the_alert_whose_snooze_lapsed_whatever_else_is_open()
+    {
+        await SeedAsync();
+        var lapsed = await SeedAsync(lapsed: true);
+        await SeedAsync();
+
+        (await CreateService().ResumeAsync(lapsed.InstanceId, CancellationToken.None)).Should().BeTrue();
+
+        _delivery.Verify(d => d.RenotifyAsync(
+            lapsed.InstanceId, It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.Is<AlertPayload>(p => p.ExcursionId == lapsed.ExcursionId), It.IsAny<CancellationToken>()), Times.Once);
+        _delivery.VerifyNoOtherCalls();
     }
 
     [Fact]

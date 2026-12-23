@@ -62,6 +62,7 @@ public class AlertTimelineWritesPostgresTests(AlertTimelineWritesPostgresTests.D
         new SuppliedContextFactory(() => Context(tenant, actor)),
         SettableTenantAccessor.Resolved(tenant),
         new BeforeSnoozeClaim(new SuppliedContextFactory(() => Context(tenant, actor)), beforeClaim),
+        StoredSupersession.Of(AlertSupersession.None),
         Mock.Of<ISignalRBroadcastService>(),
         Mock.Of<IEngineAlarmRelay>(),
         new AlertRenotifier(

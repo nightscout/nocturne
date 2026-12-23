@@ -84,7 +84,10 @@ vi.mock("#lib/api/generated/linkedPlatforms.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/systems.generated.remote.js", () => ({
-  getChannelStatuses: () => remoteQuery(() => ({ channels: [] })),
+  getChannelStatuses: () =>
+    remoteQuery(() => ({
+      channels: [{ channelType: "webhook", offered: true, requiresDestination: true }],
+    })),
 }));
 
 vi.mock("#lib/api/generated/clientDevices.generated.remote.js", () => ({
@@ -270,6 +273,20 @@ describe("alert rule editor", () => {
       .toMatchTextContent("less than");
   });
 
+  it("says every reason to review the rule, since a save clears them", async () => {
+    rule = {
+      ...original,
+      reviewReasons: ["severity_unrecognized", "legacy_threshold_implausible"],
+    } as unknown as AlertRuleResponse;
+    openRule(RULE_ID);
+
+    await render(RuleEditorPage, {});
+
+    const attention = page.getByTestId("rule-attention");
+    await expect.element(attention).toMatchTextContent("Check its severity and save it.");
+    await expect.element(attention).toMatchTextContent("Check its threshold and save it.");
+  });
+
   describe("a save refused over the repeat interval", () => {
     const sentence = () => "The minutes between alerts must be a whole number from 3 to 30.";
 
@@ -401,6 +418,39 @@ describe("alert rule editor", () => {
       await expect.element(page.getByRole("button", { name: "Delete" })).toBeVisible();
       expect(page.getByTestId("rule-read-only").elements()).toHaveLength(0);
     });
+  });
+
+  it("offers to keep a stopped channel only while its stored destination is in the field", async () => {
+    rule = {
+      ...original,
+      channels: [
+        {
+          id: "c0",
+          channelType: "webhook",
+          destination: "https://example.test/a",
+          state: "stopped",
+          typedIn: true,
+          sortOrder: 0,
+        },
+      ],
+    } as unknown as AlertRuleResponse;
+    openRule(RULE_ID);
+
+    render(RuleEditorPage, {});
+
+    const field = page.getByRole("textbox", { name: "Webhook URL" });
+    const keep = page.getByRole("button", { name: "Keep this channel" });
+    await expect.element(keep).toBeVisible();
+
+    await field.fill("https://example.test/b");
+    await expect.element(keep).not.toBeInTheDocument();
+    expect(page.getByTestId("channel-state").elements()).toHaveLength(0);
+
+    await field.fill("https://example.test/a");
+    await expect.element(keep).toBeVisible();
+    await expect
+      .element(page.getByTestId("channel-state"))
+      .toHaveTextContent("This channel has stopped.");
   });
 
   it("adds no channel to a rule that has none when another field is saved", async () => {

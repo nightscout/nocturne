@@ -543,16 +543,16 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
     /// <summary>
     ///     Where a source that reads the family in one window starts: the start a window policy set
-    ///     for the run (<see cref="RunScheduledAsync"/>), else the family's resume point on a scheduled
-    ///     run, else the caller's <see cref="SyncRequest.From"/> as given.
+    ///     for the run (<see cref="RunScheduledAsync"/>), else the resume point of <paramref name="key"/>
+    ///     on a scheduled run, else the caller's <see cref="SyncRequest.From"/> as given.
     /// </summary>
     /// <remarks>Declare what it reads with <see cref="WindowResumesFrom"/>.</remarks>
-    protected static DateTime? WindowStart(SyncRequest request, ResumeFamily family)
+    protected static DateTime? WindowStart(SyncRequest request, ResumeKey key)
     {
         var resume = request.Resume;
         if (resume.HasRunStart)
             return resume.RunStart;
-        return resume.Scheduled ? resume.Point(family) : request.From;
+        return resume.Scheduled ? resume.Point(key) : request.From;
     }
 
     /// <summary>
@@ -760,7 +760,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
     /// <summary>
     ///     Publishes one record type's batch through its <see cref="PublishRoutes"/> entry when the
-    ///     type is active, reporting progress and recording the outcome through <see cref="RecordPublishOutcome"/>.
+    ///     type is active, reporting progress and recording the outcome through
+    ///     <see cref="RecordPublishOutcome(SyncResult, SyncDataType, int, bool, string?)"/>.
     /// </summary>
     /// <param name="result">The run's result, which the count and any failure are recorded on.</param>
     /// <param name="activeTypes">The types the tenant enabled; an inactive type publishes nothing.</param>
@@ -953,10 +954,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     A type the sync looked at records a count even when it came back empty: the card renders a
     ///     badge per key, so a missing key reads as "never checked" rather than "checked, found
     ///     nothing". Counts accumulate, so a paginated crawl can report each page and a later empty
-    ///     page cannot erase what an earlier one landed. Callers report the count once the publish has
-    ///     returned, so a publish that throws records nothing while one that reports failure records
-    ///     the batch it handed over — the count is what reached the publisher, not what the publisher
-    ///     accepted. What it withheld as deleted is <see cref="SyncResult.ItemsSkipped"/>.
+    ///     page cannot erase what an earlier one landed. A person reads the count as stored, so a batch
+    ///     whose publish failed adds nothing, although part of it may be stored: the publisher does not
+    ///     say how much. What it withheld as deleted is <see cref="SyncResult.ItemsSkipped"/>.
     /// </remarks>
     /// <param name="result">The run's result, which the count and any failure are recorded on.</param>
     /// <param name="dataType">The type the count is recorded under.</param>
@@ -974,7 +974,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         string? context = null)
     {
         result.ItemsSynced.TryGetValue(dataType, out var previous);
-        result.ItemsSynced[dataType] = previous + count;
+        result.ItemsSynced[dataType] = previous + (success ? count : 0);
 
         if (!success)
         {
@@ -988,10 +988,21 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
-    ///     The counterpart of <see cref="RecordPublishOutcome"/> one level up: a fetch that came back
+    ///     <see cref="RecordPublishOutcome(SyncResult, SyncDataType, int, bool, string?)"/> of a whole crawl:
+    ///     the pages it published before a refused one count.
+    /// </summary>
+    protected void RecordPublishOutcome(SyncResult result, SyncDataType dataType, PagedCrawlOutcome outcome)
+    {
+        RecordPublishOutcome(result, dataType, outcome.Count, success: true);
+        if (!outcome.Success)
+            RecordPublishOutcome(result, dataType, 0, success: false);
+    }
+
+    /// <summary>
+    ///     The counterpart of <see cref="RecordPublishOutcome(SyncResult, SyncDataType, int, bool, string?)"/> one level up: a fetch that came back
     ///     with nothing because it failed, reported as a failure of the run but only for a type the
     ///     tenant enabled. Records no count — the source was never reached, and a count is a claim it
-    ///     was (see the remarks on <see cref="RecordPublishOutcome"/>).
+    ///     was (see the remarks on <see cref="RecordPublishOutcome(SyncResult, SyncDataType, int, bool, string?)"/>).
     /// </summary>
     /// <remarks>
     ///     A failed run withholds the connector's last-successful-sync stamp and shows the tenant a
@@ -1337,11 +1348,11 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected virtual IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, TConfig config) => [];
 
     /// <summary>
-    ///     What <see cref="WindowStart"/> reads for <paramref name="family"/>, for a connector to
+    ///     What <see cref="WindowStart"/> reads for <paramref name="key"/>, for a connector to
     ///     declare in <see cref="ResumesFrom"/>.
     /// </summary>
-    protected static IEnumerable<ResumeKey> WindowResumesFrom(SyncRequest request, ResumeFamily family) =>
-        request.Resume.Scheduled ? [family] : [];
+    protected static IEnumerable<ResumeKey> WindowResumesFrom(SyncRequest request, ResumeKey key) =>
+        request.Resume.Scheduled ? [key] : [];
 
     /// <summary>The points the base resolves for the run: <see cref="ResumesFrom"/>, unless the run fetches nothing.</summary>
     private protected virtual IEnumerable<ResumeKey> RunResumesFrom(SyncRequest request, TConfig config) =>

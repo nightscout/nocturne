@@ -35,6 +35,7 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", async () => {
     getDefinitions: query(() => data.definitions),
     getActiveInstances: query(() => data.active),
     getInstanceHistory: query(() => data.history),
+    getReplacement: query(() => ({})),
     getPresets: query(() => data.presets),
     getEndEventTypes: query(() => []),
     getTriggerEventTypes: query(() => data.triggerEventTypes),

@@ -66,8 +66,15 @@ public partial class SensorContextEnricherTests
         [ContextFactWrites.DoNotDisturb] = "read on every pass, since suppression applies to every rule",
     };
 
+    /// <summary>
+    /// Every flag but the rules an alert-state condition names: they fill no fact, but say which of them are
+    /// deleted, which the host reads and the engine does not.
+    /// </summary>
     private static readonly PropertyInfo[] Flags =
-        typeof(DataNeedsSet).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+    [
+        .. typeof(DataNeedsSet).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(flag => flag.Name != nameof(DataNeedsSet.ReferencedAlertRules)),
+    ];
 
     /// <summary>The categories a condition can name: the engine refuses PumpMode, whose modes pump_state reads.</summary>
     private static IEnumerable<StateSpanCategory> SpanCategories =>

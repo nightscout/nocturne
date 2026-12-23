@@ -56,19 +56,17 @@ internal sealed class AlertAcknowledgementService(
     /// and broadcasts an <c>alert_acknowledged</c> event naming only the excursions it newly
     /// acknowledged, whose stored acknowledgement is then this caller's at this instant, through
     /// <see cref="ISignalRBroadcastService.BroadcastAlertAcknowledgedAsync"/>; none when every one
-    /// already was. One event says one time the answer was given, so excursions that keep it and those that
-    /// opened after it (<see cref="AcknowledgementOrigin.CredibleGivenAt"/>) are named in two events.
+    /// already was.
     /// Broadcast failures are swallowed and logged so the acknowledgement is not rolled back.
     /// </remarks>
-    public async Task AcknowledgeAllAsync(
+    public async Task<IReadOnlyList<Guid>> AcknowledgeAllAsync(
         Guid tenantId, string acknowledgedBy, CancellationToken ct, AcknowledgementOrigin? origin = null)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                await AcknowledgeAllOnceAsync(tenantId, acknowledgedBy, origin, ct);
-                return;
+                return await AcknowledgeAllOnceAsync(tenantId, acknowledgedBy, origin, ct);
             }
             catch (DbUpdateException ex) when (ex.IsUniqueViolation() && attempt < MaxAcknowledgeAllAttempts)
             {
@@ -85,7 +83,7 @@ internal sealed class AlertAcknowledgementService(
     /// </summary>
     private const int MaxAcknowledgeAllAttempts = 3;
 
-    private async Task AcknowledgeAllOnceAsync(
+    private async Task<IReadOnlyList<Guid>> AcknowledgeAllOnceAsync(
         Guid tenantId, string acknowledgedBy, AcknowledgementOrigin? origin, CancellationToken ct)
     {
         await using var db = await CreateContextForAsync(tenantId, ct);
@@ -93,16 +91,19 @@ internal sealed class AlertAcknowledgementService(
 
         // EndedAt > now matches the active-intents snapshot filter: a device_action test fire
         // keeps the tray flashing for its window, so it must be acknowledgeable during it.
-        var excursions = await db.AlertExcursions
+        var active = await db.AlertExcursions
             .OfCondition(includeTest: true)
             .Where(e => e.TenantId == tenantId)
             .NotEndedBy(e => e.EndedAt, now)
             .ToListAsync(ct);
+        var excursions = active.Where(e => origin?.GivenBefore(e.StartedAt) != true).ToList();
 
         if (excursions.Count == 0)
         {
-            logger.LogDebug("No active excursions to acknowledge for tenant {TenantId}", tenantId);
-            return;
+            logger.LogDebug(
+                "No active excursions to acknowledge for tenant {TenantId}; {LaterCount} opened after the acknowledgement was given",
+                tenantId, active.Count);
+            return [];
         }
 
         var excursionIds = excursions.Select(e => e.Id).ToHashSet();
@@ -129,8 +130,7 @@ internal sealed class AlertAcknowledgementService(
         if (newlyAcknowledged.Count > 0)
         {
             await changes.PublishWrittenAsync([typeof(AlertExcursion)]);
-            foreach (var alike in newlyAcknowledged.GroupBy(e => e.AcknowledgementGivenAt))
-                await BroadcastAcknowledgedAsync(tenantId, [.. alike], acknowledgedBy, now);
+            await BroadcastAcknowledgedAsync(tenantId, newlyAcknowledged, acknowledgedBy, now);
         }
 
         await alarmRelay.ClearIfQuietAsync(excursionIds, ct);
@@ -138,6 +138,8 @@ internal sealed class AlertAcknowledgementService(
         logger.LogInformation(
             "Acknowledged {ExcursionCount} excursions and {InstanceCount} instances for tenant {TenantId} by {AcknowledgedBy}",
             excursions.Count, instances.Count, tenantId, acknowledgedBy);
+
+        return [.. excursionIds];
     }
 
     /// <inheritdoc/>
@@ -180,7 +182,7 @@ internal sealed class AlertAcknowledgementService(
                 throw new InvalidOperationException(
                     "An acknowledgement without alerts.readwrite needs a subject to mute for.");
 
-            await MuteAsync(db, excursion, subjectId, now, ct);
+            await MuteAsync(db, excursion, subjectId, origin, now, ct);
             return AlertAcknowledgementOutcome.Muted;
         }
 
@@ -245,20 +247,25 @@ internal sealed class AlertAcknowledgementService(
         return MemberScopeResolver.AcknowledgesForEveryone(membership.EffectivePermissions);
     }
 
+    /// <remarks>
+    /// The first excursion's origin is that of all: <see cref="AcknowledgementOrigin.CredibleGivenAt"/> differs
+    /// between excursions only for one that opened after the answer, which an acknowledge-all leaves out.
+    /// </remarks>
     private Task BroadcastAcknowledgedAsync(
-        Guid tenantId, IReadOnlyList<AlertExcursionEntity> alike, string acknowledgedBy, DateTime now) =>
+        Guid tenantId, IReadOnlyList<AlertExcursionEntity> acknowledged, string acknowledgedBy, DateTime now) =>
         broadcastService.BroadcastAlertAcknowledgedAsync(new AlertAcknowledgedEvent
         {
             TenantId = tenantId,
-            ExcursionIds = [.. alike.Select(e => e.Id)],
+            ExcursionIds = [.. acknowledged.Select(e => e.Id)],
             AcknowledgedBy = acknowledgedBy,
             AcknowledgedAt = now,
-            AcknowledgedApp = alike[0].AcknowledgedApp,
-            AcknowledgementGivenAt = alike[0].AcknowledgementGivenAt,
+            AcknowledgedApp = acknowledged[0].AcknowledgedApp,
+            AcknowledgementGivenAt = acknowledged[0].AcknowledgementGivenAt,
         });
 
     private async Task MuteAsync(
-        NocturneDbContext db, AlertExcursionEntity excursion, Guid subjectId, DateTime now, CancellationToken ct)
+        NocturneDbContext db, AlertExcursionEntity excursion, Guid subjectId, AcknowledgementOrigin? origin,
+        DateTime now, CancellationToken ct)
     {
         var alreadyMuted = await db.AlertExcursionMutes
             .AnyAsync(m => m.AlertExcursionId == excursion.Id && m.SubjectId == subjectId, ct);
@@ -272,6 +279,8 @@ internal sealed class AlertAcknowledgementService(
                 SubjectId = subjectId,
                 AlertExcursionId = excursion.Id,
                 CreatedAt = now,
+                App = origin?.AppName,
+                GivenAt = origin?.CredibleGivenAt(excursion.StartedAt, now),
             });
             AlertExcursionEventLog.Add(
                 db, excursion.TenantId, excursion.Id, AlertExcursionEventKind.Muted,
