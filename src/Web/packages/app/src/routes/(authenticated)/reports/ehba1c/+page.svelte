@@ -40,6 +40,8 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { setReportPrintMeta } from "#lib/components/reports/print/report-print.svelte.js";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
+  import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
+  import { reportYear } from "#lib/reports/report-day.js";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { CHART_TEXTURES, patternClass, type TextureKey } from "@nocturne/charts/core";
   import { fresh } from "#lib/api/fresh-query.js";
@@ -399,6 +401,9 @@
 </script>
 
 <div class="@container space-y-6">
+  <ExcludedTimeNotice
+    periods={timelines.flatMap(({ year }) => (year === undefined ? [] : [reportYear(year)]))}
+  />
   <Card.Root>
     <Card.Header class="flex flex-row flex-wrap items-start justify-between gap-4">
       <div>

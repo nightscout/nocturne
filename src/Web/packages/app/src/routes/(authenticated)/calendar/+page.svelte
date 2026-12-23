@@ -25,12 +25,13 @@
   import CalendarMonthSummary from "#lib/components/calendar/CalendarMonthSummary.svelte";
   import { daysGlucoseCeiling } from "#lib/utils/days-glucose-ceiling.js";
   import CalendarDayCell from "#lib/components/calendar/CalendarDayCell.svelte";
+  import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { coachmark } from "@nocturne/coach";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
   import { groupBy, indexBy } from "#lib/utils/collections.js";
   import { startOfDay, toDayString } from "#lib/utils/date-range.js";
-  import { reportToday } from "#lib/reports/report-day.js";
+  import { reportInstants, reportToday } from "#lib/reports/report-day.js";
 
   // Infer DayStats type from the query result
   type PunchCardMonth = NonNullable<
@@ -382,6 +383,12 @@
                 Tracker data is unavailable, so site and sensor changes are not shown.
               </p>
             {/if}
+            <ExcludedTimeNotice
+              periods={[
+                reportInstants({ from: dateRangeInput.startDate, to: dateRangeInput.endDate }),
+              ]}
+              class="mb-2"
+            />
             {#if punchCardQuery.current?.timeZoneUnavailableReason}
               <p class="text-sm text-muted-foreground">
                 <TimeZoneNote reason={punchCardQuery.current.timeZoneUnavailableReason}>

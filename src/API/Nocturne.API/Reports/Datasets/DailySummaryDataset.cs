@@ -103,7 +103,7 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
         var startDate = LocalSlotBinning.LocalDay(request.From.ToUnixTimeMilliseconds(), zone);
         var endDate = LocalSlotBinning.LocalDay(request.To.ToUnixTimeMilliseconds() - 1, zone);
         var read = await services.GetRequiredService<PunchCardReader>().ReadAsync(
-            startDate, endDate, zone, treatments, schedule: request.HasScope(Scope.TherapyRead), cancellationToken);
+            startDate, endDate, zone, treatments, schedule: request.HasScope(Scope.TherapyRead), excludedDays: false, cancellationToken);
         var glucose = read.Glucose;
 
         if (glucose.Count > 0)

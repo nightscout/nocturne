@@ -9,6 +9,7 @@
   import { sparklineEntries } from "#lib/components/calendar/sparkline-entry.js";
   import DayGlucoseProfile from "#lib/components/calendar/DayGlucoseProfile.svelte";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
+  import EyeOff from "@lucide/svelte/icons/eye-off";
   import TrackerPopoverContent from "#lib/components/calendar/TrackerPopoverContent.svelte";
   import { TrackerCategory } from "#lib/api/index.js";
   import type { TrackerInstanceDto, TrackerDefinitionDto, PunchCardDay } from "#lib/api/index.js";
@@ -124,7 +125,10 @@
     };
   });
   const lowCoverageText = (percent: number) =>
-    `Not much data: the readings cover ${wholePercent(Math.floor(percent))} of the day, so the figures for this day are less certain.`;
+    `Not much data: the readings that statistics use cover ${wholePercent(Math.floor(percent))} of the day, so the figures for this day are less certain.`;
+  const excludedText = $derived(
+    "Statistics do not use the readings of this day. A person or the sensor marked them as not accurate."
+  );
 
   const dateLabel = $derived(
     stats
@@ -326,6 +330,39 @@
     <div
       class="size-4 @md:size-6 rounded-full border-2 border-dashed border-muted-foreground/20"
     ></div>
+  {:else if stats?.source.hasOnlyExcludedReadings}
+    {@render dayNumber(getCalendarDayNumber(stats.date), true)}
+    {@render trackerIcons()}
+    <Tooltip.Root>
+      <Tooltip.Trigger>
+        {#snippet child({ props }: { props: Record<string, unknown> })}
+          <!-- eslint-disable-next-line no-restricted-syntax -- the whole calendar cell is the target -->
+          <button
+            {...props}
+            type="button"
+            class={cn(
+              "absolute inset-0 flex flex-col items-center justify-center gap-1 pt-4 text-muted-foreground",
+              dayTrackerEvents.length > 0 && "@max-md:pb-5"
+            )}
+            aria-label={`${dateLabel}: ${excludedText}`}
+            data-testid="excluded-day"
+            onclick={() => handleDayClick(stats.source)}
+          >
+            <EyeOff class="size-4 @md:size-5" aria-hidden="true" />
+            <span class="hidden text-xs @md:inline">Not used</span>
+          </button>
+        {/snippet}
+      </Tooltip.Trigger>
+      <Tooltip.Content variant="popover" side="top">
+        <div class="space-y-1.5">
+          <div class="font-medium text-sm">{dateLabel}</div>
+          <div class="max-w-xs text-xs text-muted-foreground">{excludedText}</div>
+          <div class="text-xs text-muted-foreground italic pt-1">
+            Select to view full day report
+          </div>
+        </div>
+      </Tooltip.Content>
+    </Tooltip.Root>
   {:else if stats}
     {@render dayNumber(getCalendarDayNumber(stats.date), false)}
     {@render trackerIcons()}

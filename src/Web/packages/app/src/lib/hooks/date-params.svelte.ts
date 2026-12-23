@@ -180,7 +180,11 @@ export function useDateParams(defaultDays = 7, seedsUrl: () => boolean = () => t
     const picked = { days: params.days, from: params.from, to: params.to };
     return {
       days: picked.days ?? undefined,
-      ...resolveDayRange(picked, untrack(() => reportDefaultDays), untrack(reportTimeZone)),
+      ...resolveDayRange(
+        picked,
+        untrack(() => reportDefaultDays),
+        untrack(reportTimeZone)
+      ),
     };
   }
 
@@ -358,10 +362,11 @@ export function getDateParamsContext(): ReportsParamsReturn | undefined {
  * Whether the report on screen reads the shared date range.
  *
  * The layout offers the range button and Filters sheet on every report route, but Comparison, Year
- * Overview, Day in Review, the custom reports and the Data quality list carry their own period controls and
- * ignore it — changing the range there did nothing. Reports declare their use by asking for the
- * context with a default window; consumers are tracked by token so an outgoing page unregistering
- * after an incoming page registers cannot hide a control that is in use.
+ * overview, Day in review, eHbA1c and the custom reports have periods of their own, and the lists
+ * of compression lows and rejected uploads have none — changing the range there did nothing.
+ * Reports declare their use by asking for the context with a default window; consumers are tracked
+ * by token so an outgoing page unregistering after an incoming page registers cannot hide a control
+ * that is in use.
  */
 export class SharedRangeUse {
   #consumers = new SvelteSet<symbol>();

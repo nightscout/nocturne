@@ -1,7 +1,7 @@
 /**
  * The calendar a report's own days are cut on, in the page. The server cuts them on the patient's
- * zone (`resolveReportRange`), which can be on another date than the viewer's, so the page takes its
- * "today" and its day bounds from here.
+ * zone (`resolveReportRange`), which can be on another date than the viewer's, so the page takes
+ * its "today" and its day bounds from here.
  */
 import { getLocalTimeZone, parseDate } from "@internationalized/date";
 import { page } from "$app/state";
@@ -29,5 +29,13 @@ export function reportInstants(days: DayRangeStrings): { from: Date; to: Date } 
   return {
     from: startOfDay(days.from, reportTimeZone()),
     to: startOfDay(after, reportTimeZone()),
+  };
+}
+
+/** A calendar year of the patient's days, with the year as its name. */
+export function reportYear(year: number): { from: Date; to: Date; label: string } {
+  return {
+    ...reportInstants({ from: `${year}-01-01`, to: `${year}-12-31` }),
+    label: String(year),
   };
 }
