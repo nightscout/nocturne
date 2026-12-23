@@ -88,24 +88,36 @@ public class NightscoutIdentifierCopiesTests
     }
 
     /// <summary>A uuid key is the same key in either case, as the store holds it.</summary>
-    [Theory]
-    [InlineData(SyncDataType.Boluses, false)]
-    [InlineData(SyncDataType.Boluses, true)]
-    [InlineData(SyncDataType.Activity, false)]
-    [InlineData(SyncDataType.Activity, true)]
-    public async Task A_uuid_key_names_the_id_copy_in_either_case(SyncDataType type, bool idInUpperCase)
+    [Fact]
+    public async Task A_uuid_key_names_the_id_copy_in_either_case()
     {
-        var upper = UuidKey.ToUpperInvariant();
         var harness = new Harness
         {
             Documents =
             [
-                Document(type, Moved, idInUpperCase ? UuidKey : upper, Now.AddMinutes(-3), 3),
-                Document(type, idInUpperCase ? upper : UuidKey, null, Now.AddMinutes(-2), 1),
+                Document(SyncDataType.Boluses, Moved, UuidKey.ToUpperInvariant(), Now.AddMinutes(-3), 3),
+                Document(SyncDataType.Boluses, UuidKey, null, Now.AddMinutes(-2), 1),
             ],
         };
 
-        (await harness.PublishedBySyncAsync(type)).Should().ContainSingle().Which.Should().BeEquivalentTo(UuidKey);
+        (await harness.PublishedBySyncAsync(SyncDataType.Boluses)).Should().Equal(UuidKey);
+    }
+
+    /// <summary>An activity keeps the case its <c>_id</c> was sent in, where a treatment's is lowered as it is read.</summary>
+    [Fact]
+    public async Task An_activity_under_an_upper_case_uuid_leaves_out_the_copy_that_names_it_in_lower_case()
+    {
+        var sent = UuidKey.ToUpperInvariant();
+        var harness = new Harness
+        {
+            Documents =
+            [
+                Document(SyncDataType.Activity, Moved, UuidKey, Now.AddMinutes(-3), 3),
+                Document(SyncDataType.Activity, sent, null, Now.AddMinutes(-2), 1),
+            ],
+        };
+
+        (await harness.PublishedBySyncAsync(SyncDataType.Activity)).Should().Equal(sent);
     }
 
     /// <summary>

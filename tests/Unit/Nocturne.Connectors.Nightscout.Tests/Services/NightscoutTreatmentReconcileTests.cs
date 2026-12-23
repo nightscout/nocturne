@@ -515,28 +515,15 @@ public class NightscoutTreatmentReconcileTests
         harness.Deleted.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task A_full_reconcile_runs_once_an_hour_has_passed_and_is_recorded()
-    {
-        var harness = new Harness
-        {
-            LastFullReconcile = Now.UtcDateTime.AddMinutes(-61),
-            Upstream = [Trio(MongoIdA, TrioKept, Now.AddMinutes(-30))],
-        };
-
-        await harness.SyncAsync();
-
-        harness.CrawlLowerBound.Should().Be(Now.UtcDateTime.AddHours(-25));
-        harness.FullReconcileRecorded.Should().Equal(Now.UtcDateTime);
-    }
-
     /// <summary>A server clock that ran ahead during one full reconcile must not stop those after it.</summary>
-    [Fact]
-    public async Task A_full_reconcile_dated_in_the_future_does_not_count_as_done()
+    [Theory]
+    [InlineData(-61)]
+    [InlineData(30 * 24 * 60)]
+    public async Task A_full_reconcile_runs_and_is_recorded_unless_the_last_was_in_the_past_hour(int lastMinutesFromNow)
     {
         var harness = new Harness
         {
-            LastFullReconcile = Now.UtcDateTime.AddDays(30),
+            LastFullReconcile = Now.UtcDateTime.AddMinutes(lastMinutesFromNow),
             Upstream = [Trio(MongoIdA, TrioKept, Now.AddMinutes(-30))],
         };
 
@@ -796,10 +783,11 @@ public class NightscoutTreatmentReconcileTests
         /// <summary>Whether a lookup by id with no time bound serves a treatment, whichever id it names.</summary>
         public bool LookupIgnoresFilter { get; init; }
 
-        /// <summary>The ids of the kept doses an earlier sync recorded, stored at <see cref="KnownKeptStoredAt"/>.</summary>
+        /// <summary>The ids of the kept doses an earlier sync recorded.</summary>
         public IReadOnlyList<string> KnownKept { get; set; } = [];
 
-        public DateTimeOffset KnownKeptStoredAt { get; set; } = Now.AddHours(-30);
+        /// <summary>When the rows of <see cref="KnownKept"/> were stored; 30 hours ago when null.</summary>
+        public DateTimeOffset? KnownKeptStoredAt { get; set; }
 
         /// <summary>The ids stored with a kept dose, 30 hours ago.</summary>
         public HashSet<string> KeepsDose { get; init; } = [];
@@ -849,7 +837,7 @@ public class NightscoutTreatmentReconcileTests
                 {
                     Id = id,
                     SourceId = id,
-                    StoredAt = KnownKeptStoredAt.UtcDateTime,
+                    StoredAt = (KnownKeptStoredAt ?? At.AddHours(-30)).UtcDateTime,
                     DocumentAt = At.UtcDateTime.AddMinutes(-40),
                 }))!;
             }

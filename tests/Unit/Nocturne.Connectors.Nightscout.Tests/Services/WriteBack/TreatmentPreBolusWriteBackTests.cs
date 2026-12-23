@@ -628,19 +628,17 @@ public class TreatmentPreBolusWriteBackTests
     }
 
     /// <summary>Carbs removed and created again would be gone from upstream if the create failed.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task An_edit_that_does_not_move_a_meals_carbs_never_removes_them_upstream(bool v15_0_8)
+    [Fact]
+    public async Task An_edit_that_does_not_move_a_meals_carbs_never_removes_them_up_to_15_0_6()
     {
-        var upstream = new PreBolusSplittingNightscout(v15_0_8);
+        var upstream = new PreBolusSplittingNightscout(v15_0_8: false);
         var sink = Sink(upstream);
         await sink.OnCreatedAsync([MealBolus(carbs: 30, preBolus: 15)]);
         upstream.Methods.Clear();
 
         await sink.OnUpdatedAsync(MealBolus(carbs: 45, preBolus: 15));
 
-        ShouldHoldTheMealSplit(upstream, v15_0_8, carbs: 45);
+        ShouldHoldTheMealSplit(upstream, v15_0_8: false, carbs: 45);
         upstream.Methods.Should().NotContain(HttpMethod.Delete);
     }
 

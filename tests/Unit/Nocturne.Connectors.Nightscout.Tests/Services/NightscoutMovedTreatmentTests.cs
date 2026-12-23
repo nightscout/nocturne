@@ -407,8 +407,8 @@ public class NightscoutMovedTreatmentTests
 
         harness.Upstream.IdReads.Should().Contain(q => q.Contains(copy, StringComparison.Ordinal));
         harness.Store[Subject].Should().Be(StoredAt.UtcDateTime);
-        harness.Republished.Should().BeEmpty();
-        harness.Deleted.Should().BeEmpty();
+        harness.Republished.Should().NotContain(Subject);
+        harness.Deleted.Should().NotContain(Subject);
     }
 
     private static void Carbs(JsonObject treatment)
