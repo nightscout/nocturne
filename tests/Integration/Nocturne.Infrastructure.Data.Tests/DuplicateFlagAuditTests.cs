@@ -231,23 +231,39 @@ public class DuplicateFlagAuditTests(DuplicateFlagAuditTests.Database database)
 
     private static SensorGlucoseEntity Glucose(Guid tenant, DateTime at) => new()
     {
-        Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = at, DataSource = "test", Mgdl = 120,
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        Timestamp = at,
+        DataSource = "test",
+        Mgdl = 120,
     };
 
     private static BolusEntity Bolus(Guid tenant, DateTime at) => new()
     {
-        Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = at, DataSource = "test", Insulin = 2,
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        Timestamp = at,
+        DataSource = "test",
+        Insulin = 2,
     };
 
     private static CarbIntakeEntity Carb(Guid tenant, DateTime at) => new()
     {
-        Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = at, DataSource = "test", Carbs = 30,
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        Timestamp = at,
+        DataSource = "test",
+        Carbs = 30,
     };
 
     private static StateSpanEntity Span(Guid tenant, DateTime start) => new()
     {
-        Id = Guid.CreateVersion7(), TenantId = tenant, Category = "PumpMode", State = "Automatic",
-        StartTimestamp = start, Source = "test",
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        Category = "PumpMode",
+        State = "Automatic",
+        StartTimestamp = start,
+        Source = "test",
     };
 
     private async Task<IReadOnlyList<DuplicateFlagDrift>> AuditAsync(Guid tenant)

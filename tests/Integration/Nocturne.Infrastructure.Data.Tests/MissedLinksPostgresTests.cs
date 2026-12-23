@@ -111,7 +111,11 @@ public class MissedLinksPostgresTests(MissedLinksPostgresTests.Database database
 
     private static BolusEntity Bolus(Guid tenant, DateTime at, string source) => new()
     {
-        Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = at, Insulin = 2, DataSource = source,
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        Timestamp = at,
+        Insulin = 2,
+        DataSource = source,
     };
 
     private async Task<Guid> SeedTenantAsync()

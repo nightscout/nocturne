@@ -270,13 +270,23 @@ public sealed class MissedLinksTests : IDisposable
 
     private static DeviceEventEntity SiteChange(DateTime at, string source) => new()
     {
-        Id = Guid.CreateVersion7(), TenantId = TenantId, EventType = nameof(DeviceEventType.SiteChange), Timestamp = at, DataSource = source,
+        Id = Guid.CreateVersion7(),
+        TenantId = TenantId,
+        EventType = nameof(DeviceEventType.SiteChange),
+        Timestamp = at,
+        DataSource = source,
     };
 
     private static StateSpanEntity Span(DateTime at, string source, string originalId) => new()
     {
-        Id = Guid.CreateVersion7(), TenantId = TenantId, Category = nameof(StateSpanCategory.Override), State = "Custom",
-        StartTimestamp = at, EndTimestamp = at.AddHours(1), Source = source, LegacyId = originalId,
+        Id = Guid.CreateVersion7(),
+        TenantId = TenantId,
+        Category = nameof(StateSpanCategory.Override),
+        State = "Custom",
+        StartTimestamp = at,
+        EndTimestamp = at.AddHours(1),
+        Source = source,
+        LegacyId = originalId,
     };
 
     private Task AgeAsync(TimeSpan age) => AgeAsync(age, age);

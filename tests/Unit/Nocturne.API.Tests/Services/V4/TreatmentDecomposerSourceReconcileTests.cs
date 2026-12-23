@@ -131,7 +131,9 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
 
         stored.Should().BeEquivalentTo(new Dictionary<string, DateTime>
         {
-            ["switch"] = At, ["override"] = At.AddMinutes(5), ["target"] = At.AddMinutes(10),
+            ["switch"] = At,
+            ["override"] = At.AddMinutes(5),
+            ["target"] = At.AddMinutes(10),
         });
     }
 
@@ -157,16 +159,27 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
     private void AddActivation(string legacyId, string source, DateTime start) =>
         _context.ProfileActivations.Add(new ProfileActivationEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = legacyId, DataSource = source, Timestamp = start,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = legacyId,
+            DataSource = source,
+            Timestamp = start,
             Phase = nameof(Nocturne.Core.Models.V4.ProfileActivationPhase.Requested),
-            Origin = nameof(Nocturne.Core.Models.V4.ProfileActivationOrigin.Uploader), BaseProfileName = "Weekend",
+            Origin = nameof(Nocturne.Core.Models.V4.ProfileActivationOrigin.Uploader),
+            BaseProfileName = "Weekend",
         });
 
     private void AddSpan(string originalId, string category, string source, string metadataJson, DateTime start) =>
         _context.StateSpans.Add(new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = originalId, Category = category,
-            State = "Active", StartTimestamp = start, Source = source, MetadataJson = metadataJson,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = originalId,
+            Category = category,
+            State = "Active",
+            StartTimestamp = start,
+            Source = source,
+            MetadataJson = metadataJson,
         });
 
     [Fact]
@@ -175,8 +188,12 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
         AddSpan("legacy", "Override", Connector, """{"collection":"treatments","utcOffset":0}""", At);
         _context.Notes.Add(new NoteEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "legacy", DataSource = Connector,
-            Timestamp = At, Text = "beside",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "legacy",
+            DataSource = Connector,
+            Timestamp = At,
+            Text = "beside",
         });
         await _context.SaveChangesAsync();
 
@@ -223,8 +240,12 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
         await AddCarbAsync("other-source", Other);
         _context.StateSpans.Add(new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, Category = nameof(StateSpanCategory.Override),
-            State = "Custom", StartTimestamp = At, LegacyId = "override",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            Category = nameof(StateSpanCategory.Override),
+            State = "Custom",
+            StartTimestamp = At,
+            LegacyId = "override",
         });
         await _context.SaveChangesAsync();
 
@@ -299,8 +320,14 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
     {
         _context.ProfileActivations.Add(new ProfileActivationEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "switch", DataSource = Connector,
-            Timestamp = At, Phase = "Requested", Origin = "Uploader", BaseProfileName = "Default",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "switch",
+            DataSource = Connector,
+            Timestamp = At,
+            Phase = "Requested",
+            Origin = "Uploader",
+            BaseProfileName = "Default",
             UpstreamFingerprint = TreatmentDecomposer.UpstreamFingerprint(UpstreamSwitch(60)),
         });
         await _context.SaveChangesAsync();
@@ -319,8 +346,14 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
         var row = Guid.CreateVersion7();
         _context.ProfileActivations.Add(new ProfileActivationEntity
         {
-            Id = row, TenantId = TenantId, LegacyId = "switch", DataSource = Connector,
-            Timestamp = At, Phase = "Requested", Origin = "Uploader", BaseProfileName = "Default",
+            Id = row,
+            TenantId = TenantId,
+            LegacyId = "switch",
+            DataSource = Connector,
+            Timestamp = At,
+            Phase = "Requested",
+            Origin = "Uploader",
+            BaseProfileName = "Default",
         });
         await _context.SaveChangesAsync();
 
@@ -336,7 +369,10 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
     {
         var effective = new Treatment
         {
-            Id = "eps-1", EventType = "Note", OriginalProfileName = "Rhys", Created_at = "2026-03-01T12:00:00.000Z",
+            Id = "eps-1",
+            EventType = "Note",
+            OriginalProfileName = "Rhys",
+            Created_at = "2026-03-01T12:00:00.000Z",
         };
 
         _decomposer.CanRepublish(effective, stored: true).Should().BeTrue();
@@ -363,8 +399,14 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
         stored.ProfileJson = """{"defaultProfile":"Default","store":{"Default":{}}}""";
         _context.ProfileActivations.Add(new ProfileActivationEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "switch", DataSource = Connector,
-            Timestamp = At, Phase = "Requested", Origin = "Uploader", BaseProfileName = "Default",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = "switch",
+            DataSource = Connector,
+            Timestamp = At,
+            Phase = "Requested",
+            Origin = "Uploader",
+            BaseProfileName = "Default",
             UpstreamFingerprint = TreatmentDecomposer.UpstreamFingerprint(stored),
         });
         await _context.SaveChangesAsync();
@@ -384,8 +426,12 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
 
     private static Treatment UpstreamSwitch(double duration) => new()
     {
-        Id = "switch", EventType = "Profile Switch", Profile = "Default", Duration = duration,
-        Created_at = "2026-03-01T12:00:00.000Z", DataSource = Connector,
+        Id = "switch",
+        EventType = "Profile Switch",
+        Profile = "Default",
+        Duration = duration,
+        Created_at = "2026-03-01T12:00:00.000Z",
+        DataSource = Connector,
     };
 
     [Fact]
@@ -473,8 +519,11 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
 
     private static Treatment UpstreamOverride(string id, double duration) => new()
     {
-        Id = id, EventType = "Temporary Override", Duration = duration,
-        Created_at = "2026-03-01T12:00:00.000Z", DataSource = Connector,
+        Id = id,
+        EventType = "Temporary Override",
+        Duration = duration,
+        Created_at = "2026-03-01T12:00:00.000Z",
+        DataSource = Connector,
     };
 
     private Guid AddOverrideSpan(string legacyId, string? fingerprint)
@@ -482,8 +531,14 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
         var id = Guid.CreateVersion7();
         _context.StateSpans.Add(new StateSpanEntity
         {
-            Id = id, TenantId = TenantId, Category = nameof(StateSpanCategory.Override), State = "Custom",
-            StartTimestamp = At, EndTimestamp = At.AddMinutes(60), LegacyId = legacyId, Source = Connector,
+            Id = id,
+            TenantId = TenantId,
+            Category = nameof(StateSpanCategory.Override),
+            State = "Custom",
+            StartTimestamp = At,
+            EndTimestamp = At.AddMinutes(60),
+            LegacyId = legacyId,
+            Source = Connector,
             UpstreamFingerprint = fingerprint,
         });
         return id;
@@ -491,8 +546,11 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
 
     private static Treatment Upstream(string id, double carbs) => new()
     {
-        Id = id, EventType = "Carb Correction", Carbs = carbs,
-        Created_at = "2026-03-01T12:00:00.000Z", DataSource = Connector,
+        Id = id,
+        EventType = "Carb Correction",
+        Carbs = carbs,
+        Created_at = "2026-03-01T12:00:00.000Z",
+        DataSource = Connector,
     };
 
     private Task<string?> FingerprintOfAsync(Guid id) =>
@@ -503,8 +561,13 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
         var id = Guid.CreateVersion7();
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = id, TenantId = TenantId, LegacyId = legacyId, DataSource = source,
-            Carbs = 20, Timestamp = at ?? At, UpstreamFingerprint = fingerprint,
+            Id = id,
+            TenantId = TenantId,
+            LegacyId = legacyId,
+            DataSource = source,
+            Carbs = 20,
+            Timestamp = at ?? At,
+            UpstreamFingerprint = fingerprint,
         });
         await _context.SaveChangesAsync();
         return id;
@@ -515,8 +578,12 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
         var id = Guid.CreateVersion7();
         _context.Boluses.Add(new BolusEntity
         {
-            Id = id, TenantId = TenantId, LegacyId = legacyId, DataSource = source,
-            Insulin = 1, Timestamp = At,
+            Id = id,
+            TenantId = TenantId,
+            LegacyId = legacyId,
+            DataSource = source,
+            Insulin = 1,
+            Timestamp = At,
         });
         await _context.SaveChangesAsync();
         return id;
@@ -526,8 +593,13 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
     {
         _context.TempBasals.Add(new TempBasalEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = legacyId, DataSource = source,
-            Rate = 1, Timestamp = At, Origin = "Algorithm",
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = legacyId,
+            DataSource = source,
+            Rate = 1,
+            Timestamp = At,
+            Origin = "Algorithm",
         });
         await _context.SaveChangesAsync();
     }
@@ -535,10 +607,15 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
     private void AddLink(Guid canonical, Guid recordId, DateTime at, string source, bool isPrimary) =>
         _context.LinkedRecords.Add(new LinkedRecordEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TenantId, CanonicalId = canonical,
-            RecordType = "carbintake", RecordId = recordId,
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            CanonicalId = canonical,
+            RecordType = "carbintake",
+            RecordId = recordId,
             SourceTimestamp = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
-            DataSource = source, IsPrimary = isPrimary, SysCreatedAt = DateTime.UtcNow,
+            DataSource = source,
+            IsPrimary = isPrimary,
+            SysCreatedAt = DateTime.UtcNow,
         });
 
     private async Task SoftDeleteAsync<T>(Guid id, bool byUser) where T : class, IV4Entity

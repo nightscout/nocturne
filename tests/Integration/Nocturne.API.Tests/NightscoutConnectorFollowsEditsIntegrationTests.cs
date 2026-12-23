@@ -1366,6 +1366,24 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await SuspensionStampsAsync()).Should().Equal(spans);
     }
 
+    [Theory]
+    [InlineData(200)]
+    [InlineData(null)]
+    public async Task A_suspend_moved_past_its_resume_ends_at_the_next_one(int? next)
+    {
+        var suspend = AddPumpEvent(Suspend, 0);
+        AddPumpEvent(Resume, 30);
+        if (next is { } resumed)
+            AddPumpEvent(Resume, resumed);
+        AddRecentCarbs();
+        await ImportAsync();
+
+        MovePumpEvent(suspend, 40);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((40, next));
+    }
+
     [Fact]
     public async Task Both_events_of_a_suspension_moved_in_one_sync_take_it_along()
     {

@@ -334,7 +334,7 @@ public class ConnectorPumpSuspensionIntegrationTests(ApiIntegrationTestFixture f
         await PublishAsync(tenant, Event("s", Suspend, 0), Event("r", Resume, 60));
         await using (var conn = await OpenPostgresAsync())
             await conn.ExecuteAsync(
-                "UPDATE device_events SET timestamp = @at, edited_fields = '{Timestamp}' WHERE tenant_id = @tenant AND legacy_id = 's'",
+                "UPDATE device_events SET timestamp = @at, edited_fields = 'Timestamp' WHERE tenant_id = @tenant AND legacy_id = 's'",
                 ("at", At(10)), ("tenant", tenant.TenantId));
         await EditAsync(tenant, span => span.StartTimestamp = At(10));
 
