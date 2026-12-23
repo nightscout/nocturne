@@ -56,26 +56,27 @@ public class V3TreatmentReadBackIntegrationTests(ApiIntegrationTestFixture fixtu
         await PatchAsync(id, """{"duration":10}""");
         var shorter = await ReadAsync($"/api/v3/treatments/{id}");
         shorter["duration"]!.GetValue<double>().Should().Be(10);
-        (shorter["durationInMilliseconds"]?.GetValue<long>() ?? 600_000).Should().Be(600_000);
+        shorter["durationInMilliseconds"]!.GetValue<long>().Should().Be(600_000);
 
         await PatchAsync(id, """{"durationInMilliseconds":1200000}""");
         Hold(await ReadAsync($"/api/v3/treatments/{id}"), """{"duration":20,"durationInMilliseconds":1200000}""");
     }
 
-    /// <summary>The care portal of Nightscout replaces a document with another <c>duration</c> and every other field as it was.</summary>
-    [Fact]
-    public async Task A_replace_with_another_duration_beside_the_old_milliseconds_has_that_duration()
+    /// <summary>Nightscout's replace takes the milliseconds of a body whose two lengths differ, and has the minutes follow.</summary>
+    [Theory]
+    [InlineData("\"eventType\":\"Temp Basal\",\"absolute\":0.8")]
+    [InlineData("\"eventType\":\"Temporary Target\",\"targetTop\":120,\"targetBottom\":120")]
+    [InlineData("\"eventType\":\"Carb Correction\",\"carbs\":30")]
+    public async Task A_replace_with_two_lengths_has_the_one_in_milliseconds(string own)
     {
-        var sent = $$"""{"eventType":"Temp Basal","absolute":0.8,"duration":30,"durationInMilliseconds":1800000,"date":{{At}},"app":"AAPS","utcOffset":0}""";
-        var id = await CreateAsync(sent);
+        var id = await CreateAsync($$"""{{{own}},"duration":30,"durationInMilliseconds":1800000}""");
 
         var replaced = await AuthenticatedClient.PutAsJsonAsync(
-            $"/api/v3/treatments/{id}", JsonNode.Parse(sent.Replace("\"duration\":30", "\"duration\":10")));
+            $"/api/v3/treatments/{id}",
+            JsonNode.Parse($$"""{{{own}},"duration":30,"durationInMilliseconds":600000,"date":{{At}},"app":"AAPS","utcOffset":0}"""));
 
         replaced.StatusCode.Should().Be(HttpStatusCode.OK, await replaced.Content.ReadAsStringAsync());
-        var served = await ReadAsync($"/api/v3/treatments/{id}");
-        served["duration"]!.GetValue<double>().Should().Be(10);
-        served["durationInMilliseconds"].Should().BeNull();
+        Hold(await ReadAsync($"/api/v3/treatments/{id}"), """{"duration":10,"durationInMilliseconds":600000}""");
     }
 
     private async Task<string> CreateAsync(string sent)

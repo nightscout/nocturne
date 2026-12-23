@@ -15,13 +15,12 @@ public class UploadedLengthTests
     [InlineData("""{"durationInMilliseconds":271500}""", 271_500)]
     [InlineData("""{"duration":4}""", 240_000)]
     [InlineData("""{"duration":0,"durationInMilliseconds":30000}""", 30_000)]
-    [InlineData("""{"duration":10,"durationInMilliseconds":1800000}""", 600_000)]
-    [InlineData("""{"duration":5,"durationInMilliseconds":240000}""", 300_000)]
-    [InlineData("""{"duration":0,"durationInMilliseconds":1800000}""", 0)]
+    [InlineData("""{"duration":10,"durationInMilliseconds":1800000}""", 1_800_000)]
+    [InlineData("""{"duration":5,"durationInMilliseconds":0}""", 300_000)]
     [InlineData("""{"duration":-5}""", 0)]
     [InlineData("""{"durationInMilliseconds":-5}""", 0)]
     [InlineData("""{}""", 0)]
-    public void The_length_is_the_exact_one_unless_the_minutes_say_another(string json, long expected) =>
+    public void The_milliseconds_count_before_the_minutes(string json, long expected) =>
         Read(json).LengthInMilliseconds.Should().Be(expected);
 
     [Fact]

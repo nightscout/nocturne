@@ -714,7 +714,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private static StateSpan BuildTemporaryTargetSpan(Treatment treatment)
     {
         var length = treatment.LengthInMilliseconds;
-        var isCancelled = length == 0 || (treatment.HasSetDuration && treatment.Duration == 0)
+        var isCancelled = length == 0
             || string.Equals(treatment.EventType, TreatmentTypes.TemporaryTargetCancel, StringComparison.OrdinalIgnoreCase);
 
         return new StateSpan
@@ -806,7 +806,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>The length a temp basal was sent with, zero when it was sent with none; null when it cannot be read.</summary>
     private static long? SentTempBasalMills(Treatment treatment) =>
-        treatment.ExactDuration is null && treatment.DurationIsUnread ? null : treatment.LengthInMilliseconds;
+        treatment.DurationInMilliseconds is not > 0 && treatment.DurationIsUnread ? null : treatment.LengthInMilliseconds;
 
     /// <summary>
     /// What a temp basal was sent to deliver. With no rate and no percent it is unknown, but for a cancel or a
