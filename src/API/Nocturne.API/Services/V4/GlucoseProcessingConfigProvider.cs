@@ -58,7 +58,8 @@ public class GlucoseProcessingConfigProvider(
             text => JsonSerializer.Deserialize<List<GlucoseProcessingSourceDefault>>(text, JsonOptions),
             ct) ?? [];
         // The converter reads any integer, so a stored rule can hold a processing that does not exist.
-        defaults.RemoveAll(rule => rule is not null && !Enum.IsDefined(rule.Processing));
+        if (defaults.RemoveAll(rule => rule is not null && !Enum.IsDefined(rule.Processing)) is > 0 and var dropped)
+            logger.LogWarning("{Count} rules of the setting {SettingKey} name no processing and are left out", dropped, SourceDefaultsKey);
         _sourceDefaults[tenantAccessor.TenantId] = defaults;
         return [.. defaults];
     }

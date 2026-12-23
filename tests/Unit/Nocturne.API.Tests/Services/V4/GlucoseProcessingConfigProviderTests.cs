@@ -339,6 +339,7 @@ public class GlucoseProcessingConfigProviderTests
             """);
 
         (await _sut.GetSourceDefaultsAsync()).OfType<GlucoseProcessingSourceDefault>().Select(rule => rule.Match).Should().Equal("xDrip");
+        VerifyWarnings(Times.Once());
     }
 
     private void StoreSourceDefaults(string stored) => Store("glucoseProcessingSourceDefaults", stored);

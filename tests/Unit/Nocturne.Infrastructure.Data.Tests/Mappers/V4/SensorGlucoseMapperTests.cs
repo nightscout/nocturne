@@ -335,6 +335,7 @@ public class SensorGlucoseMapperTests
     }
 
     [Theory]
+    [Trait("Category", "Unit")]
     [InlineData("Unsmoothed", GlucoseProcessing.Unsmoothed)]
     [InlineData("5", null)]
     [InlineData(null, null)]
