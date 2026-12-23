@@ -21,6 +21,14 @@ public sealed record ServedRecord<TModel>(TModel Record, Guid RecordId, Guid Id,
 /// <summary>A duplicate group with two or more live <paramref name="Members"/> and its live <paramref name="Primary"/>, one of them.</summary>
 public sealed record LiveDuplicateGroup<TEntity>(TEntity Primary, IReadOnlyList<TEntity> Members);
 
+/// <summary>
+/// What v1 and v3 served before a delete took records of a duplicate group, or a record linked with no other.
+/// </summary>
+/// <param name="Shown">The record it was shown as.</param>
+/// <param name="Identity">The record it was served under the id of.</param>
+/// <param name="Left">Its records that are live after the delete; none when it is no longer served.</param>
+public sealed record ServedBeforeDelete<TEntity>(TEntity Shown, TEntity Identity, IReadOnlyList<TEntity> Left);
+
 /// <summary>When a member of a duplicate group was stored, and whether it is live and may be served.</summary>
 internal readonly record struct GroupArrival(DateTime Arrived, bool Live);
 
@@ -377,20 +385,74 @@ public static class DuplicateGroupServing
         ];
     }
 
-    /// <summary>Those of <paramref name="recordIds"/> that are linked with another record, whether either is live or deleted.</summary>
-    public static async Task<IReadOnlySet<Guid>> LinkedWithAnotherAsync<TEntity>(
-        NocturneDbContext ctx, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+    /// <summary>
+    /// What v1 and v3 served of the records of <paramref name="deleted"/>, which one write just deleted, each
+    /// duplicate group once. A link outlives its record's delete, so the group is read from the links as they stand.
+    /// </summary>
+    /// <param name="ctx">The read's context; a record its history clamp hides is left out.</param>
+    /// <param name="deleted">The records deleted. One that is live again, or that v1 and v3 never serve, is left out.</param>
+    /// <param name="copies">Those of them reads already hid as copies.</param>
+    /// <param name="serves">Those of a query's records the reading table serves; null when it serves every one.</param>
+    /// <param name="ct">Cancels the read.</param>
+    public static Task<IReadOnlyList<ServedBeforeDelete<TEntity>>> BeforeDeleteAsync<TEntity>(
+        NocturneDbContext ctx, IReadOnlyCollection<Guid> deleted, IReadOnlySet<Guid> copies, Func<IQueryable<TEntity>, IQueryable<TEntity>>? serves,
+        CancellationToken ct)
         where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
     {
-        if (recordIds.Count == 0 || TableOf<TEntity>() is not { } table)
-            return new HashSet<Guid>();
+        Guid[] ids = [.. deleted.Distinct()];
+        return ctx.LookUpPlannedForAsync(ids.Length, token => ReadBeforeDeleteAsync(ctx, ids, copies, serves, token), ct);
+    }
 
-        return (await DuplicateGroupPrimaries.GroupLinksAsync(ctx, table.RecordType, [.. recordIds.Distinct()], ct))
+    private static async Task<IReadOnlyList<ServedBeforeDelete<TEntity>>> ReadBeforeDeleteAsync<TEntity>(
+        NocturneDbContext ctx, Guid[] deleted, IReadOnlySet<Guid> copies, Func<IQueryable<TEntity>, IQueryable<TEntity>>? serves, CancellationToken ct)
+        where TEntity : class, ILegacyIdentified, IDuplicateFlagged, IWriterStamped
+    {
+        if (deleted.Length == 0 || TableOf<TEntity>() is not { } table)
+            return [];
+
+        var groups = (await DuplicateGroupPrimaries.GroupLinksAsync(ctx, table.RecordType, deleted, ct))
             .GroupBy(l => l.CanonicalId)
-            .Where(g => g.Count() > 1)
-            .SelectMany(g => g.Select(l => l.RecordId))
-            .Intersect(recordIds)
-            .ToHashSet();
+            .Select(g => (Ids: g.Select(l => l.RecordId).ToHashSet(), Primary: g.Where(l => l.IsPrimary).Select(l => (Guid?)l.RecordId).FirstOrDefault()))
+            .ToList();
+        var linked = groups.SelectMany(g => g.Ids).ToHashSet();
+        groups.AddRange(deleted.Where(id => !linked.Contains(id)).Select(id => (new HashSet<Guid> { id }, (Guid?)id)));
+
+        Guid[] memberIds = [.. linked.Union(deleted)];
+        var stored = await ctx.LookUpPlannedForAsync(memberIds.Length, token => ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
+            .Where(e => memberIds.Contains(e.Id))
+            .ToListAsync(token), ct);
+        var gone = deleted.ToHashSet();
+        var before = stored
+            .Where(e => (e.DeletedAt == null || gone.Contains(e.Id)) && table.NeverServed?.Invoke(e) != true)
+            .ToDictionary(e => e.Id);
+
+        var unserved = serves is null
+            ? []
+            : before.Keys.Except(await serves(ctx.Set<TEntity>().IncludingDeleted().AsNoTracking())
+                .Where(e => memberIds.Contains(e.Id)).Select(e => e.Id).ToListAsync(ct)).ToHashSet();
+
+        var served = new List<ServedBeforeDelete<TEntity>>();
+        foreach (var (ids, primary) in groups)
+        {
+            var members = ids.Where(before.ContainsKey).Select(id => before[id]).OrderBy(table.Arrived).ThenBy(e => e.Id).ToList();
+            if (members.All(m => m.DeletedAt == null))
+                continue;
+
+            // The delete moved the primary only away from a deleted record that led the group.
+            var leading = members.Where(m => m.DeletedAt != null && !copies.Contains(m.Id)).ToList();
+            var led = leading.FirstOrDefault(m => m.Id == primary) ?? leading.FirstOrDefault()
+                ?? members.FirstOrDefault(m => m.Id == primary);
+            var shown = led is null || unserved.Contains(led.Id)
+                ? members.FirstOrDefault(m => serves is not null && !unserved.Contains(m.Id))
+                : led;
+            if (shown is null || IdentityOf(members.Select(m => (m.Id, table.Arrived(m), m == led))) is not { } identity)
+                continue;
+
+            served.Add(new ServedBeforeDelete<TEntity>(
+                shown, before[identity], [.. members.Where(m => m.DeletedAt == null && !unserved.Contains(m.Id))]));
+        }
+
+        return served;
     }
 
     /// <summary>

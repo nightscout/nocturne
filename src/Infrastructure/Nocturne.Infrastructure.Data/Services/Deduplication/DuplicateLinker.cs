@@ -107,6 +107,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         CancellationToken ct)
     {
         var joined = new List<Guid>();
+        var untold = new HashSet<Guid>();
         var recordTypeStr = RecordTypeKeys.Key(recordType);
         var wideEligible = WideMatchableTypes.Contains(recordType);
         var deviceEvents = recordType == RecordType.DeviceEvent;
@@ -394,9 +395,22 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             }
 
             if (isNewCanonical || !HoldsServedRecord(canonicalId.Value))
+            {
                 started.Add(canonicalId.Value);
+                LiveWriteScope.GroupStarted(canonicalId.Value);
+            }
             else if (!started.Contains(canonicalId.Value))
-                joined.Add(record.RecordId);
+            {
+                if (LiveWriteScope.TellsOf(canonicalId.Value))
+                {
+                    started.Add(canonicalId.Value);
+                    untold.Add(canonicalId.Value);
+                }
+                else
+                {
+                    joined.Add(record.RecordId);
+                }
+            }
 
             // IsPrimary iff this is the first link this batch creates for a not-already-existing canonical.
             var isPrimary = !existingCanonicals.Contains(canonicalId.Value)
@@ -466,6 +480,13 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             ? await DuplicateGroupPrimaries.RepickWithStreamsAsync(db, recordType, repickCanonicals.ToArray(), ct)
             : Repicked.None;
 
+        var tells = untold.Count == 0
+            ? []
+            : await db.LinkedRecords.AsNoTracking()
+                .Where(lr => lr.RecordType == recordTypeStr && lr.IsPrimary && untold.Contains(lr.CanonicalId))
+                .Select(lr => lr.RecordId)
+                .ToListAsync(ct);
+
         return new DeduplicationBatchResult(
             Processed: records.Count,
             GroupsCreated: groupsCreated,
@@ -473,7 +494,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             DuplicateGroups: duplicateGroups)
         {
             Hidden = [.. newLinks.Where(l => !l.IsPrimary).Select(l => l.RecordId).Union(repicked.Demoted).Except(repicked.Live)],
-            Promoted = [.. repicked.Live.Except(inputIds)],
+            Promoted = [.. repicked.Live.Union(tells).Except(inputIds)],
             Joined = joined,
         };
     }

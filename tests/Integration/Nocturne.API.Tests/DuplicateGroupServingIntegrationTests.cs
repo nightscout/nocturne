@@ -799,7 +799,8 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         public List<Treatment> Updated { get; } = [];
 
         public Task OnServedChangedAsync(
-            IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, CancellationToken ct = default)
+            IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, IReadOnlyList<Treatment> removed,
+            CancellationToken ct = default)
         {
             Created.AddRange(created);
             Updated.AddRange(updated);

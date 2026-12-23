@@ -116,6 +116,9 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedCopiesAsync"/>
     Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
 
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedAfterDeletesAsync"/>
+    Task<ServedDeletes> ReadServedAfterDeletesAsync(LinkedCopies write, CancellationToken ct = default);
+
     /// <summary>
     /// Updates an existing treatment by ID, propagating changes to V4 tables.
     /// </summary>
@@ -170,9 +173,6 @@ internal abstract record StoredTreatment(Treatment Created)
 
     /// <summary>The records the create left stored for the treatment, but for its state span.</summary>
     public IReadOnlyList<IV4Record> Records { get; init; } = [];
-
-    /// <inheritdoc cref="TreatmentDecomposition.RemovedCarbs"/>
-    public IReadOnlyList<CarbIntake> RemovedCarbs { get; init; } = [];
 
     /// <summary>The rows the create inserted for the treatment.</summary>
     public IReadOnlyList<Guid> InsertedRows { get; init; } = [];

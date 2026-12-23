@@ -253,7 +253,7 @@ internal class TreatmentReadService : ITreatmentStore
             RecordInvalidated();
             List<Treatment> unread = [treatments[failedAt]];
             if (Wrote(decomposition.Of(failedAt)))
-                stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[failedAt]), decomposition.Of(failedAt), decomposition));
+                stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[failedAt]), decomposition.Of(failedAt)));
             var storedLater = decomposition.Stored();
             for (var j = failedAt + 1; j < treatments.Count; j++)
             {
@@ -261,7 +261,7 @@ internal class TreatmentReadService : ITreatmentStore
                 if (storedLater.Contains(j))
                     unread.Add(treatments[j]);
                 if (Wrote(later))
-                    stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[j]), later, decomposition));
+                    stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[j]), later));
             }
             throw new TreatmentBatchFailedException(
                 new BulkWrite<Treatment>([.. results, .. unread], decomposition.SkippedDeleted) { Rejected = rejected },
@@ -282,7 +282,7 @@ internal class TreatmentReadService : ITreatmentStore
                 var index = accepted[k];
                 var records = decomposition.Of(index);
                 if (Wrote(records))
-                    stored?.Add(Sourced(created[k], records, decomposition) with { Updated = updated.Contains(index) });
+                    stored?.Add(Sourced(created[k], records) with { Updated = updated.Contains(index) });
             }
         }
 
@@ -311,7 +311,7 @@ internal class TreatmentReadService : ITreatmentStore
                     var of = committed.Of(i);
                     written.Add(treatments[i]);
                     if (Wrote(of))
-                        stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), of, committed));
+                        stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), of));
                 }
                 else if (failedIndex is null && !committed.StoresNothing(i))
                 {
@@ -342,14 +342,14 @@ internal class TreatmentReadService : ITreatmentStore
         {
             var created = await _store.ToCreatedAsync(wrote, CancellationToken.None);
             for (var k = 0; k < created.Count; k++)
-                stored.Add(Sourced(created[k], decomposition.Of(indices[k]), decomposition));
+                stored.Add(Sourced(created[k], decomposition.Of(indices[k])));
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogWarning(
                 ex, "Stored treatments {Ids} could not be read back", wrote.Select(w => w.Item1.Id));
             foreach (var i in indices)
-                stored.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), decomposition.Of(i), decomposition));
+                stored.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), decomposition.Of(i)));
         }
     }
 
@@ -375,8 +375,7 @@ internal class TreatmentReadService : ITreatmentStore
 
     /// <param name="stored">A treatment of the batch.</param>
     /// <param name="records">What the treatment left stored (<see cref="TreatmentDecomposition.Of"/>).</param>
-    /// <param name="batch">The batch's decomposition.</param>
-    private static StoredTreatment Sourced(StoredTreatment stored, DecompositionResult records, TreatmentDecomposition batch) =>
+    private static StoredTreatment Sourced(StoredTreatment stored, DecompositionResult records) =>
         stored with
         {
             Source = LegacyTreatmentStore.SourceOf(records),
@@ -384,7 +383,6 @@ internal class TreatmentReadService : ITreatmentStore
             Records = [.. records.StoredRecords.OfType<IV4Record>()],
             InsertedRows = RowsOf(records.CreatedRecords),
             UpdatedRows = RowsOf(records.UpdatedRecords),
-            RemovedCarbs = [.. batch.RemovedCarbs.Where(c => c.CorrelationId == records.CorrelationId)],
         };
 
     private static IReadOnlyList<Guid> RowsOf(IEnumerable<object> records) =>
@@ -405,6 +403,10 @@ internal class TreatmentReadService : ITreatmentStore
     /// <inheritdoc />
     public Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default) =>
         _projection.GetServedCopiesAsync(write, ct);
+
+    /// <inheritdoc />
+    public Task<ServedDeletes> ReadServedAfterDeletesAsync(LinkedCopies write, CancellationToken ct = default) =>
+        _projection.GetServedAfterDeletesAsync(write, ct);
 
     /// <summary>
     /// Whether decomposing <paramref name="treatment"/> updated a record already stored for it: one of

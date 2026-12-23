@@ -90,6 +90,9 @@ internal interface IV4ToLegacyProjectionService
     /// <summary>What <paramref name="write"/> changed of the treatments reads serve, for the records it hid as copies.</summary>
     Task<ServedCopies> GetServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
 
+    /// <summary>What the records <paramref name="write"/> deleted changed of the treatments reads serve.</summary>
+    Task<ServedDeletes> GetServedAfterDeletesAsync(LinkedCopies write, CancellationToken ct = default);
+
     /// <summary>
     /// <see cref="GetStateSpanTreatmentIdAsync"/> for each of <paramref name="ids"/> some span has, one
     /// read per span table.

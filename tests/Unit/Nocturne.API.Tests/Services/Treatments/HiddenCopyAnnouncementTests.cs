@@ -52,7 +52,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         broadcast.Setup(b => b.BroadcastStorageUpdateAsync("treatments", It.IsAny<object>()))
             .Callback<string, object>((_, payload) => ReceiveUpdate(((StorageDocumentEvent)payload).Doc)).Returns(Task.CompletedTask);
         broadcast.Setup(b => b.BroadcastStorageDeleteAsync("treatments", It.IsAny<object>()))
-            .Callback(() => _sent.Add(("delete", ""))).Returns(Task.CompletedTask);
+            .Callback<string, object>((_, payload) => ReceiveDelete(((StorageDeleteEvent)payload).Identifier!)).Returns(Task.CompletedTask);
 
         var writeBack = new Mock<IDataEventSink<Treatment>>();
         writeBack.Setup(s => s.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
@@ -693,6 +693,13 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         if (_v1.FindIndex(d => d.Id == id) is >= 0 and var at)
             _v1[at] = (id, Wire(document));
         _v3[id] = Wire(document);
+    }
+
+    private void ReceiveDelete(string id)
+    {
+        _sent.Add(("delete", id));
+        _v1.RemoveAll(d => d.Id == id);
+        _v3.Remove(id);
     }
 
     private enum Step { BeforeTheLink, BeforeTheEvent }
