@@ -2,7 +2,7 @@ import { ConnectorSyncReason } from "#lib/api/index.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
-import type { ConnectorStatusDto } from "@nocturne/api-client";
+import { ConnectionStatus, type ConnectorStatusDto } from "@nocturne/api-client";
 import FirstReadingEmptyState from "./FirstReadingEmptyState.svelte";
 
 function connector(overrides: Partial<ConnectorStatusDto> = {}): ConnectorStatusDto {
@@ -90,7 +90,7 @@ describe("FirstReadingEmptyState", () => {
       connectors: [
         connector({
           lastSyncAttempt: new Date().toISOString(),
-          isHealthy: false,
+          status: ConnectionStatus.Error,
         }),
       ],
     });

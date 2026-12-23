@@ -104,27 +104,27 @@ public class ConnectorCursorResetJobService : IConnectorCursorResetJobService
         List<SyncDataType>? dataTypes,
         CancellationToken ct)
     {
-        TenantConnectorsDto? connectors;
+        TenantConnectorNames? target;
         using (var scope = _serviceProvider.CreateScope())
         {
             var engine = scope.ServiceProvider.GetRequiredService<IConnectorCursorResetService>();
-            connectors = await engine.GetTenantConnectorsAsync(tenantId, ct);
+            target = await engine.ListConnectorNamesAsync(tenantId, ct);
         }
 
-        if (connectors is null)
+        if (target is null)
         {
             _logger.LogWarning("Cursor reset job requested for unknown tenant {TenantId}", tenantId);
             return null;
         }
 
         // Every connector is listed from the start, so the first poll shows the complete list.
-        var pending = connectors.Connectors
-            .Select(c => new ConnectorResetConnectorProgress { ConnectorName = c.ConnectorName })
+        var pending = target.ConnectorNames
+            .Select(name => new ConnectorResetConnectorProgress { ConnectorName = name })
             .ToList();
         var job = new ConnectorResetJobRecord(
             Guid.CreateVersion7(),
-            connectors.TenantId,
-            connectors.TenantSlug,
+            target.TenantId,
+            target.TenantSlug,
             nameof(ConnectorResetJobState.Pending),
             UtcNow,
             StartedAt: null,
