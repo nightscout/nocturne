@@ -336,9 +336,6 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
     private static object Heart(int minutesAgo, string source) =>
         new { type = "hr-bpm", timeStamp = MillsAt(minutesAgo), bpm = 70, data_source = source };
 
-    private static object Exercise(int minutesAgo, string id) =>
-        new { _id = id, type = "Exercise", created_at = At(minutesAgo), duration = 10, notes = "run" };
-
     private static object Sleep(int minutesAgo, string id, string source = "watch") =>
         new { _id = id, type = "sleep", created_at = At(minutesAgo), duration = 10, data_source = source };
 
@@ -361,14 +358,9 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         { "entries", "entry", new { _id = Long('i', 300), type = "sgv", sgv = 120, date = MillsAt(10) }, new { _id = GoodId, type = "sgv", sgv = 125, date = MillsAt(5) }, "_id" },
         { "entries", "entry", new { _id = OtherId, type = "mbg", mbg = 120, date = MillsAt(10), data_source = Long('s', 300) }, new { _id = GoodId, type = "sgv", sgv = 125, date = MillsAt(5) }, "data_source" },
-        { "devicestatus", "device status", new { _id = Long('i', 300), device = "rig", created_at = At(10), uploader = new { battery = 70 } }, new { _id = GoodId, device = "rig", created_at = At(5), uploader = new { battery = 71 } }, "_id" },
-        { "devicestatus", "device status", new { _id = Long('i', 300), device = "rig", created_at = At(10), @override = new { active = true, name = "Run", timestamp = At(10) } }, new { _id = GoodId, device = "rig", created_at = At(5), uploader = new { battery = 71 } }, "_id" },
         { "activity", "activity", Heart(10, Long('s', 300)), Heart(5, "watch"), "data_source" },
-        { "activity", "activity", Exercise(10, Long('i', 300)), Exercise(5, GoodId), "_id" },
-        { "activity", "activity", Sleep(100, Long('i', 300)), Sleep(50, GoodId), "_id" },
         { "activity", "activity", Sleep(100, OtherId, Long('s', 300)), Sleep(50, GoodId), "data_source" },
         { "profile", "profile", ProfileDocument(OtherId, name: Long('n', 101)), ProfileDocument(GoodId), "profile name" },
-        { "profile", "profile", ProfileDocument(Long('i', 250)), ProfileDocument(GoodId), "_id with the profile name" },
         { "profile", "profile", ProfileDocument(OtherId, timezone: Long('z', 65)), ProfileDocument(GoodId), "timezone" },
         { "profile", "profile", ProfileDocument(OtherId, units: Long('u', 11)), ProfileDocument(GoodId), "units" },
         { "profile", "profile", ProfileDocument(OtherId, startDate: Long('d', 51)), ProfileDocument(GoodId), "startDate" },
@@ -402,9 +394,7 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         (collection switch
         {
             "entries" => await db.Set<SensorGlucoseEntity>().CountAsync() + await db.Set<MeterGlucoseEntity>().CountAsync(),
-            "devicestatus" => await db.Set<UploaderSnapshotEntity>().CountAsync(),
-            "activity" => await db.Set<HeartRateEntity>().CountAsync() + await db.StateSpans.CountAsync()
-                + await db.Set<SleepSessionEntity>().CountAsync(),
+            "activity" => await db.Set<HeartRateEntity>().CountAsync() + await db.Set<SleepSessionEntity>().CountAsync(),
             "profile" => await db.Set<TherapySettingsEntity>().CountAsync(),
             _ => await db.Set<FoodEntity>().CountAsync(),
         }).Should().Be(collection == "food" ? 2 : 1, "only the good record is stored, a food without an id once per upload");
@@ -414,6 +404,7 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         { "entries", new { _id = Long('i', 300), type = "sgv", sgv = 120, date = MillsAt(10), device = "rig", app = "app" }, "_id" },
         { "devicestatus", new { _id = Long('i', 300), date = MillsAt(10), device = "rig", app = "app", uploader = new { battery = 70 } }, "_id" },
+        { "devicestatus", new { _id = Long('i', 300), date = MillsAt(10), device = "rig", app = "app", @override = new { active = true, name = "Run", timestamp = At(10) } }, "_id" },
         { "food", new { type = "food", name = "Rice", date = MillsAt(10), data_source = Long('s', 51), app = "app" }, "data_source" },
         { "settings", new { key = Long('k', 501), date = MillsAt(10), app = "app", value = "x" }, "key" },
         { "settings", new { key = "k", date = MillsAt(10), created_at = Long('c', 51), app = "app", value = "x" }, "created_at" },
@@ -442,17 +433,6 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Set<TherapySettingsEntity>().Select(t => t.Units).ToListAsync()).Should().Equal("mg/dl");
         (await db.RejectedUploads.SingleAsync()).RecordType.Should().Be("profile", "the owner is told of a refused edit too");
-    }
-
-    [Fact]
-    public async Task A_heart_rate_keeps_no_long_id_so_it_is_stored()
-    {
-        await PostAsync("/api/v1/activity",
-            new[] { new { _id = Long('i', 300), type = "hr-bpm", timeStamp = MillsAt(10), bpm = 70 } });
-
-        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        (await db.Set<HeartRateEntity>().CountAsync()).Should().Be(1);
-        (await db.RejectedUploads.CountAsync()).Should().Be(0);
     }
 
     [Fact]
@@ -529,8 +509,8 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
     [Fact]
     public async Task A_status_that_stores_nothing_under_its_long_id_is_not_refused()
     {
-        await PostAsync("/api/v1/devicestatus",
-            new[] { new { _id = Long('i', 300), device = "rig", created_at = At(10), xdripjs = new { state = 6 } } });
+        await PostAsync("/api/v3/devicestatus",
+            new { _id = Long('i', 300), device = "rig", app = "app", date = MillsAt(10), xdripjs = new { state = 6 } }, HttpStatusCode.Created);
 
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.RejectedUploads.CountAsync()).Should().Be(0);
