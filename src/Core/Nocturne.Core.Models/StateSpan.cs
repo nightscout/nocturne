@@ -111,6 +111,12 @@ public class StateSpan
     public bool IsActive => !EndTimestamp.HasValue;
 
     /// <summary>
+    /// Whether this is a <see cref="StateSpanCategory.DataExclusion"/> span with no end. No later span ends one, so
+    /// statistics leave out every reading from its start on, those still to come included.
+    /// </summary>
+    public bool LeavesOutEveryLaterReading() => Category == StateSpanCategory.DataExclusion && IsActive;
+
+    /// <summary>
     /// ID of the span that superseded this one.
     /// Set when a new exclusive span (Override, TemporaryTarget, Profile) closes this span.
     /// </summary>

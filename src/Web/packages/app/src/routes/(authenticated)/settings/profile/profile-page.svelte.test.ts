@@ -19,6 +19,8 @@ interface TherapyFixture {
 }
 
 let therapySettings: TherapyFixture[] = [];
+/** What the server names as the default, when it is not the marked profile. */
+let namedDefault: { name?: string } | undefined;
 const deleted: string[] = [];
 
 // Hoisted above every declaration in this file, so the factory may only reach out to the
@@ -27,6 +29,9 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   getProfileSummary: () =>
     remoteQuery(() => ({
       therapySettings,
+      defaultProfileName: namedDefault
+        ? namedDefault.name
+        : therapySettings.find((settings) => settings.isDefault)?.profileName,
       basalSchedules: [],
       carbRatioSchedules: [],
       sensitivitySchedules: [],
@@ -69,9 +74,58 @@ const deleteButton = () => page.getByRole("button", { name: "Delete", exact: tru
 
 beforeEach(() => {
   therapySettings = [];
+  namedDefault = undefined;
   deleted.length = 0;
   (appState.url as URL).search = "";
   (appState.data as { dataSourceLabels?: unknown }).dataSourceLabels = [];
+});
+
+describe("settings/profile default", () => {
+  it.each([
+    ["no profile has the mark", {}],
+    ["another profile has the mark", { isDefault: true }],
+  ])("opens and marks the profile the server names when %s", async (_, first) => {
+    therapySettings = [
+      therapy({ profileName: "Weekend", carbsHr: 11, ...first }),
+      therapy({ profileName: "Night", carbsHr: 22 }),
+    ];
+    namedDefault = { name: "Night" };
+
+    await render(ProfilePage, {});
+
+    await expect.element(page.getByText("22 g/hr").first()).toBeVisible();
+    expect(page.getByText("11 g/hr").elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Make default" }).elements()).toHaveLength(1);
+    await expect
+      .element(page.getByRole("link", { name: /Night/ }).getByText("Default", { exact: true }))
+      .toBeVisible();
+    await expect.element(deleteButton()).toBeDisabled();
+  });
+
+  it("opens the exact name, not a differently-cased one", async () => {
+    therapySettings = [
+      therapy({ profileName: "Night", carbsHr: 11 }),
+      therapy({ profileName: "night", carbsHr: 22 }),
+    ];
+    namedDefault = { name: "night" };
+
+    await render(ProfilePage, {});
+
+    await expect.element(page.getByText("22 g/hr").first()).toBeVisible();
+    expect(page.getByText("11 g/hr").elements()).toHaveLength(0);
+  });
+
+  it("opens no profile and lists them when the server names none", async () => {
+    therapySettings = [therapy({ profileName: "Night", isDefault: true, carbsHr: 11 })];
+    namedDefault = {};
+
+    await render(ProfilePage, {});
+
+    await expect.element(page.getByText("Select a profile to view its settings.")).toBeVisible();
+    await expect.element(page.getByRole("link", { name: /Night/ })).toBeVisible();
+    expect(page.getByText("11 g/hr").elements()).toHaveLength(0);
+    expect(deleteButton().elements()).toHaveLength(0);
+  });
 });
 
 describe("settings/profile delete", () => {

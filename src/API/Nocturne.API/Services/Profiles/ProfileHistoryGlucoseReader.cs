@@ -22,21 +22,24 @@ public sealed class ProfileHistoryGlucoseReader(
     /// whether a bucket edge happens to fall in the gap. The readings before the window are not looked at,
     /// so the first bucket never starts a run, for a history-clamped reader either.
     /// </remarks>
-    public async Task<List<GlucoseTracePoint>> GetTraceAsync(long fromMs, long toMs, int buckets, CancellationToken ct)
+    public async Task<GlucoseTrace> GetTraceAsync(long fromMs, long toMs, int buckets, CancellationToken ct)
     {
         if (toMs <= fromMs || buckets <= 0)
-            return [];
+            return new GlucoseTrace();
 
         var width = Math.Max(1, (toMs - fromMs) / buckets);
         var readings = await ReadAsync(fromMs, toMs, ct);
-        var starts = GlucoseGaps.Mark(readings).Starts;
-        return
+        if (readings.Count == 0)
+            return new GlucoseTrace();
+
+        var runs = GlucoseGaps.Mark(readings);
+        List<GlucoseTracePoint> points =
         [
             .. readings
                 .Select((r, i) => (
                     r.Mills,
                     r.Mgdl,
-                    AfterGap: starts[i] && r.Mills - readings[i - 1].Mills >= width))
+                    AfterGap: runs.Starts[i] && r.Mills - readings[i - 1].Mills >= width))
                 .GroupBy(r => Math.Min((r.Mills - fromMs) / width, buckets - 1))
                 .OrderBy(g => g.Key)
                 .Select(g => new GlucoseTracePoint
@@ -48,6 +51,35 @@ public sealed class ProfileHistoryGlucoseReader(
                     StartsRun = g.First().AfterGap,
                 }),
         ];
+
+        return new GlucoseTrace { Points = points, ShortestGapMinutes = ShortestGap(readings, runs, width) };
+    }
+
+    /// <summary><see cref="GlucoseTrace.ShortestGapMinutes"/> for buckets of <paramref name="width"/> milliseconds.</summary>
+    /// <remarks>
+    /// Each stretch is judged by its own sensor's limit, so an interval longer than a bucket is no gap where
+    /// a slower sensor missed a reading. The length named is past the longest such interval.
+    /// </remarks>
+    private static int? ShortestGap(List<SensorGlucose> readings, GlucoseRuns runs, long width)
+    {
+        const double minute = TimeSpan.MillisecondsPerMinute;
+        if (!(width / minute - runs.ShortestLimitMinutes >= 1))
+            return null;
+
+        var longestUnmarked = Enumerable.Range(1, readings.Count - 1)
+            .Where(i => !runs.Starts[i])
+            .Select(i => readings[i].Mills - readings[i - 1].Mills)
+            .DefaultIfEmpty()
+            .Max();
+        return RoundUpToUnit(longestUnmarked >= width ? Math.Floor(longestUnmarked / minute) + 1 : width / minute);
+    }
+
+    private static int RoundUpToUnit(double minutes)
+    {
+        const int hour = 60;
+        const int day = 24 * hour;
+        var unit = minutes < hour ? 1 : minutes < day ? hour : day;
+        return (int)Math.Ceiling(minutes / unit) * unit;
     }
 
     /// <summary>

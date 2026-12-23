@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
-import { createRawSnippet } from "svelte";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { createRawSnippet, flushSync } from "svelte";
 import Actogram from "./Actogram.svelte";
 import type { ActogramDay } from "./actogram";
 import Harness from "./ActogramHarness.test.svelte";
@@ -75,6 +75,42 @@ describe("keyboard navigation", () => {
 
     await expect.poll(() => onVisibleRangeChange.mock.calls.length).toBe(1);
     expect(onVisibleRangeChange.mock.calls[0][0]).toEqual(days[30]);
+  });
+});
+
+describe("the rows", () => {
+  const row = createRawSnippet(() => ({ render: () => "<g></g>" }));
+  const boundaries = () => page.getByTestId("actogram-dim-boundary").elements().length;
+
+  it("are drawn a few a frame, in place from the start", async () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    await render(Actogram, { props: { data: [], days: servedDays("2026-09-01", 7), row } });
+    flushSync();
+
+    expect(page.getByTestId("actogram-row").elements()).toHaveLength(7);
+    expect(boundaries()).toBe(2);
+
+    vi.advanceTimersToNextFrame();
+    vi.advanceTimersByTime(1);
+    flushSync();
+    expect(boundaries()).toBe(4);
+
+    await vi.runAllTimersAsync();
+    expect(boundaries()).toBe(7);
+  });
+
+  it("are all in a print that starts before they are drawn", async () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    await render(Actogram, { props: { data: [], days: servedDays("2026-09-01", 7), row } });
+    flushSync();
+
+    window.dispatchEvent(new Event("beforeprint"));
+    flushSync();
+
+    expect(boundaries()).toBe(7);
+    window.dispatchEvent(new Event("afterprint"));
   });
 });
 

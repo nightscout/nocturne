@@ -46,6 +46,7 @@ import AuthenticatedLayoutHarness from "./AuthenticatedLayoutHarness.test.svelte
 import SettingsLayout from "./settings/+layout.svelte";
 import InitOrderProbe, { probe } from "./InitOrderProbe.test.svelte";
 import StickyBarProbe from "./StickyBarProbe.test.svelte";
+import ShareTourProbe from "./ShareTourProbe.test.svelte";
 import NavigationProbe, { navigationProbe } from "./NavigationProbe.test.svelte";
 import type { ShellSession } from "#lib/utils/shell-session.js";
 import { AuthStore } from "#lib/stores/auth-store.svelte.js";
@@ -166,6 +167,35 @@ describe("authenticated layout", () => {
     });
 
     await expect.element(page.getByRole("dialog", { name: "Read-only access" })).toBeVisible();
+  });
+
+  it.each([
+    { shares: "glucose", scopes: ["glucose.read"], toured: true },
+    { shares: "treatments alone", scopes: ["treatments.read"], toured: false },
+  ])("starts the tour of a share of $shares: $toured", async ({ scopes, toured }) => {
+    localStorage.clear();
+    await render(AuthenticatedLayoutHarness, {
+      props: {
+        data: layoutData({
+          isAuthenticated: false,
+          hasAccount: false,
+          user: null,
+          isShareHost: true,
+          effectivePermissions: scopes,
+        }),
+        section: ShareTourProbe,
+      },
+    });
+    const tip = page.getByRole("dialog", { name: "Newest reading" });
+
+    if (toured) {
+      await expect.element(tip).toBeVisible();
+    } else {
+      await expect.element(page.getByText("page content")).toBeVisible();
+      // Past the coach's 500 ms settle delay.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      expect(tip.elements()).toHaveLength(0);
+    }
   });
 
   it.each([

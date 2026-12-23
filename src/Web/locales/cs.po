@@ -66856,3 +66856,13 @@ msgstr ""
 #: src/lib/reports/DocumentAnswersHarness.test.svelte
 msgid "Refresh"
 msgstr ""
+
+#. 0: length
+#: src/lib/components/therapy-timeline/GapNote.svelte
+msgid "In this strip, the glucose line breaks at each gap of {0} or more. It can hide shorter gaps."
+msgstr ""
+
+#. 0: length
+#: src/lib/components/therapy-timeline/GapNote.svelte
+msgid "In the Glucose lane, the glucose line breaks at each gap of {0} or more. It can hide shorter gaps."
+msgstr ""

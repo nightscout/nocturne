@@ -85,7 +85,7 @@ const pageData: HarnessProps["data"] = {
   lastSignIn: null,
   identityOffer: null,
   dashboardSlugs: [],
-  effectivePermissions: [],
+  effectivePermissions: ["*"],
   limitTo24Hours: false,
   refusedAsDemoSubject: false,
   refusedStaffWritesAsDemoSubject: false,
@@ -252,6 +252,32 @@ describe("dashboard page", () => {
     });
 
     await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();
+  });
+
+  it("shows a viewer who may not read glucose the chart, and claims no first reading", async () => {
+    // Loaded ahead, so the empty state would mount within the wait below if the check resolved.
+    await import("#lib/components/dashboard/first-reading/FirstReadingEmptyState.svelte");
+    await renderDashboard(features(), {
+      data: { ...noGlucose, isShareHost: true, effectivePermissions: ["treatments.read"] },
+      withRealtimeStore: true,
+      currentReadingLoaded: true,
+    });
+
+    await expect.element(glucoseChart()).toBeVisible();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(page.getByTestId("first-reading-empty-state").elements()).toHaveLength(0);
+    await expect.element(glucoseChart()).toBeVisible();
+  });
+
+  it("leaves the chart out for a viewer the chart data is refused to", async () => {
+    await renderDashboard(features(), {
+      data: { ...noGlucose, isShareHost: true, effectivePermissions: ["alerts.read"] },
+      withRealtimeStore: true,
+      currentReadingLoaded: true,
+    });
+
+    await expect.element(recentEntries()).toBeVisible();
+    await expect.element(glucoseChart()).not.toBeInTheDocument();
   });
 
   it("keeps the chart, and claims no first reading, when the readings failed to load", async () => {

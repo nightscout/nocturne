@@ -10,7 +10,7 @@
     ProfileAttribute,
     type BasalDeliverySpanDto,
     type DeviceRenewalEvent,
-    type GlucoseTracePoint,
+    type GlucoseTrace,
     type ProfileChange,
     type ProfileLaneStep,
     type ProfileLanes,
@@ -34,6 +34,7 @@
   } from "@nocturne/charts/core";
   import TimelineLane, { type LaneBandPoint, type LanePoint } from "./TimelineLane.svelte";
   import SpanLane from "./SpanLane.svelte";
+  import GapNote from "./GapNote.svelte";
   import { closeRoundedEnds, stepRuns } from "./step-runs.js";
   import { DOT_RADIUS, drawnPointAt, tracePoints } from "./trace-runs.js";
   import {
@@ -57,7 +58,7 @@
   interface Props {
     window: [number, number];
     lanes: ProfileLanes | null;
-    glucose: GlucoseTracePoint[] | null;
+    glucose: GlucoseTrace | null;
     basalDelivery: BasalDeliverySpanDto[] | null;
     pumpModes: LaneSpan[] | null;
     overrides: LaneSpan[] | null;
@@ -184,7 +185,7 @@
     )
   );
 
-  const trace = $derived(tracePoints(glucose));
+  const trace = $derived(tracePoints(glucose?.points ?? null));
   const drawnTrace = $derived(withRunBreaks(trace));
 
   const glucoseMax = $derived(glucoseAxisMax(highestGlucose(trace.map((p) => p.high))));
@@ -609,4 +610,9 @@
     </div>
     <div></div>
   </div>
+
+  <!-- Under the axis and not under its lane, so no lane moves when a window has a note and the next has none. -->
+  {#if !hidden.has("glucose")}
+    <GapNote {glucose} drawing="lane" />
+  {/if}
 </div>

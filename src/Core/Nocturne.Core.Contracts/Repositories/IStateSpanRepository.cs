@@ -93,6 +93,9 @@ public interface IStateSpanRepository
     /// </summary>
     /// <returns>The persisted <see cref="StateSpan"/>.</returns>
     /// <exception cref="V4.Repositories.RecreationBlockedException">A row of another source holds the span's original id.</exception>
+    /// <exception cref="DataExclusionWithoutEndException">
+    /// The write would leave a data exclusion with no end: the span is one, or a person moved the row it updates there.
+    /// </exception>
     Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
         WriteOrigin origin,
@@ -103,7 +106,8 @@ public interface IStateSpanRepository
     /// input order would. A fold of a v1 or v3 upload writes over the row its original id names, whatever its
     /// source or category, as Nightscout does, and so does a Nightscout pull. Any other connector's publish is weighed as
     /// <see cref="UpsertStateSpanAsync"/> weighs it, a span held by another source answering
-    /// <see cref="StateSpanUpsert.HeldByAnotherSource"/>.
+    /// <see cref="StateSpanUpsert.HeldByAnotherSource"/>. A stored data exclusion is left as it is, and answers
+    /// <see cref="V4.Repositories.UpsertOutcome.Unchanged"/>, where the write would leave it with no end.
     /// </summary>
     /// <returns>Per input span, what the upsert did with it.</returns>
     Task<IReadOnlyList<StateSpanUpsert>> BulkUpsertAsync(
@@ -174,6 +178,7 @@ public interface IStateSpanRepository
     /// </summary>
     /// <returns>The updated <see cref="StateSpan"/>, or <c>null</c> if not found.</returns>
     /// <exception cref="StateSpanEndsBeforeStartException">The edited span would end before it starts.</exception>
+    /// <exception cref="DataExclusionWithoutEndException">The edit would leave a data exclusion with no end.</exception>
     Task<StateSpan?> UpdateStateSpanAsync(
         string id,
         StateSpan stateSpan,

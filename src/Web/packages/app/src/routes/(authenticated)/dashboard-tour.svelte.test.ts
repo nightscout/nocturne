@@ -71,7 +71,7 @@ const pageData: HarnessProps["data"] = {
   lastSignIn: null,
   identityOffer: null,
   dashboardSlugs: [],
-  effectivePermissions: [],
+  effectivePermissions: ["*"],
   limitTo24Hours: false,
   refusedAsDemoSubject: false,
   refusedStaffWritesAsDemoSubject: false,
@@ -162,6 +162,22 @@ describe.each([
     expect(tip.changes.slice(tip.changes.indexOf("tip on screen (quick-tour.widgets)"))).toEqual([
       "tip on screen (quick-tour.widgets)",
     ]);
+    expect(tip.changes).not.toContain("tip on screen (quick-tour.chart)");
+  });
+
+  it("gives a viewer who may not read glucose no chart step, which describes readings", async () => {
+    const tip = watchTip();
+    await render(DashboardTourHarness, {
+      props: {
+        data: { ...pageData, effectivePermissions: ["treatments.read"] },
+        currentReadingLoaded: false,
+      },
+    });
+
+    await expect.element(page.getByRole("dialog", { name: "Customisable widgets" })).toBeVisible();
+    await settle();
+    tip.stop();
+
     expect(tip.changes).not.toContain("tip on screen (quick-tour.chart)");
   });
 
