@@ -50,12 +50,6 @@ internal abstract class PumpTransition(PumpModeSpanClock.Transition clock)
         /// (<see cref="PumpSuspensionEnds.CoveredByACut"/>), its span starts inside the cut too.
         /// </summary>
         public bool FoldedAgain { get; init; }
-
-        /// <summary>
-        /// The end of the expired suspension it says went on, when it does. That one cannot be opened again: readers
-        /// end an open suspension <see cref="PumpSuspensionFold.Expiry"/> after its start.
-        /// </summary>
-        public DateTime? ContinuesFrom { get; init; }
     }
 
     /// <summary>A record that says the pump delivers.</summary>
@@ -97,9 +91,6 @@ internal interface IPumpTransitionRecords
 
     /// <summary>When the stored suspends already read, the batch's among them, are dated.</summary>
     IReadOnlyCollection<DateTime> Suspends { get; }
-
-    /// <summary>Whether the batch says the pump was still suspended at <paramref name="end"/>, where a suspension expired.</summary>
-    bool SuspendsPastExpiry(DateTime end) => false;
 
     /// <summary>
     /// The first stored resume after each of <paramref name="inside"/>, transitions dated inside an ended suspension:

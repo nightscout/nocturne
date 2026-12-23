@@ -278,7 +278,8 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
                 : reported.Any(p => p.Suspended == true) && (before[0].At == reported[0].At || (!expired && Expires(e))));
 
         // One dated within the expiry of the suspended one before it, and stored past it, may have come after that one
-        // expired. Then so may each that goes on from it, however soon after its prior it was stored.
+        // expired. Then so may each that repeats it, however soon after its prior it was stored. A delivering one stored
+        // before it can end the suspension it reports.
         void TrackLate()
         {
             var suspended = dated.Where(e => e.Suspended == true).ToList();

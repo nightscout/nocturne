@@ -102,7 +102,7 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     /// is suspended, whichever device sent them: it is among these when one of those was stored after it, when it
     /// says something else, and when they say suspended and it says suspended after they expired or is the one that
     /// expires them. One that says suspended is also among these when an earlier suspended one of its run may have
-    /// expired before it was stored: it can say that the suspension went on. One that does not say
+    /// expired before it was stored: a delivering one stored before it can end what it reports. One that does not say
     /// is among these when they say suspended and it is the first after them, or the first dated and stored more than
     /// <paramref name="expiry"/> after them, which expires them.
     /// </summary>

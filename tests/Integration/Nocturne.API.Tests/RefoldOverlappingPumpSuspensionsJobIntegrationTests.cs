@@ -160,23 +160,23 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : PumpModeRefol
 
     /// <summary>
     /// A suspension that nothing confirmed for more than a day, ended by a status that says delivering or suspended, and
-    /// one that a backlog shows went on after it expired. The rebuild gives the same spans, each with the mark of its
-    /// expired end.
+    /// one with a suspended status that came after it expired, and a delivering one after that. The rebuild gives the same
+    /// spans, each with the mark of its expired end.
     /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_suspension_that_expired_is_rebuilt_with_its_marked_end(bool backlog)
+    public async Task A_suspension_that_expired_is_rebuilt_with_its_marked_end(bool lateSuspended)
     {
         var tenant = await NewTenantAsync();
         var start = -4000;
         var suspend = Status("b", At(start), suspended: true);
         var silent = Status("c", At(start + 600), suspended: null);
         var dayLater = Status("d", At(start + 1500), suspended: null);
-        DeviceStatus[] uploads = backlog
+        DeviceStatus[] uploads = lateSuspended
             ? [suspend, silent, dayLater, Status("e", At(start + 300), suspended: true), Status("f", At(start + 1600), suspended: false)]
             : [suspend, Status("e", At(start + 2400), suspended: true), Status("f", At(start + 2460), suspended: false)];
-        (DateTime Start, DateTime? End)[] expected = backlog
+        (DateTime Start, DateTime? End)[] expected = lateSuspended
             ? [(At(start), At(start + 600)), (At(start + 600), At(start + 1600))]
             : [(At(start), At(start + 1440)), (At(start + 2400), At(start + 2460))];
         foreach (var status in uploads)

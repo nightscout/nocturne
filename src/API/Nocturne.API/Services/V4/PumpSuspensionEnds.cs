@@ -20,10 +20,8 @@ namespace Nocturne.API.Services.V4;
 /// <param name="pumpModes">The pump-mode spans the fold holds.</param>
 /// <param name="resumes">The stored resumes the fold read, whose ends are a record's.</param>
 /// <param name="suspends">When the stored suspends the fold read, the batch's among them, are dated.</param>
-/// <param name="suspendsPastExpiry"><see cref="IPumpTransitionRecords.SuspendsPastExpiry"/>; never when not given.</param>
 internal sealed class PumpSuspensionEnds(
-    List<StateSpan> pumpModes, IReadOnlyCollection<PumpModeSpanClock.Transition> resumes, IReadOnlyCollection<DateTime> suspends,
-    Func<DateTime, bool>? suspendsPastExpiry = null)
+    List<StateSpan> pumpModes, IReadOnlyCollection<PumpModeSpanClock.Transition> resumes, IReadOnlyCollection<DateTime> suspends)
 {
     private static readonly string Category = nameof(StateSpanCategory.PumpMode);
 
@@ -62,17 +60,14 @@ internal sealed class PumpSuspensionEnds(
 
     /// <summary>
     /// The end a resume dated inside <paramref name="span"/> gives it when a record ended the span, kept as the
-    /// end a suspension opened inside the cut takes; none otherwise. An expiry's end is not kept when the batch says
-    /// the pump was still suspended then: its own records end what opens inside the cut.
+    /// end a suspension opened inside the cut takes; none otherwise.
     /// </summary>
     public DateTime? Cut(
         StateSpan span, PumpModeSpanClock.Transition transition, PumpModeSpanClock.Transition? opener = null)
     {
         if (!EndedByARecord(span, opener) || PumpModeSpanClock.CutEnd(span, transition, opener) is not { } end)
             return null;
-        var until = span.EndTimestamp!.Value;
-        if (!span.EndedByExpiry() || suspendsPastExpiry?.Invoke(until) != true)
-            KeepEnd(end, until, span.EndedByExpiry());
+        _cuts.Add(new(end, span.EndTimestamp!.Value, span.EndedByExpiry()));
         return end;
     }
 
@@ -80,12 +75,8 @@ internal sealed class PumpSuspensionEnds(
     /// Records that <paramref name="span"/>, a suspension a record ended, no longer holds its time, so a suspension
     /// opened inside it takes the end it had, as inside a cut.
     /// </summary>
-    public void Vacate(StateSpan span) => KeepEnd(span.StartTimestamp, span.EndTimestamp!.Value, span.EndedByExpiry());
-
-    /// <summary>
-    /// Records that a suspension opened from <paramref name="from"/> to before <paramref name="until"/> takes that end.
-    /// </summary>
-    public void KeepEnd(DateTime from, DateTime until, bool expired) => _cuts.Add(new(from, until, expired));
+    public void Vacate(StateSpan span) =>
+        _cuts.Add(new(span.StartTimestamp, span.EndTimestamp!.Value, span.EndedByExpiry()));
 
     /// <summary>
     /// The end a suspension opened at <paramref name="opensAt"/> inside a cut takes: the earliest end a record gave
@@ -99,12 +90,11 @@ internal sealed class PumpSuspensionEnds(
 
     /// <summary>
     /// Whether <paramref name="suspend"/> is held to what this fold cut from a suspension: it is dated inside the cut,
-    /// and its source sent a resume after it, or the suspension it was cut from had expired. One with no resume after it
-    /// may still be running.
+    /// and its source sent a resume after it. One with no resume after it may still be running.
     /// </summary>
     public bool CoveredByACut(PumpModeSpanClock.Transition suspend) =>
-        CutAround(suspend.At) is { } cut
-        && (cut.Expired || resumes.Any(resume => PumpModeSpanClock.SentBefore(suspend, resume)));
+        CarriedEnd(suspend.At) is not null
+        && resumes.Any(resume => PumpModeSpanClock.SentBefore(suspend, resume));
 
     /// <summary>
     /// Where the suspension <paramref name="transition"/> opens at <paramref name="opensAt"/> starts, and the resume

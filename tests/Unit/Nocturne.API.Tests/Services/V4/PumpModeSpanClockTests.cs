@@ -376,18 +376,16 @@ public class PumpModeSpanClockTests
 
     /// <summary>
     /// A suspension's expiry is a record's end, whoever wrote the resume that cuts it. What opens inside the cut takes that
-    /// end and expired too, unless the batch says the pump was still suspended then.
+    /// end and expired too.
     /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ASuspensionThatExpired_IsCut_AndItsEndIsKeptUnlessTheBatchSaysOtherwise(bool suspendsPastExpiry)
+    [Fact]
+    public void ASuspensionThatExpired_IsCut_AndItsEndIsKept()
     {
         var expired = Ended(Suspended);
         expired.MarkExpired();
         var end = expired.EndTimestamp;
         var pumpModes = new List<StateSpan> { expired };
-        var ends = new PumpSuspensionEnds(pumpModes, [], [], _ => suspendsPastExpiry);
+        var ends = new PumpSuspensionEnds(pumpModes, [], []);
         var late = new PumpModeSpanClock.Transition(Arrived.AddMinutes(10), Arrived.AddHours(2));
 
         ends.EndedByARecord(expired).Should().BeTrue();
@@ -396,8 +394,8 @@ public class PumpModeSpanClockTests
         ends.Open(opened, new(opened.StartTimestamp, Arrived.AddHours(2)));
 
         expired.EndTimestamp.Should().Be(Arrived.AddMinutes(10));
-        opened.EndTimestamp.Should().Be(suspendsPastExpiry ? null : end);
-        opened.EndedByExpiry().Should().Be(!suspendsPastExpiry);
+        opened.EndTimestamp.Should().Be(end);
+        opened.EndedByExpiry().Should().BeTrue();
     }
 
     /// <summary>

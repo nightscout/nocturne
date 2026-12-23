@@ -273,9 +273,9 @@ public class PumpSnapshotRepositoryTests : IDisposable
     }
 
     /// <summary>
-    /// A repeated suspended status can expire the one before it, or say that a suspension went on after it expired: the
-    /// ones of a backlog stored one by one too, also when a delivering one was stored between them later. One stored in
-    /// time can do neither.
+    /// A repeated suspended status can expire the one before it, or, stored after that one could expire, be the one a
+    /// delivering status after it ends: each of those stored one by one too, also when a delivering one was stored between
+    /// them later. One stored in time can do neither.
     /// </summary>
     [Fact]
     public async Task GetStateChangesAsync_names_the_repeated_suspended_statuses_that_came_after_an_expiry()

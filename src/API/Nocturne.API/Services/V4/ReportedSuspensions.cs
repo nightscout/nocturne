@@ -21,26 +21,16 @@ internal sealed class ReportedSuspensions
         public PumpSnapshot? Delivering { get; init; }
     }
 
-    /// <summary>
-    /// A stored snapshot that said suspended, <see cref="Status"/>, and the first after it that says,
-    /// <see cref="Next"/>, when that one came in time and the first may have expired without it: it is of the batch and
-    /// another snapshot after the first was already stored, or it says the pump delivers and was stored before the first.
-    /// </summary>
-    public sealed record LateReport(PumpSnapshot Status, PumpSnapshot Next);
-
     private readonly List<PumpSnapshot> _dated;
-    private readonly HashSet<Guid> _batch;
     private readonly HashSet<Guid> _expired;
 
     private ReportedSuspensions(
-        List<PumpSnapshot> snapshots, List<PumpSnapshot> dated, HashSet<Guid> batch, List<Expiry> expiries,
-        List<LateReport> late)
+        List<PumpSnapshot> snapshots, List<PumpSnapshot> dated, List<Expiry> expiries, List<PumpSnapshot> resumed)
     {
         Snapshots = snapshots;
         _dated = dated;
-        _batch = batch;
         Expiries = expiries;
-        Late = late;
+        Resumed = resumed;
         _expired = [.. expiries.Select(e => e.Status.Id)];
     }
 
@@ -49,8 +39,12 @@ internal sealed class ReportedSuspensions
 
     public IReadOnlyList<Expiry> Expiries { get; }
 
-    /// <summary>The snapshots that may have expired before the batch arrived, and no longer do.</summary>
-    public IReadOnlyList<LateReport> Late { get; }
+    /// <summary>
+    /// The stored snapshots that say suspended and that the next one that says ended in time, when they may have expired
+    /// without it, or an earlier one had: that next one is of the batch and another snapshot after the first was already
+    /// stored, or it was stored before the first.
+    /// </summary>
+    public IReadOnlyList<PumpSnapshot> Resumed { get; }
 
     /// <summary>
     /// The snapshots around <paramref name="batch"/>. It reads past <paramref name="timeline"/> only when the snapshots
@@ -68,7 +62,7 @@ internal sealed class ReportedSuspensions
         bool holdsASuspension, DateTime? storedBy, CancellationToken ct)
     {
         if (!holdsASuspension && batch.All(p => p.Suspended is null))
-            return new([], [], [], [], []);
+            return new([], [], [], []);
 
         var from = batch.Min(p => p.Timestamp);
         var through = batch.Max(p => p.Timestamp);
@@ -84,7 +78,7 @@ internal sealed class ReportedSuspensions
         var batched = batch.Select(p => p.Id).ToHashSet();
         var newest = timeline.Select(p => p.Timestamp).Append(through).Max();
         var expiries = new List<Expiry>();
-        var late = new List<LateReport>();
+        var resumed = new List<PumpSnapshot>();
         for (var i = 0; i < dated.Count; i++)
         {
             var status = dated[i];
@@ -103,15 +97,15 @@ internal sealed class ReportedSuspensions
                     && !timeline.Any(p => p.Timestamp > expiresAt && p.Timestamp < next.Timestamp);
                 expiries.Add(new(status, first) { Delivering = endsTheSilence ? next : null });
             }
-            else if (next is not null && !batched.Contains(status.Id)
+            else if (next?.Suspended == false && !batched.Contains(status.Id)
                 && ((batched.Contains(next.Id) && timeline.Any(p => p.Timestamp > status.Timestamp && !batched.Contains(p.Id)))
-                    || (next.Suspended == false && status.CreatedAt > next.CreatedAt)))
+                    || status.CreatedAt > next.CreatedAt))
             {
-                late.Add(new(status, next));
+                resumed.Add(status);
             }
         }
 
-        return new(snapshots, dated, batched, expiries, late);
+        return new(snapshots, dated, expiries, resumed);
     }
 
     private static bool SaysNothing(IEnumerable<PumpSnapshot> beside)
@@ -126,29 +120,6 @@ internal sealed class ReportedSuspensions
     /// </summary>
     public PumpSnapshot? SuspendedBefore(DateTime at) =>
         NewestBefore(_dated, at) is { Suspended: true } status && !_expired.Contains(status.Id) ? status : null;
-
-    /// <summary>
-    /// Whether the newest snapshot before <paramref name="at"/> that says is one of the batch and says suspended, so an
-    /// end that an expiry gave there before the batch arrived no longer holds.
-    /// </summary>
-    public bool BatchSuspendsAt(DateTime at) =>
-        NewestBefore(_dated, at) is { Suspended: true } status && _batch.Contains(status.Id);
-
-    /// <summary>
-    /// The snapshots of the batch, from <see cref="LateReport.Next"/> of <paramref name="late"/> on, that say suspended
-    /// with none between that says something else, was stored before, or expired.
-    /// </summary>
-    public IEnumerable<PumpSnapshot> RunOf(LateReport late)
-    {
-        foreach (var snapshot in _dated.SkipWhile(p => p.Timestamp < late.Next.Timestamp))
-        {
-            if (snapshot.Suspended != true || !_batch.Contains(snapshot.Id))
-                yield break;
-            yield return snapshot;
-            if (_expired.Contains(snapshot.Id))
-                yield break;
-        }
-    }
 
     /// <summary>Whether <paramref name="snapshot"/> says that the pump delivers and ended a silence that expired a suspension.</summary>
     public bool EndsASilence(PumpSnapshot snapshot) => Expiries.Any(e => e.Delivering?.Id == snapshot.Id);

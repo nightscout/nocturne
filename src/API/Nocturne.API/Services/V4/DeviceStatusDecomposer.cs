@@ -1632,16 +1632,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             .ToList();
 
         await ReadGuardedSpansAsync(folds, spans, ct);
-        var expired = await ReadExpiredSpansAsync(reported, spans, storedBy, ct);
+        await ReadExpiredSpansAsync(reported, spans, ct);
         folds = await WithoutCountedPriorsAsync(folds, reported, spans, storedBy, ct);
         var openerOf = await OpenersAsync(spans, [.. timeline, .. reported.Snapshots], ct);
-        foreach (var (suspend, from) in await ContinuationsAsync(reported, expired, openerOf, storedBy, ct))
-        {
-            folds = [.. folds.Select(f => f.Pump.Id == suspend.Id && f.Suspension is null
-                ? f with { Suspension = SuspendOf(suspend, suspend.Device, continuesFrom: from) }
-                : f)];
-        }
-
         var suspensionFold = await PumpSuspensionFold.OpenAsync(
             spans, [.. folds.Select(f => f.Suspension).OfType<PumpTransition>()],
             new StoredStatuses(
@@ -1786,15 +1779,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         (snapshot.Suspended, suspendedBy) switch
         {
             (true, null) => SuspendOf(snapshot, snapshot.Device, foldedAgain),
-            (false, { } prior) => new PumpTransition.Resume(TransitionOf(snapshot))
-            {
-                Prior = SuspendOf(prior, snapshot.Device),
-            },
+            (false, { } prior) => new PumpTransition.Resume(TransitionOf(snapshot)) { Prior = SuspendOf(prior, snapshot.Device) },
             _ => null,
         };
 
-    private static PumpTransition.Suspend SuspendOf(
-        V4Models.PumpSnapshot snapshot, string? source, bool foldedAgain = false, DateTime? continuesFrom = null) =>
+    private static PumpTransition.Suspend SuspendOf(V4Models.PumpSnapshot snapshot, string? source, bool foldedAgain = false) =>
         new(TransitionOf(snapshot))
         {
             Key = PumpSuspensionSpanKeys.OfStatus(snapshot.Id),
@@ -1802,7 +1791,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             ArrivedAt = snapshot.CreatedAt,
             RepeatsAState = true,
             FoldedAgain = foldedAgain,
-            ContinuesFrom = continuesFrom,
         };
 
     /// <summary>The stored snapshots around those a fold reads.</summary>
@@ -1821,8 +1809,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             [.. reported.Snapshots.Where(p => p.Suspended == false).Select(TransitionOf), .. reported.Expiries.Select(TransitionOf)];
 
         public IReadOnlyCollection<DateTime> Suspends { get; } = [.. reported.Suspends().Select(p => TransitionOf(p).At)];
-
-        public bool SuspendsPastExpiry(DateTime end) => reported.BatchSuspendsAt(end);
 
         /// <remarks>
         /// During a suspension a status arrives every few minutes, so the timeline does not reach the resume. It also
@@ -1908,32 +1894,14 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// batch arrived, when it holds none there: one that expired can have ended long before the batch, at an end none of
     /// the batch's transitions gives. A batch with no such snapshot reads nothing.
     /// </summary>
-    /// <returns>
-    /// The late reports a suspended snapshot follows, each with the expired suspension that holds the time it said so or,
-    /// when none holds it, the one whose end counts it (<see cref="ReadExpiredBeforeAsync"/>).
-    /// </returns>
-    private async Task<List<(ReportedSuspensions.LateReport Late, StateSpan Expired)>> ReadExpiredSpansAsync(
-        ReportedSuspensions reported, SpanState spans, DateTime? storedBy, CancellationToken ct)
+    private async Task ReadExpiredSpansAsync(ReportedSuspensions reported, SpanState spans, CancellationToken ct)
     {
-        var missing = reported.Expiries.Select(e => e.Status).Concat(reported.Late.Select(l => l.Status))
+        var missing = reported.Expiries.Select(e => e.Status).Concat(reported.Resumed)
             .Select(SaidSuspendedAt)
             .Where(at => SuspensionsAt(spans, at).Count == 0)
             .ToList();
         if (missing.Count > 0)
             await ReadSpansBetweenAsync(spans, missing.Min(), missing.Max(), ct);
-
-        var expired = new List<(ReportedSuspensions.LateReport Late, StateSpan Expired)>();
-        foreach (var late in reported.Late.Where(l => l.Next.Suspended == true))
-        {
-            var around = SuspensionsAt(spans, SaidSuspendedAt(late.Status));
-            var span = around.Count > 0
-                ? around.Where(s => s.EndedByExpiry()).MaxBy(s => s.EndTimestamp)
-                : await ReadExpiredBeforeAsync(late.Status, reported.RunOf(late).Last().Timestamp, spans, storedBy, ct);
-            if (span is not null)
-                expired.Add((late, span));
-        }
-
-        return expired;
     }
 
     private async Task ReadSpansBetweenAsync(SpanState spans, DateTime from, DateTime through, CancellationToken ct)
@@ -1949,11 +1917,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             && s.StartTimestamp <= at && !(s.EndTimestamp < at) && s.EndTimestamp != s.StartTimestamp)];
 
     /// <summary>
-    /// The expired suspension that ended before <paramref name="suspended"/> said so, and counts it all the same: a
-    /// snapshot sent after that one, by <paramref name="through"/>, gave the end by a pump clock that is behind. None when
+    /// Whether an expired suspension that ended before <paramref name="suspended"/> said so counts it all the same: a
+    /// snapshot sent after that one, by <paramref name="through"/>, gave the end by a pump clock that is behind. Not when
     /// another suspension started since, or a snapshot said in between that the pump delivers.
     /// </summary>
-    private async Task<StateSpan?> ReadExpiredBeforeAsync(
+    private async Task<bool> IsCountedByAnExpiredEndAsync(
         V4Models.PumpSnapshot suspended, DateTime through, SpanState spans, DateTime? storedBy, CancellationToken ct)
     {
         var at = SaidSuspendedAt(suspended);
@@ -1965,21 +1933,21 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         }
 
         if (ends.Count == 0)
-            return null;
+            return false;
 
         await ReadSpansBetweenAsync(spans, ends.Min(), at, ct);
         var last = spans[StateSpanCategory.PumpMode]
             .Where(s => PumpModeLines.IsSuspension(s.State) && s.StartTimestamp <= at && s.EndTimestamp != s.StartTimestamp)
             .MaxBy(s => s.StartTimestamp);
         if (last?.EndTimestamp is not { } expiredAt || !last.EndedByExpiry() || !ends.Contains(expiredAt))
-            return null;
+            return false;
         var delivering = await _pumpRepo.GetFirstDeliveringAfterAsync([expiredAt], [], storedBy, ct);
-        return delivering.Any(p => p.Timestamp < suspended.Timestamp) ? null : last;
+        return !delivering.Any(p => p.Timestamp < suspended.Timestamp);
     }
 
     /// <summary>
     /// <paramref name="folds"/>, where a resume stored before the suspended snapshot it follows has no prior when the end
-    /// of an expired suspension counts that snapshot (<see cref="ReadExpiredBeforeAsync"/>): that one then says nothing of
+    /// of an expired suspension counts that snapshot (<see cref="IsCountedByAnExpiredEndAsync"/>): that one then says nothing of
     /// the time up to the resume, as one dated in the suspension does not.
     /// </summary>
     private async Task<List<PumpFold>> WithoutCountedPriorsAsync(
@@ -1994,51 +1962,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 && reported.SuspendedBefore(fold.Pump.Timestamp) is { } suspended
                 && !opening.Contains(suspended.Id)
                 && SuspensionsAt(spans, SaidSuspendedAt(suspended)).Count == 0
-                && await ReadExpiredBeforeAsync(suspended, fold.Pump.Timestamp, spans, storedBy, ct) is not null;
+                && await IsCountedByAnExpiredEndAsync(suspended, fold.Pump.Timestamp, spans, storedBy, ct);
             kept.Add(counted ? fold with { Suspension = new PumpTransition.Resume(fold.Suspension!.Clock) } : fold);
         }
 
         return kept;
-    }
-
-    /// <summary>
-    /// The first snapshot of each run of the batch (<see cref="ReportedSuspensions.RunOf"/>) that says one of
-    /// <paramref name="expired"/> went on (<see cref="PumpTransition.Suspend.ContinuesFrom"/>), with the
-    /// end that one has: only where one of the run says suspended at that end or after it, since the others say nothing of
-    /// the time past it, and that end does not count it already (<see cref="CountsAsync"/>).
-    /// </summary>
-    private async Task<List<(V4Models.PumpSnapshot Suspend, DateTime From)>> ContinuationsAsync(
-        ReportedSuspensions reported, List<(ReportedSuspensions.LateReport Late, StateSpan Expired)> expired,
-        Func<StateSpan, PumpModeSpanClock.Transition?> openerOf, DateTime? storedBy, CancellationToken ct)
-    {
-        var continuations = new List<(V4Models.PumpSnapshot Suspend, DateTime From)>();
-        foreach (var (late, span) in expired)
-        {
-            if (span.EndTimestamp is not { } end
-                || reported.RunOf(late).LastOrDefault(p => SaidSuspendedAt(p) >= end) is not { } newest
-                || reported.Expiries.Any(e => e.Status.Id == newest.Id && TransitionOf(e).Ended(span, openerOf(span)))
-                || await CountsAsync(end, newest, storedBy, ct))
-                continue;
-            continuations.Add((late.Next, end));
-        }
-
-        return continuations;
-    }
-
-    /// <summary>
-    /// Whether <paramref name="end"/>, where a suspension expired, counts <paramref name="suspended"/>: a snapshot sent
-    /// after that one gave it. The pump clock of that snapshot can be behind, so the end can be before a status it counts.
-    /// </summary>
-    private async Task<bool> CountsAsync(
-        DateTime end, V4Models.PumpSnapshot suspended, DateTime? storedBy, CancellationToken ct)
-    {
-        await foreach (var snapshot in SentAfterAsync(suspended, suspended.Timestamp + PumpSuspensionFold.Expiry, storedBy, ct))
-        {
-            if (TransitionOf(snapshot).At == end || (snapshot.Suspended == true && SaidSuspendedAt(snapshot) == end))
-                return true;
-        }
-
-        return false;
     }
 
     /// <summary>

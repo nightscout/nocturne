@@ -1109,24 +1109,6 @@ public partial class SensorContextEnricherTests
         (await SuspendedAgainAsync(now.AddMinutes(-6))).Should().Be((false, true));
     }
 
-    /// <summary>A backlog shows that a suspension that expired went on: its second part has run for hours already.</summary>
-    [NativeFact]
-    public async Task A_suspension_that_continues_an_expired_one_meets_the_condition_at_once()
-    {
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        using var fold = new PumpStatusFold();
-        foreach (var (hoursAgo, suspended) in new (int, bool?)[] { (26, true), (16, null) })
-            await fold.UploadAsync(now.AddHours(-hoursAgo), PumpStatusFold.Status(now.AddHours(-hoursAgo), suspended));
-        var expired = await fold.UploadAsync(now.AddHours(-1), PumpStatusFold.Status(now.AddHours(-1), null));
-        var continued = await fold.UploadAsync(now, PumpStatusFold.Status(now.AddHours(-5), true));
-
-        var before = await EvaluatedWithSpansAsync(AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, expired);
-        var after = await EvaluatedWithSpansAsync(AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, continued);
-
-        before.ConditionMet.Should().BeFalse();
-        after.ConditionMet.Should().BeTrue();
-    }
-
     [Fact]
     public async Task The_spans_open_now_and_the_ones_dated_ahead_are_read_apart_so_ahead_rows_cannot_crowd_the_cap()
     {

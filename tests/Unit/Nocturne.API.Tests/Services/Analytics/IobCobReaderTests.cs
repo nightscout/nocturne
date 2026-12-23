@@ -809,19 +809,19 @@ public class IobCobReaderTests
         again.After.Should().Be(again.Before);
     }
 
-    /// <summary>The first status of a backlog dated at the expired end or later says that the pump is suspended.</summary>
+    /// <summary>#6687 is open: those dated at the expired end or later say that the pump is suspended, and it reads as delivering.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ABacklogOneByOne_LowersInsulinOnBoardOnlyFromTheExpiredEndOn(bool bolusAtEight)
+    public async Task SuspendedStatusesOneByOne_AfterTheSuspensionExpired_LowerNoInsulinOnBoard(bool bolusAtEight)
     {
         if (bolusAtEight)
             _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(8), Insulin = 2 });
-        var backlog = string.Join(" | ", Enumerable.Range(1, 12).Select(h => $"26:{h:00} S{h}"));
+        var late = string.Join(" | ", Enumerable.Range(1, 12).Select(h => $"26:{h:00} S{h}"));
 
-        var arrivals = (await ArriveAsync($"0 S0 | 10 U10 | 25 U25 | {backlog}"))[3..];
+        var arrivals = (await ArriveAsync($"0 S0 | 10 U10 | 25 U25 | {late}"))[3..];
 
-        arrivals.Where(a => a.After < a.Before).Select(a => a.Status).Should().Equal("S10");
+        arrivals.Where(a => a.After < a.Before).Should().BeEmpty();
     }
 
     [Theory]
