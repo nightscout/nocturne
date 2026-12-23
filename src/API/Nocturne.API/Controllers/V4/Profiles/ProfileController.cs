@@ -493,7 +493,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </remarks>
     [HttpPost("settings")]
     [RequireDeclaredWriteScope]
-    [RemoteForm(Invalidates = ["GetProfileSummary"])]
     [ProducesResponseType(typeof(TherapySettings), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<TherapySettings>> CreateTherapySettings(
@@ -525,7 +524,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </remarks>
     [HttpPut("settings/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteForm(Invalidates = ["GetProfileSummary"])]
     [ProducesResponseType(typeof(TherapySettings), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -565,7 +563,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpDelete("settings/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> DeleteTherapySettings(Guid id, CancellationToken ct = default)
@@ -625,7 +622,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPost("basal")]
     [RequireDeclaredWriteScope]
-    [RemoteForm(Invalidates = ["GetProfileSummary"])]
     [ProducesResponseType(typeof(BasalSchedule), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<BasalSchedule>> CreateBasalSchedule(
@@ -643,7 +639,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPut("basal/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteForm(Invalidates = ["GetProfileSummary"])]
     [ProducesResponseType(typeof(BasalSchedule), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -677,7 +672,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpDelete("basal/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> DeleteBasalSchedule(Guid id, CancellationToken ct = default)
@@ -737,7 +731,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPost("carb-ratio")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary"])]
     [ProducesResponseType(typeof(CarbRatioSchedule), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<CarbRatioSchedule>> CreateCarbRatioSchedule(
@@ -754,7 +747,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPut("carb-ratio/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary"])]
     [ProducesResponseType(typeof(CarbRatioSchedule), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -780,7 +772,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpDelete("carb-ratio/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> DeleteCarbRatioSchedule(Guid id, CancellationToken ct = default)
@@ -837,7 +828,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPost("sensitivity")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary"])]
     [ProducesResponseType(typeof(SensitivitySchedule), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<SensitivitySchedule>> CreateSensitivitySchedule(
@@ -884,7 +874,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpDelete("sensitivity/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> DeleteSensitivitySchedule(
@@ -991,7 +980,6 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpDelete("target-range/{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetProfileSummary"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> DeleteTargetRangeSchedule(

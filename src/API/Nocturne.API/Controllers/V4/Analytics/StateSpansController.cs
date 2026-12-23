@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
@@ -344,7 +343,6 @@ public class StateSpansController : ControllerBase
     /// `state_span_data_exclusion_without_end`.
     /// </remarks>
     [HttpPost]
-    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -403,7 +401,6 @@ public class StateSpansController : ControllerBase
     /// `state_span_data_exclusion_without_end`.
     /// </remarks>
     [HttpPut("{id}")]
-    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -461,7 +458,6 @@ public class StateSpansController : ControllerBase
     /// Delete a state span
     /// </summary>
     [HttpDelete("{id}")]
-    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -494,7 +490,6 @@ public class StateSpansController : ControllerBase
     /// the restore. A span that another span superseded before the delete is not re-pointed at.
     /// </remarks>
     [HttpPost("{id}/restore")]
-    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -534,7 +529,6 @@ public class StateSpansController : ControllerBase
     /// restored. The caller needs write access to the category of every span restored.
     /// </remarks>
     [HttpPost("restore")]
-    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpanBulkRestoreResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

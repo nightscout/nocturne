@@ -408,7 +408,6 @@ public class TrackersController : ControllerBase, IWriteScopedController
     [HttpPost("instances/{id:guid}/ack")]
     [RequireDeclaredWriteScope]
     [Authorize]
-    [RemoteCommand(Invalidates = ["GetActiveInstances"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> AckInstance(Guid id, [FromBody] AckTrackerRequest request) =>
         await _trackers.AcknowledgeInstanceAsync(

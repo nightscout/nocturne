@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
@@ -52,27 +51,6 @@ public class CarbIntakeController(
 
     /// <inheritdoc/>
     protected override V4BulkNaming BulkNaming => new("Carb intake", "intakes");
-
-    /// <inheritdoc/>
-    /// <remarks>
-    /// Overridden, as are <see cref="Update"/> and <see cref="Delete"/>, only to name the queries its
-    /// generated remote function refreshes, which the base actions leave undeclared.
-    /// </remarks>
-    [RemoteForm]
-    public override Task<ActionResult<CarbIntake>> Create(
-        [FromBody] CreateCarbIntakeRequest request, CancellationToken ct = default)
-        => base.Create(request, ct);
-
-    /// <inheritdoc/>
-    [RemoteForm]
-    public override Task<ActionResult<CarbIntake>> Update(
-        Guid id, [FromBody] UpdateCarbIntakeRequest request, CancellationToken ct = default)
-        => base.Update(id, request, ct);
-
-    /// <inheritdoc/>
-    [RemoteCommand]
-    public override Task<ActionResult> Delete(Guid id, CancellationToken ct = default)
-        => base.Delete(id, ct);
 
     /// <inheritdoc/>
     /// <remarks>
