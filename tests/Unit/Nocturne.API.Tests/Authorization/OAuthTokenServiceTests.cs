@@ -1000,25 +1000,6 @@ public class OAuthTokenServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task RefreshAccessTokenAsync_RotatedTokenPresentedPastTheGraceCap_RevokesTheGrant()
-    {
-        using var db = CreateDbContext();
-        var (grantId, _) = await SeedRecentlyRotatedTokenAsync(db);
-        _mockJwtService.SetupSequence(j => j.GenerateRefreshToken())
-            .Returns(TestNewRefreshToken)
-            .Returns("sibling-two");
-
-        var first = await CreateService(db).RefreshAccessTokenAsync(RotatedToken, TestClientId);
-        using var secondDb = CreateDbContext();
-        var second = await CreateService(secondDb).RefreshAccessTokenAsync(RotatedToken, TestClientId);
-
-        Assert.True(first.Success);
-        Assert.False(second.Success);
-        Assert.Equal("invalid_grant", second.Error);
-        _mockGrantService.Verify(g => g.RevokeGrantAsync(grantId, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
     public async Task RefreshAccessTokenAsync_RotatedTokenWhoseSuccessorWasSignedOut_IsRefusedWithoutRevokingTheGrant()
     {
         using var db = CreateDbContext();
@@ -1033,35 +1014,182 @@ public class OAuthTokenServiceTests : IDisposable
         Assert.False(await verifyDb.OAuthRefreshTokens.AnyAsync(t => t.RevokedAt == null));
     }
 
-    [Fact]
-    public async Task RefreshAccessTokenAsync_RotatedTokenPresentedOnceTheWindowHasPassed_RevokesTheGrant()
+    /// <summary>
+    /// Signs a client in and returns its refresh token. Every token minted afterwards is new and
+    /// hashes to itself.
+    /// </summary>
+    private async Task<string> SignInAsync()
     {
-        const string oldToken = "rotated-then-aged-token";
-        _mockJwtService.Setup(j => j.HashRefreshToken(oldToken)).Returns("rotated-then-aged-token-hash");
-        _mockJwtService.Setup(j => j.GenerateRefreshToken()).Returns(TestNewRefreshToken);
-        _mockJwtService.Setup(j => j.HashRefreshToken(TestNewRefreshToken)).Returns(TestNewRefreshTokenHash);
+        _mockJwtService.Setup(j => j.GenerateRefreshToken()).Returns(() => Guid.NewGuid().ToString("N"));
+        _mockJwtService.Setup(j => j.HashRefreshToken(It.IsAny<string>())).Returns((string token) => token);
 
         using var db = CreateDbContext();
         await SeedClientAsync(db);
         await SeedSubjectAsync(db);
-        var grantId = await SeedGrantAsync(db);
-        await SeedRefreshTokenAsync(db, "rotated-then-aged-token-hash", grantId: grantId);
+        await SeedGrantAsync(db);
+        await SeedRefreshTokenAsync(db, "signed-in");
+        return "signed-in";
+    }
 
-        var rotation = await CreateService(db).RefreshAccessTokenAsync(oldToken, TestClientId);
-        _clock.Advance(TimeSpan.FromSeconds(11));
-        using var laterDb = CreateDbContext();
-        var replay = await CreateService(laterDb).RefreshAccessTokenAsync(oldToken, TestClientId);
+    private async Task<OAuthTokenResult> RefreshAsync(string token, string? clientId = TestClientId)
+    {
+        using var db = CreateDbContext();
+        return await CreateService(db).RefreshAccessTokenAsync(token, clientId);
+    }
 
-        Assert.True(rotation.Success);
-        Assert.False(replay.Success);
-        _mockGrantService.Verify(g => g.RevokeGrantAsync(grantId, It.IsAny<CancellationToken>()), Times.Once);
+    private async Task<string> RefreshedAsync(string token)
+    {
+        var result = await RefreshAsync(token);
+        Assert.True(result.Success, result.ErrorDescription);
+        return result.RefreshToken!;
+    }
+
+    private async Task<List<string>> LiveTokensAsync()
+    {
+        using var db = CreateDbContext();
+        return await db.OAuthRefreshTokens.Where(t => t.RevokedAt == null).Select(t => t.TokenHash).ToListAsync();
+    }
+
+    private void VerifyGrantRevoked(Times times) =>
+        _mockGrantService.Verify(g => g.RevokeGrantAsync(_testGrantId, It.IsAny<CancellationToken>()), times);
+
+    [Fact]
+    public async Task RefreshAccessTokenAsync_LostAnswerRetriedMuchLater_KeepsTheClientSignedIn()
+    {
+        var presented = await SignInAsync();
+        await RefreshedAsync(presented);
+        _clock.Advance(TimeSpan.FromHours(8));
+
+        var received = await RefreshedAsync(presented);
+
+        Assert.Equal([received], await LiveTokensAsync());
+        _clock.Advance(TimeSpan.FromHours(1));
+        await RefreshedAsync(received);
+        VerifyGrantRevoked(Times.Never());
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(600)]
+    public async Task RefreshAccessTokenAsync_ManyLostAnswers_LeaveNoMoreThanTwoLiveTokens(int secondsApart)
+    {
+        var presented = await SignInAsync();
+        var received = await RefreshedAsync(presented);
+
+        for (var retry = 0; retry < 6; retry++)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(secondsApart));
+            received = await RefreshedAsync(presented);
+
+            var live = await LiveTokensAsync();
+            Assert.InRange(live.Count, 1, 2);
+            Assert.Contains(received, live);
+        }
+
+        await RefreshedAsync(received);
+        VerifyGrantRevoked(Times.Never());
     }
 
     [Fact]
-    public async Task RefreshAccessTokenAsync_RotatedTokenOutsideTheGraceWindow_RevokesEntireGrant()
+    public async Task RefreshAccessTokenAsync_TwoRetriesAtOnceAfterALostAnswer_BothWork()
     {
-        // Arrange: simulate a rotation chain where the old token was already rotated
-        // (has ReplacedById set), then someone tries to reuse the old token.
+        var presented = await SignInAsync();
+        await RefreshedAsync(presented);
+        _clock.Advance(TimeSpan.FromMinutes(5));
+
+        var one = await RefreshedAsync(presented);
+        var other = await RefreshedAsync(presented);
+
+        Assert.Equivalent(new[] { one, other }, await LiveTokensAsync());
+        await RefreshedAsync(one);
+        await RefreshedAsync(other);
+        VerifyGrantRevoked(Times.Never());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RefreshAccessTokenAsync_OldTokenWhoseReplacementWasUsed_RevokesTheGrant(bool usedTheSibling)
+    {
+        var presented = await SignInAsync();
+        var replacement = await RefreshedAsync(presented);
+        var sibling = await RefreshedAsync(presented);
+        await RefreshedAsync(usedTheSibling ? sibling : replacement);
+        _clock.Advance(TimeSpan.FromSeconds(11));
+
+        var replay = await RefreshAsync(presented);
+
+        Assert.False(replay.Success);
+        Assert.Equal("invalid_grant", replay.Error);
+        VerifyGrantRevoked(Times.Once());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3600)]
+    public async Task RefreshAccessTokenAsync_RetiredReplacementPresentedAfterAll_RevokesTheGrant(int secondsLater)
+    {
+        var presented = await SignInAsync();
+        var held = await RefreshedAsync(presented);
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        await RefreshedAsync(presented);
+        _clock.Advance(TimeSpan.FromSeconds(secondsLater));
+
+        var result = await RefreshAsync(held);
+
+        Assert.False(result.Success);
+        VerifyGrantRevoked(Times.Once());
+    }
+
+    [Fact]
+    public async Task RefreshAccessTokenAsync_ReusedTokenFromAnotherClientId_StillRevokesTheGrant()
+    {
+        var presented = await SignInAsync();
+        await RefreshedAsync(await RefreshedAsync(presented));
+        _clock.Advance(TimeSpan.FromSeconds(11));
+
+        Assert.False((await RefreshAsync(presented, "another-client")).Success);
+
+        VerifyGrantRevoked(Times.Once());
+    }
+
+    [Fact]
+    public async Task RevokeTokenAsync_OldTokenOfAClientThatLostTheAnswer_SignsItOut()
+    {
+        var presented = await SignInAsync();
+        await RefreshedAsync(presented);
+        await RefreshedAsync(presented);
+
+        using (var db = CreateDbContext())
+        {
+            await CreateService(db).RevokeTokenAsync(presented, "refresh_token");
+        }
+
+        Assert.Empty(await LiveTokensAsync());
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.False((await RefreshAsync(presented)).Success);
+        VerifyGrantRevoked(Times.Never());
+    }
+
+    [Fact]
+    public async Task RevokeTokenAsync_OldTokenWhoseReplacementWasUsed_LeavesTheChainAlone()
+    {
+        var presented = await SignInAsync();
+        var current = await RefreshedAsync(await RefreshedAsync(presented));
+
+        using (var db = CreateDbContext())
+        {
+            await CreateService(db).RevokeTokenAsync(presented, "refresh_token");
+        }
+
+        Assert.Equal([current], await LiveTokensAsync());
+    }
+
+    [Fact]
+    public async Task RefreshAccessTokenAsync_RotatedTokenWithNoReplacementOnRecordOutsideTheGraceWindow_RevokesEntireGrant()
+    {
+        // A version before rotated_from_id wrote this rotation, so a use of its replacement by a
+        // sibling could go unseen.
         const string reusedToken = "reused-refresh-token";
         const string reusedTokenHash = "reused-refresh-token-hash";
 

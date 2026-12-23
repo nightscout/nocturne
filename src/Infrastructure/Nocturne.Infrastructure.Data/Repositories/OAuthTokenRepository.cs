@@ -204,12 +204,9 @@ public class OAuthTokenRepository : IOAuthTokenRepository
 
     /// <summary>
     /// A stored token with the replacements it was rotated into that a later rotation of it has not
-    /// retired.
+    /// retired. <c>IsRetired</c> says that the token was itself a replacement retired before any use:
+    /// what replaced it was rotated from another token.
     /// </summary>
-    /// <param name="IsRetired">
-    /// Whether the token was itself such a replacement, and was retired before any use: what replaced
-    /// it was rotated from another token.
-    /// </param>
     private sealed record RefreshTokenChain(
         DateTime? RevokedAt,
         Guid? ReplacedById,

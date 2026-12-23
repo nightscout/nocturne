@@ -58,6 +58,7 @@ public class CredentialWriterGuardTests
         "IOAuthTokenService.GenerateAuthorizationCodeAsync",
         "IOAuthTokenRepository.StoreAuthorizationCodeAsync",
         "IOAuthTokenRepository.StoreRefreshTokenAsync",
+        "IOAuthTokenRepository.RotateRefreshTokenAsync",
         "IOAuthTokenRepository.StoreDeviceCodeAsync",
         "IOAuthTokenRepository.ApproveDeviceCodeAsync",
         "IGuestLinkService.CreateGuestLinkAsync",
