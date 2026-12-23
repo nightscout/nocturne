@@ -2173,7 +2173,8 @@ public partial class TandemE2eSyncTests
             return Record(TempBasals, TempBasalBatches[^1]);
         }
         public Task<bool> CompleteTempBasalsAsync(
-            IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
+            IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default,
+            DateTime? resumedAt = null) =>
             Task.FromResult(true);
         public List<bool> TempBasalsReconciled { get; } = [];
         public List<Func<string, SourcePosition?>?> TempBasalsPositionOf { get; } = [];
