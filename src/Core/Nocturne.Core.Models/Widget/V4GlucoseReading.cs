@@ -50,4 +50,9 @@ public class V4GlucoseReading
     /// </summary>
     [JsonPropertyName("status")]
     public GlucoseStatus? Status { get; set; }
+
+    /// <inheritdoc cref="SensorGlucose.OutsideSensorRange"/>
+    [JsonPropertyName("outsideSensorRange")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SensorRangeSide? OutsideSensorRange { get; set; }
 }

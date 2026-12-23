@@ -467,7 +467,7 @@ public class HomeAssistantHubTests
         service
             .Setup(s => s.AcknowledgeExcursionAsync(
                 Tenant, excursionId, acknowledgedBy, It.IsAny<AlertAcknowledgementAuthority>(), true,
-                It.IsAny<CancellationToken>()))
+                It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
             .ReturnsAsync(outcome);
         return service;
     }
@@ -495,7 +495,7 @@ public class HomeAssistantHubTests
                 It.Is<AlertAcknowledgementAuthority>(a =>
                     a.SubjectId == subjectId && a.GrantedScopes.SetEquals(new[] { grantedScope })),
                 true,
-                It.IsAny<CancellationToken>()),
+                It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Once);
     }
 
@@ -520,7 +520,7 @@ public class HomeAssistantHubTests
                 It.Is<AlertAcknowledgementAuthority>(a =>
                     a.SubjectId == admittedSubject && a.GrantedScopes.SetEquals(new[] { Scope.DeviceNotify })),
                 true,
-                It.IsAny<CancellationToken>()),
+                It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Once);
     }
 
