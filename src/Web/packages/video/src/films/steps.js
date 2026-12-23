@@ -5,28 +5,28 @@ export default {
     {
       selector: 'div[data-slot="card"]:has(dl)',
       heading: "Your steps in numbers",
-      beats: [{ element: "dl > div:nth-child(2)", note: "You took 119,660 steps in these 14 days: 8,547 on an average day." }],
+      beats: [{ element: "dl > div:nth-child(2)", note: "You took 122,918 steps in these 14 days: 8,780 on an average day." }],
     },
     {
-      card: "Step Count Actogram",
-      focus: [5, 6, 7],
-      heading: "Your most active day",
+      card: "Step count actogram",
+      focus: [9, 10, 11],
+      heading: "An active day",
       beats: [
         {
-          chart: 6,
-          at: [0.3, 0.3],
-          note: "Each row is one day. On Oct 18 you took 14,583 steps. The line is your glucose: it peaks at 301 mg/dL at 2:24 PM.",
+          chart: 10,
+          at: [0.2931, 0.3],
+          note: "Each row is one day. On Dec 13 you took 14,438 steps. The line is your glucose: it peaks at 204 mg/dL at 2 PM.",
         },
-        { chart: 6, at: [0.345, 0.85], note: "By 4:33 PM it falls to 47 mg/dL, below range." },
+        { chart: 10, at: [0.3651, 0.85], note: "By 5:30 PM it falls to 66 mg/dL, below range." },
         {
-          chart: 6,
-          at: [0.36, 0.85],
-          note: "Each grey bar is the steps in a short time. At 5:16 PM a walk adds 4,466 steps, and your glucose is back in range.",
+          chart: 10,
+          at: [0.3917, 0.85],
+          note: "Each grey bar is the steps in a short time. At 6:48 PM a walk adds 4,342 steps, and your glucose is back in range.",
         },
       ],
     },
     {
-      card: "Step Count Actogram",
+      card: "Step count actogram",
       heading: "Go back a week",
       beats: [
         {
@@ -36,14 +36,14 @@ export default {
       ],
     },
     {
-      card: "Step Count Actogram",
-      focus: [5, 6, 7],
+      card: "Step count actogram",
+      focus: [9, 10, 11],
       heading: "The Sunday before",
       beats: [
         {
-          chart: 6,
-          at: [0.35, 0.85],
-          note: "One week before, Oct 11 has 14,501 steps. Again a long walk comes late in the afternoon: 4,427 steps at 4:47 PM.",
+          chart: 10,
+          at: [0.3618, 0.85],
+          note: "One week before, Dec 6 has 14,036 steps. Again a long walk comes late in the day: 3,662 steps at 5:22 PM.",
         },
       ],
     },
