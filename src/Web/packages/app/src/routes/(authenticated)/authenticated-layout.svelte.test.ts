@@ -486,7 +486,7 @@ describe("authenticated layout", () => {
         await vi.advanceTimersByTimeAsync(20_000);
         expect(warm()).not.toHaveBeenCalled();
       } finally {
-        appState.page.route.id = "";
+        appState.page.route.id = null;
       }
     });
 

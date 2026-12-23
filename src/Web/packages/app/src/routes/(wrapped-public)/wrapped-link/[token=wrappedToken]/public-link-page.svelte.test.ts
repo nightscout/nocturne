@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import {
@@ -10,7 +10,6 @@ import {
   type WrappedStory,
 } from "@nocturne/api-client";
 import { playableLink, type PlayableLink } from "#lib/components/wrapped/public/public-link.js";
-
 
 import Page from "./+page.svelte";
 

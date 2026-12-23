@@ -237,6 +237,7 @@ export default [
   },
   {
     files: ["src/lib/components/wrapped/**/*.{ts,svelte}"],
+    ignores: ["src/**/*.test.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
