@@ -269,6 +269,8 @@ public class HandEnteredProfileIntegrationTests : ApiIntegrationTestBase
             timestamp = DateTimeOffset.UtcNow,
             entries = new[] { new { time = "00:00", value = 9.0 } },
         })).StatusCode.Should().Be(HttpStatusCode.Created, "an app may upload its own profile");
+        (await app.DeleteAsync($"/api/v4/profile/settings/{settings["id"]!.GetValue<string>()}")).StatusCode
+            .Should().Be(HttpStatusCode.NoContent, "an app may delete a record of its own profile");
     }
 
     [Fact]
