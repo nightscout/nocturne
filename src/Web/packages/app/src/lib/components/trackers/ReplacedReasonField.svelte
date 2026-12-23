@@ -25,7 +25,9 @@
   <Label for={id}>Completion reason for the running tracker</Label>
   <Select.Root
     type="single"
-    bind:value={() => chosen ?? inferred, (value) => (chosen = value as CompletionReason)}
+    bind:value={
+      () => chosen ?? inferred, (value) => (chosen = reasons.find((reason) => reason === value))
+    }
   >
     <Select.Trigger {id}>{completionReasonLabel(chosen ?? inferred)}</Select.Trigger>
     <Select.Content>

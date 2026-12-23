@@ -22,17 +22,17 @@ const definitions: TrackerDefinitionDto[] = [
   { id: "battery", name: "Battery" },
   {
     id: "left",
-    name: "Sensor left",
+    name: "Upper arm",
     category: TrackerCategory.Sensor,
     mode: TrackerMode.Duration,
   },
   {
     id: "right",
-    name: "Sensor right",
+    name: "Lower arm",
     category: TrackerCategory.Sensor,
     mode: TrackerMode.Duration,
   },
-  { id: "visit", name: "Sensor visit", category: TrackerCategory.Sensor, mode: TrackerMode.Event },
+  { id: "visit", name: "Clinic visit", category: TrackerCategory.Sensor, mode: TrackerMode.Event },
 ];
 const active: TrackerInstanceDto[] = [
   { id: "a1", definitionId: "pod", definitionName: "Pod active", isActive: true },
@@ -63,6 +63,7 @@ const server = vi.hoisted(() => ({
   refresh: undefined as MockInstance | undefined,
   refreshActive: undefined as MockInstance | undefined,
   replacement: (): TrackerReplacementDto => ({}),
+  asked: [] as unknown[],
   applied: [] as unknown[],
   started: [] as unknown[],
   corrected: [] as unknown[],
@@ -75,7 +76,10 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
     server.refreshActive = vi.spyOn(query, "refresh");
     return query;
   },
-  getReplacement: () => remoteQuery(() => server.replacement()),
+  getReplacement: (asked: unknown) => {
+    server.asked.push(asked);
+    return remoteQuery(() => server.replacement());
+  },
   correctInstance: remoteCommand((request) => server.corrected.push(request)),
   getInstanceHistory: () => {
     const query = remoteQuery(() => history);
@@ -118,6 +122,7 @@ describe("trackers settings page", () => {
     pageState.state = {};
     server.deleteAnswer = () => Promise.resolve();
     server.replacement = () => ({});
+    server.asked = [];
     server.applied = [];
     server.started = [];
     server.corrected = [];
@@ -205,9 +210,16 @@ describe("trackers settings page", () => {
     server.replacement = runningSensor;
     await render(TrackersPage, {});
 
-    await openStart("Sensor left");
+    await openStart("Upper arm");
     await expect.element(page.getByTestId("replaced-reason")).toMatchTextContent("Replaced early");
     await pickReason("Fell off");
+    await page.getByLabelText("Start time").fill("2026-10-01T09:30");
+    await vi.waitFor(() =>
+      expect(server.asked.at(-1)).toEqual({
+        id: "left",
+        startedAt: new Date("2026-10-01T09:30").toISOString(),
+      })
+    );
     await page.getByRole("button", { name: "Start", exact: true }).click();
 
     await vi.waitFor(() =>
@@ -221,8 +233,8 @@ describe("trackers settings page", () => {
   });
 
   it.each([
-    ["Sensor left", "Start", () => ({})],
-    ["Sensor visit", "Schedule", runningSensor],
+    ["Upper arm", "Start", () => ({})],
+    ["Clinic visit", "Schedule", runningSensor],
   ])("starts %s with no question about a run", async (name, button, replacement) => {
     server.replacement = replacement;
     await render(TrackersPage, {});
@@ -248,9 +260,11 @@ describe("trackers settings page", () => {
         .getByRole("option")
         .elements()
         .map((o) => o.textContent.trim())
-    ).toEqual(["Sensor left", "Sensor right"]);
-    await page.getByRole("option", { name: "Sensor left" }).click();
+    ).toEqual(["Upper arm", "Lower arm"]);
+    await page.getByRole("option", { name: "Upper arm" }).click();
+    await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
     await page.getByRole("button", { name: "Preset (optional)" }).click();
+    await expect.element(page.getByRole("option", { name: "Right arm" })).toBeVisible();
     expect(page.getByRole("option").elements()).toHaveLength(1);
     await page.getByRole("option", { name: "Right arm" }).click();
     await page.getByRole("button", { name: "Save" }).click();
