@@ -72,7 +72,7 @@ internal sealed class ServedTreatmentEvents(
                 overlapping, began);
             // Carbs that were left out of their meal keep the document they are held in.
             var carbs = corrected.Select(change => change.Served.CarbsRecordId).ToHashSet();
-            gone.RemoveAll(t => IsFolded(t) && t.Carbs is not null && !carbs.Contains(t.RecordId));
+            gone.RemoveAll(t => now.Served.Any(meal => meal.CarbsRecordId == t.RecordId) && !carbs.Contains(t.RecordId));
             await SendAsync(corrected, [.. gone.Select(Deleted)]);
             goneIds = gone.Select(t => t.Id!).ToHashSet();
             sent = [.. sent.Where(change => !goneIds.Contains(change.Served.Id!)), .. corrected];

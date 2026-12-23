@@ -627,6 +627,30 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsShownRecordsAsync();
     }
 
+    /// <summary>A wizard that gave no insulin, which is stored as its calculation alone.</summary>
+    private const string UndosedWizard = "Bolus Wizard without insulin";
+
+    [Fact]
+    public async Task A_bolus_wizard_is_created_as_one_treatment()
+    {
+        var id = await UploadAsync(Dose("Bolus Wizard", Pump));
+
+        _sent.Should().Equal(("create", id));
+        await HoldsWhatReadsServeAsync(id);
+    }
+
+    [Theory]
+    [InlineData(Pump, OtherPump)]
+    [InlineData(Relay, Pump)]
+    public async Task A_bolus_wizard_two_sources_report_counts_its_dose_once(string first, string second)
+    {
+        await UploadAsync(Dose("Bolus Wizard", first));
+        await UploadAsync(Dose("Bolus Wizard", second));
+
+        HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsWhatReadsServeAsync();
+    }
+
     /// <summary>The records of the new type are stored in place of the old ones, under ids no client holds.</summary>
     [Theory]
     [InlineData("Meal Bolus", "Carb Correction", false)]
@@ -637,6 +661,13 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("Correction Bolus", "Note", true)]
     [InlineData("Note", "Carb Correction", true)]
     [InlineData("Temp Basal", "Note", true)]
+    [InlineData("Bolus Wizard", "Meal Bolus", false)]
+    [InlineData("Bolus Wizard", "Meal Bolus", true)]
+    [InlineData("Meal Bolus", "Bolus Wizard", true)]
+    [InlineData("Bolus Wizard", UndosedWizard, false)]
+    [InlineData("Bolus Wizard", UndosedWizard, true)]
+    [InlineData(UndosedWizard, "Bolus Wizard", false)]
+    [InlineData(UndosedWizard, "Bolus Wizard", true)]
     public async Task A_retyped_treatment_leaves_clients_what_reads_serve(string from, string to, bool edit)
     {
         var stored = Typed(from);
@@ -659,7 +690,9 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         Treatment Typed(string eventType)
         {
-            var treatment = Dose(eventType, Pump);
+            var treatment = Dose(eventType == UndosedWizard ? "Bolus Wizard" : eventType, Pump);
+            if (eventType == UndosedWizard)
+                treatment.Insulin = null;
             treatment.Notes = eventType == "Temp Basal" ? null : "before lunch";
             if (eventType == "Note")
                 treatment.Insulin = treatment.Carbs = null;
@@ -1267,6 +1300,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("Meal Bolus", true)]
     [InlineData("Meal Bolus", false)]
     [InlineData("Correction Bolus", true)]
+    [InlineData("Bolus Wizard", true)]
     public async Task A_part_deleted_through_v4_before_a_late_event_leaves_the_others_on_clients(string eventType, bool bolusGoes)
     {
         var dose = Dose(eventType, Pump);
@@ -1438,18 +1472,23 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("Note", "Correction Bolus")]
     [InlineData("Meal Bolus", "Correction Bolus")]
     [InlineData("Correction Bolus", "Carb Correction")]
+    [InlineData(UndosedWizard, "Bolus Wizard")]
+    [InlineData("Bolus Wizard", UndosedWizard)]
     public async Task A_treatment_retyped_before_its_event_leaves_what_reads_serve(string from, string to)
     {
-        var first = Noted(Dose(from, Pump));
+        var first = Noted(from);
         var key = first.Id!;
-        var writer = Writer(new Between(WriteStep.BeforeTheSend, () => UploadAsync(Resent(Noted(Dose(to, Pump)), key))));
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, () => UploadAsync(Resent(Noted(to), key))));
 
         await writer.CreateTreatmentsAsync([first]);
 
         await HoldsWhatReadsServeAsync();
 
-        static Treatment Noted(Treatment treatment)
+        Treatment Noted(string eventType)
         {
+            var treatment = Dose(eventType == UndosedWizard ? "Bolus Wizard" : eventType, Pump);
+            if (eventType == UndosedWizard)
+                treatment.Insulin = null;
             treatment.Notes = "lunch";
             if (treatment.EventType == "Note")
                 (treatment.Insulin, treatment.Carbs) = (null, null);
@@ -1663,6 +1702,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             .. (await db.CarbIntakes.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(CarbIntakeMapper.ToDomainModel),
             .. (await db.TempBasals.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(TempBasalMapper.ToDomainModel),
             .. (await db.Notes.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(NoteMapper.ToDomainModel),
+            .. (await db.BolusCalculations.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(BolusCalculationMapper.ToDomainModel),
         ];
     }
 

@@ -51,4 +51,10 @@ public interface IBolusCalculationRepository : ILegacyKeyedRepository<BolusCalcu
         Guid correlationId,
         CancellationToken ct = default
     );
+
+    /// <summary>Retrieve all <see cref="BolusCalculation"/> records sharing any of the correlation identifiers.</summary>
+    Task<IEnumerable<BolusCalculation>> GetByCorrelationIdsAsync(
+        IEnumerable<Guid> correlationIds,
+        CancellationToken ct = default
+    );
 }
