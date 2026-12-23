@@ -1,6 +1,6 @@
 import type { InAppNotificationDto } from "@nocturne/api-client";
 import { createSystemNotification } from "#lib/audio/alarm-sounds.js";
-import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
+import { resolveNotificationLabel } from "#lib/utils/notification-labels.svelte.js";
 import { WebSocketClient } from "#lib/websocket/websocket-client.svelte.js";
 import { BROWSER_SOCKET_TIMING } from "#lib/websocket/socket-options.js";
 
