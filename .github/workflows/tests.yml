@@ -59,6 +59,7 @@ jobs:
       composeBundle: ${{ steps.filter.outputs.composeBundle == 'true' || github.event_name != 'pull_request' }}
       sdk: ${{ steps.filter.outputs.sdk == 'true' || github.event_name != 'pull_request' }}
       slots: ${{ steps.filter.outputs.slots == 'true' || github.event_name != 'pull_request' }}
+      setup: ${{ steps.filter.outputs.setup == 'true' || github.event_name != 'pull_request' }}
       homeAssistant: ${{ steps.filter.outputs.homeAssistant == 'true' || github.event_name != 'pull_request' }}
       imageDigests: ${{ steps.filter.outputs.imageDigests == 'true' || github.event_name != 'pull_request' }}
     steps:
@@ -141,6 +142,17 @@ jobs:
               - '.github/workflows/tests.yml'
               - 'scripts/lib/**'
               - 'scripts/test-gate.sh'
+            # The setup script, what starts it, and the files that own the versions it reads.
+            setup:
+              - '.github/workflows/tests.yml'
+              - '.claude/settings.json'
+              - '.claude/hooks/**'
+              - '.devcontainer/**'
+              - 'scripts/setup*.sh'
+              - 'scripts/lib/slots.sh'
+              - 'global.json'
+              - 'Directory.Packages.props'
+              - 'src/Web/package.json'
             # What the Home Assistant app's Dockerfile builds on: its own files, the API and web
             # images, and the files Dockerfile.web copies to the web image that the app image
             # copies from it again (the manifests, the server and the report image worker).
@@ -1587,6 +1599,16 @@ jobs:
       - uses: actions/checkout@v5
       - run: bash scripts/lib/slots.test.sh
 
+  # The setup of the devcontainer and of cloud sessions reads the versions these files declare.
+  setup-script:
+    needs: changes
+    if: needs.changes.outputs.setup == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash scripts/setup.test.sh
+
   # The one check of this workflow to require: green when every job it needs passed or was skipped for
   # want of relevant changes. The film builds are in video.yml.
   #
@@ -1626,6 +1648,7 @@ jobs:
       - sdk-tolerant-models
       - sdk-rust
       - slots
+      - setup-script
       - coverage
     if: ${{ always() && (!github.event.pull_request.draft || github.event.action == 'converted_to_draft') }}
     runs-on: ubuntu-latest
