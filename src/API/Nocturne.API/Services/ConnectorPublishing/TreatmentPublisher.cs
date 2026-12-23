@@ -210,10 +210,68 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         WriteOrigin origin, CancellationToken cancellationToken = default,
         IReadOnlySet<string>? kept = null,
         bool reconcile = true,
-        Func<string, SourcePosition?>? positionOf = null)
+        Func<string, SourcePosition?>? positionOf = null,
+        bool scheduleAsRead = false)
         => PublishAsync(
             records, _repositories.TempBasals, source, origin, cancellationToken,
-            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, positionOf, cancellationToken));
+            beforeWrite: async recordList =>
+            {
+                if (scheduleAsRead)
+                    await ForgetUnknownSchedulesAsync(recordList, source, cancellationToken);
+                await ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, positionOf, cancellationToken);
+            });
+
+    /// <summary>
+    /// Takes the rate and the scheduled rate off each of <paramref name="records"/> whose schedule is not known, by the
+    /// rule of <c>scheduleAsRead</c> on <see cref="ITreatmentPublisher.PublishTempBasalsAsync"/>.
+    /// </summary>
+    private async Task ForgetUnknownSchedulesAsync(
+        List<TempBasal> records, string source, CancellationToken cancellationToken)
+    {
+        var scheduled = records
+            .Where(record => record is { Origin: not TempBasalOrigin.Suspended, ScheduledRate: not null })
+            .OrderBy(record => record.StartTimestamp)
+            .ToList();
+        if (scheduled.Count < 2)
+            return;
+
+        var stored = await StoredRedate.ReadAsync(
+            _repositories.TempBasals, StoredRedate.ByLegacyId(scheduled).Keys, source, cancellationToken);
+        var readsTheSameAround = ScheduleAround(stored.Values);
+        foreach (var record in scheduled.SkipLast(1))
+        {
+            if ((record.LegacyId is { } id && stored.ContainsKey(id)) || readsTheSameAround(record))
+                continue;
+
+            record.Rate = null;
+            record.ScheduledRate = null;
+        }
+    }
+
+    /// <summary>
+    /// Tells whether a record's scheduled rate is also that of the last row of <paramref name="stored"/> before it with
+    /// a known one, and of the first after it, if any: the rule of
+    /// <see cref="ITreatmentPublisher.CompleteTempBasalsAsync"/>.
+    /// </summary>
+    private static Func<TempBasal, bool> ScheduleAround(IEnumerable<TempBasal> stored)
+    {
+        List<(DateTime Start, double Scheduled)> known =
+        [
+            .. stored
+                .Where(row => row.ScheduledRate is not null)
+                .Select(row => (Start: row.StartTimestamp, Scheduled: row.ScheduledRate!.Value))
+                .OrderBy(row => row.Start),
+        ];
+
+        return record =>
+        {
+            var after = known.FindIndex(row => row.Start > record.StartTimestamp);
+            var before = known.FindLastIndex(row => row.Start < record.StartTimestamp);
+            return before >= 0
+                && known[before].Scheduled == record.ScheduledRate
+                && (after < 0 || known[after].Scheduled == record.ScheduledRate);
+        };
+    }
 
     public async Task<bool> CompleteTempBasalsAsync(
         IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default,
@@ -268,27 +326,14 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     private static List<TempBasal> WithRatesFilled(
         IEnumerable<KeyValuePair<string, TempBasal>> stored, Dictionary<string, TempBasal> reported)
     {
+        var rows = stored.ToList();
+        var readsTheSameAround = ScheduleAround(rows.Select(pair => pair.Value));
         List<TempBasal> filled = [];
-        List<(string LegacyId, TempBasal Row)> rows =
-            [.. stored.OrderBy(pair => pair.Value.StartTimestamp).Select(pair => (pair.Key, pair.Value))];
-        var scheduledAfter = new double?[rows.Count];
-        for (var i = rows.Count - 2; i >= 0; i--)
-            scheduledAfter[i] = rows[i + 1].Row.ScheduledRate ?? scheduledAfter[i + 1];
-
-        double? scheduledBefore = null;
-        foreach (var ((legacyId, row), after) in rows.Zip(scheduledAfter))
+        foreach (var (legacyId, row) in rows)
         {
-            if (row.ScheduledRate is { } known)
-            {
-                scheduledBefore = known;
-                continue;
-            }
-
-            if (row is not { Rate: null, Percent: null, Origin: not TempBasalOrigin.Suspended }
+            if (row is not { Rate: null, ScheduledRate: null, Percent: null, Origin: not TempBasalOrigin.Suspended }
                 || !reported.TryGetValue(legacyId, out var record)
-                || scheduledBefore is null
-                || scheduledBefore != record.ScheduledRate
-                || (after is not null && after != scheduledBefore))
+                || !readsTheSameAround(record))
                 continue;
 
             row.Rate = record.Rate;

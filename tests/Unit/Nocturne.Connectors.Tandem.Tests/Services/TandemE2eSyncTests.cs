@@ -2176,7 +2176,7 @@ public partial class TandemE2eSyncTests
             Record(BolusCalculations, records);
         public Task<bool> PublishTempBasalsAsync(
             IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default, IReadOnlySet<string>? kept = null, bool reconcile = true,
-            Func<string, SourcePosition?>? positionOf = null)
+            Func<string, SourcePosition?>? positionOf = null, bool scheduleAsRead = false)
         {
             TempBasalsKept.Add(kept);
             TempBasalsPositionOf.Add(positionOf);

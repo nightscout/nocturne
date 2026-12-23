@@ -795,9 +795,9 @@ public class MyLifeConnectorServiceSyncWindowTests
                 .Setup(p => p.PublishTempBasalsAsync(
                     It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
                     It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(),
-                    It.IsAny<Func<string, SourcePosition?>?>()))
-                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?, bool, Func<string, SourcePosition?>?>(
-                    (records, _, _, _, _, _, _) =>
+                    It.IsAny<Func<string, SourcePosition?>?>(), It.IsAny<bool>()))
+                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?, bool, Func<string, SourcePosition?>?, bool>(
+                    (records, _, _, _, _, _, _, _) =>
                     {
                         TempBasals.AddRange(records);
                         TempBasalBatches.Add([.. records]);
