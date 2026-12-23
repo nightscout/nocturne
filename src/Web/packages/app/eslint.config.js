@@ -242,9 +242,9 @@ export default [
       "no-restricted-imports": [
         "error",
         {
-          paths: [
+          patterns: [
             {
-              name: "water-ui",
+              regex: "^water-ui$|^#lib/watercolour/|/RevealArtwork[.]svelte$",
               message:
                 "The watercolour engine blocks the story while it boots and paints. Paint the picture ahead of time; see engine/paintings.ts.",
             },

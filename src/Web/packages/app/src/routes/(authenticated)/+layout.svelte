@@ -230,11 +230,8 @@
     }
   });
 
-  // The boot drops frames, so a story that plays holds it off until the viewer leaves it.
   warmEngineWhenDue({
-    ready: () =>
-      page.route.id !== "/(authenticated)/wrapped" &&
-      (!data.canViewRealtimeData || realtimeStore.currentReadingLoaded),
+    ready: () => !data.canViewRealtimeData || realtimeStore.currentReadingLoaded,
   });
 
   // Reactive updates when glucose changes or settings change

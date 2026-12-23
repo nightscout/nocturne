@@ -13,7 +13,7 @@
   import { CHAPTERS } from "./chapters.js";
   import type { ChapterId } from "./chapter-ids.js";
   import { HORIZONS, type HorizonPalette } from "./paintings.js";
-  import { watercolourWanted } from "#lib/stores/illustrations.svelte.js";
+  import { incidentalWatercolour } from "#lib/watercolour-deferral.svelte.js";
 
   let {
     chapter,
@@ -45,6 +45,7 @@
 
   /** Every horizon the story may show, in a fixed order so a layer never moves. */
   const horizons = $derived([...new Set([...ahead, palette])]);
+  const art = incidentalWatercolour();
   const loaded = new SvelteSet<HorizonPalette>();
 </script>
 
@@ -65,11 +66,12 @@
       ></div>
     </div>
   {/each}
-  {#each horizons as p (p)}
+  {#each art.shown ? horizons : [] as p (p)}
     <img
-      class={["horizon", { shown: p === palette && loaded.has(p) && watercolourWanted() }]}
+      class={["horizon", { shown: p === palette && loaded.has(p) }]}
       src={HORIZONS[p]}
       alt=""
+      loading="lazy"
       decoding="async"
       data-palette={p}
       {@attach (img: HTMLImageElement) => {
@@ -123,6 +125,8 @@
     width: min(max(100vw, 100dvh * 9 / 16 * 1.5), 100dvh * 0.66 * 3);
     aspect-ratio: 3;
     max-height: 22dvh;
+    /* Wider than an upright screen, so the faded ends fall outside it. */
+    max-width: none;
     transform: translateX(-50%);
     opacity: 0;
     transition: opacity 1.8s ease;
@@ -133,6 +137,10 @@
       linear-gradient(to right, transparent, black 12%, black 88%, transparent),
       linear-gradient(to bottom, transparent, black 38%);
     mask-composite: intersect;
+  }
+  /* The server cannot know the preference; without a box a lazy image is not fetched. */
+  :global(:root:not([data-hydrated]):is([data-save-data], [data-nwc-presentation="off"])) .horizon {
+    display: none;
   }
   .horizon.shown {
     opacity: 0.75;
