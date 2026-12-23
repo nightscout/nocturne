@@ -4,8 +4,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { FormError, FormField } from "#lib/forms/index.js";
-  import { isWorthRetrying } from "#lib/api/api-outage.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { redeemRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import KeyRound from "@lucide/svelte/icons/key-round";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
@@ -49,13 +48,12 @@
       // eslint-disable-next-line svelte/no-navigation-without-resolve -- a resolved route plus its query
       await goto(recoveryEnrolmentAddress(username ?? ""), { replace: true });
     } catch (err) {
-      codeRefused = !isWorthRetrying(err);
-      errorMessage = codeRefused
-        ? "That recovery code or link has expired or was already used."
-        : describeSubmitError(
-            err,
-            "Nocturne could not check the recovery code. Wait a minute and try again."
-          );
+      const retryReason = redeemRetryMessage(
+        err,
+        "Nocturne could not check the recovery code or link. Wait a minute and try again."
+      );
+      codeRefused = retryReason === null;
+      errorMessage = retryReason ?? "That recovery code or link has expired or was already used.";
     } finally {
       isRedeeming = false;
     }

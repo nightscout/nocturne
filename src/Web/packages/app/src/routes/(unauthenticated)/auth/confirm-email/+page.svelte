@@ -5,8 +5,7 @@
   import Check from "@lucide/svelte/icons/check";
   import MailWarning from "@lucide/svelte/icons/mail-warning";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
-  import { isWorthRetrying } from "#lib/api/api-outage.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { redeemRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
   import { redeem } from "#lib/api/generated/emailConfirmations.generated.remote.js";
   import { replaceState } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -14,10 +13,11 @@
 
   const linkedCode = page.url.searchParams.get("code");
 
-  let status = $state<"checking" | "confirmed" | "refused" | "unanswered">(
-    linkedCode ? "checking" : "refused"
+  let status = $state<"checking" | "confirmed" | "refused" | "unanswered" | "missing">(
+    linkedCode ? "checking" : "missing"
   );
-  let retryReason = $state("");
+  /** Stays set through a retry: an attempt whose answer was lost can have confirmed the address. */
+  let retryReason = $state<string | null>(null);
 
   onMount(() => {
     if (!linkedCode) return;
@@ -32,12 +32,13 @@
       await redeem({ code });
       status = "confirmed";
     } catch (err) {
-      if (isWorthRetrying(err)) {
+      const reason = redeemRetryMessage(
+        err,
+        "Nocturne could not check the link. Wait a minute and try again."
+      );
+      if (reason) {
         status = "unanswered";
-        retryReason = describeSubmitError(
-          err,
-          "Nocturne could not check the link. Wait a minute and try again."
-        );
+        retryReason = reason;
       } else {
         // Every refusal reads the same, so the page reveals nothing about the account.
         status = "refused";
@@ -53,7 +54,7 @@
 
 <div class="flex min-h-screen items-center justify-center p-4">
   <Card.Root class="w-full max-w-md">
-    <Card.Header class="text-center">
+    <Card.Header class="text-center" aria-live="polite">
       <div
         class="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full {status ===
         'confirmed'
@@ -75,6 +76,8 @@
           Your email address is confirmed
         {:else if status === "unanswered"}
           Could not confirm your email address
+        {:else if status === "missing"}
+          This page has no confirmation code
         {:else}
           This link does not work
         {/if}
@@ -85,22 +88,27 @@
         {:else if status === "confirmed"}
           You can close this page or carry on below.
         {:else if status === "unanswered"}
-          <span role="alert">{retryReason}</span>
+          {retryReason}
+        {:else if status === "missing"}
+          Open the link in your email again.
         {:else}
           The link has expired or was already used.
+          {#if retryReason}
+            If an earlier try worked, your email address is already confirmed.
+          {/if}
         {/if}
       </Card.Description>
     </Card.Header>
 
-    {#if status === "unanswered" && linkedCode}
-      <Card.Content>
-        <Button class="w-full" size="lg" onclick={() => confirm(linkedCode)}>Try again</Button>
-      </Card.Content>
-    {:else if status !== "checking"}
-      <Card.Content>
+    {#if status !== "checking"}
+      <Card.Content class="space-y-2">
+        {#if status === "unanswered" && linkedCode}
+          <Button class="w-full" size="lg" onclick={() => confirm(linkedCode)}>Try again</Button>
+        {/if}
         <Button
           class="w-full"
           size="lg"
+          variant={status === "unanswered" ? "outline" : "default"}
           href={page.data.isAuthenticated ? resolve("/(authenticated)") : resolve("auth/login")}
         >
           {page.data.isAuthenticated ? "Open Nocturne" : "Sign in"}

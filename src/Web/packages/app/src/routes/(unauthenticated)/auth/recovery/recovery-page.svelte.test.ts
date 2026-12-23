@@ -151,16 +151,14 @@ describe("Recovery mode page", () => {
       },
     ],
   ])("keeps the code and does not call it spent when %s", async (_name, fail) => {
+    state.url = new URL("https://acme.nocturne.example/auth/recovery?code=good-code");
     state.redeem.mockImplementation(async () => fail());
     await render(RecoveryPage);
-
-    await page.getByLabelText("Recovery code from your administrator").fill("good-code");
-    await page.getByRole("button", { name: "Continue" }).click();
 
     await expect
       .element(page.getByRole("alert"))
       .toMatchTextContent(
-        "Nocturne could not check the recovery code. Wait a minute and try again."
+        "Nocturne could not check the recovery code or link. Wait a minute and try again."
       );
     expect(page.getByTestId("recovery-code-next-step").elements()).toHaveLength(0);
     await expect

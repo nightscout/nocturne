@@ -10,8 +10,9 @@ export function isApiOutage(error: unknown): boolean {
 }
 
 /**
- * Whether a failed attempt to redeem a code or link says nothing about the code, so the same one
- * can be tried again: an outage, or a rate limiter that turned the attempt away.
+ * Whether a failed attempt to redeem a code or link brought no verdict on it, so the same one is
+ * worth another try: an outage, or a rate limiter that turned the attempt away. The code can still
+ * be spent, when the API failed after it took the code or its answer was lost.
  */
 export function isWorthRetrying(error: unknown): boolean {
   return isApiOutage(error) || errorStatus(error) === 429;

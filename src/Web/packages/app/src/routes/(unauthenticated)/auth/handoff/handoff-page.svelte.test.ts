@@ -48,11 +48,12 @@ describe("login handoff page", () => {
     }
   );
 
-  it("says the link is spent, and asks the API nothing, when the link has no code", async () => {
+  it("asks for the link again, and does not call it spent, when the page has no code", async () => {
     state.url = new URL("https://acme.nocturne.example/auth/handoff");
     await render(HandoffPage);
 
-    await expect.element(page.getByText(SPENT)).toBeVisible();
+    await expect.element(page.getByText("This page has no sign-in code")).toBeVisible();
+    expect(page.getByText(SPENT).elements()).toHaveLength(0);
     expect(state.exchange).not.toHaveBeenCalled();
   });
 
@@ -69,13 +70,13 @@ describe("login handoff page", () => {
     [
       "the rate limiter turns it away",
       () => error(429, "Too many requests"),
-      "Too many attempts. Wait a few minutes and try again.",
+      "Too many attempts. Wait a minute and try again.",
     ],
   ])("offers the same link again when %s", async (_name, fail, copy) => {
     state.exchange.mockImplementation(async () => fail());
     await render(HandoffPage);
 
-    await expect.element(page.getByRole("alert")).toMatchTextContent(copy);
+    await expect.element(page.getByText(copy)).toBeVisible();
     await expect.element(signInNormally()).toHaveAttribute("href", "/auth/login");
     expect(page.getByText(SPENT).elements()).toHaveLength(0);
 
@@ -88,6 +89,18 @@ describe("login handoff page", () => {
       [{ code: "abc", returnUrl: "/reports" }],
       [{ code: "abc", returnUrl: "/reports" }],
     ]);
+  });
+
+  it("goes where the API says when a second try succeeds", async () => {
+    state.exchange.mockImplementation(async () => error(503, "Service Unavailable"));
+    await render(HandoffPage);
+    await expect.element(retry()).toBeVisible();
+
+    state.exchange.mockResolvedValue({ returnUrl: "#signed-in" });
+    await retry().click();
+
+    await vi.waitFor(() => expect(window.location.hash).toBe("#signed-in"));
+    window.location.hash = "";
   });
 
   it("offers no second try while one is under way", async () => {
