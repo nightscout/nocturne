@@ -5,7 +5,7 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.Infrastructure.Data.Extensions;
 
 /// <summary>Keeps one context's connection open for a run of its own reads.</summary>
-public static class HeldConnectionExtensions
+internal static class HeldConnectionExtensions
 {
     /// <summary>
     /// Opens <paramref name="context"/>'s connection until the context is disposed, so its reads share one pool

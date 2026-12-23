@@ -208,6 +208,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         var opened = await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct);
         long openedOverrides = opened.Live.Spans.Count == 0 ? 0 : await _overrides.CountUnheldAsync(opened.Live, selector, ct);
 
+        // Only now: the keeper reads on contexts of its own.
         await db.HoldConnectionOpenAsync(ct);
         var records = await V4RecordTables.CountRecordsAsync(db, V4RecordTables.All, selector, ct);
         foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))

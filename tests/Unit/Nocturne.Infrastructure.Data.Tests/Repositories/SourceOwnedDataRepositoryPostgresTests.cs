@@ -120,10 +120,19 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
     {
         public int Opened { get; private set; }
 
+        public int Open { get; private set; }
+
         public override Task ConnectionOpenedAsync(
             DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
         {
             Opened++;
+            Open++;
+            return Task.CompletedTask;
+        }
+
+        public override Task ConnectionClosedAsync(DbConnection connection, ConnectionEndEventData eventData)
+        {
+            Open--;
             return Task.CompletedTask;
         }
     }
@@ -159,6 +168,42 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
 
         queries.Queries.Should().HaveCountGreaterThan(1, "{0} reads several tables", read);
         opens.Opened.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task CountingASourceHoldsAConnectionForItsTablesButNotWhileTheOverrideKeeperReads()
+    {
+        const string device = "openaps://rig";
+        var tenant = await SeedTenantAsync();
+        var start = DateTime.UtcNow.AddHours(-1);
+        await using (var db = Context(tenant))
+        {
+            db.ApsSnapshots.Add(new ApsSnapshotEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "status-1", DataSource = Source, Device = device,
+                AidAlgorithm = "OpenAps", Timestamp = start,
+            });
+            db.StateSpans.Add(new StateSpanEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "status-1", Source = device,
+                Category = nameof(StateSpanCategory.Override), State = "Custom", StartTimestamp = start,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var opens = new OpenCount();
+        var atKeeper = (Open: -1, Opened: -1);
+        var keeper = new Mock<IStatusOverrideKeeper>();
+        keeper.Setup(k => k.CountUnheldAsync(
+                It.IsAny<OpenedStatusOverrides>(), It.IsAny<RecordSelector>(), It.IsAny<CancellationToken>()))
+            .Callback(() => atKeeper = (opens.Open, opens.Opened))
+            .ReturnsAsync(1);
+
+        await new SourceOwnedDataRepository(new SuppliedContextFactory(() => Context(tenant, opens)), User(), keeper.Object)
+            .CountsBySourceAsync(Source, CancellationToken.None);
+
+        atKeeper.Open.Should().Be(0);
+        opens.Opened.Should().Be(atKeeper.Opened + 1);
     }
 
     [Fact]
