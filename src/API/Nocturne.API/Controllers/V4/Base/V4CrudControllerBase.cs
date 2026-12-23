@@ -319,6 +319,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// never replaces it.
     /// </remarks>
     [HttpPost("{id:guid}/restore")]
+    [RemoteCommand]
     [RequireDeclaredWriteScope]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
