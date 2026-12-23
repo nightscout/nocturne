@@ -402,13 +402,14 @@ No domain? A free one from duckdns.org works." \
   ask_duckdns_token "$EDGE" "$BASE_DOMAIN" "Leave it empty to set the record yourself."
 }
 
-# The installer sets the record only with the token, and remembers no token, so each run asks.
 # The third argument is what an empty answer does.
 ask_duckdns_token() {
   local edge="$1" domain="$2" otherwise="$3"
   [[ "$edge" == caddy && -z "${DUCKDNS_TOKEN:-}" && "$domain" == *.duckdns.org ]] || return 0
+  local keeps=""
+  [[ -n "${PUBLIC_IP:-}" ]] || keeps=" The container keeps the token, for root only, to move the record when the address changes."
   ask_secret "DuckDNS" \
-    "Paste your DuckDNS token and the record for ${domain} is set to your public address. It is shown at the top of duckdns.org when you are signed in.
+    "Paste your DuckDNS token and the record for ${domain} is set to your public address.${keeps} It is shown at the top of duckdns.org when you are signed in.
 
 ${otherwise}"
   DUCKDNS_TOKEN="$ANSWER"
@@ -603,6 +604,8 @@ container_setting() {
   pct exec "$CTID" -- sed -n "s/^$1=//p" /opt/nocturne/install.env 2>/dev/null || true
 }
 
+remembers_duckdns_token() { pct exec "$CTID" -- grep -q '^DUCKDNS_TOKEN=.' /opt/nocturne/install.env 2>/dev/null; }
+
 # The edge the installer will use: the one asked for, else the one the container remembers.
 container_edge() {
   local edge="${EDGE:-}"
@@ -683,9 +686,9 @@ Update Nocturne in it, and repair what is not as it should be? The keys, passwor
       [[ -z "${BASE_DOMAIN:-}" ]] || require BASE_DOMAIN check_domain
       [[ -z "${EDGE:-}" ]] || normalise_edge
       INSTALL_PROXY_BIND="$REQUESTED_PROXY_BIND"
-      if [[ -n "$SOURCE" ]]; then
+      if [[ -n "$SOURCE" ]] && ! remembers_duckdns_token; then
         local domain="${BASE_DOMAIN:-$(container_setting BASE_DOMAIN)}"
-        ask_duckdns_token "$(container_edge)" "${domain,,}" "Leave it empty to keep the record as it is. Give the token if your public address changed."
+        ask_duckdns_token "$(container_edge)" "${domain,,}" "Leave it empty to keep the record as it is."
       fi
     else
       # The tag goes on at creation, so a first run that stopped before the installer saved its
