@@ -16,7 +16,7 @@ The gateway of the Docker Compose bundle does not route `/hubs`. On an instance 
 | --- | --- | --- | --- |
 | Data | `/hubs/data` | Each record that is created, changed or deleted in the collections the connection subscribed to. | The scope of each collection it subscribes to (see [Collections](#collections)). `LoadRetro` needs `glucose.read`. |
 | Alerts | `/hubs/alerts` | Alert events: `alert_dispatch`, `alert_resolved`, `alert_acknowledged`, `alert_snoozed`. | `alerts.read`. `Acknowledge` needs `alerts.readwrite`. |
-| Alarms | `/hubs/alarms` | Alarms in the Nightscout shape: `alarm`, `urgent_alarm`, `clear_alarm`, `announcement`, `notification`. A new announcement that a person records as a treatment is sent as `treatment_announcement`. | `glucose.read`. `Ack` and `AckFor` need `alerts.acknowledge`. `treatment_announcement` needs `treatments.read`. |
+| Alarms | `/hubs/alarms` | Alarms in the Nightscout shape: `alarm`, `urgent_alarm`, `clear_alarm`, `announcement`, `notification`. | `glucose.read`. `Ack` and `AckFor` need `alerts.acknowledge`. |
 | Overview | `/hubs/overview` | A signal for each tenant that a caregiver follows, when that tenant has new data. | The session of a person whose account is on this server. An OAuth token, direct grant, api-secret, guest link, platform grant or a remote account's session is refused. |
 | Home Assistant | `/hubs/home-assistant` | Glucose and alert events for the Home Assistant integration. | `alerts.read`. `Acknowledge` needs `alerts.readwrite` or `device.notify`. |
 | Config | `/hubs/config` | Changes to connector configuration. | Full access: `*`. |

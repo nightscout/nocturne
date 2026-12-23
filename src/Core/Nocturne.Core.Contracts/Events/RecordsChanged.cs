@@ -67,10 +67,4 @@ public sealed record RecordTypeChange(
     /// under another id than its row's (<see cref="Nocturne.Core.Models.StateSpan"/>); empty for every other.
     /// </summary>
     public IReadOnlyList<object> Replaced { get; init; } = [];
-
-    /// <summary>
-    /// Whether the created and updated records are stored rows that reads show again, such as a restored one,
-    /// rather than rows someone wrote or changed.
-    /// </summary>
-    public bool Reannounced { get; init; }
 }

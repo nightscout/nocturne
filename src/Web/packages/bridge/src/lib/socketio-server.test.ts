@@ -2540,7 +2540,6 @@ describe('SocketIOServer v3 /alarm namespace', () => {
       id: 'alarm-1',
       data: { pendingTenantSlug } as Record<string, unknown>,
       join: vi.fn(),
-      leave: vi.fn(),
       disconnect: vi.fn(),
     };
   }
@@ -2560,19 +2559,6 @@ describe('SocketIOServer v3 /alarm namespace', () => {
     expect(ack).toHaveBeenCalledWith({ success: true, message: 'Subscribed for alarms' });
     expect(socket.join).toHaveBeenCalledWith('alarm:rhys');
     expect(socket.data.tenantSlug).toBe('rhys');
-  });
-
-  it.each([
-    ['reads treatments', { categories: ['entries', 'treatments'], historyClamped: false }, true],
-    ['reads no treatments', { categories: ['entries'], historyClamped: false }, false],
-    ['reads only the last day', { categories: ['treatments'], historyClamped: true }, false],
-  ])('sends a subscriber that %s the announcements written as treatments: %o', async (_case, body, hears) => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({ tenantRelay: true, ...body })));
-    const socket = alarmSocket('rhys');
-
-    await makeAlarmServer().handleAlarmSubscribe(socket as never, { accessToken: 'tok' });
-
-    expect(socket.join.mock.calls.some(([room]) => room === 'alarm:rhys:treatments')).toBe(hears);
   });
 
   it('sends a socket that subscribes after an alarm was raised the alarm still sounding', async () => {
@@ -2869,22 +2855,6 @@ describe('SocketIOServer v3 /alarm broadcast fan-out', () => {
     expect(alarmEmit).toHaveBeenNthCalledWith(2, 'alarm', expect.objectContaining({ level: 1, group: engineAlarm.group }));
     expect(tenantEmit).not.toHaveBeenCalled();
     server.getIO()!.close();
-  });
-
-  it('relays an announcement written as a treatment only to the /alarm sockets that may read treatments', async () => {
-    const server = await startedServer();
-    const io = server.getIO()!;
-    const emit = vi.fn();
-    const tenantTo = vi.spyOn(io, 'to');
-    const alarmTo = vi.spyOn(io.of('/alarm'), 'to').mockReturnValue({ emit } as never);
-    const announcement = { level: 0, title: 'Announcement', message: 'Pod expired', group: 'Announcement', isAnnouncement: true };
-
-    new MessageTranslator(server, 'rhys').handleTreatmentAnnouncement(announcement);
-
-    expect(alarmTo).toHaveBeenCalledExactlyOnceWith('alarm:rhys:treatments');
-    expect(emit).toHaveBeenCalledExactlyOnceWith('announcement', announcement);
-    expect(tenantTo).not.toHaveBeenCalled();
-    io.close();
   });
 
   it('relays the all-clear of the overlay to the web tenant room only, never /alarm', async () => {

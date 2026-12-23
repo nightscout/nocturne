@@ -34,10 +34,6 @@ class MessageTranslator {
     }
   }
 
-  handleTreatmentAnnouncement(announcement: unknown): void {
-    this.socketIOServer.broadcastTreatmentAnnouncement(announcement, this.tenantSlug);
-  }
-
   handleAlarm(event: AlarmEvent, alarm: unknown): void {
     try {
       const translatedAlarm = this.translateAlarm(event, alarm);

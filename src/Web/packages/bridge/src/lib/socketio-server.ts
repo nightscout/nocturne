@@ -348,11 +348,6 @@ function alarmRoom(tenantSlug: string): string {
   return `alarm:${tenantSlug}`;
 }
 
-/** Room a `/alarm` socket that may read treatments also joins, for the announcements written as treatments. */
-function treatmentAnnouncementRoom(tenantSlug: string): string {
-  return `alarm:${tenantSlug}:treatments`;
-}
-
 /**
  * Map each v3-client collection name to the API v3 endpoint path it reads from.
  * The API's controller names don't always match the client collection names
@@ -815,7 +810,8 @@ class SocketIOServer {
           socket.disconnect(true);
           return null;
         }
-        this.applyAlarmGrant(socket, tenantSlug, admission);
+        socket.data.mayAck = admission.mayAck;
+        socket.data.ackSubscriber = ackSubscriberOf(admission);
         return ADMISSION_RECHECK_INTERVAL_MS;
       }
     }
@@ -1231,17 +1227,6 @@ class SocketIOServer {
 
     logger.debug(`Broadcasting ${event} to /alarm for tenant ${tenantSlug}`);
     this.alarmNsp.to(alarmRoom(tenantSlug)).emit(event, payload);
-  }
-
-  /** Emit an announcement someone wrote as a treatment to the tenant's `/alarm` subscribers that may
-   *  read treatments. */
-  broadcastTreatmentAnnouncement(announcement: unknown, tenantSlug?: string): void {
-    if (!this.alarmNsp) return;
-    if (!tenantSlug) {
-      logger.warn('Refusing to broadcast without a tenant slug');
-      return;
-    }
-    this.alarmNsp.to(treatmentAnnouncementRoom(tenantSlug)).emit('announcement', announcement);
   }
 
   private broadcastToBothNamespaces(event: string, payload: unknown, tenantSlug?: string): void {
@@ -1715,22 +1700,14 @@ class SocketIOServer {
     socket.join(alarmRoom(tenantSlug));
     socket.data.tenantSlug = tenantSlug;
     socket.data.pendingTenantSlug = undefined;
-    this.applyAlarmGrant(socket, tenantSlug, admitted);
+    socket.data.mayAck = admitted.mayAck;
+    socket.data.ackSubscriber = ackSubscriberOf(admitted);
     this.onTenantAdmitted(tenantSlug);
     socket.data.readmission = { kind: 'alarm', accessToken };
     this.scheduleReadmission(socket, ADMISSION_RECHECK_INTERVAL_MS);
     logger.info(`/alarm client ${socket.id} subscribed for tenant ${tenantSlug}`);
     ack?.({ success: true, message: 'Subscribed for alarms' });
     await this.replayCurrentAlarm(socket, tenantSlug);
-  }
-
-  /** Gives an `/alarm` socket what its latest admission grants beyond the alarms themselves. */
-  private applyAlarmGrant(socket: BridgeSocket, tenantSlug: string, grant: RealtimeGrant): void {
-    socket.data.mayAck = grant.mayAck;
-    socket.data.ackSubscriber = ackSubscriberOf(grant);
-    const room = treatmentAnnouncementRoom(tenantSlug);
-    if (storageCategories(grant).includes('treatments')) socket.join(room);
-    else socket.leave(room);
   }
 
   /** The API raises an alarm once, so a socket that subscribes after it was
