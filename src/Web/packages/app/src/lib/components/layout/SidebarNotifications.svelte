@@ -16,7 +16,12 @@
   import { NotificationUrgency } from "@nocturne/api-client";
   import { urgencyRank } from "#lib/utils/notification-urgency.js";
   import { SEVERITY_STYLES, type AlertLevel } from "#lib/utils/severity-style.js";
-  import { EmptyState, ReadFailed, ReadGapNote, ReadPending } from "#lib/components/shared/index.js";
+  import {
+    EmptyState,
+    ReadFailed,
+    ReadGapNote,
+    ReadPending,
+  } from "#lib/components/shared/index.js";
   import NotificationItem from "./NotificationItem.svelte";
   import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import NotificationDialogs from "./NotificationDialogs.svelte";

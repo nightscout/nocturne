@@ -4,7 +4,12 @@
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { time } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
-  import { EmptyState, ReadFailed, ReadGapNote, ReadPending } from "#lib/components/shared/index.js";
+  import {
+    EmptyState,
+    ReadFailed,
+    ReadGapNote,
+    ReadPending,
+  } from "#lib/components/shared/index.js";
 
   const realtimeStore = getRealtimeStore();
 

@@ -7,7 +7,12 @@
     CardHeader,
     CardTitle,
   } from "#lib/components/ui/card/index.js";
-  import { EmptyState, ReadFailed, ReadGapNote, ReadPending } from "#lib/components/shared/index.js";
+  import {
+    EmptyState,
+    ReadFailed,
+    ReadGapNote,
+    ReadPending,
+  } from "#lib/components/shared/index.js";
 
   import { getRealtimeStore, RECENT_READINGS } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";

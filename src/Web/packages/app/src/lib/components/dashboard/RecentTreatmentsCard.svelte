@@ -12,7 +12,12 @@
     CardTitle,
   } from "#lib/components/ui/card/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
-  import { EmptyState, ReadFailed, ReadGapNote, ReadPending } from "#lib/components/shared/index.js";
+  import {
+    EmptyState,
+    ReadFailed,
+    ReadGapNote,
+    ReadPending,
+  } from "#lib/components/shared/index.js";
   import { time } from "#lib/utils/formatting.js";
   import { entryDetails, entryLabel } from "#lib/utils/entry-summary.svelte.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";

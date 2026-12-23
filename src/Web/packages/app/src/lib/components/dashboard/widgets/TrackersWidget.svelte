@@ -2,7 +2,12 @@
   import WidgetCard from "./WidgetCard.svelte";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-  import { EmptyState, ReadFailed, ReadGapNote, ReadPending } from "#lib/components/shared/index.js";
+  import {
+    EmptyState,
+    ReadFailed,
+    ReadGapNote,
+    ReadPending,
+  } from "#lib/components/shared/index.js";
   import { hasShown, reachedUrgency } from "#lib/components/trackers/schedule.js";
   import { severityStyle } from "#lib/utils/severity-style.js";
 
