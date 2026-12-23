@@ -123,7 +123,7 @@ public class OAuthRefreshRotationPostgresTests(OAuthRefreshRotationPostgresTests
     }
 
     [Fact]
-    public async Task A_replacement_refreshed_while_the_old_token_retires_it_is_reuse()
+    public async Task A_replacement_refreshed_while_the_old_token_retires_it_is_retired()
     {
         var token = await SignInAsync();
         await RotateAsync(token, Now);
@@ -131,9 +131,33 @@ public class OAuthRefreshRotationPostgresTests(OAuthRefreshRotationPostgresTests
 
         var standings = await OverlapAsync(gate => RotateAsync(token, Later, gate), () => RotateAsync(replacement, Later));
 
-        standings.Should().Be((RefreshTokenStanding.AnswerLost, RefreshTokenStanding.Reused));
+        standings.Should().Be((RefreshTokenStanding.AnswerLost, RefreshTokenStanding.Retired));
         (await RowsAsync()).Where(t => t.RevokedAt is null).Should().ContainSingle()
             .Which.RotatedFromId.Should().Be(token);
+    }
+
+    [Fact]
+    public async Task A_grant_revoked_during_a_retry_waits_for_it_and_neither_deadlocks()
+    {
+        var token = await SignInAsync();
+        await RotateAsync(token, Now);
+
+        var (standing, revoked) = await OverlapAsync(gate => RotateAsync(token, Later, gate), async () =>
+        {
+            await using var unit = await DbUnitOfWork.OpenForTenantAsync(new SuppliedContextFactory(() => Context()), _tenant);
+            await unit.CommitAsync(async ct =>
+            {
+                await new OAuthGrantRepository(unit).RevokeAsync([_grant], Later, ct);
+                await new OAuthTokenRepository(unit).RevokeRefreshTokensOfGrantsAsync([_grant], Later, ct);
+                await unit.Context.SaveChangesAsync(ct);
+            });
+            return true;
+        });
+
+        standing.Should().Be(RefreshTokenStanding.AnswerLost);
+        revoked.Should().BeTrue();
+        await using var db = Context();
+        (await db.OAuthGrants.SingleAsync(g => g.Id == _grant)).RevokedAt.Should().Be(Later);
     }
 
     [Fact]

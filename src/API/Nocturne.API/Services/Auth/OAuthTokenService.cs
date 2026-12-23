@@ -359,12 +359,12 @@ public class OAuthTokenService : IOAuthTokenService
         OAuthTokenResult.Fail("server_error", "Subject not found.");
 
     /// <summary>
-    /// Refuses a token that is not redeemable. A reused one also revokes the grant; one signed out is
-    /// simply refused.
+    /// Refuses a token that is not redeemable. A reused or retired one also revokes the grant; one
+    /// signed out is simply refused.
     /// </summary>
     private async Task<OAuthTokenResult> RefuseAsync(RefreshTokenStanding standing, Guid grantId, CancellationToken ct)
     {
-        if (standing == RefreshTokenStanding.Reused)
+        if (standing is RefreshTokenStanding.Reused or RefreshTokenStanding.Retired)
         {
             await RevokeGrantOnRefreshReuseAsync(grantId, ct);
         }
@@ -423,7 +423,13 @@ public class OAuthTokenService : IOAuthTokenService
 
         if (!await _tokens.RevokeRefreshTokenAsync(refreshToken.Id, UtcNow, ct))
         {
-            return false;
+            // The client signing out holds a retired token, so another party holds the live one.
+            if (await _tokens.JudgeRefreshTokenAsync(refreshToken.Id, ReuseGrace, UtcNow, ct) != RefreshTokenStanding.Retired)
+            {
+                return false;
+            }
+
+            await RevokeGrantOnRefreshReuseAsync(refreshToken.GrantId, ct);
         }
 
         _logger.LogInformation(

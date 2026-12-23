@@ -178,17 +178,63 @@ public class OAuthTokenRepositoryTests : IDisposable
     }
 
     [Theory]
-    [InlineData("t2")]
-    [InlineData("t3")]
-    public async Task ASignedOutReplacementIsNotUndone(string signedOut)
+    [InlineData(0)]
+    [InlineData(300)]
+    public async Task ReplacementsAllSignedOutAreNotUndone(int secondsLater)
+    {
+        var token = await Repository().StoreRefreshTokenAsync(Token("t1"), CancellationToken.None);
+        await RotateAsync(token, "t2", Now);
+        await RotateAsync(token, "t3", Now);
+        foreach (var hash in new[] { "t2", "t3" })
+            await Repository().RevokeRefreshTokenAsync((await StoredAsync(hash)).Id, Now, CancellationToken.None);
+
+        (await RotateAsync(token, "t4", Now.AddSeconds(secondsLater))).Should().Be(RefreshTokenStanding.SignedOut);
+    }
+
+    [Theory]
+    [InlineData("t2", "t3", false)]
+    [InlineData("t2", "t3", true)]
+    [InlineData("t3", "t2", false)]
+    [InlineData("t3", "t2", true)]
+    public async Task ASignOutOfOneReplacementDoesNotHideTheOther(string signedOut, string other, bool otherIsUsed)
     {
         var token = await Repository().StoreRefreshTokenAsync(Token("t1"), CancellationToken.None);
         await RotateAsync(token, "t2", Now);
         await RotateAsync(token, "t3", Now);
         await Repository().RevokeRefreshTokenAsync((await StoredAsync(signedOut)).Id, Now, CancellationToken.None);
+        if (otherIsUsed)
+            await RotateAsync((await StoredAsync(other)).Id, "t4", Now);
 
-        (await RotateAsync(token, "t4", Now)).Should().Be(RefreshTokenStanding.SignedOut);
-        (await RotateAsync(token, "t4", Now.AddMinutes(5))).Should().Be(RefreshTokenStanding.SignedOut);
+        (await RotateAsync(token, "t5", Now)).Should().Be(RefreshTokenStanding.Reused);
+        (await RotateAsync(token, "t5", Now.AddMinutes(5))).Should().Be(RefreshTokenStanding.Reused);
+    }
+
+    [Fact]
+    public async Task ARetiredReplacementStaysRetiredWhenWhatReplacedItIsSignedOut()
+    {
+        var token = await Repository().StoreRefreshTokenAsync(Token("t1"), CancellationToken.None);
+        await RotateAsync(token, "t2", Now);
+        await RotateAsync(token, "t3", Now.AddMinutes(5));
+        await Repository().RevokeRefreshTokenAsync((await StoredAsync("t3")).Id, Now, CancellationToken.None);
+
+        (await RotateAsync((await StoredAsync("t2")).Id, "t4", Now.AddMinutes(5))).Should().Be(RefreshTokenStanding.Retired);
+    }
+
+    [Fact]
+    public async Task ARotationWhoseCommitReportsFailureButLandedIsNotJudgedAgain()
+    {
+        var token = await Repository().StoreRefreshTokenAsync(Token("t1"), CancellationToken.None);
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+        var retrying = new OAuthTokenRepository(TestDbContextFactory.ForOptions(
+            TransactionFaultOptions.RetryingSqlite(_db.Connection, fault), _tenant));
+
+        (await retrying.RotateRefreshTokenAsync(token, Token("t2"), Grace, Now, CancellationToken.None))
+            .Should().Be(RefreshTokenStanding.Live);
+
+        fault.Fired.Should().BeTrue();
+        (await StoredAsync("t1")).GraceRedemptions.Should().Be(0);
+        await using var db = _db.CreateContext();
+        (await db.OAuthRefreshTokens.CountAsync()).Should().Be(2);
     }
 
     [Fact]

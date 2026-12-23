@@ -49,11 +49,17 @@ public enum RefreshTokenStanding
     /// </summary>
     AnswerLost,
 
-    /// <summary>Revoked, or rotated into a token that was.</summary>
+    /// <summary>Revoked, or rotated into tokens that all were, so nothing is live in its place.</summary>
     SignedOut,
 
-    /// <summary>Rotated into a token that has been used, or retired unused in favor of a later one.</summary>
+    /// <summary>Rotated into a token that has been used.</summary>
     Reused,
+
+    /// <summary>
+    /// A replacement that a later rotation of its origin superseded, taking it for lost. Someone holds
+    /// it after all, so two parties hold the chain.
+    /// </summary>
+    Retired,
 }
 
 public static class RefreshTokenStandingExtensions

@@ -60,7 +60,8 @@ public class OAuthRefreshTokenEntity : ITenantScoped
     public DateTime? RevokedAt { get; set; }
 
     /// <summary>
-    /// If this token was rotated, the ID of the replacement token.
+    /// If this token was rotated, or retired unused by a later rotation of the token it came from,
+    /// the ID of the replacement token.
     /// Used for rotation chain tracking and detecting token reuse attacks.
     /// </summary>
     [Column("replaced_by_id")]
@@ -68,8 +69,8 @@ public class OAuthRefreshTokenEntity : ITenantScoped
 
     /// <summary>
     /// The token whose rotation issued this one; null for the first token of a sign-in, and for one
-    /// stored before the column existed. A token can be rotated into more than one, and
-    /// <see cref="ReplacedById"/> names only the latest. Not a foreign key: it is only compared.
+    /// stored before the column existed. A token can have several replacements, and its
+    /// <see cref="ReplacedById"/> names one. Not a foreign key: it is only compared.
     /// </summary>
     [Column("rotated_from_id")]
     public Guid? RotatedFromId { get; set; }

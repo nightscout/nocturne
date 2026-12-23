@@ -59,9 +59,7 @@ public interface IOAuthTokenRepository
     /// <see cref="RefreshTokenStanding.Concurrent"/> spends a redemption and leaves the replacements
     /// live beside the successor. <see cref="RefreshTokenStanding.AnswerLost"/> rotates the token
     /// again: its unused replacements are retired in favor of the successor and its grace starts over,
-    /// so at most one replacement and its <see cref="RefreshReuseGrace.Redemptions"/> are ever live. A
-    /// retired replacement that is presented after all is <see cref="RefreshTokenStanding.Reused"/>:
-    /// two parties hold the chain.
+    /// so at most one replacement and its <see cref="RefreshReuseGrace.Redemptions"/> are ever live.
     /// </remarks>
     Task<RefreshTokenStanding> RotateRefreshTokenAsync(
         Guid tokenId, NewOAuthRefreshToken successor, RefreshReuseGrace grace, DateTime now, CancellationToken ct);

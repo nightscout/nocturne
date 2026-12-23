@@ -185,7 +185,7 @@ public class OAuthTokenRepository : IOAuthTokenRepository
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
-        return await db.ExecuteInTransactionAsync(
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
                 var chain = await LockChainAsync(db, tokenId, token);
@@ -199,6 +199,7 @@ public class OAuthTokenRepository : IOAuthTokenRepository
                     .Where(t => ended.Contains(t.Id) && t.RevokedAt == null)
                     .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), token) > 0;
             },
+            standsWithoutCheck: signedOut => !signedOut,
             ct: ct);
     }
 
@@ -220,8 +221,12 @@ public class OAuthTokenRepository : IOAuthTokenRepository
         /// that a version before <see cref="OAuthRefreshTokenEntity.RotatedFromId"/> stored is not on
         /// record, so a use of it would go unseen.
         /// </summary>
-        public bool ReplacementsAreUnused =>
-            Replacements.Count == 1 + GraceRedemptions && Replacements.All(r => r.RevokedAt is null);
+        public bool ReplacementsAreUnused => AreOnRecord && Replacements.All(r => r.RevokedAt is null);
+
+        /// <summary>Whether every replacement is on record and signed out, so nobody holds a live one.</summary>
+        public bool ReplacementsAreSignedOut => AreOnRecord && Replacements.All(r => r.IsSignedOut);
+
+        private bool AreOnRecord => Replacements.Count == 1 + GraceRedemptions;
     }
 
     private sealed record Replacement(Guid Id, DateTime? RevokedAt, Guid? ReplacedById)
@@ -234,11 +239,16 @@ public class OAuthTokenRepository : IOAuthTokenRepository
         {
             null => RefreshTokenStanding.SignedOut,
             { RevokedAt: null } => RefreshTokenStanding.Live,
-            { ReplacedById: null } or { ReplacementIsSignedOut: true } => RefreshTokenStanding.SignedOut,
-            _ when chain.Replacements.Any(r => r.IsSignedOut) => RefreshTokenStanding.SignedOut,
-            { IsRetired: true } => RefreshTokenStanding.Reused,
-            _ when chain.RevokedAt >= now - grace.Window && chain.GraceRedemptions < grace.Redemptions =>
-                RefreshTokenStanding.Concurrent,
+            { ReplacedById: null } => RefreshTokenStanding.SignedOut,
+            { IsRetired: true } => RefreshTokenStanding.Retired,
+            { ReplacementsAreSignedOut: true } => RefreshTokenStanding.SignedOut,
+            // Whoever signed one out may still hold the other, so the grant does not outlive this.
+            _ when chain.Replacements.Any(r => r.IsSignedOut) => RefreshTokenStanding.Reused,
+            _ when chain.RevokedAt < now - grace.Window => chain.ReplacementsAreUnused
+                ? RefreshTokenStanding.AnswerLost
+                : RefreshTokenStanding.Reused,
+            { ReplacementIsSignedOut: true } => RefreshTokenStanding.SignedOut,
+            _ when chain.GraceRedemptions < grace.Redemptions => RefreshTokenStanding.Concurrent,
             { ReplacementsAreUnused: true } => RefreshTokenStanding.AnswerLost,
             _ => RefreshTokenStanding.Reused,
         };
@@ -255,6 +265,10 @@ public class OAuthTokenRepository : IOAuthTokenRepository
         {
             await db.Database.ExecuteSqlAsync(
                 $"SELECT 1 FROM oauth_refresh_tokens WHERE id = {tokenId} FOR UPDATE", ct);
+            var presented = await ReadChainAsync(db, tokenId, ct);
+            if (presented?.ReplacedById is null)
+                return presented;
+
             await db.Database.ExecuteSqlAsync(
                 $"""
                 SELECT 1 FROM oauth_refresh_tokens

@@ -1154,6 +1154,47 @@ public class OAuthTokenServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RevokeTokenAsync_RetiredReplacement_RevokesTheGrant()
+    {
+        var presented = await SignInAsync();
+        var held = await RefreshedAsync(presented);
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        await RefreshedAsync(presented);
+
+        using (var db = CreateDbContext())
+        {
+            await CreateService(db).RevokeTokenAsync(held, "refresh_token");
+        }
+
+        VerifyGrantRevoked(Times.Once());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RefreshAccessTokenAsync_LostAnswerOfAStoppedGrantOrAccount_IsRefusedAndRetiresNothing(bool grantRevoked)
+    {
+        var presented = await SignInAsync();
+        var replacement = await RefreshedAsync(presented);
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        if (grantRevoked)
+        {
+            using var db = CreateDbContext();
+            await db.OAuthGrants.ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAt, DateTime.UtcNow));
+        }
+        else
+        {
+            _mockSubjectService.Setup(s => s.GetSubjectByIdAsync(It.IsAny<Guid>()))
+                .ReturnsAsync(new Core.Models.Authorization.Subject { Name = "Test User", IsActive = false });
+        }
+
+        var result = await RefreshAsync(presented);
+
+        Assert.False(result.Success);
+        Assert.Equal([replacement], await LiveTokensAsync());
+    }
+
+    [Fact]
     public async Task RevokeTokenAsync_OldTokenOfAClientThatLostTheAnswer_SignsItOut()
     {
         var presented = await SignInAsync();

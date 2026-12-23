@@ -24,11 +24,12 @@ const CLIENT_URI = "https://github.com/nightscout/nocturne";
 const REFRESH_SKEW_MS = 60_000;
 
 /**
- * How long a refresh may take, and how long a caller waits for one under way. A refresh that is
- * aborted may still have rotated the token on the server: the old one redeems again as long as the
+ * How long a refresh may take, and how long a caller waits for one under way. Chrome stops a
+ * service worker whose fetch gets no answer in 30 s, so it is below that. A refresh that is aborted
+ * may still have rotated the token on the server, which redeems the old one again as long as the
  * replacement was never used, so the next refresh recovers.
  */
-export const REFRESH_TIMEOUT_MS = 30_000;
+export const REFRESH_TIMEOUT_MS = 20_000;
 
 const LINK_KEY = "link";
 
@@ -312,7 +313,7 @@ export function needsRefresh(link: Link, now = Date.now()): boolean {
 
 /**
  * A current access token for the linked server, refreshed first when it is about to expire.
- * The refresh token is single-use, so every context of the extension refreshes under one lock and
+ * Each refresh replaces the refresh token, so every context of the extension refreshes under one lock and
  * reads the stored link again inside it. Rejects with a TimeoutError when the site does not answer,
  * and keeps the link.
  */
