@@ -66093,8 +66093,8 @@ msgstr "No se pudieron cargar los seguimientos. Recarga la página para volver a
 #: src/lib/components/shared/SkippedRecordsNote.svelte
 msgid "# record was not added because a record from another source has the same ID. Nocturne keeps the record from the other source."
 msgid_plural "# records were not added because records from another source have the same IDs. Nocturne keeps the records from the other source."
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# registro no se añadió porque un registro de otra fuente tiene el mismo ID. Nocturne conserva el registro de la otra fuente.\"msgstr[1] \""
+msgstr[1] "# registros no se añadieron porque hay registros de otra fuente con el mismo ID. Nocturne conserva los registros de la otra fuente."
 
 #~ msgid "Could not load the glucose readings. Reload the page to try again."
 #~ msgstr "No se pudieron cargar las lecturas de glucemia. Recarga la página para volver a intentarlo."
@@ -66212,8 +66212,8 @@ msgstr "Glooko no ha proporcionado la unidad de glucemia de algunas lecturas del
 #: src/routes/(authenticated)/tools/packing/+page.svelte
 msgid "This average uses # complete day from the 14 days before today."
 msgid_plural "This average uses # complete days from the 14 days before today."
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "Esta media utiliza # día completo de los 14 días anteriores a hoy.\"msgstr[1] \""
+msgstr[1] "Esta media utiliza # días completos de los 14 días anteriores a hoy."
 
 #. 0.0: hints.avgTdd; 0: plural(hints.completeDays, [ "This average uses # complete day from the 14 days before today.", "This average uses # complete days from the 14 days before today.", ])
 #: src/routes/(authenticated)/tools/packing/+page.svelte
@@ -66255,8 +66255,8 @@ msgstr "Espera a que se cargue tu historial de dosis."
 #: src/lib/components/shared/SkippedRecordsNote.svelte
 msgid "# dose was not added because it has no insulin and no carbs."
 msgid_plural "# doses were not added because they have no insulin and no carbs."
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# dosis no se añadió porque no contiene insulina ni hidratos de carbono.\"msgstr[1] \""
+msgstr[1] "# dosis no se añadieron porque no contienen insulina ni hidratos de carbono."
 
 #~ msgid "# dose of insulin was left out because Nocturne could not read the amount from Nightscout."
 #~ msgid_plural "# doses of insulin were left out because Nocturne could not read the amounts from Nightscout."
@@ -66285,8 +66285,8 @@ msgstr "No hay ningún motivo disponible"
 #: src/lib/components/shared/SkippedRecordsNote.svelte
 msgid "# record was not added because it has no date or time."
 msgid_plural "# records were not added because they have no date or time."
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# registro no se añadió porque no tiene fecha ni hora.\"msgstr[1] \""
+msgstr[1] "# registros no se añadieron porque no tienen fecha ni hora."
 
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "Set a rapid-acting insulin and its action time in the patient record."
@@ -66303,14 +66303,14 @@ msgstr "Un equipo que tiene asignado este rol ha cambiado al mismo tiempo. Inté
 #: src/lib/components/shared/SkippedRecordsNote.svelte
 msgid "# dose was left out because Nocturne could not read the amount from Nightscout."
 msgid_plural "# doses were left out because Nocturne could not read the amounts from Nightscout."
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# dosis se ha omitido porque Nocturne no ha podido leer la cantidad desde Nightscout.\"msgstr[1] \""
+msgstr[1] "# dosis se han omitido porque Nocturne no ha podido leer la cantidad desde Nightscout."
 
 #: src/lib/components/shared/SkippedRecordsNote.svelte
 msgid "# dose was not added or updated because Nocturne could not read the amount. If Nocturne already has an amount for it, that amount does not change."
 msgid_plural "# doses were not added or updated because Nocturne could not read the amounts. If Nocturne already has an amount for a dose, that amount does not change."
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# dosis no se añadió ni se actualizó porque Nocturne no pudo leer la cantidad. Si Nocturne ya tiene una cantidad registrada, no cambiará.\"msgstr[1] \""
+msgstr[1] "# dosis no se añadieron ni se actualizaron porque Nocturne no pudo leer la cantidad. Si Nocturne ya tiene una cantidad registrada, no cambiará."
 
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 msgid "Nap"
@@ -66322,860 +66322,860 @@ msgstr "Descanso"
 
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 msgid "Enter a prefix for each rule."
-msgstr ""
+msgstr "Introduce un prefijo para cada regla."
 
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "Forecast off: no insulin action time set."
-msgstr ""
+msgstr "Previsión desactivada: no se ha establecido el tiempo de acción de la insulina."
 
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "Forecast off: no carb ratio set."
-msgstr ""
+msgstr "Previsión desactivada: no se ha establecido la ratio de hidratos de carbono."
 
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "Forecast off: no carbs absorbed per hour set."
-msgstr ""
+msgstr "Previsión desactivada: no se ha establecido la cantidad de hidratos de carbono absorbidos por hora."
 
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "Forecast off: no insulin sensitivity set."
-msgstr ""
+msgstr "Previsión desactivada: no se ha establecido la sensibilidad a la insulina."
 
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "Forecast off: no basal rates set."
-msgstr ""
+msgstr "Previsión desactivada: no se han establecido las tasas basales."
 
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "Forecast off: no target range set."
-msgstr ""
+msgstr "Previsión desactivada: no se ha establecido el rango objetivo."
 
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "View the therapy profile."
-msgstr ""
+msgstr "Ver el perfil de tratamiento."
 
 #. 0: app
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "{0} manages this profile and did not send a carb ratio."
-msgstr ""
+msgstr "{0} gestiona este perfil y no ha enviado una ratio de hidratos de carbono."
 
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "Another app manages this profile and did not send a carb ratio."
-msgstr ""
+msgstr "Otra aplicación gestiona este perfil y no ha enviado una ratio de hidratos de carbono."
 
 #. 0: app
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "{0} manages this profile and did not send an insulin sensitivity."
-msgstr ""
+msgstr "{0} gestiona este perfil y no ha enviado la sensibilidad a la insulina."
 
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "Another app manages this profile and did not send an insulin sensitivity."
-msgstr ""
+msgstr "Otra aplicación gestiona este perfil y no ha enviado la sensibilidad a la insulina."
 
 #. 0: app
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "{0} manages this profile and did not send basal rates."
-msgstr ""
+msgstr "{0} gestiona este perfil y no ha enviado las tasas basales."
 
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "Another app manages this profile and did not send basal rates."
-msgstr ""
+msgstr "Otra aplicación gestiona este perfil y no ha enviado las tasas basales."
 
 #. 0: app
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "{0} manages this profile and did not send a target range."
-msgstr ""
+msgstr "{0} gestiona este perfil y no ha enviado un rango objetivo."
 
 #: src/lib/utils/missing-therapy-setting.svelte.ts
 msgid "Another app manages this profile and did not send a target range."
-msgstr ""
+msgstr "Otra aplicación gestiona este perfil y no ha enviado un rango objetivo."
 
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "Managed by an external source"
-msgstr ""
+msgstr "Gestionado por una fuente externa"
 
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "The source device will send this profile again"
-msgstr ""
+msgstr "El dispositivo de origen volverá a enviar este perfil"
 
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "This profile is synced from an external source. Deleting it here does not stop it being sent, so it can reappear the next time that source syncs."
-msgstr ""
+msgstr "Este perfil se sincroniza desde una fuente externa. Eliminarlo aquí no impide que se siga enviando, por lo que puede volver a aparecer la próxima vez que se sincronice esa fuente."
 
 #: src/routes/(unauthenticated)/setup/(guided)/[item]/+page.svelte
 msgid "Nocturne cannot calculate some values because these settings are missing. A line can have a link to the page for the setting or to the therapy profile. This item goes away when no setting is missing."
-msgstr ""
+msgstr "Nocturne no puede calcular algunos valores porque faltan estos ajustes. Cada línea puede incluir un enlace a la página del ajuste o al perfil de tratamiento. Este aviso desaparecerá cuando no falte ningún ajuste."
 
 #: src/lib/utils/data-type-labels.svelte.ts
 msgid "fluid intake records"
-msgstr ""
+msgstr "registros de ingesta de líquidos"
 
 #: src/routes/(authenticated)/meals/+page.svelte
 msgid "Remove this food from this meal? The food will remain in your database."
-msgstr ""
+msgstr "¿Quieres quitar este alimento de esta comida? El alimento seguirá estando en tu base de datos."
 
 #: src/routes/(unauthenticated)/join/+page.svelte
 msgid "We created your account and added you to the site."
-msgstr ""
+msgstr "Hemos creado tu cuenta y te hemos añadido al sitio."
 
 #: src/routes/(unauthenticated)/join/+page.svelte
 msgid "You already have access to this site."
-msgstr ""
+msgstr "Ya tienes acceso a este sitio."
 
 #: src/lib/components/alerts/CriticalAlertTakeover.svelte
 msgid "# more critical alert"
 msgid_plural "# more critical alerts"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# alerta crítica más\"msgstr[1] \""
+msgstr[1] "# alertas críticas más"
 
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Enter these values in your app's Nightscout settings."
-msgstr ""
+msgstr "Introduce estos valores en los ajustes de Nightscout de tu aplicación."
 
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Configure your app with the details above, then this page will update when data arrives."
-msgstr ""
+msgstr "Configura tu aplicación con los datos anteriores. Esta página se actualizará cuando lleguen datos."
 
 #. 0: label; 1: limit
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0}, under {1} at the widest limits"
-msgstr ""
+msgstr "{0}, por debajo de {1} con los límites más amplios"
 
 #. 0: label; 1: limit
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0}, under {1}"
-msgstr ""
+msgstr "{0}, por debajo de {1}"
 
 #. 0: label; 1: limit
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0}, over {1} at the widest limits"
-msgstr ""
+msgstr "{0}, por encima de {1} con los límites más amplios"
 
 #. 0: label; 1: limit
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0}, over {1}"
-msgstr ""
+msgstr "{0}, por encima de {1}"
 
 #. 0: size
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Less than {0} below the goal."
-msgstr ""
+msgstr "Menos de {0} por debajo del objetivo."
 
 #. 0: size
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Less than {0} above the goal."
-msgstr ""
+msgstr "Menos de {0} por encima del objetivo."
 
 #. 0: size; 1: period
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Up less than {0} from the previous {1}."
-msgstr ""
+msgstr "Subida inferior a {0} respecto al {1} anterior."
 
 #. 0: size; 1: period
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Down less than {0} from the previous {1}."
-msgstr ""
+msgstr "Bajada inferior a {0} respecto al {1} anterior."
 
 #: src/lib/components/goals/goal-phrases.svelte.ts
 #: src/lib/components/reports/goal-note.svelte.ts
 msgid "last # hour"
 msgid_plural "last # hours"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "última # hora\"msgstr[1] \""
+msgstr[1] "últimas # horas"
 
 #. 0: size
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Not met, less than {0} below"
-msgstr ""
+msgstr "No alcanzado, menos de {0} por debajo"
 
 #. 0: size
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Not met, less than {0} above"
-msgstr ""
+msgstr "No alcanzado, menos de {0} por encima"
 
 #. 0: size
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Up less than {0}"
-msgstr ""
+msgstr "Subida inferior a {0}"
 
 #. 0: size
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Down less than {0}"
-msgstr ""
+msgstr "Bajada inferior a {0}"
 
 #. 0: goalRule({ ...goal, dueOn\\: undefined })
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "Reached a goal: {0}."
-msgstr ""
+msgstr "Ha alcanzado un objetivo: {0}."
 
 #. 0: who; 1: rule
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0} set a goal: {1}."
-msgstr ""
+msgstr "{0} ha establecido un objetivo: {1}."
 
 #. 0: who; 1: rule
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0} proposed a goal: {1}."
-msgstr ""
+msgstr "{0} ha propuesto un objetivo: {1}."
 
 #. 0: who; 1: rule
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0} agreed to a goal: {1}."
-msgstr ""
+msgstr "{0} ha aceptado un objetivo: {1}."
 
 #. 0: who; 1: rule
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0} declined a goal: {1}."
-msgstr ""
+msgstr "{0} ha rechazado un objetivo: {1}."
 
 #. 0: who; 1: rule
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0} retired a goal: {1}."
-msgstr ""
+msgstr "{0} ha retirado un objetivo: {1}."
 
 #. 0: who; 1: rule
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0} set a next step after a goal: {1}."
-msgstr ""
+msgstr "{0} ha establecido el siguiente paso tras un objetivo: {1}."
 
 #. 0: who; 1: measureName(goal); 2: followedTerms(goal); 3: terms
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0} proposed the next step of the goal for {1}{2}. Next step: {3}"
-msgstr ""
+msgstr "{0} ha propuesto el siguiente paso del objetivo para {1}{2}. Siguiente paso: {3}"
 
 #. 0: who; 1: measureName(goal); 2: terms
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "{0} proposed a goal for {1}. Goal: {2}"
-msgstr ""
+msgstr "{0} ha propuesto un objetivo para {1}. Objetivo: {2}"
 
 #: src/lib/components/members/MemberCard.svelte
 msgid "Remove this member from the tenant? They will lose access to all tenant data."
-msgstr ""
+msgstr "¿Quieres quitar a este miembro del espacio? Perderá el acceso a todos los datos del espacio."
 
 #. 0: team.approvedByName
 #: src/lib/components/members/TeamAccessCard.svelte
 msgid "Approved by {0}"
-msgstr ""
+msgstr "Aprobado por {0}"
 
 #: src/lib/components/members/TeamAccessCard.svelte
 msgid "Approved by a deleted member"
-msgstr ""
+msgstr "Aprobado por un miembro eliminado"
 
 #. 0: block.blockedByName
 #: src/lib/components/members/TeamStaffBlocksSection.svelte
 msgid "Stopped by {0}"
-msgstr ""
+msgstr "Detenido por {0}"
 
 #: src/lib/components/members/TeamStaffBlocksSection.svelte
 msgid "Stopped by a deleted member"
-msgstr ""
+msgstr "Detenido por un miembro eliminado"
 
 #. 0: activation.enteredBy
 #: src/lib/components/profile/ActiveProfileActivation.svelte
 msgid "Recorded by {0}"
-msgstr ""
+msgstr "Registrado por {0}"
 
 #: src/lib/components/profile/ActiveProfileActivation.svelte
 msgid "Recorded by a person"
-msgstr ""
+msgstr "Registrado por una persona"
 
 #. 0: source
 #: src/lib/components/profile/ActiveProfileActivation.svelte
 msgid "Reported by {0}"
-msgstr ""
+msgstr "Notificado por {0}"
 
 #: src/lib/components/profile/ActiveProfileActivation.svelte
 msgid "Reported by a connector"
-msgstr ""
+msgstr "Notificado por un conector"
 
 #. 0: uploader
 #: src/lib/components/profile/ActiveProfileActivation.svelte
 msgid "Uploaded by {0}"
-msgstr ""
+msgstr "Subido por {0}"
 
 #: src/lib/components/profile/ActiveProfileActivation.svelte
 msgid "Uploaded by an uploader"
-msgstr ""
+msgstr "Subido por un cargador"
 
 #: src/lib/components/profile/ActiveProfileActivation.svelte
 msgid "This switch is recorded, but Nocturne's calculations follow the profile your AID system reports while it does."
-msgstr ""
+msgstr "Este cambio queda registrado, pero los cálculos de Nocturne siguen el perfil que comunica tu sistema AID mientras esté activo."
 
 #: src/lib/components/settings/ActiveSessions.svelte
 msgid "Sign out this device? It will need to sign in again."
-msgstr ""
+msgstr "¿Quieres cerrar la sesión de este dispositivo? Tendrá que volver a iniciar sesión."
 
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 msgid "Are you sure you want to remove the linked sign-in method?"
-msgstr ""
+msgstr "¿Seguro que quieres quitar el método de inicio de sesión vinculado?"
 
 #: src/lib/components/settings/TrustedDevices.svelte
 msgid "The next sign-in on this device will need an authenticator code. The device stays signed in."
-msgstr ""
+msgstr "La próxima vez que inicies sesión en este dispositivo necesitarás un código de autenticación. El dispositivo seguirá con la sesión iniciada."
 
 #. 0: veryLow; 1: low; 2: target; 3: high; 4: veryHigh
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "Very low {0}, low {1}, in range {2}, high {3}, very high {4}"
-msgstr ""
+msgstr "Muy baja {0}, baja {1}, en rango {2}, alta {3}, muy alta {4}"
 
 #. 0: bgText(mgdl)
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "below {0}"
-msgstr ""
+msgstr "por debajo de {0}"
 
 #. 0: bgText(mgdl)
 #: src/lib/components/people/review-phrases.svelte.ts
 msgid "above {0}"
-msgstr ""
+msgstr "por encima de {0}"
 
 #. 0: count
 #: src/lib/components/reports/ScheduleFooter.svelte
 msgid "Changed on an unknown date ({0})"
-msgstr ""
+msgstr "Modificado en una fecha desconocida ({0})"
 
 #: src/lib/components/teams/WaitingLinks.svelte
 msgid "Revoke the link with no label"
-msgstr ""
+msgstr "Revocar el enlace sin etiqueta"
 
 #. 0: confirming.link.label
 #: src/lib/components/teams/WaitingLinks.svelte
 msgid "Revoke the link {0}?"
-msgstr ""
+msgstr "¿Revocar el enlace {0}?"
 
 #: src/lib/components/teams/WaitingLinks.svelte
 msgid "Revoke the link with no label?"
-msgstr ""
+msgstr "¿Revocar el enlace sin etiqueta?"
 
 #: src/lib/components/teams/WaitingLinks.svelte
 msgid "No one else can use it."
-msgstr ""
+msgstr "Nadie más puede utilizarlo."
 
 #: src/lib/components/teams/WaitingLinks.svelte
 msgid "<0/> <1/> People who already used it keep their place."
-msgstr ""
+msgstr "<0/> <1/> Las personas que ya lo han utilizado conservan su posición."
 
 #: src/lib/components/trackers/TrackerCompletionDialog.svelte
 msgid "Complete tracker"
-msgstr ""
+msgstr "Completar el seguimiento"
 
 #: src/lib/components/trackers/TrackerCompletionDialog.svelte
 msgid "Start another tracker after completion"
-msgstr ""
+msgstr "Iniciar otro seguimiento al terminar"
 
 #. 0: timeStr
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 msgid "Last completed today at {0}"
-msgstr ""
+msgstr "Última finalización: hoy a las {0}"
 
 #. 0: timeStr
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 msgid "Last completed yesterday at {0}"
-msgstr ""
+msgstr "Última finalización: ayer a las {0}"
 
 #. 0: formatShortDate(d); 1: timeStr
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 msgid "Last completed on {0} at {1}"
-msgstr ""
+msgstr "Última finalización: el {0} a las {1}"
 
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 msgid "Begin tracking."
-msgstr ""
+msgstr "Empezar el seguimiento."
 
 #: src/lib/components/ui/date-range-picker.svelte
 msgid ", today"
-msgstr ""
+msgstr ", hoy"
 
 #. 0: daysText(daysOption)
 #: src/lib/components/ui/date-range-picker.svelte
 msgid ", last {0}"
-msgstr ""
+msgstr ", últimos {0}"
 
 #. 0: daysOption
 #: src/lib/components/ui/date-range-picker.svelte
 msgid "{0}d <0><0/></0>"
-msgstr ""
+msgstr "{0} d <0><0/></0>"
 
 #. 0: template
 #: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
 msgid "Give the app access to your {0} repository on GitHub, then connect again."
-msgstr ""
+msgstr "Da acceso a la aplicación a tu repositorio {0} de GitHub y vuelve a conectarlo."
 
 #: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
 msgid "Give the app access to your repository on GitHub, then connect again."
-msgstr ""
+msgstr "Da acceso a la aplicación a tu repositorio de GitHub y vuelve a conectarlo."
 
 #: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
 msgid "The Nocturne GitHub app cannot get access to a repository that you are an admin of. <0/>"
-msgstr ""
+msgstr "La aplicación de Nocturne para GitHub no puede acceder a un repositorio del que eres administrador. <0/>"
 
 #. 0: template
 #: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
 msgid "Select your {0} repository."
-msgstr ""
+msgstr "Selecciona tu repositorio {0}."
 
 #: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
 msgid "Select your repository."
-msgstr ""
+msgstr "Selecciona tu repositorio."
 
 #: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
 msgid "The Nocturne GitHub app can get access to more than one repository. <0/>"
-msgstr ""
+msgstr "La aplicación de Nocturne para GitHub puede acceder a más de un repositorio. <0/>"
 
 #: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
 msgid "Make your private copy of the template on GitHub. If you already have a copy, go to step 2."
-msgstr ""
+msgstr "Crea tu copia privada de la plantilla en GitHub. Si ya tienes una, ve al paso 2."
 
 #: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "The repository was not made from the correct template. Make a new repository from the template."
-msgstr ""
+msgstr "El repositorio no se ha creado a partir de la plantilla correcta. Crea un repositorio nuevo a partir de esa plantilla."
 
 #: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "Deny the access request from this user? They will not be granted access to your data."
-msgstr ""
+msgstr "¿Rechazar la solicitud de acceso de este usuario? No se le concederá acceso a tus datos."
 
 #: src/lib/components/dashboard/first-reading/FirstReadingEmptyState.svelte
 msgid "Waiting for the first sync from your connector"
-msgstr ""
+msgstr "Esperando la primera sincronización de tu conector"
 
 #. 0: bgText(low); 1: bgLabel(); 2: minimumLowDays
 #: src/lib/components/reports/hourly-patterns/HourlyGlance.svelte
 msgid "The hours with the largest share of readings under {0} {1}, among those that went below range on at least {2} days."
-msgstr ""
+msgstr "Las horas con mayor proporción de lecturas por debajo de {0} {1}, entre aquellas en las que se estuvo por debajo del rango al menos {2} días."
 
 #. 0: minimumLowDays
 #: src/lib/components/reports/hourly-patterns/HourlyGlance.svelte
 msgid "The hours with the largest share of readings below range, among those that went below range on at least {0} days."
-msgstr ""
+msgstr "Las horas con mayor proporción de lecturas por debajo del rango, entre aquellas en las que se estuvo por debajo del rango al menos {0} días."
 
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentPicker.svelte
 msgid "Loop Analysis counts the time of exercise records from connected apps and devices as exercise. It also counts each override that has an exercise word in its name, such as run, gym or swim. To stop one from counting, clear it here. Select the temporary targets and overrides that you also use for exercise."
-msgstr ""
+msgstr "Análisis de Loop cuenta como ejercicio el tiempo de los registros de ejercicio de las aplicaciones y dispositivos conectados. También cuenta cada override cuyo nombre incluya una palabra relacionada con el ejercicio, como correr, gimnasio o natación. Para excluir uno, desmárcalo aquí. Selecciona los objetivos temporales y los overrides que también utilizas para hacer ejercicio."
 
 #. 0: targets; 1: overrides
 #: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
 msgid "Exercise is the time of exercise records from connected apps and devices, overrides with an exercise word in the name, {0}, and {1}."
-msgstr ""
+msgstr "El ejercicio corresponde al tiempo de los registros de ejercicio de las aplicaciones y dispositivos conectados, los overrides cuyo nombre incluye una palabra relacionada con el ejercicio, {0} y {1}."
 
 #. 0: targets
 #. 0: overrides
 #: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
 #: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
 msgid "Exercise is the time of exercise records from connected apps and devices, overrides with an exercise word in the name, and {0}."
-msgstr ""
+msgstr "El ejercicio corresponde al tiempo de los registros de ejercicio de las aplicaciones y dispositivos conectados, los overrides cuyo nombre incluye una palabra relacionada con el ejercicio y {0}."
 
 #: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
 msgid "Exercise is the time of exercise records from connected apps and devices and overrides with an exercise word in the name."
-msgstr ""
+msgstr "El ejercicio corresponde al tiempo de los registros de ejercicio de las aplicaciones y dispositivos conectados y de los overrides cuyo nombre incluye una palabra relacionada con el ejercicio."
 
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "After a correction bolus"
-msgstr ""
+msgstr "Después de un bolus de corrección"
 
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "After a meal bolus"
-msgstr ""
+msgstr "Después de un bolus de comida"
 
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "After a bolus for a rise with no carbs logged"
-msgstr ""
+msgstr "Después de un bolus para una subida sin hidratos registrados"
 
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "After automatic boluses for a rise with no carbs logged"
-msgstr ""
+msgstr "Después de bolus automáticos para una subida sin hidratos registrados"
 
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "After a dose"
-msgstr ""
+msgstr "Después de una dosis"
 
 #. 0: part
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "{0} came after a correction bolus."
-msgstr ""
+msgstr "{0} ocurrió después de un bolus de corrección."
 
 #. 0: part
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "{0} came after a meal bolus."
-msgstr ""
+msgstr "{0} ocurrió después de un bolus de comida."
 
 #. 0: part
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "{0} came after a bolus for a rise with no carbs logged."
-msgstr ""
+msgstr "{0} ocurrió después de un bolus para una subida sin hidratos registrados."
 
 #. 0: part
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "{0} came after automatic boluses for a rise with no carbs logged."
-msgstr ""
+msgstr "{0} ocurrió después de bolus automáticos para una subida sin hidratos registrados."
 
 #. 0: part
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "{0} came after a dose."
-msgstr ""
+msgstr "{0} ocurrió después de una dosis."
 
 #. 0: part; 1: clock(from); 2: clock(to)
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "{0} occurred from {1} to {2}."
-msgstr ""
+msgstr "{0} ocurrió de {1} a {2}."
 
 #. 0: part
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "{0} occurred outside meal times."
-msgstr ""
+msgstr "{0} ocurrió fuera de los horarios de comida."
 
 #. 0: part; 1: clock(from); 2: clock(to)
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "{0} occurred at breakfast time, from {1} to {2}."
-msgstr ""
+msgstr "{0} ocurrió durante el desayuno, de {1} a {2}."
 
 #. 0: part; 1: clock(from); 2: clock(to)
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "{0} occurred at lunch time, from {1} to {2}."
-msgstr ""
+msgstr "{0} ocurrió durante la comida, de {1} a {2}."
 
 #. 0: part; 1: clock(from); 2: clock(to)
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "{0} occurred at dinner time, from {1} to {2}."
-msgstr ""
+msgstr "{0} ocurrió durante la cena, de {1} a {2}."
 
 #. 0: twoPlaces(units)
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "Manual bolus {0} U"
-msgstr ""
+msgstr "Bolus manual de {0} U"
 
 #. 0: bolus
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "{0}, when the rise started"
-msgstr ""
+msgstr "{0}, cuando comenzó la subida"
 
 #. 0: times
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "Compared range: {0}, no rate for each week."
-msgstr ""
+msgstr "Rango comparado: {0}, sin frecuencia semanal."
 
 #. 0: times; 1: twoPlaces(other.perWeek)
 #: src/lib/components/reports/loop-analysis/recurring-events-labels.svelte.ts
 msgid "Compared range: {0}, {1} each week."
-msgstr ""
+msgstr "Rango comparado: {0}, {1} por semana."
 
 #. 0: metricLabel
 #: src/lib/components/reports/year-overview/ColorFocusRange.svelte
 msgid "{0} focus minimum"
-msgstr ""
+msgstr "Mínimo de enfoque de {0}"
 
 #. 0: metricLabel
 #: src/lib/components/reports/year-overview/ColorFocusRange.svelte
 msgid "{0} focus maximum"
-msgstr ""
+msgstr "Máximo de enfoque de {0}"
 
 #. 0: vesselLine(held.id, fillPercent(held.fill), ml > held.ml)
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "{0} It is <0/> units of insulin."
-msgstr ""
+msgstr "{0} Son <0/> unidades de insulina."
 
 #. 0: landmark?.line; 1: numberText(t.readings ?? 0)
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "{0} All {1} of them, one on top of the next."
-msgstr ""
+msgstr "{0} Los {1}, uno encima de otro."
 
 #. 0: route.line
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "{0} Each dot is one day, placed by how far you walked to that day. Larger dots are days with more steps."
-msgstr ""
+msgstr "{0} Cada punto representa un día y su posición depende de cuánto caminaste ese día. Los puntos más grandes representan días con más pasos."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Teaspoon"
-msgstr ""
+msgstr "Cucharadita"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Tablespoon"
-msgstr ""
+msgstr "Cucharada"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Espresso cup"
-msgstr ""
+msgstr "Taza de espresso"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Teacup"
-msgstr ""
+msgstr "Taza de té"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Mug"
-msgstr ""
+msgstr "Taza grande"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Teapot"
-msgstr ""
+msgstr "Tetera"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Kettle"
-msgstr ""
+msgstr "Hervidor"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Bucket"
-msgstr ""
+msgstr "Cubo"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills a teaspoon."
-msgstr ""
+msgstr "Eso llena una cucharadita."
 
 #. 0: part
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills about {0} of a teaspoon."
-msgstr ""
+msgstr "Eso llena aproximadamente {0} de una cucharadita."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills a tablespoon."
-msgstr ""
+msgstr "Eso llena una cucharada."
 
 #. 0: part
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills about {0} of a tablespoon."
-msgstr ""
+msgstr "Eso llena aproximadamente {0} de una cucharada."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills an espresso cup."
-msgstr ""
+msgstr "Eso llena una taza de espresso."
 
 #. 0: part
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills about {0} of an espresso cup."
-msgstr ""
+msgstr "Eso llena aproximadamente {0} de una taza de espresso."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills a teacup."
-msgstr ""
+msgstr "Eso llena una taza de té."
 
 #. 0: part
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills about {0} of a teacup."
-msgstr ""
+msgstr "Eso llena aproximadamente {0} de una taza de té."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills a mug."
-msgstr ""
+msgstr "Eso llena una taza grande."
 
 #. 0: part
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills about {0} of a mug."
-msgstr ""
+msgstr "Eso llena aproximadamente {0} de una taza grande."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills a teapot."
-msgstr ""
+msgstr "Eso llena una tetera."
 
 #. 0: part
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills about {0} of a teapot."
-msgstr ""
+msgstr "Eso llena aproximadamente {0} de una tetera."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills a kettle."
-msgstr ""
+msgstr "Eso llena un hervidor."
 
 #. 0: part
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills about {0} of a kettle."
-msgstr ""
+msgstr "Eso llena aproximadamente {0} de un hervidor."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is more than a bucket holds."
-msgstr ""
+msgstr "Eso supera la capacidad de un cubo."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills a bucket."
-msgstr ""
+msgstr "Eso llena un cubo."
 
 #. 0: part
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That fills about {0} of a bucket."
-msgstr ""
+msgstr "Eso llena aproximadamente {0} de un cubo."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Basketball hoop"
-msgstr ""
+msgstr "Canasta de baloncesto"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than a basketball hoop."
-msgstr ""
+msgstr "Eso es más alto que una canasta de baloncesto."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "London bus"
-msgstr ""
+msgstr "Autobús londinense"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than a London bus."
-msgstr ""
+msgstr "Eso es más alto que un autobús londinense."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Giraffe"
-msgstr ""
+msgstr "Jirafa"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than a giraffe."
-msgstr ""
+msgstr "Eso es más alto que una jirafa."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than Christ the Redeemer."
-msgstr ""
+msgstr "Eso es más alto que el Cristo Redentor."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than Niagara Falls."
-msgstr ""
+msgstr "Eso es más alto que las cataratas del Niágara."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Leaning Tower of Pisa"
-msgstr ""
+msgstr "Torre inclinada de Pisa"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than the Leaning Tower of Pisa."
-msgstr ""
+msgstr "Eso es más alto que la torre inclinada de Pisa."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Taj Mahal"
-msgstr ""
+msgstr "Taj Mahal"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than the Taj Mahal."
-msgstr ""
+msgstr "Eso es más alto que el Taj Mahal."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Statue of Liberty"
-msgstr ""
+msgstr "Estatua de la Libertad"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than the Statue of Liberty."
-msgstr ""
+msgstr "Eso es más alto que la Estatua de la Libertad."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than Big Ben."
-msgstr ""
+msgstr "Eso es más alto que el Big Ben."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Sydney Harbour Bridge"
-msgstr ""
+msgstr "Puente de la bahía de Sídney"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than the Sydney Harbour Bridge."
-msgstr ""
+msgstr "Eso es más alto que el puente de la bahía de Sídney."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Great Pyramid of Giza"
-msgstr ""
+msgstr "Gran Pirámide de Guiza"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than the Great Pyramid of Giza."
-msgstr ""
+msgstr "Eso es más alto que la Gran Pirámide de Guiza."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Washington Monument"
-msgstr ""
+msgstr "Monumento a Washington"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than the Washington Monument."
-msgstr ""
+msgstr "Eso es más alto que el monumento a Washington."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Eiffel Tower"
-msgstr ""
+msgstr "Torre Eiffel"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than the Eiffel Tower."
-msgstr ""
+msgstr "Eso es más alto que la Torre Eiffel."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Empire State Building"
-msgstr ""
+msgstr "Empire State Building"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than the Empire State Building."
-msgstr ""
+msgstr "Eso es más alto que el Empire State Building."
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "Burj Khalifa"
-msgstr ""
+msgstr "Burj Khalifa"
 
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is taller than the Burj Khalifa."
-msgstr ""
+msgstr "Eso es más alto que el Burj Khalifa."
 
 #. 0: km; 1: from; 2: to; 3: routeKm
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is about {0} km, more than the distance from {1} to {2} ({3} km)."
-msgstr ""
+msgstr "Eso equivale a unos {0} km, más que la distancia entre {1} y {2} ({3} km)."
 
 #. 0: km; 1: routeKm
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is about {0} km, more than a marathon ({1} km)."
-msgstr ""
+msgstr "Eso equivale a unos {0} km, más que una maratón ({1} km)."
 
 #. 0: km; 1: routeKm
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is about {0} km, more than the Camino Francés ({1} km)."
-msgstr ""
+msgstr "Eso equivale a unos {0} km, más que el Camino Francés ({1} km)."
 
 #. 0: km; 1: routeKm
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is about {0} km, more than the Appalachian Trail ({1} km)."
-msgstr ""
+msgstr "Eso equivale a unos {0} km, más que el sendero de los Apalaches ({1} km)."
 
 #. 0: km; 1: routeKm
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is about {0} km, more than the Shikoku pilgrimage ({1} km)."
-msgstr ""
+msgstr "Eso equivale a unos {0} km, más que la peregrinación de Shikoku ({1} km)."
 
 #. 0: km
 #: src/lib/components/wrapped/slides/names.svelte.ts
 msgid "That is about {0} km."
-msgstr ""
+msgstr "Eso equivale a unos {0} km."
 
 #. 0: fromDate
 #: src/routes/(authenticated)/settings/connectors/[connector]/RepullHistoryCard.svelte
 msgid "This downloads every kind of data from {0} up to now."
-msgstr ""
+msgstr "Esto descarga todos los tipos de datos desde {0} hasta ahora."
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/RepullHistoryCard.svelte
 msgid "# kind of data"
 msgid_plural "# kinds of data"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# tipo de dato\"msgstr[1] \""
+msgstr[1] "# tipos de datos"
 
 #. 0: plural(selectedDataTypes.length, ["# kind of data", "# kinds of data"]); 1: fromDate
 #: src/routes/(authenticated)/settings/connectors/[connector]/RepullHistoryCard.svelte
 msgid "This downloads {0} from {1} up to now."
-msgstr ""
+msgstr "Esto descarga {0} desde {1} hasta ahora."
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/RepullHistoryCard.svelte
 msgid "<0/> It runs while you wait and can take several minutes, so keep this tab open until it finishes."
-msgstr ""
+msgstr "<0/> Se ejecuta mientras esperas y puede tardar varios minutos. Mantén esta pestaña abierta hasta que termine."
 
 #. 0: username
 #: src/routes/(unauthenticated)/auth/recovery/passkey/+page.svelte
 msgid "Your recovery code was accepted. It lets you add one way to sign in for {0} and nothing else."
-msgstr ""
+msgstr "Se ha aceptado tu código de recuperación. Te permite añadir un método de inicio de sesión para {0}, y nada más."
 
 #: src/routes/(unauthenticated)/auth/recovery/passkey/+page.svelte
 msgid "Your recovery code was accepted. It lets you add one way to sign in for your account and nothing else."
-msgstr ""
+msgstr "Se ha aceptado tu código de recuperación. Te permite añadir un método de inicio de sesión a tu cuenta, y nada más."
 
 #: src/routes/(unauthenticated)/auth/recovery/passkey/+page.svelte
 msgid "<0/> This screen works for ten minutes."
-msgstr ""
+msgstr "<0/> Esta pantalla estará disponible durante diez minutos."
 
 #. 0: theirs.name; 1: formatList(onlyTheirs, "unit")
 #: src/lib/components/reports/custom/workspace/DraftConflict.svelte
 msgid "Only \"{0}\" has these blocks: {1}."
-msgstr ""
+msgstr "Solo «{0}» tiene estos bloques: {1}."
 
 #: src/lib/components/reports/custom/workspace/FoodPicker.svelte
 msgid "Remove food"
-msgstr ""
+msgstr "Quitar alimento"
 
 #: src/lib/components/reports/loop-analysis/RecurringEventsBody.svelte
 msgid ", no rate for each week"
-msgstr ""
+msgstr ", sin frecuencia semanal"
 
 #. 0: twoPlaces( event.perWeek )
 #: src/lib/components/reports/loop-analysis/RecurringEventsBody.svelte
 msgid ", {0} each week"
-msgstr ""
+msgstr ", {0} por semana"
 
 #: src/lib/utils/read-gap-text.svelte.ts
 msgid "Could not load all data."
