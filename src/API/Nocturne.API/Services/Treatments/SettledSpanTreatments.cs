@@ -52,6 +52,7 @@ internal sealed class SettledSpanTreatments(
 
         foreach (var (id, treatment) in served)
             treatment.DataSource ??= settled[id];
-        await clients.OnServedChangedAsync([], [.. served.Values.DistinctBy(treatment => treatment.Id)], CancellationToken.None);
+        await clients.OnServedChangedAsync(
+            created: [], updated: [.. served.Values.DistinctBy(treatment => treatment.Id)], removed: [], CancellationToken.None);
     }
 }

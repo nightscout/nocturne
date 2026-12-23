@@ -28,6 +28,8 @@ const reason = (err: string, body: string) =>
 
 export default {
   openApiPath: './packages/api-client/src/openapi.json',
+  // In the app and not in api-client: SvelteKit takes a .remote.ts file as remote functions only
+  // under the app's src.
   outputDir: './packages/app/src/lib',
   remoteFunctionsOutput: 'api/generated',
   apiClientOutput: 'api/api-client.generated.ts',

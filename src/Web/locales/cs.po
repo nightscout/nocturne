@@ -134,37 +134,32 @@ msgstr "Žádost se nepodařilo zamítnout."
 #~ msgid "Quick Connect"
 #~ msgstr "Rychlé připojení"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Automatically configure xDrip+ with your Nocturne instance."
 msgstr "Automaticky nakonfigurujte xDrip+ pro svou instanci Nocturne."
 
-#: src/lib/components/XdripQuickConnect.svelte
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "<0/> Open in xDrip+"
-msgstr "<0/> Otevřít v xDrip+"
+#~ msgid "<0/> Open in xDrip+"
+#~ msgstr "<0/> Otevřít v xDrip+"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Or scan from another device"
 msgstr "Nebo naskenujte z jiného zařízení"
 
-#: src/lib/components/XdripQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "QR code to connect xDrip+"
-msgstr "QR kód pro připojení xDrip+"
+#~ msgid "QR code to connect xDrip+"
+#~ msgstr "QR kód pro připojení xDrip+"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Scan this QR code with your phone's camera"
 msgstr "Naskenujte tento QR kód fotoaparátem telefonu"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Or open this link on your phone"
 msgstr "Nebo otevřete tento odkaz v telefonu"
 
 #~ msgid "Enter Authorization Code"
 #~ msgstr "Zadejte autorizační kód"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "If xDrip+ shows an authorization code, enter it here."
 msgstr "Pokud xDrip+ zobrazuje autorizační kód, zadejte jej sem."
 
@@ -205,9 +200,8 @@ msgstr "<0/> Schválit"
 msgid "<0/> Continue"
 msgstr "<0/> Pokračovat"
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "<0/> Waiting for data from xDrip+..."
-msgstr "<0/> Čekání na data z xDrip+..."
+#~ msgid "<0/> Waiting for data from xDrip+..."
+#~ msgstr "<0/> Čekání na data z xDrip+..."
 
 #~ msgid "<0/> Connected! Data is flowing from xDrip+."
 #~ msgstr "<0/> Připojeno! Data z xDrip+ přicházejí."
@@ -215,7 +209,7 @@ msgstr "<0/> Čekání na data z xDrip+..."
 #~ msgid "No data from xDrip+ yet. This is normal if xDrip+ hasn't had a new reading."
 #~ msgstr "Zatím žádná data z xDrip+. To je normální, pokud xDrip+ ještě nemá novou hodnotu."
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/WaitForData.svelte
 msgid "Check now"
 msgstr "Zkontrolovat nyní"
 
@@ -522,7 +516,6 @@ msgstr "Ověřovací kód"
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/connectors/ConnectorSelectionGrid.svelte
 #: src/lib/components/connectors/DataSourceManageDialog.svelte
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 #: src/lib/components/food/AddFoodDialog.svelte
@@ -579,7 +572,6 @@ msgstr "Ověřovací kód"
 #: src/lib/components/treatments/TreatmentFoodEntryEditDialog.svelte
 #: src/lib/components/treatments/TreatmentFoodSelectorDialog.svelte
 #: src/lib/components/ui/confirm-dialog/confirm-dialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 #: src/lib/forms/FormActions.svelte
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
@@ -2277,12 +2269,9 @@ msgid "BG checks"
 msgstr "Měření glykémie"
 
 #: src/lib/components/connectors/ConnectorDangerZone.svelte
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 msgid "Failed to delete configuration"
 msgstr "Nepodařilo se odstranit konfiguraci"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
@@ -2315,40 +2304,32 @@ msgstr "Trvale odstranit všechna data synchronizovaná tímto konektorem."
 #~ msgid "Delete {0} Configuration"
 #~ msgstr "Odstranit konfiguraci {0}"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "You are about to permanently delete all configuration and credentials for this connector. The connector will stop syncing data."
-msgstr "Chystáte se trvale odstranit veškerou konfiguraci a přihlašovací údaje pro tento konektor. Konektor přestane synchronizovat data."
+#~ msgid "You are about to permanently delete all configuration and credentials for this connector. The connector will stop syncing data."
+#~ msgstr "Chystáte se trvale odstranit veškerou konfiguraci a přihlašovací údaje pro tento konektor. Konektor přestane synchronizovat data."
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Configuration deleted successfully"
-msgstr "Konfigurace byla úspěšně smazána"
+#~ msgid "Configuration deleted successfully"
+#~ msgstr "Konfigurace byla úspěšně smazána"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Redirecting..."
-msgstr "Přesměrování..."
+#~ msgid "Redirecting..."
+#~ msgstr "Přesměrování..."
 
 #~ msgid "Delete {0} Data"
 #~ msgstr "Odstranit data {0}"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "You are about to permanently delete all data synchronized by this connector."
-msgstr "Chystáte se trvale odstranit všechna data synchronizovaná tímto konektorem."
+#~ msgid "You are about to permanently delete all data synchronized by this connector."
+#~ msgstr "Chystáte se trvale odstranit všechna data synchronizovaná tímto konektorem."
 
 #~ msgid "Delete All Data"
 #~ msgstr "Odstranit všechna data"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Data to be deleted:"
-msgstr "Data ke smazání:"
+#~ msgid "Data to be deleted:"
+#~ msgstr "Data ke smazání:"
 
-#. 0: formatNumber(dataSummary.total)
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Total: {0} records"
-msgstr "Celkem: {0} záznamů"
+#~ msgid "Total: {0} records"
+#~ msgstr "Celkem: {0} záznamů"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Data deleted successfully"
-msgstr "Data byla úspěšně smazána"
+#~ msgid "Data deleted successfully"
+#~ msgstr "Data byla úspěšně smazána"
 
 #~ msgid "Connected Devices"
 #~ msgstr ""
@@ -2578,7 +2559,6 @@ msgstr "<0/> Stahování..."
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
 #: src/lib/components/wrapped/engine/StoryPlayer.svelte
 msgid "Close"
 msgstr "Zavřít"
@@ -2652,9 +2632,8 @@ msgstr "Neaktivní"
 #~ msgid "<0/> Permanently Delete Data"
 #~ msgstr "<0/> Trvale odstranit data"
 
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
-msgid "THIS ACTION CANNOT BE UNDONE"
-msgstr "TUTO AKCI NELZE VRÁTIT ZPĚT"
+#~ msgid "THIS ACTION CANNOT BE UNDONE"
+#~ msgstr "TUTO AKCI NELZE VRÁTIT ZPĚT"
 
 #~ msgid "You are about to permanently delete <0>all data</0> from <1/> . This includes:"
 #~ msgstr "Chystáte se trvale odstranit <0>všechna data</0> ze zdroje <1/>. To zahrnuje:"
@@ -2679,8 +2658,6 @@ msgstr "Smazané záznamy: {0}"
 #~ msgid "Type DELETE"
 #~ msgstr "Napište DELETE"
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-#: src/lib/components/connectors/DemoDataSection.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 msgid "<0/> Deleting..."
 msgstr "<0/> Mazání..."
@@ -2883,9 +2860,8 @@ msgstr "Nepodařilo se odstranit demo data"
 msgid "Manage the simulated demo data in your Nocturne instance"
 msgstr "Spravujte simulovaná demo data ve vaší instanci Nocturne"
 
-#: src/lib/components/connectors/DemoDataSection.svelte
-msgid "Demo data cleared successfully"
-msgstr "Demo data byla úspěšně vymazána"
+#~ msgid "Demo data cleared successfully"
+#~ msgstr "Demo data byla úspěšně vymazána"
 
 #~ msgid "<0>This is demo data</0> — synthetic glucose readings generated for testing and demonstration purposes."
 #~ msgstr "<0>Toto jsou demo data</0> — syntetické hodnoty glykémie vygenerované pro testovací a ukázkové účely."
@@ -3230,7 +3206,9 @@ msgid "Scan this QR code with your phone's camera to open {0} and start the conn
 msgstr "Naskenujte tento QR kód fotoaparátem telefonu, čímž otevřete {0} a zahájíte připojení."
 
 #. 0: app ? app.name \\: ''
+#. 0: app.name
 #: src/lib/components/connectors/UploaderSetupView.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "QR code to connect {0}"
 msgstr "QR kód pro připojení {0}"
 
@@ -4093,6 +4071,7 @@ msgstr "Svačina"
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
+#: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/year-overview/YearHeatmap.svelte
@@ -9461,6 +9440,7 @@ msgstr "Chyba:"
 #~ msgstr "Doba trvání: {0}"
 
 #: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
 #: src/routes/(authenticated)/alerts/new/+page.svelte
 msgid "Delivery"
 msgstr "Podání"
@@ -10002,23 +9982,18 @@ msgid "Note text..."
 msgstr "Text poznámky..."
 
 #: src/lib/components/ui/confirm-dialog/confirm-dialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
 msgid "Confirm"
 msgstr "Potvrdit"
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
+#: src/lib/components/ui/confirm-dialog/confirm-dialog.svelte
 msgid "Type <0/> to confirm:"
 msgstr "Pro potvrzení zadejte <0/>:"
 
-#. 0: confirmationPhrase
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
-msgid "Type {0}"
-msgstr "Zadejte {0}"
+#~ msgid "Type {0}"
+#~ msgstr "Zadejte {0}"
 
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
-msgid "<0/> Processing..."
-msgstr "<0/> Zpracovávání..."
+#~ msgid "<0/> Processing..."
+#~ msgstr "<0/> Zpracovávání..."
 
 #: src/lib/components/ui/duration-input/duration-input.svelte
 msgid "Show supported formats"
@@ -11534,11 +11509,19 @@ msgstr "Hledat"
 msgid "Report generated from {0} records between {1} and {2}"
 msgstr "Report vytvořen z {0} záznamů mezi {1} a {2}"
 
+#. 0: deviceName(device)
+#. 0: deviceName(device)
+#. 0: insulinLabel(insulin)
+#. 0: insulinLabel(insulin)
 #. 0: view.name
 #. 0: sound.name
 #. 0: def.name
 #. 0: preset.name
 #. 0: report.name
+#: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/PatientInsulinManager.svelte
+#: src/lib/components/patient/PatientInsulinManager.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
@@ -13001,27 +12984,23 @@ msgstr "Tyto poznámky se při použití předvolby automaticky předvyplní."
 #~ msgid "Delete Preset"
 #~ msgstr "Odstranit předvolbu"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Opening xDrip+"
-msgstr "Otevírání xDrip+"
+#~ msgid "Opening xDrip+"
+#~ msgstr "Otevírání xDrip+"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Redirecting to xDrip+ to start the connection..."
-msgstr "Přesměrování do xDrip+ pro zahájení připojení..."
+#~ msgid "Redirecting to xDrip+ to start the connection..."
+#~ msgstr "Přesměrování do xDrip+ pro zahájení připojení..."
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Connect xDrip+"
-msgstr "Připojit xDrip+"
+#~ msgid "Connect xDrip+"
+#~ msgstr "Připojit xDrip+"
 
 #~ msgid "xDrip+ didn't open automatically. You can try these options:"
 #~ msgstr "xDrip+ se neotevřel automaticky. Můžete zkusit následující možnosti:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/ConnectPage.svelte
 msgid "Manual setup"
 msgstr "Ruční nastavení"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In xDrip+, go to Settings > Cloud Upload > Nocturne, enter this URL:"
 msgstr "V xDrip+ přejděte na Settings > Cloud Upload > Nocturne a zadejte tuto URL:"
 
@@ -13031,9 +13010,8 @@ msgstr "V xDrip+ přejděte na Settings > Cloud Upload > Nocturne a zadejte tuto
 #~ msgid "Don't have xDrip+ installed?"
 #~ msgstr "Nemáte nainstalovaný xDrip+?"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "<0/> Download xDrip+"
-msgstr "<0/> Stáhnout xDrip+"
+#~ msgid "<0/> Download xDrip+"
+#~ msgstr "<0/> Stáhnout xDrip+"
 
 #~ msgid "Connect a Data Source - Setup - Nocturne"
 #~ msgstr "Připojení zdroje dat – Nastavení – Nocturne"
@@ -14967,10 +14945,8 @@ msgstr "Problém"
 #~ msgid "Remove this connector's configuration. The connector will need to be set up again to resume syncing."
 #~ msgstr "Odstranit konfiguraci tohoto konektoru. Pro obnovení synchronizace bude nutné konektor znovu nastavit."
 
-#. 0: formatNumber(deleteDataResult.totalDeleted)
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Total: {0} records deleted"
-msgstr "Celkem odstraněno záznamů: {0}"
+#~ msgid "Total: {0} records deleted"
+#~ msgstr "Celkem odstraněno záznamů: {0}"
 
 #. 0: value.toFixed(2)
 #. 0: m
@@ -15329,24 +15305,20 @@ msgstr "Došlo k neočekávané chybě"
 msgid "Go home"
 msgstr "Přejít na hlavní stránku"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Scan the QR with Prelude, then approve the code it shows you here."
 msgstr "Naskenujte QR kód pomocí Prelude a poté zde potvrďte kód, který aplikace zobrazí."
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/PreludeQuickConnect.svelte
-msgid "QR code to connect Prelude"
-msgstr "QR kód pro připojení Prelude"
+#~ msgid "QR code to connect Prelude"
+#~ msgstr "QR kód pro připojení Prelude"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "<0/> Open in Prelude"
-msgstr "<0/> Otevřít v Prelude"
+#~ msgid "<0/> Open in Prelude"
+#~ msgstr "<0/> Otevřít v Prelude"
 
 #~ msgid "In Prelude, tap Settings → Account → Connect with QR and scan this code"
 #~ msgstr "V Prelude otevřete Nastavení → Účet → Připojit pomocí QR a naskenujte tento kód"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Prelude displays a short code after it scans. Enter it here to approve."
 msgstr "Po naskenování Prelude zobrazí krátký kód. Zadejte jej zde pro potvrzení."
 
@@ -15973,9 +15945,8 @@ msgstr "<0/> Označit vše jako přečtené"
 #~ msgid "Recorded to your weight history when you save — only if it's changed."
 #~ msgstr "Při uložení se hodnota zapíše do historie hmotnosti, pouze pokud se změnila."
 
-#: src/lib/components/patient/PatientInsulinManager.svelte
-msgid "Are you sure you want to delete this insulin? This action cannot be undone."
-msgstr "Opravdu chcete tento inzulin odstranit? Tuto akci nelze vrátit zpět."
+#~ msgid "Are you sure you want to delete this insulin? This action cannot be undone."
+#~ msgstr "Opravdu chcete tento inzulin odstranit? Tuto akci nelze vrátit zpět."
 
 #~ msgid "Diabetes type is required"
 #~ msgstr "Typ diabetu je povinný"
@@ -16013,9 +15984,8 @@ msgstr "Naposledy zaznamenáno {0}"
 msgid "Register as device"
 msgstr "Registrovat jako zařízení"
 
-#: src/lib/components/patient/PatientDeviceManager.svelte
-msgid "Are you sure you want to delete this device? This action cannot be undone."
-msgstr "Opravdu chcete toto zařízení odstranit? Tuto akci nelze vrátit zpět."
+#~ msgid "Are you sure you want to delete this device? This action cannot be undone."
+#~ msgstr "Opravdu chcete toto zařízení odstranit? Tuto akci nelze vrátit zpět."
 
 #: src/lib/components/patient/TimezoneCombobox.svelte
 msgid "Select timezone..."
@@ -17433,35 +17403,31 @@ msgstr "Vyberte slug a zobrazovaný název své instance Nocturne. Slug je krát
 #~ msgid "We're streaming entries, treatments, and profiles from your Nightscout into Nocturne's store. You can navigate away — this continues in the background."
 #~ msgstr "Přenášíme záznamy, léčbu a profily z Nightscoutu do úložiště Nocturne. Stránku můžete opustit – proces bude pokračovat na pozadí."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Opening Prelude"
-msgstr "Otevírání Prelude"
+#~ msgid "Opening Prelude"
+#~ msgstr "Otevírání Prelude"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Redirecting to Prelude to start the connection..."
-msgstr "Přesměrování do Prelude pro zahájení připojení..."
+#~ msgid "Redirecting to Prelude to start the connection..."
+#~ msgstr "Přesměrování do Prelude pro zahájení připojení..."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Connect Prelude"
-msgstr "Připojit Prelude"
+#~ msgid "Connect Prelude"
+#~ msgstr "Připojit Prelude"
 
 #~ msgid "Prelude didn't open automatically. You can try these options:"
 #~ msgstr "Prelude se neotevřelo automaticky. Můžete zkusit následující možnosti:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In Prelude, open Settings > Account > Connect with QR (or use Manual setup), and enter this URL:"
 msgstr "V Prelude otevřete Settings > Account > Connect with QR (nebo použijte Manual setup) a zadejte tuto URL:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Then approve the code Prelude shows you back on this site."
 msgstr "Poté zde potvrďte kód, který Prelude zobrazí."
 
 #~ msgid "Don't have Prelude installed?"
 #~ msgstr "Nemáte Prelude nainstalované?"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "<0/> Download Prelude"
-msgstr "<0/> Stáhnout Prelude"
+#~ msgid "<0/> Download Prelude"
+#~ msgstr "<0/> Stáhnout Prelude"
 
 #~ msgid "GlucoseChartContext"
 #~ msgstr ""
@@ -24299,9 +24265,8 @@ msgstr "Odstranit importovaná data"
 #~ msgid "Measurements imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
 #~ msgstr "Měření importovaná prostřednictvím Google Health budou z Nocturne odstraněna. Data uložená u Googlu zůstanou beze změny."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
-msgid "Delete imported Google Health data"
-msgstr "Odstranit importovaná data z Google Health"
+#~ msgid "Delete imported Google Health data"
+#~ msgstr "Odstranit importovaná data z Google Health"
 
 #~ msgid "<0/>Connectors & Apps"
 #~ msgstr "<0/>Konektory a aplikace"
@@ -25246,7 +25211,6 @@ msgstr "Vyplní pouze oblast mezi křivkou glykémie a cílovým rozmezím, poku
 
 #: src/lib/components/audit/AuditMutationsTable.svelte
 #: src/lib/components/audit/AuditMutationsTable.svelte
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Allow re-import"
 msgstr "Povolit opětovný import"
@@ -28914,13 +28878,11 @@ msgstr "Každý řádek představuje jednu hodinu dne a každý sloupec jeden ho
 #~ msgid "The link expires in {0}. They must sign in or create an account to accept."
 #~ msgstr ""
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "<0/> Connected. Data is flowing from xDrip+."
-msgstr "<0/> Připojeno. Data proudí z xDrip+."
+#~ msgid "<0/> Connected. Data is flowing from xDrip+."
+#~ msgstr "<0/> Připojeno. Data proudí z xDrip+."
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "No data from xDrip+ yet. This is normal when xDrip+ has no new reading."
-msgstr "Zatím žádná data z xDrip+. To je běžné, pokud xDrip+ nemá nové měření."
+#~ msgid "No data from xDrip+ yet. This is normal when xDrip+ has no new reading."
+#~ msgstr "Zatím žádná data z xDrip+. To je běžné, pokud xDrip+ nemá nové měření."
 
 #: src/lib/connectors/google-health-error.svelte.ts
 msgid "A page or connection error occurred. Reload the page. If this continues, report the technical code."
@@ -29634,21 +29596,17 @@ msgstr "Místa pobytu v minulosti"
 msgid "Are you sure you want to delete this tracker definition? This action cannot be undone. Any active instances using this definition will remain, but you will not be able to start new ones."
 msgstr "Opravdu chcete smazat tuto definici sledování? Akci nelze vrátit zpět. Aktivní instance, které definici používají, zůstanou zachovány, ale nové již nebude možné spustit."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Prelude did not open automatically. You can try these options:"
-msgstr "Prelude se automaticky neotevřelo. Zkuste tyto možnosti:"
+#~ msgid "Prelude did not open automatically. You can try these options:"
+#~ msgstr "Prelude se automaticky neotevřelo. Zkuste tyto možnosti:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Prelude not installed?"
-msgstr "Nemáte nainstalované Prelude?"
+#~ msgid "Prelude not installed?"
+#~ msgstr "Nemáte nainstalované Prelude?"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "xDrip+ did not open automatically. You can try these options:"
-msgstr "xDrip+ se automaticky neotevřelo. Zkuste tyto možnosti:"
+#~ msgid "xDrip+ did not open automatically. You can try these options:"
+#~ msgstr "xDrip+ se automaticky neotevřelo. Zkuste tyto možnosti:"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "xDrip+ not installed?"
-msgstr "Nemáte nainstalované xDrip+?"
+#~ msgid "xDrip+ not installed?"
+#~ msgstr "Nemáte nainstalované xDrip+?"
 
 #: src/routes/(unauthenticated)/auth/handoff/+page.svelte
 msgid "This sign-in link did not work"
@@ -32289,18 +32247,16 @@ msgstr "Neplatný kód zařízení nebo vypršela jeho platnost. Zkontrolujte k�
 msgid "Could not approve the device. The code possibly expired."
 msgstr "Zařízení se nepodařilo schválit. Platnost kódu možná vypršela."
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Quick connect"
 msgstr "Rychlé připojení"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In Prelude, select Settings → Account → Connect with QR and scan this code"
 msgstr "V Prelude vyberte Nastavení → Účet → Připojit pomocí QR a naskenujte tento kód"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
 #: src/lib/components/connectors/UploaderSetupView.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Enter authorization code"
 msgstr "Zadejte autorizační kód"
 
@@ -33077,17 +33033,13 @@ msgstr "<0/> Smazat data"
 msgid "Delete {0} configuration"
 msgstr "Smazat konfiguraci {0}"
 
-#. 0: displayName
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Delete {0} data"
-msgstr "Smazat data {0}"
+#~ msgid "Delete {0} data"
+#~ msgstr "Smazat data {0}"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Delete and allow re-import"
 msgstr "Smazat a povolit opětovný import"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Delete all data"
 msgstr "Smazat všechna data"
@@ -33136,9 +33088,8 @@ msgstr "Možnosti synchronizace"
 msgid "<0/> Delete data..."
 msgstr "<0/> Smazat data…"
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-msgid "<0/> Permanently delete data"
-msgstr "<0/> Trvale smazat data"
+#~ msgid "<0/> Permanently delete data"
+#~ msgstr "<0/> Trvale smazat data"
 
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 msgid "CGM apps"
@@ -33184,9 +33135,8 @@ msgstr "<0/> Spustit odstraňování duplicit"
 msgid "<0/> Demo data"
 msgstr "<0/> Demonstrační data"
 
-#: src/lib/components/connectors/DemoDataSection.svelte
-msgid "<0/> Clear demo data"
-msgstr "<0/> Smazat demonstrační data"
+#~ msgid "<0/> Clear demo data"
+#~ msgstr "<0/> Smazat demonstrační data"
 
 #~ msgid "<0/> Manual sync results"
 #~ msgstr ""
@@ -33508,6 +33458,7 @@ msgstr "Sériové číslo"
 msgid "Delete device"
 msgstr "Smazat zařízení"
 
+#: src/lib/components/patient/PatientInsulinManager.svelte
 #: src/lib/components/patient/PatientInsulinManager.svelte
 msgid "Unknown insulin"
 msgstr "Neznámý inzulin"
@@ -33942,9 +33893,8 @@ msgstr "<0/> Spustit odstraňování duplicit"
 msgid "Deduplicate records"
 msgstr "Odstranit duplicitní záznamy"
 
-#: src/lib/components/settings/DataMaintenanceCard.svelte
-msgid "Remove demo data"
-msgstr "Odstranit demonstrační data"
+#~ msgid "Remove demo data"
+#~ msgstr "Odstranit demonstrační data"
 
 #~ msgid "<0/> Remove demo data"
 #~ msgstr ""
@@ -34323,7 +34273,7 @@ msgstr "<0>Úložiště.</0> Obrazy kontejnerů zabírají před uložením dat 
 msgid "Full installation guide <0/>"
 msgstr "Úplný průvodce instalací <0/>"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Then select \"Connect to Nocturne\" to authorize."
 msgstr "Poté výběrem „Connect to Nocturne“ udělte autorizaci."
 
@@ -37679,7 +37629,9 @@ msgstr "<0/> Zkopírovat soubor"
 #~ msgstr ""
 
 #. 0: guide.fileName
+#. 0: app.name
 #: ../portal/src/lib/components/docs/EnvFileGenerator.svelte
+#: src/lib/components/quick-connect/ConnectPage.svelte
 msgid "<0/> Download {0}"
 msgstr "<0/> Stáhnout {0}"
 
@@ -37774,9 +37726,8 @@ msgstr "Vytvořte své klíče a hesla"
 msgid "For more details, see our <0>privacy policy</0> ."
 msgstr "Další informace najdete v našich <0>zásadách ochrany soukromí</0>."
 
-#: src/lib/components/settings/DataMaintenanceCard.svelte
-msgid "<0/>Remove demo data"
-msgstr "<0/>Odstranit demonstrační data"
+#~ msgid "<0/>Remove demo data"
+#~ msgstr "<0/>Odstranit demonstrační data"
 
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
 msgid "Scheduled windows are interpreted in your timezone, set on your <0>patient record</0> ."
@@ -40368,13 +40319,11 @@ msgstr "Záznamy za posledních 24 hodin"
 msgid "Records in the last {0} days:"
 msgstr "Záznamy za posledních {0} dnů:"
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-msgid "You cannot undo this action."
-msgstr "Tuto akci nelze vrátit zpět."
+#~ msgid "You cannot undo this action."
+#~ msgstr "Tuto akci nelze vrátit zpět."
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-msgid "Nocturne deletes all records from <0/>."
-msgstr "Nocturne smaže všechny záznamy z <0/>."
+#~ msgid "Nocturne deletes all records from <0/>."
+#~ msgstr "Nocturne smaže všechny záznamy z <0/>."
 
 #: src/lib/components/connectors/ManualSyncDialog.svelte
 msgid "Syncing connectors"
@@ -57950,7 +57899,7 @@ msgid_plural "# records"
 msgstr[0] ""
 msgstr[1] ""
 
-#. 0: plural(result.totalDeleted ?? 0, ["# record", "# records"]); 1: name
+#. 0: plural(result.totalDeleted ?? 0, ["# record", "# records"]); 1: deletedName
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Deleted {0} from {1}"
 msgstr ""
@@ -62651,9 +62600,8 @@ msgstr ""
 msgid "A date requests a one-time import of older data shared with Google Health, back to that day. Choose an earlier date and save to request more history. The field clears once the requested history is complete. {0} Automatic sync does not import that period again each time, and an empty field does not remove older records. Each automatic sync reads your meals and drinks from today and yesterday again. Thus, Nocturne gets the changes that you make to them in Google Health. Empty results are not errors. To pause imports, clear all selections and save. Data that was already imported is kept."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
-msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
-msgstr ""
+#~ msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
+#~ msgstr ""
 
 #: src/lib/api/predictions-messages.svelte.ts
 msgid "Predictions are unavailable right now."
@@ -66875,10 +66823,191 @@ msgstr ""
 msgid "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
 msgstr ""
 
+#. 0: app.name
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
+msgid "<0/> Open in {0}"
+msgstr "<0/> Otevřít v {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Opening {0}"
+msgstr "Otevírání {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Redirecting to {0} to start the connection..."
+msgstr "Přesměrování do {0} pro zahájení připojení..."
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Connect {0}"
+msgstr "Připojit {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "{0} did not open automatically. You can try these options:"
+msgstr "{0} se automaticky neotevřelo. Zkuste tyto možnosti:"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "{0} not installed?"
+msgstr "Nemáte nainstalované {0}?"
+
+#. 0: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "<0/> Waiting for data from {0}..."
+msgstr "<0/> Čekání na data z {0}..."
+
+#. 0: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "<0/> Connected. Data is flowing from {0}."
+msgstr "<0/> Připojeno. Data proudí z {0}."
+
+#. 0: name; 1: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "No data from {0} yet. This is normal when {1} has no new reading."
+msgstr "Zatím žádná data z {0}. To je běžné, pokud {1} nemá nové měření."
+
 #: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
 msgid "Next window"
 msgstr ""
 
 #: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
 msgid "glucose chart <0/>"
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service refused to give the data. Nocturne will try again at the next sync. If this message stays, make sure that this account can see the data."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service got too many requests and refused this one. Nocturne will try again at the next sync."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not answer. Nocturne will try again at the next sync."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service has a problem and did not give the data. Nocturne will try again at the next sync."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service sent an answer that Nocturne cannot read. Nocturne will try again at the next sync."
+msgstr ""
+
+#. 0: formatNumber(hours)
+#: src/lib/components/reports/BasalScheduleNote.svelte
+msgid "Basal schedule missing for {0} h"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Nocturne could not read # record. If Nocturne already has a copy of it, the time of that copy did not change."
+msgid_plural "Nocturne could not read # records. If Nocturne already has a copy of a record, the time of that copy did not change."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+msgid "Basal not known"
+msgstr ""
+
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+msgid "No basal schedule"
+msgstr ""
+
+#: src/lib/components/alerts/SupersedesSection.svelte
+msgid "That alert is more severe than this alert. This alert cannot replace it."
+msgstr ""
+
+#. 0: entry.supersededBy
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "Silenced because \"{0}\" was active"
+msgstr ""
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "Silenced because an alert that replaces this one was active"
+msgstr ""
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "The silence ended. The alert was still active."
+msgstr ""
+
+#. 0: displayName
+#: src/lib/components/connectors/ConnectorDangerZone.svelte
+msgid "Deleted the configuration of {0}"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDangerZone.svelte
+msgid "Nocturne permanently deletes all configuration and credentials for this connector. The connector stops syncing data. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDangerZone.svelte
+msgid "Nocturne deletes all the records that this connector imported from <0/>. You cannot undo this action."
+msgstr ""
+
+#. 0: name
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+msgid "Permanently delete {0} data"
+msgstr ""
+
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+msgid "Nocturne deletes all records from <0/>. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+msgid "Records to delete:"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "Demo data deleted"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "<0/> Delete demo data"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "Permanently delete demo data"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+#: src/lib/components/settings/DataMaintenanceCard.svelte
+msgid "Delete demo data"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "Nocturne deletes all demo data. Your real health data is not affected. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/patient/PatientInsulinManager.svelte
+msgid "Failed to delete the insulin."
+msgstr ""
+
+#. 0: deviceName(deleted)
+#. 0: insulinLabel(deleted)
+#: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/PatientInsulinManager.svelte
+msgid "Failed to delete {0}"
+msgstr ""
+
+#: src/lib/components/patient/PatientInsulinManager.svelte
+msgid "Nocturne deletes <0/> from your insulin list. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/patient/PatientDeviceManager.svelte
+msgid "Failed to delete the device."
+msgstr ""
+
+#: src/lib/components/patient/PatientDeviceManager.svelte
+msgid "Nocturne deletes <0/> from your device list. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/settings/DataMaintenanceCard.svelte
+msgid "<0/>Delete demo data"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged. You cannot undo this action."
 msgstr ""

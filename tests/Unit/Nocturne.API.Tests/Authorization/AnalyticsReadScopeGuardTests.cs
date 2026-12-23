@@ -967,6 +967,9 @@ public partial class AnalyticsReadScopeGuardTests
     private static CurrentTherapyStateResponse TherapyState() => new()
     {
         CurrentPumpMode = PumpModeState.Manual,
+        PumpModeStartMills = 1_000,
+        PumpValuesMills = 3_000,
+        PumpLastReportedMills = 2_000,
         SensitivityPercent = 90,
         Reservoir = 42,
         PumpBatteryPercent = 80,
@@ -981,6 +984,9 @@ public partial class AnalyticsReadScopeGuardTests
         var data = CurrentTherapyStateReadScopeGuard.Redact(TherapyState(), Granted(Scope.DevicesRead));
 
         data.CurrentPumpMode.Should().Be(PumpModeState.Manual);
+        data.PumpModeStartMills.Should().Be(1_000);
+        data.PumpValuesMills.Should().Be(3_000);
+        data.PumpLastReportedMills.Should().Be(2_000);
         data.Reservoir.Should().Be(42);
         data.PumpBatteryPercent.Should().Be(80);
         data.PumpBatteryVoltage.Should().Be(1.4);
@@ -995,6 +1001,9 @@ public partial class AnalyticsReadScopeGuardTests
 
         data.SensitivityPercent.Should().Be(90);
         data.CurrentPumpMode.Should().BeNull();
+        data.PumpModeStartMills.Should().BeNull();
+        data.PumpValuesMills.Should().BeNull();
+        data.PumpLastReportedMills.Should().BeNull();
         data.Reservoir.Should().BeNull();
         data.PumpBatteryPercent.Should().BeNull();
         data.PumpBatteryVoltage.Should().BeNull();
@@ -1106,6 +1115,9 @@ public partial class AnalyticsReadScopeGuardTests
             .Which.Value.Should().BeOfType<CurrentTherapyStateResponse>().Subject;
         data.SensitivityPercent.Should().Be(90);
         data.CurrentPumpMode.Should().BeNull();
+        data.PumpModeStartMills.Should().BeNull();
+        data.PumpValuesMills.Should().BeNull();
+        data.PumpLastReportedMills.Should().BeNull();
         data.Reservoir.Should().BeNull();
         stateSpans.Verify(s => s.GetStateSpansAsync(
             It.IsAny<StateSpanCategory?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
@@ -1227,6 +1239,7 @@ public partial class AnalyticsReadScopeGuardTests
         LastDay = PeriodWithTreatments(1),
         Last3Days = PeriodWithTreatments(3),
         LastWeek = PeriodWithTreatments(7),
+        Last14Days = PeriodWithTreatments(14),
         LastMonth = PeriodWithTreatments(30),
         Last90Days = PeriodWithTreatments(90),
     };
@@ -1238,7 +1251,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         var redacted = StatisticsReadScopeGuard.Redact(cached, Granted(Scope.GlucoseRead));
 
-        var periods = new[] { redacted.LastDay, redacted.Last3Days, redacted.LastWeek, redacted.LastMonth, redacted.Last90Days };
+        var periods = new[] { redacted.LastDay, redacted.Last3Days, redacted.LastWeek, redacted.Last14Days, redacted.LastMonth, redacted.Last90Days };
         periods.Should().OnlyContain(p =>
             p.TreatmentSummary == null && p.InsulinDelivery == null && p.TreatmentCount == null
             && p.Analytics != null && p.EntryCount == 12 && p.HasSufficientData);
@@ -1307,7 +1320,7 @@ public partial class AnalyticsReadScopeGuardTests
     }
 
     private static PeriodStatistics[] Periods(MultiPeriodStatistics data) =>
-        [data.LastDay, data.Last3Days, data.LastWeek, data.LastMonth, data.Last90Days];
+        [data.LastDay, data.Last3Days, data.LastWeek, data.Last14Days, data.LastMonth, data.Last90Days];
 
     [Fact]
     public void MultiPeriod_GlucoseOnlyGrant_NarrowsTreatmentsAndWarmupsTogetherFromACopy()
@@ -1424,6 +1437,7 @@ public partial class AnalyticsReadScopeGuardTests
             LastDay = new PeriodStatistics { PeriodDays = 1, Analytics = null },
             Last3Days = new PeriodStatistics { PeriodDays = 3 },
             LastWeek = new PeriodStatistics { PeriodDays = 7 },
+            Last14Days = new PeriodStatistics { PeriodDays = 14 },
             LastMonth = new PeriodStatistics { PeriodDays = 30 },
             Last90Days = new PeriodStatistics { PeriodDays = 90 },
         };

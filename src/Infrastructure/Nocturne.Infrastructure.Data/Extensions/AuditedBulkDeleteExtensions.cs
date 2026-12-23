@@ -37,6 +37,12 @@ public readonly record struct AuditedSoftDeleteResult<T>(
     int Count, List<T> Entities, IReadOnlyList<Guid> Promoted, IReadOnlyList<Guid> Reidentified,
     IReadOnlyList<Guid> StreamPromoted)
 {
+    /// <summary>The ids of <see cref="Entities"/> that reads already hid as copies before the delete.</summary>
+    public IReadOnlyList<Guid> Copies { get; init; } = [];
+
+    /// <summary>The ids of the state spans the deleted ones had ended, for <see cref="ReopenedSpans.AnnounceAsync"/>.</summary>
+    public IReadOnlyCollection<Guid> Reopened { get; init; } = [];
+
     /// <summary>
     /// True when the match set was too large to materialize: <see cref="Entities"/> is empty and the
     /// caller must fall back to a coarse collection-level invalidation instead of per-record events.
@@ -244,7 +250,11 @@ public static class AuditedBulkDeleteExtensions
         var result = await context.AuditedSoftDeleteWithEntitiesAsync(query, auditContext, scope, duplicates, ct);
         return new AuditedSoftDeleteResult<Guid>(
             result.Count, result.Entities.Select(IdOf).ToList(), result.Promoted, result.Reidentified,
-            result.StreamPromoted);
+            result.StreamPromoted)
+        {
+            Copies = result.Copies,
+            Reopened = result.Reopened,
+        };
     }
 
     /// <summary>
@@ -294,13 +304,18 @@ public static class AuditedBulkDeleteExtensions
                 await context.SaveChangesAsync(token);
             }
 
-            var deleted = await SoftDeleteRowsAsync(context, rows, hidden, auditContext, deletedAt, duplicates, reopened: null, token);
+            var reopened = new HashSet<Guid>();
+            var deleted = await SoftDeleteRowsAsync(context, rows, hidden, auditContext, deletedAt, duplicates, reopened, token);
 
             if (collapsed || auditContext.IsSystemMutation())
                 await WriteBulkDeleteSummaryAsync<T>(context, deleted.Count + deleted.Hidden, scope, auditContext, token);
 
             return new AuditedSoftDeleteResult<T>(
-                deleted.Count, records, deleted.Repoint.Promoted, deleted.Repoint.Reidentified, deleted.StreamPromoted);
+                deleted.Count, records, deleted.Repoint.Promoted, deleted.Repoint.Reidentified, deleted.StreamPromoted)
+            {
+                Copies = [.. records.Where(r => r is IDuplicateFlagged { IsDuplicate: true }).Select(IdOf)],
+                Reopened = reopened,
+            };
         },
         standsWithoutCheck: _ => false,
         ct: ct);

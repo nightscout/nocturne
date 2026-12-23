@@ -411,6 +411,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("snoozed_until");
 
+                    b.Property<string>("SupersededBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("superseded_by");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -12933,6 +12938,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<bool>("RateFromSchedule")
                         .HasColumnType("boolean")
                         .HasColumnName("rate_from_schedule");
+
+                    b.Property<double?>("ReportedPercent")
+                        .HasColumnType("double precision")
+                        .HasColumnName("reported_percent");
 
                     b.Property<double?>("ScheduledRate")
                         .HasColumnType("double precision")

@@ -86,7 +86,8 @@ public class AlertRuleRepository : IAlertRuleRepository
     /// <summary>
     /// Links <paramref name="created"/> with the tenant's rules of the presets its preset supersedes
     /// or is superseded by (<see cref="AlertPreset.Supersedes"/>), whichever was created first. A link
-    /// that would close a cycle with a relation the caller gave is left out.
+    /// that would close a cycle with a relation the caller gave, or let a rule supersede a more severe
+    /// one (<see cref="SupersedesSeverity"/>), is left out.
     /// </summary>
     private static async Task LinkPresetAsync(NocturneDbContext db, AlertRuleEntity created, CancellationToken ct)
     {
@@ -99,14 +100,24 @@ public class AlertRuleRepository : IAlertRuleRepository
             .Select(e => e.Entity);
         var others = stored.Concat(staged).ToList();
         var relation = others.Append(created).ToDictionary(r => r.Id, r => r.Supersedes ?? []);
+        var severities = others.Append(created).ToDictionary(r => r.Id, r => AlertRuleMapper.Readable(r.Severity));
+        var broken = Broken();
+        IReadOnlySet<(Guid, Guid)> Broken() =>
+            SupersedesSeverity.Broken(severities, id => relation.GetValueOrDefault(id) ?? []);
         void Link(AlertRuleEntity higher, AlertRuleEntity lower)
         {
             if (relation[higher.Id].Contains(lower.Id)
                 || RuleGraph.Reaches([lower.Id], higher.Id, id => relation.GetValueOrDefault(id) ?? []))
                 return;
-            List<Guid> linked = [.. relation[higher.Id], lower.Id];
-            higher.Supersedes = linked;
+            var before = relation[higher.Id];
+            List<Guid> linked = [.. before, lower.Id];
             relation[higher.Id] = linked;
+            if (!Broken().IsSubsetOf(broken))
+            {
+                relation[higher.Id] = before;
+                return;
+            }
+            higher.Supersedes = linked;
         }
 
         foreach (var other in others.Where(r => r.Preset is not null))
@@ -274,7 +285,7 @@ public class AlertRuleRepository : IAlertRuleRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<bool?> ToggleEnabledAsync(Guid ruleId, CancellationToken ct)
+    public virtual async Task<bool?> SetEnabledAsync(Guid ruleId, bool enabled, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
@@ -284,7 +295,10 @@ public class AlertRuleRepository : IAlertRuleRepository
             return null;
 
         var wasEnabled = entity.IsEnabled;
-        entity.IsEnabled = !wasEnabled;
+        if (wasEnabled == enabled)
+            return wasEnabled;
+
+        entity.IsEnabled = enabled;
         StampEnabled(entity, wasEnabled, Now);
         entity.UpdatedAt = Now;
         await SaveAsync(db, ct);

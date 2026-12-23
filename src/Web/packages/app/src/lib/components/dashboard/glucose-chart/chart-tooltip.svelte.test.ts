@@ -9,6 +9,7 @@ import {
   type ChartDataView,
 } from "@nocturne/charts";
 import {
+  BasalDeliveryOrigin,
   DeviceEventType,
   GLUCOSE_NEUTRAL_COLOR,
   StateSpanCategory,
@@ -125,6 +126,55 @@ describe("the chart tooltip's labels", () => {
   });
 });
 
+describe("the chart tooltip over a temp basal set as a percentage", () => {
+  const span = { id: "t", startMills: start, endMills: start + HOUR };
+  const over = async (data: Data) => {
+    await render(GlucoseChart, {
+      ...shared(),
+      legend: createLegendState(),
+      xDomain: range,
+      data: chartData({ maxBasalRate: 1, ...data }),
+    });
+    return (await tooltipAtMiddle()).textContent!;
+  };
+
+  it("shows the percentage beside the rate the pump reported", async () => {
+    const text = await over({
+      basalSeries: [
+        { timestamp: start, rate: 0.4, scheduledRate: 1, origin: BasalDeliveryOrigin.Manual },
+      ],
+      tempBasalSpans: [{ ...span, metadata: { rate: 0.4, percent: 50 } }],
+    });
+
+    expect(text).toMatch(/Temp basal:?\s*0\.4/);
+    expect(text).toMatch(/Percent:?\s*50%/);
+  });
+
+  it("names the percentage a temp basal when its rate is not known", async () => {
+    const text = await over({
+      basalSeries: [
+        { timestamp: start, rate: 0.8, scheduledRate: 0.8, origin: BasalDeliveryOrigin.Inferred },
+      ],
+      tempBasalSpans: [{ ...span, metadata: { percent: 50 } }],
+    });
+
+    expect(text).toMatch(/Temp basal:?\s*50%/);
+    expect(text).not.toContain("Percent");
+  });
+
+  it("shows no percentage for one set as a rate", async () => {
+    const text = await over({
+      basalSeries: [
+        { timestamp: start, rate: 0.4, scheduledRate: 1, origin: BasalDeliveryOrigin.Manual },
+      ],
+      tempBasalSpans: [span],
+    });
+
+    expect(text).toMatch(/Temp basal:?\s*0\.4/);
+    expect(text).not.toContain("%");
+  });
+});
+
 describe("the glucose chart while the thresholds are not known", () => {
   function unknownView(): ChartDataView {
     const serverChartData = chartData({
@@ -183,4 +233,32 @@ describe("the glucose chart while the thresholds are not known", () => {
       expect(event.bottom).toBeLessThan(plot.bottom - shared().padding.bottom);
     }
   );
+});
+
+describe("the chart tooltip in a basal gap", () => {
+  const gapAt = (from: number) =>
+    chartData({
+      maxBasalRate: 2,
+      basalSeries: [
+        { timestamp: start, rate: 1.23, origin: "Inferred" },
+        { timestamp: from, origin: "Unknown" },
+        { timestamp: start + 50 * MINUTE, rate: 2, origin: "Algorithm" },
+      ],
+    });
+
+  it("says that there is no basal schedule, and gives no rate", async () => {
+    await render(GlucoseChart, { ...shared(), xDomain: range, data: gapAt(start + 20 * MINUTE) });
+
+    const text = (await tooltipAtMiddle()).textContent!;
+    expect(text).toContain("No basal schedule");
+    expect(text).not.toContain("1.23");
+  });
+
+  it("gives the rate outside the gap", async () => {
+    await render(GlucoseChart, { ...shared(), xDomain: range, data: gapAt(start + 45 * MINUTE) });
+
+    const text = (await tooltipAtMiddle()).textContent!;
+    expect(text).toContain("1.23");
+    expect(text).not.toContain("No basal schedule");
+  });
 });

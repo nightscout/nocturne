@@ -11,10 +11,8 @@ namespace Nocturne.API.Services.Treatments;
 /// The rows that name a treatment it wrote and that reads did not show it as. The write reports a row as hidden only
 /// when it changed that row, so one of these may be a copy it left as it was.
 /// </param>
-/// <param name="RemovedCarbs">The stored carbs it deleted because the treatment they were part of no longer has any.</param>
 internal sealed record CopyWrite(
-    LinkedCopies Linked, IReadOnlySet<Guid> Inserted, IReadOnlySet<Guid> Updated, ILookup<Type, Guid> Unshown,
-    IReadOnlyList<CarbIntake> RemovedCarbs);
+    LinkedCopies Linked, IReadOnlySet<Guid> Inserted, IReadOnlySet<Guid> Updated, ILookup<Type, Guid> Unshown);
 
 /// <summary>A stored row and the model it holds.</summary>
 internal readonly record struct StoredTreatmentRow(Type Model, Guid Id);
@@ -35,6 +33,20 @@ internal sealed record ServedChange(Treatment Served, bool Created);
 /// </param>
 internal sealed record ServedCopies(
     IReadOnlySet<Guid> Records, IReadOnlyList<ServedChange> Changes, IReadOnlySet<Guid> Untold);
+
+/// <summary>What a write changed of the treatments stored records are served as (<see cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>).</summary>
+/// <param name="Changes">
+/// The treatments served otherwise since: under an id nothing was served under before, or as other records. One led
+/// by a record that joined a stored duplicate group is left out, as clients may hold that group under another id
+/// (<see cref="ServedCopies"/>), unless the write also deleted a record of that group.
+/// </param>
+/// <param name="Removed">The treatments served before under an id nothing is served under now, marked deleted.</param>
+/// <param name="Served">The ids of the treatments served now that hold a record the write could change.</param>
+internal sealed record ServedReshape(
+    IReadOnlyList<ServedChange> Changes, IReadOnlyList<Treatment> Removed, IReadOnlySet<string> Served)
+{
+    public static ServedReshape None { get; } = new([], [], new HashSet<string>());
+}
 
 /// <summary>What reads serve for the treatments a write stored.</summary>
 /// <param name="Served">The treatment served for each, in order, or <c>null</c> when reads serve nothing for it.</param>

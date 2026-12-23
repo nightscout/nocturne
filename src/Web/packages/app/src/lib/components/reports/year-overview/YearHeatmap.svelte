@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BasalScheduleNote from "../BasalScheduleNote.svelte";
   import { resolve } from "$app/paths";
   import { Chart, Layer, Path, Tooltip } from "layerchart";
   import { scaleThreshold } from "d3-scale";
@@ -383,6 +384,7 @@
                                 {formatUnits(d.totalDailyDose)}
                               </span>
                             </div>
+                            <BasalScheduleNote hours={d.basalScheduleMissingHours} />
                           {/if}
                           {#if d.totalCarbs != null}
                             <div

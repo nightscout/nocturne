@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
@@ -148,6 +149,24 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlySet<string>> SourcesSinceAsync(DateTime since, CancellationToken ct)
+    {
+        var sources = (await WriterBucketsAsync(since, since, shownOnly: false, ct))
+            .SelectMany(bucket => new[] { bucket.DataSource, bucket.Device })
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+
+        await using var db = await _contexts.CreateAsync(ct);
+        var from = new DateTimeOffset(DateTime.SpecifyKind(since, DateTimeKind.Utc));
+        sources.UnionWith(await db.ConnectorFoodEntries.AsNoTracking()
+            .Where(e => e.ConsumedAt >= from && e.Status != ConnectorFoodEntryStatus.Deleted)
+            .Select(e => e.ConnectorSource)
+            .Distinct()
+            .ToListAsync(ct));
+        return sources;
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<bool> HoldsRowsByDataSourceAsync(string dataSource, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
@@ -211,6 +230,30 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         foreach (var table in V4RecordTables.Counted)
             stats.Add(await table.StatsAsync(db, source, last24Hours, ExtentTypes.Contains(table.Table.DataType), ct));
         return stats;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlySet<string>> SourcesWithStatsAsync(
+        IReadOnlyCollection<string> sources, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        string[] asked = [.. sources];
+        var candidate = Expression.Parameter(typeof(AskedSource), "s");
+        var name = Expression.Property(candidate, nameof(AskedSource.Name));
+        var holdsAny = V4RecordTables.Counted
+            .SelectMany(table => table.Table.HoldsOwnedRow(db, name))
+            .Aggregate(Expression.OrElse);
+
+        return await db.Database
+            .SqlQuery<AskedSource>($"SELECT unnest({asked}) AS \"Name\"")
+            .Where(Expression.Lambda<Func<AskedSource, bool>>(holdsAny, candidate))
+            .Select(s => s.Name)
+            .ToHashSetAsync(StringComparer.Ordinal, ct);
+    }
+
+    private sealed class AskedSource
+    {
+        public required string Name { get; init; }
     }
 
     /// <inheritdoc/>

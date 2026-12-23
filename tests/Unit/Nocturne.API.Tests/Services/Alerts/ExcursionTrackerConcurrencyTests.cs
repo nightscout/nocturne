@@ -6,6 +6,7 @@ using Nocturne.API.Tests.Services.Alerts.Engines;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -143,7 +144,7 @@ public class ExcursionTrackerConcurrencyTests
             Task.FromResult(rules.FirstOrDefault(r => r.Id == alertRuleId));
 
         public Task<AlertExcursion> CreateExcursionAsync(
-            Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, DateTime? renotifyFrom,
+            Guid alertRuleId, DateTime startedAt, ExcursionSilence? silence, DateTime? renotifyFrom,
         CancellationToken ct = default)
         {
             var excursion = new AlertExcursion

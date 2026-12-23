@@ -11,11 +11,9 @@
     writeBackPauseReason,
     writeBackPauseRemedy,
   } from "#lib/connectors/write-back-pause.svelte.js";
-  import { ConnectorState, ConnectorReachability } from "#lib/constants/connector-states.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
-  import { Badge } from "#lib/components/ui/badge/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
@@ -23,19 +21,16 @@
   import { page } from "$app/state";
   import { untrack } from "svelte";
   import Cloud from "@lucide/svelte/icons/cloud";
-  import Loader2 from "@lucide/svelte/icons/loader-circle";
-  import Clock from "@lucide/svelte/icons/clock";
-  import CheckCircle from "@lucide/svelte/icons/circle-check-big";
   import WifiOff from "@lucide/svelte/icons/wifi-off";
-  import AlertCircle from "@lucide/svelte/icons/circle-alert";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Download from "@lucide/svelte/icons/download";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Database from "@lucide/svelte/icons/database";
   import Wrench from "@lucide/svelte/icons/wrench";
-  import { SyncDataType, type ConnectorCapabilities } from "@nocturne/api-client";
+  import { ConnectionStatus, SyncDataType, type ConnectorCapabilities } from "@nocturne/api-client";
   import type { SyncRequestInput } from "@nocturne/api-client/schemas";
   import { formatNumber } from "#lib/utils/formatting.js";
+  import ConnectionStatusLabel from "./ConnectionStatusLabel.svelte";
   import ConnectionTime from "./ConnectionTime.svelte";
   import HistoryReach from "./HistoryReach.svelte";
   import SyncRunningNote from "./SyncRunningNote.svelte";
@@ -59,6 +54,13 @@
     syncing = false,
     onSync,
   }: Props = $props();
+
+  const status = $derived(selectedConnector?.status);
+  const syncs = $derived(
+    status === ConnectionStatus.Active ||
+      status === ConnectionStatus.Quiet ||
+      status === ConnectionStatus.Stopped
+  );
 
   const canSync = $derived(
     canSetUpConnectors(page.data.effectivePermissions, page.data.refusedAsDemoSubject)
@@ -131,46 +133,16 @@
       <div class="space-y-4 py-4">
         <div class="flex items-center justify-between">
           <span class="text-sm font-medium">Status</span>
-          {#if selectedConnector.state === ConnectorState.Syncing}
-            <Badge variant="info">
-              <Loader2 class="h-3 w-3 mr-1 animate-spin" />
-              Syncing...
-            </Badge>
-          {:else if selectedConnector.state === ConnectorState.BackingOff}
-            <Badge variant="warning">
-              <Clock class="h-3 w-3 mr-1" />
-              Backing off
-            </Badge>
-          {:else if selectedConnector.isHealthy}
-            <Badge variant="success">
-              <CheckCircle class="h-3 w-3 mr-1" />
-              Healthy
-            </Badge>
-          {:else if selectedConnector.state === ConnectorState.Stalled}
-            <Badge variant="warning">
-              <TriangleAlert class="h-3 w-3 mr-1" />
-              No new readings
-            </Badge>
-          {:else if selectedConnector.state === ConnectorState.Disabled}
-            <Badge variant="secondary">
-              <WifiOff class="h-3 w-3 mr-1" />
-              Disabled
-            </Badge>
-          {:else if
-            selectedConnector.status === ConnectorReachability.Unreachable ||
-            selectedConnector.state === ConnectorState.Offline
-          }
-            <Badge variant="outline">
-              <WifiOff class="h-3 w-3 mr-1" />
-              Offline
-            </Badge>
-          {:else}
-            <Badge variant="destructive">
-              <AlertCircle class="h-3 w-3 mr-1" />
-              {syncReasonText(selectedConnector.stateReason)}
-            </Badge>
-          {/if}
+          <ConnectionStatusLabel {status} {syncing} />
         </div>
+
+        {#if status === ConnectionStatus.Error}
+          <p class="text-sm text-destructive">{syncReasonText(selectedConnector.stateReason)}</p>
+        {:else if status === ConnectionStatus.Quiet}
+          <p class="text-sm text-muted-foreground">
+            This connector has no records from the last 24 hours.
+          </p>
+        {/if}
 
         {#if selectedConnector.description}
           <div class="text-sm text-muted-foreground">
@@ -190,7 +162,7 @@
           {/if}
         {/if}
 
-        {#if selectedConnector.state === ConnectorState.Disabled}
+        {#if status === ConnectionStatus.Disabled}
           <div class="rounded-lg border border-border bg-muted/50 p-4">
             <div class="flex items-center gap-2 text-muted-foreground">
               <WifiOff class="h-5 w-5" />
@@ -202,7 +174,7 @@
               delete the data below.
             </p>
           </div>
-        {:else if selectedConnector.state === ConnectorState.Stalled}
+        {:else if status === ConnectionStatus.Stopped}
           <div class="rounded-lg border border-warning/30 bg-warning/10 p-4">
             <div class="flex items-center gap-2 text-warning">
               <TriangleAlert class="h-5 w-5" />
@@ -212,17 +184,6 @@
               The sync works, but the source sends no glucose readings. Make sure that sharing is on
               in the app for your sensor, then sync again. Nocturne gets the readings that the
               source still keeps.
-            </p>
-          </div>
-        {:else if selectedConnector.state === ConnectorState.Offline}
-          <div class="rounded-lg border border-border bg-muted/50 p-4">
-            <div class="flex items-center gap-2 text-muted-foreground">
-              <WifiOff class="h-5 w-5" />
-              <span class="font-medium">Connector not running</span>
-            </div>
-            <p class="text-sm text-muted-foreground mt-1">
-              This connector is not currently running, but data from previous syncs is still stored.
-              You can delete this data below.
             </p>
           </div>
         {/if}
@@ -238,7 +199,7 @@
             </div>
             <p class="text-sm text-muted-foreground mt-1">
               {writeBackPauseReason(selectedConnector.writeBackPause)}
-              {#if selectedConnector.isHealthy}
+              {#if syncs && selectedConnector.lastSuccessfulSync}
                 Reading from the source still works.
               {/if}
               Nocturne does not send the records it saves while write-back is paused.
@@ -247,139 +208,115 @@
           </div>
         {/if}
 
-        {#if
-          selectedConnector.status !== ConnectorReachability.Unreachable ||
-          selectedConnector.totalEntries
-        }
-          <Separator />
+        <Separator />
 
-          <div class="space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="text-sm text-muted-foreground">
-                {#if selectedConnector.totalEntriesWindowDays == null}
-                  Records in total
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-sm text-muted-foreground">
+              {#if selectedConnector.totalEntriesWindowDays == null}
+                Records in total
+              {:else}
+                Records in the last {selectedConnector.totalEntriesWindowDays} days
+              {/if}
+            </span>
+            <Tooltip.Root>
+              <Tooltip.Trigger variant="term">
+                <span class="font-mono font-medium">
+                  {formatNumber(selectedConnector.totalEntries)}
+                </span>
+              </Tooltip.Trigger>
+              <Tooltip.Content variant="popover" class="z-50 overflow-hidden">
+                {#if
+                  selectedConnector.totalItemsBreakdown &&
+                  Object.keys(selectedConnector.totalItemsBreakdown).length > 0
+                }
+                  <div class="space-y-1">
+                    <div class="font-medium text-xs text-muted-foreground mb-1">
+                      Breakdown by type:
+                    </div>
+                    {#each
+                      Object.entries(selectedConnector.totalItemsBreakdown) as [type, count] (type)
+                    }
+                      <div class="flex justify-between gap-4 text-xs">
+                        <span>{dataTypeLabel(type)}</span>
+                        <span class="font-mono">
+                          {formatNumber(count)}
+                        </span>
+                      </div>
+                    {/each}
+                  </div>
                 {:else}
-                  Records in the last {selectedConnector.totalEntriesWindowDays} days
+                  <span class="text-xs">No breakdown available</span>
                 {/if}
-              </span>
-              <Tooltip.Root>
-                <Tooltip.Trigger variant="term">
-                  <span class="font-mono font-medium">
-                    {formatNumber(selectedConnector.totalEntries)}
-                  </span>
-                </Tooltip.Trigger>
-                <Tooltip.Content variant="popover" class="z-50 overflow-hidden">
-                  {#if
-                    selectedConnector.totalItemsBreakdown &&
-                    Object.keys(selectedConnector.totalItemsBreakdown).length > 0
-                  }
-                    <div class="space-y-1">
-                      <div class="font-medium text-xs text-muted-foreground mb-1">
-                        Breakdown by type:
-                      </div>
-                      {#each
-                        Object.entries(selectedConnector.totalItemsBreakdown) as [
-                          type,
-                          count,
-                        ] (type)
-                      }
-                        <div class="flex justify-between gap-4 text-xs">
-                          <span>{dataTypeLabel(type)}</span>
-                          <span class="font-mono">
-                            {formatNumber(count)}
-                          </span>
-                        </div>
-                      {/each}
+              </Tooltip.Content>
+            </Tooltip.Root>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-sm text-muted-foreground">Records in last 24 hours</span>
+            <Tooltip.Root>
+              <Tooltip.Trigger variant="term">
+                <span class="font-mono font-medium">
+                  {formatNumber(selectedConnector.entriesLast24Hours)}
+                </span>
+              </Tooltip.Trigger>
+              <Tooltip.Content variant="popover" class="z-50 overflow-hidden">
+                {#if
+                  selectedConnector.itemsLast24HoursBreakdown &&
+                  Object.keys(selectedConnector.itemsLast24HoursBreakdown).length > 0
+                }
+                  <div class="space-y-1">
+                    <div class="font-medium text-xs text-muted-foreground mb-1">
+                      Breakdown by type:
                     </div>
-                  {:else}
-                    <span class="text-xs">No breakdown available</span>
-                  {/if}
-                </Tooltip.Content>
-              </Tooltip.Root>
-            </div>
+                    {#each
+                      Object.entries(selectedConnector.itemsLast24HoursBreakdown) as [
+                        type,
+                        count,
+                      ] (type)
+                    }
+                      <div class="flex justify-between gap-4 text-xs">
+                        <span>{dataTypeLabel(type)}</span>
+                        <span class="font-mono">
+                          {formatNumber(count)}
+                        </span>
+                      </div>
+                    {/each}
+                  </div>
+                {:else}
+                  <span class="text-xs">No breakdown available</span>
+                {/if}
+              </Tooltip.Content>
+            </Tooltip.Root>
+          </div>
+          {#if selectedConnector.lastEntryTime}
             <div class="flex items-center justify-between">
-              <span class="text-sm text-muted-foreground">Records in last 24 hours</span>
-              <Tooltip.Root>
-                <Tooltip.Trigger variant="term">
-                  <span class="font-mono font-medium">
-                    {formatNumber(selectedConnector.entriesLast24Hours)}
-                  </span>
-                </Tooltip.Trigger>
-                <Tooltip.Content variant="popover" class="z-50 overflow-hidden">
-                  {#if
-                    selectedConnector.itemsLast24HoursBreakdown &&
-                    Object.keys(selectedConnector.itemsLast24HoursBreakdown).length > 0
-                  }
-                    <div class="space-y-1">
-                      <div class="font-medium text-xs text-muted-foreground mb-1">
-                        Breakdown by type:
-                      </div>
-                      {#each
-                        Object.entries(selectedConnector.itemsLast24HoursBreakdown) as [
-                          type,
-                          count,
-                        ] (type)
-                      }
-                        <div class="flex justify-between gap-4 text-xs">
-                          <span>{dataTypeLabel(type)}</span>
-                          <span class="font-mono">
-                            {formatNumber(count)}
-                          </span>
-                        </div>
-                      {/each}
-                    </div>
-                  {:else}
-                    <span class="text-xs">No breakdown available</span>
-                  {/if}
-                </Tooltip.Content>
-              </Tooltip.Root>
+              <span class="text-sm text-muted-foreground">Last record received</span>
+              <span class="font-medium">
+                <ConnectionTime at={selectedConnector.lastEntryTime} fallback="Never" />
+              </span>
             </div>
-            {#if selectedConnector.lastEntryTime}
-              <div class="flex items-center justify-between">
-                <span class="text-sm text-muted-foreground">Last record received</span>
-                <span class="font-medium">
-                  <ConnectionTime at={selectedConnector.lastEntryTime} fallback="Never" />
-                </span>
-              </div>
-            {/if}
-            {#if selectedConnector.lastSuccessfulSync}
-              <div class="flex items-center justify-between">
-                <span class="text-sm text-muted-foreground">Last successful sync</span>
-                <span class="font-medium">
-                  <ConnectionTime at={selectedConnector.lastSuccessfulSync} fallback="Never" />
-                </span>
-              </div>
-            {/if}
-            {#if !selectedConnector.isHealthy && selectedConnector.lastSyncAttempt}
-              <div class="flex items-center justify-between">
-                <span class="text-sm text-muted-foreground">Last sync attempt</span>
-                <span class="font-medium text-destructive">
-                  <ConnectionTime at={selectedConnector.lastSyncAttempt} fallback="Never" />
-                </span>
-              </div>
-            {/if}
-          </div>
-        {:else if selectedConnector.status === ConnectorReachability.Unreachable}
-          <div class="rounded-lg border border-border bg-muted/50 p-4">
-            <div class="flex items-center gap-2 text-muted-foreground">
-              <WifiOff class="h-5 w-5" />
-              <span class="font-medium">Connector offline</span>
+          {/if}
+          {#if selectedConnector.lastSuccessfulSync}
+            <div class="flex items-center justify-between">
+              <span class="text-sm text-muted-foreground">Last successful sync</span>
+              <span class="font-medium">
+                <ConnectionTime at={selectedConnector.lastSuccessfulSync} fallback="Never" />
+              </span>
             </div>
-            <p class="text-sm text-muted-foreground mt-1">
-              This connector is not currently running or cannot be reached. Check your server
-              configuration and logs.
-            </p>
-          </div>
-        {/if}
+          {/if}
+          {#if
+            selectedConnector.lastSyncAttempt && (!syncs || !selectedConnector.lastSuccessfulSync)
+          }
+            <div class="flex items-center justify-between">
+              <span class="text-sm text-muted-foreground">Last sync attempt</span>
+              <span class="font-medium text-destructive">
+                <ConnectionTime at={selectedConnector.lastSyncAttempt} fallback="Never" />
+              </span>
+            </div>
+          {/if}
+        </div>
 
-        {#if
-          canSync &&
-          (selectedConnector.isHealthy ||
-            selectedConnector.state === ConnectorState.Configured ||
-            selectedConnector.state === ConnectorState.Stalled) &&
-          selectedConnector.state !== ConnectorState.Offline &&
-          (selectedConnectorCapabilities?.supportsManualSync ?? true)
-        }
+        {#if canSync && syncs && (selectedConnectorCapabilities?.supportsManualSync ?? true)}
           <Separator />
 
           {#if syncBlocked}

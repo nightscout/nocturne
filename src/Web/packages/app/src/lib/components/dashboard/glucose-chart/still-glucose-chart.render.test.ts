@@ -1,3 +1,5 @@
+import { createCanvas, loadImage, Path2D } from "@napi-rs/canvas";
+import { renderCapturedChart, type CapturedChart } from "layerchart/server";
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import { GlucoseChart } from "@nocturne/charts";
@@ -37,5 +39,54 @@ describe("the still glucose chart's axis", () => {
     const [, top] = glucoseAxis({ glucoseData: [{ time: start + HOUR / 2, sgv: 410 }] })!;
 
     expect(top).toBeCloseTo(410 * 1.05);
+  });
+});
+
+describe("the still glucose chart's basal lane", () => {
+  it("hatches a gap in its own colour, and draws no rate in it", async () => {
+    if (!("Path2D" in globalThis)) Object.assign(globalThis, { Path2D });
+    const theme = resolveChartTheme("light");
+    const capture: Partial<CapturedChart> = {};
+    void render(GlucoseChart, {
+      props: {
+        data: transformChartData({
+          maxBasalRate: 1,
+          maxIob: 0,
+          minIob: 0,
+          maxCob: 0,
+          basalSeries: [
+            { timestamp: start, rate: 1, fillColor: "insulin-temp-basal" },
+            { timestamp: start + HOUR / 2, origin: "Unknown", fillColor: "insulin-basal-unknown" },
+          ],
+        }),
+        xDomain: { from: new Date(start), to: new Date(start + HOUR) },
+        glucoseUnits: "mg/dl",
+        labels: glucoseChartLabels(),
+        format: { locale: "en-US", hour12: true },
+        static: { theme, width: 600, height: 400, capture },
+      },
+    }).body;
+    const png = renderCapturedChart(capture as CapturedChart, {
+      width: 600,
+      height: 400,
+      background: "#ffffff",
+      createCanvas: (w, h) => createCanvas(w, h),
+    });
+    const canvas = createCanvas(600, 400).getContext("2d");
+    canvas.drawImage(await loadImage(png), 0, 0);
+    /** The colours met along a row through the lane, well inside `[from, to)`. */
+    const colours = (from: number, to: number) => {
+      const { data } = canvas.getImageData(from, 75, to - from, 1);
+      const seen = new Set<string>();
+      for (let i = 0; i < data.length; i += 4)
+        seen.add([...data.slice(i, i + 3)].map((v) => v.toString(16).padStart(2, "0")).join(""));
+      return seen;
+    };
+    const rate = colours(60, 300);
+    const gap = colours(330, 570);
+    expect(rate.size).toBe(1);
+    expect(gap).toContain("ffffff");
+    expect(gap.size).toBeGreaterThan(1);
+    expect(gap).not.toContain([...rate][0]);
   });
 });

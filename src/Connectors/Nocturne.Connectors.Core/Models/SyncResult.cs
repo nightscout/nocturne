@@ -62,6 +62,9 @@ public class SyncResult
     /// </summary>
     public int DosesUnreadable { get; set; }
 
+    /// <summary>The basal programs left out because a rate in them could not be read.</summary>
+    public List<UnreadableBasalProgram> UnreadableBasalPrograms { get; init; } = [];
+
     /// <summary>
     /// Records the run fetched but did not write because a stored row of another source holds their
     /// legacy id. That row is left as it is.

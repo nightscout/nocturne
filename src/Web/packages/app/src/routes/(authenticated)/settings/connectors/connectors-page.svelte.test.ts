@@ -336,6 +336,29 @@ describe("connections list", () => {
     await expect.element(tokenRow).toMatchTextContent("Last used");
   });
 
+  it("keeps a quiet connector in the list, since it still syncs", async () => {
+    loaded({
+      connections: [
+        {
+          id: "connector:glooko",
+          kind: ConnectionKind.Connector,
+          direction: ConnectionDirection.Fetches,
+          status: ConnectionStatus.Quiet,
+          name: "Glooko",
+          connectorId: "glooko",
+          streams: [],
+          credentials: [],
+        },
+      ],
+    });
+    await render(ConnectorsPage);
+
+    await expect
+      .element(browserPage.getByRole("button", { name: /Glooko/ }))
+      .toMatchTextContent("Quiet");
+    await expect.element(browserPage.getByText("Not in use")).not.toBeInTheDocument();
+  });
+
   it("lists other sources only when there are some, collapsed", async () => {
     loaded({
       connections: [xdrip],
@@ -680,8 +703,7 @@ describe("sync from the connector details", () => {
         id: "dexcom",
         name: "Dexcom",
         isEnabled: true,
-        isHealthy: true,
-        state: "Configured",
+        status: ConnectionStatus.Active,
       },
     ]);
   });
@@ -872,15 +894,13 @@ describe("sync from the connector details", () => {
         id: "dexcom",
         name: "Dexcom",
         isEnabled: true,
-        isHealthy: true,
-        state: "Configured",
+        status: ConnectionStatus.Active,
       },
       {
         id: "libre",
         name: "Libre",
         isEnabled: true,
-        isHealthy: true,
-        state: "Configured",
+        status: ConnectionStatus.Active,
       },
     ]);
     let finish: (result: { success: boolean }) => void = () => {};
