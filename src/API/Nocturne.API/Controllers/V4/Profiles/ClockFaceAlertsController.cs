@@ -49,7 +49,6 @@ public class ClockFaceAlertsController(
 {
     /// <summary>The alarms firing now, or none when the face does not show alerts.</summary>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(ClockAlertDto[]), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ClockAlertDto[]>> GetClockAlerts([CredentialRouteValue] Guid id)

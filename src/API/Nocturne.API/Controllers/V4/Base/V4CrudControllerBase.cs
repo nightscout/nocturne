@@ -57,6 +57,12 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     protected abstract V4BulkNaming BulkNaming { get; }
 
     /// <summary>
+    /// Whether a created record that names no group gets a <see cref="IV4Record.CorrelationId"/> of its own, so
+    /// that a later record can join it.
+    /// </summary>
+    protected virtual bool MintsGroup => false;
+
+    /// <summary>
     /// Maps a create request DTO to the domain model.
     /// </summary>
     /// <param name="request">The create request DTO.</param>
@@ -97,6 +103,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     public virtual async Task<ActionResult<TModel>> Create([FromBody] TCreateRequest request, CancellationToken ct = default)
     {
         var model = MapCreateToModel(request);
+        await MintGroupsAsync([model], ct);
 
         if (await OnBeforeCreateAsync(model, request, ct) is { } result)
             return result;
@@ -148,6 +155,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         var models = new List<TModel>(requests.Count);
         foreach (var request in requests)
             models.Add(MapCreateToModel(request));
+        await MintGroupsAsync(models, ct);
 
         if (await OnBeforeBulkCreateAsync(models, requests, ct) is { } error)
             return error;
@@ -329,6 +337,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     {
         var result = await Repository.BulkRestoreAsync(ids, WriteOrigin.Live, ct);
         TenantCacheWriteFootprint.Of(HttpContext)?.AddRange(result.Restored.Select(r => r.Timestamp));
+        foreach (var restored in result.Restored)
+            await OnAfterRestoreAsync(restored, ct);
         await EnrichCommittedAsync([.. result.Restored], ct);
         return Ok(result);
     }
@@ -341,6 +351,23 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// <param name="ct">Cancellation token. A cancellation of the request is not swallowed.</param>
     protected Task EnrichCommittedAsync(IReadOnlyCollection<TModel> records, CancellationToken ct)
         => CommittedWriteEnrichment.RunAsync(this, records, () => OnBeforeReturnAsync(records, ct), ct);
+
+    /// <summary>
+    /// Gives each of <paramref name="models"/> that names no group one of its own (<see cref="MintsGroup"/>). A record
+    /// sent again by its sync key stays without one: it says nothing of its group, so the stored row keeps the one it
+    /// is in, with what a person added to it.
+    /// </summary>
+    private async Task MintGroupsAsync(IReadOnlyCollection<TModel> models, CancellationToken ct)
+    {
+        if (!MintsGroup || models.Where(m => m.CorrelationId is null).ToList() is not { Count: > 0 } unnamed)
+            return;
+
+        var stored = Repository is ISyncKeyedRepository<TModel> keyed
+            ? (await keyed.OfStoredGroupsAsync(unnamed, ct)).ToHashSet(ReferenceEqualityComparer.Instance)
+            : [];
+        foreach (var model in unnamed.Where(m => !stored.Contains(m)))
+            model.CorrelationId = Guid.CreateVersion7();
+    }
 
     /// <summary>
     /// Records in <paramref name="footprint"/> the stored timestamps of the rows a create of
