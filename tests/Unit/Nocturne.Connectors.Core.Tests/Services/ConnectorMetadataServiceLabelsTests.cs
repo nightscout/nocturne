@@ -51,7 +51,7 @@ public class ConnectorMetadataServiceLabelsTests
     [Fact]
     public void OnlyAnApp_IsServedWithTheSignaturesItUploadsUnder()
     {
-        Labels[DataSources.AndroidAps].AppSignatures.Should().BeEquivalentTo("openaps://androidaps", "androidaps", "aaps");
+        Labels[DataSources.AndroidAps].AppSignatures.Should().BeEquivalentTo("openaps://androidaps", "openaps://aaps", "androidaps", "aaps");
         Labels[DataSources.Spike].AppSignatures.Should().BeEmpty();
         Labels["label-test-connector"].AppSignatures.Should().BeNull();
         Labels[DataSources.CsvImport].AppSignatures.Should().BeNull();

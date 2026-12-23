@@ -742,7 +742,9 @@ describe("EntryEditDialog saves", () => {
         await page.getByRole("button", { name: "Remove note" }).click();
         await save.click();
         await vi.waitFor(() =>
-          expect(toastError).toHaveBeenCalledWith("Nocturne did not delete 45 g. Try again.")
+          expect(toastError).toHaveBeenCalledWith(
+            "Nocturne could not confirm that it deleted 45 g. Try again."
+          )
         );
         await expect.element(carbsGo).toBeVisible();
         await expect.element(page.getByText("This note will be deleted")).not.toBeInTheDocument();
@@ -798,13 +800,29 @@ describe("EntryEditDialog saves", () => {
         .element(page.getByRole("button", { name: "Remove BG check" }))
         .not.toBeInTheDocument();
       await expect
-        .element(page.getByText("You do not have permission to delete a BG check."))
+        .element(page.getByText("You do not have permission to change a BG check."))
         .toBeVisible();
       await deleteButton.click();
 
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(commands["bgCheck.remove"]).not.toHaveBeenCalled();
       expect(toastSaid.mock.calls[0][0]).toBe("Deleted 4 U and 45 g");
+    });
+
+    it("is saved without the part whose kind the viewer cannot write", async () => {
+      pageState.data = { effectivePermissions: ["treatments.readwrite"] };
+      const onClose = await open([
+        carbs,
+        { kind: "bgCheck", data: { id: id(3), mills: at, glucose: 120, correlationId: GROUP } },
+      ]);
+
+      await removeCarbs.click();
+      await save.click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(handlers["bgCheck.update"]).not.toHaveBeenCalled();
+      expect(handlers["bolus.update"]).toHaveBeenCalledOnce();
+      expect(commands["carbs.remove"]).toHaveBeenCalledOnce();
     });
 
     describe("Delete", () => {
@@ -825,15 +843,33 @@ describe("EntryEditDialog saves", () => {
       it("offers the Undo of a record whose delete worked but whose answer was lost", async () => {
         commands["bolus.remove"]
           .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+          .mockRejectedValueOnce({ status: 429 })
           .mockRejectedValueOnce({ status: 404 });
         const onClose = await open();
 
         await deleteButton.click();
         await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
         await deleteButton.click();
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(2));
+        await deleteButton.click();
 
         await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
         expect(toastSaid.mock.calls[0][0]).toBe("Deleted 45 g and 4 U");
+      });
+
+      it("refreshes the page after a Cancel when the answer was lost", async () => {
+        commands["bolus.remove"].mockRejectedValueOnce(new TypeError("Failed to fetch"));
+        await open([]);
+
+        await deleteButton.click();
+        await vi.waitFor(() =>
+          expect(toastError).toHaveBeenCalledWith(
+            "Nocturne could not confirm that it deleted 4 U. Try again."
+          )
+        );
+        await page.getByRole("button", { name: "Cancel" }).click();
+
+        await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
       });
 
       it("offers no Undo of a record that another device deleted", async () => {
@@ -855,7 +891,7 @@ describe("EntryEditDialog saves", () => {
         await toastSaid.mock.calls[0][1].action.onClick();
 
         expect(toastError.mock.calls).toEqual([
-          ["Nocturne did not restore 4 U. A newer record is in its place."],
+          ["Nocturne did not restore 4 U, because newer records exist."],
         ]);
       });
 
@@ -916,7 +952,9 @@ describe("EntryEditDialog saves", () => {
 
         await deleteButton.click();
         await vi.waitFor(() =>
-          expect(toastError).toHaveBeenCalledWith("Nocturne did not delete 45 g. Try again.")
+          expect(toastError).toHaveBeenCalledWith(
+            "Nocturne could not confirm that it deleted 45 g. Try again."
+          )
         );
         expect(onClose).not.toHaveBeenCalled();
         expect(toastSaid).not.toHaveBeenCalled();

@@ -107,15 +107,22 @@ async function each(
   return outcome;
 }
 
-/** What the person is told about failed records; the first refusal can also ask to sign in again. */
-function failureText(failed: Outcome["failed"], sentence: (names: string) => string): string {
+/**
+ * What the person is told about failed records, or null when there are none. The first reason can
+ * also ask the person to sign in again.
+ */
+function failureText(
+  failed: Outcome["failed"],
+  sentence: (names: string) => string
+): string | null {
+  if (failed.length === 0) return null;
   const [{ reason }] = failed;
   confirmIdentity.askAfterRefusal(reason);
   return describeSubmitError(reason, sentence(formatList(failed.map((f) => phrase(f.record)))));
 }
 
 /** Whether a failed call can have reached the server and worked, its answer lost. */
-function mayHaveWorked(reason: unknown): boolean {
+function mayHaveWorked({ reason }: Outcome["failed"][number]): boolean {
   const status = errorStatus(reason);
   return status === undefined || status >= 500;
 }
@@ -125,35 +132,44 @@ export interface Deletion {
   taken: StoredEntry[];
   /** The records that are gone now, whoever deleted them. */
   gone: StoredEntry[];
-  /** The ids of the failed records that may be gone all the same. */
+  /** The ids of the records that this or an earlier attempt may have deleted. */
   unsure: string[];
   /** What the person is told about the failed ones, or null when there are none. */
   error: string | null;
 }
 
 /**
- * Deletes records at once. `unsure` is that of the attempt before: a record in it that is gone now
- * went with that attempt.
+ * Deletes records at once. `unsure` is that of the attempts before: a record in it that is gone now
+ * went with one of them.
  */
 export async function deleteEntries(
   records: readonly StoredEntry[],
   unsure: readonly string[]
 ): Promise<Deletion> {
   const { done, already, failed } = await each(records, ({ kind, id }) => REMOTES[kind].remove(id));
+  const gone = [...done, ...already];
+  const lost = failed.filter(mayHaveWorked);
+  const errors = [
+    failureText(
+      failed.filter((f) => !mayHaveWorked(f)),
+      (names) => `Nocturne did not delete ${names}. Try again.`
+    ),
+    failureText(lost, (names) => `Nocturne could not confirm that it deleted ${names}. Try again.`),
+  ].filter((text) => text !== null);
   return {
     taken: [...done, ...already.filter(({ id }) => unsure.includes(id))],
-    gone: [...done, ...already],
-    unsure: failed.filter((f) => mayHaveWorked(f.reason)).map((f) => f.record.id),
-    error: failed.length
-      ? failureText(failed, (names) => `Nocturne did not delete ${names}. Try again.`)
-      : null,
+    gone,
+    unsure: [...unsure, ...lost.map((f) => f.record.id)].filter(
+      (id) => !gone.some((record) => record.id === id)
+    ),
+    error: errors.length > 0 ? errors.join(" ") : null,
   };
 }
 
-/** What the person is told about records that stay because the viewer cannot write their kind. */
-export function keptText(kept: readonly StoredEntry[]): string {
-  const names = formatList(kept.map(phrase));
-  return `You do not have permission to delete ${names}. That part stays stored.`;
+/** What the person is told about records whose kind the viewer cannot write. */
+export function lockedText(locked: readonly StoredEntry[]): string {
+  const names = formatList(locked.map(phrase));
+  return `You do not have permission to change ${names}. Save and Delete do not change this data.`;
 }
 
 /**
@@ -176,25 +192,23 @@ async function restore(records: readonly StoredEntry[], onRestored: () => void):
   const replaced = failed.filter((f) => errorStatus(f.reason) === 409);
   if (replaced.length > 0) {
     const names = formatList(replaced.map((f) => phrase(f.record)));
-    toast.error(`Nocturne did not restore ${names}. A newer record is in its place.`);
+    toast.error(`Nocturne did not restore ${names}, because newer records exist.`);
   }
 
   const rest = failed.filter((f) => !replaced.includes(f));
-  if (rest.length > 0) {
-    toast.error(
-      failureText(rest, (names) => `Nocturne did not restore ${names}. Try again.`),
-      {
-        duration: 10_000,
-        action: {
-          label: "Try again",
-          onClick: () =>
-            restore(
-              rest.map((f) => f.record),
-              onRestored
-            ),
-        },
-      }
-    );
+  const error = failureText(rest, (names) => `Nocturne did not restore ${names}. Try again.`);
+  if (error) {
+    toast.error(error, {
+      duration: 10_000,
+      action: {
+        label: "Try again",
+        onClick: () =>
+          restore(
+            rest.map((f) => f.record),
+            onRestored
+          ),
+      },
+    });
   }
   if (failed.length === 0) toast.success("Entry restored");
 }

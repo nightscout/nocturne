@@ -49,7 +49,7 @@
   import {
     amountOf,
     deleteEntries,
-    keptText,
+    lockedText,
     offerUndo,
     removalText,
     type StoredEntry,
@@ -247,7 +247,7 @@
   });
 
   const deletable = $derived(storedEntries.filter(({ kind }) => canWriteEntryKind(kind)));
-  const kept = $derived(storedEntries.filter(({ kind }) => !canWriteEntryKind(kind)));
+  const locked = $derived(storedEntries.filter(({ kind }) => !canWriteEntryKind(kind)));
 
   function removedEntry(kind: EntryCategoryId): StoredEntry | undefined {
     const id = removals.includes(kind) ? openedRecord(kind)?.data.id : undefined;
@@ -354,6 +354,7 @@
 
   /** Why a section holds the save, or undefined when it does not. */
   function heldReason(key: EntryCategoryId): string | string[] | undefined {
+    if (!canWriteEntryKind(key)) return undefined;
     const labels = numberFields[key]?.unreadable ?? [];
     if (labels.length > 0) {
       return labels.map((label) => `Nocturne cannot read the number in ${label}. Enter it again.`);
@@ -381,6 +382,7 @@
 
   const sectionsToSave = $derived(
     activeSectionKeys.filter((key) => {
+      if (!canWriteEntryKind(key)) return false;
       if (key === "bolus") return !bolusBlank;
       if (key === "carbs") return !carbsBlank;
       if (key === "deviceEvent") return !deviceEventLocked;
@@ -638,7 +640,6 @@
 
   /** Takes deleted records out of the dialog, so that no later save writes to them. */
   function noteDeleted(records: StoredEntry[]) {
-    if (records.length === 0) return;
     const ids = records.map((record) => record.id);
     for (const { kind, id } of records) {
       if (storedRecord(kind)?.id === id) sections[kind] = null;
@@ -647,6 +648,8 @@
       if (openedRecord(kind)?.data.id === id) removals = removals.filter((k) => k !== kind);
     }
     deletedIds = [...deletedIds, ...ids];
+    // Also for a delete that may have worked, so that the page shows what is stored.
+    if (records.length === 0 && unsure.length === 0) return;
     wroteRecord = true;
     realtimeStore?.noteTreatmentWrite();
   }
@@ -1027,6 +1030,7 @@
         {:else}
           <div
             class="space-y-4"
+            inert={!canWriteEntryKind(key)}
             {@attach unreadableNumbers((fields) => (numberFields[key] = fields))}
           >
             {#if key === "bolus" && sections.bolus != null}
@@ -1102,7 +1106,7 @@
       <p role="status" class="text-sm text-muted-foreground">
         Nocturne saved some of these sections. Save again to finish.
       </p>
-    {:else if nothingToSave && !deviceEventLocked && !saveHeld}
+    {:else if nothingToSave && !deviceEventLocked && !saveHeld && locked.length === 0}
       <p class="text-sm text-muted-foreground">Enter an amount to save.</p>
     {/if}
 
@@ -1112,8 +1116,8 @@
       </p>
     {/each}
 
-    {#if deletable.length > 0 && kept.length > 0}
-      <p class="text-sm text-muted-foreground">{keptText(kept)}</p>
+    {#if locked.length > 0}
+      <p class="text-sm text-muted-foreground">{lockedText(locked)}</p>
     {/if}
 
     <!-- Footer -->

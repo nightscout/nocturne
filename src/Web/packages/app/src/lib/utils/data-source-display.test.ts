@@ -112,7 +112,7 @@ describe("uploadingAppName", () => {
     pageState.data = {
       dataSourceLabels: [
         { id: "aaps", brandName: "AndroidAPS", appSignatures: ["openaps://androidaps", "aaps"] },
-        { id: "openaps", brandName: "OpenAPS", appSignatures: ["openaps://"] },
+        { id: "openaps", brandName: "OpenAPS", appSignatures: ["openaps"] },
         { id: "loop", brandName: "Loop", appSignatures: ["loop"] },
         { id: "spike", brandName: "Spike", appSignatures: [] },
         { id: "nightscout-connector", brandName: "Nightscout" },
@@ -138,9 +138,15 @@ describe("uploadingAppName", () => {
   it.each([
     [{}],
     [{ device: "Mom" }],
+    [{ device: "Loopy" }],
     [{ dataSource: "manual", device: "Mom" }],
     [{ dataSource: "nightscout-connector", device: "Mom" }],
   ])("is null for %o", (record) => {
     expect(uploadingAppName(record)).toBeNull();
+  });
+
+  it("names nobody while the catalogue has not loaded", () => {
+    pageState.data = { dataSourceLabels: [] };
+    expect(uploadingAppName({ dataSource: "nightscout-connector" })).toBeNull();
   });
 });

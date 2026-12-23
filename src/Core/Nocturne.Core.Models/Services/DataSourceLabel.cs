@@ -22,8 +22,8 @@ public class DataSourceLabel
     public DataSourceKind? Kind { get; set; }
 
     /// <summary>
-    /// How the app that is this source signs a record it uploads with no data source: what the record's
-    /// app or device starts with, in lower case. Empty for an app with no known signature, and null for a
+    /// How the app that is this source signs a record it uploads with no data source: the words the
+    /// record's app or device starts with, in lower case. Empty for an app with no known signature, and null for a
     /// source that is not an app, such as a connector or an import.
     /// </summary>
     [JsonPropertyName("appSignatures")]
