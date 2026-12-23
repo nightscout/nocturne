@@ -1,276 +1,287 @@
 {
  "route": "/trackers",
  "params": {},
- "capturedAt": 1792830849654,
+ "capturedAt": 1798041066306,
  "entries": [
   {
    "type": "sgv",
-   "mills": 1792830600000,
-   "sgv": 103,
-   "direction": "FortyFiveDown",
-   "delta": -2.8
-  },
-  {
-   "type": "sgv",
-   "mills": 1792830300000,
-   "sgv": 106,
-   "direction": "FortyFiveDown",
-   "delta": -3
-  },
-  {
-   "type": "sgv",
-   "mills": 1792830000000,
-   "sgv": 109,
-   "direction": "Flat",
-   "delta": -1.3
-  },
-  {
-   "type": "sgv",
-   "mills": 1792829700000,
-   "sgv": 110,
-   "direction": "Flat",
-   "delta": 0.1
-  },
-  {
-   "type": "sgv",
-   "mills": 1792829400000,
-   "sgv": 110,
-   "direction": "Flat",
-   "delta": 0.9
-  },
-  {
-   "type": "sgv",
-   "mills": 1792829100000,
-   "sgv": 109,
-   "direction": "Flat",
-   "delta": -1.4
-  },
-  {
-   "type": "sgv",
-   "mills": 1792828800000,
-   "sgv": 110,
-   "direction": "Flat",
-   "delta": -1
-  },
-  {
-   "type": "sgv",
-   "mills": 1792828500000,
-   "sgv": 111,
-   "direction": "Flat",
-   "delta": -1.8
-  },
-  {
-   "type": "sgv",
-   "mills": 1792828200000,
-   "sgv": 113,
-   "direction": "Flat",
-   "delta": -0.3
-  },
-  {
-   "type": "sgv",
-   "mills": 1792827900000,
-   "sgv": 113,
-   "direction": "Flat",
-   "delta": 0.4
-  },
-  {
-   "type": "sgv",
-   "mills": 1792827600000,
-   "sgv": 113,
-   "direction": "Flat",
-   "delta": -1.8
-  },
-  {
-   "type": "sgv",
-   "mills": 1792827300000,
-   "sgv": 115,
-   "direction": "Flat",
-   "delta": -0.4
-  },
-  {
-   "type": "sgv",
-   "mills": 1792827000000,
-   "sgv": 115,
-   "direction": "Flat",
-   "delta": -1.4
-  },
-  {
-   "type": "sgv",
-   "mills": 1792826700000,
-   "sgv": 117,
-   "direction": "Flat",
-   "delta": -1
-  },
-  {
-   "type": "sgv",
-   "mills": 1792826400000,
-   "sgv": 118,
-   "direction": "Flat",
-   "delta": 0
-  },
-  {
-   "type": "sgv",
-   "mills": 1792826340000
-  },
-  {
-   "type": "sgv",
-   "mills": 1792826100000,
-   "sgv": 118,
-   "direction": "Flat",
-   "delta": -0.5
-  },
-  {
-   "type": "sgv",
-   "mills": 1792825800000,
-   "sgv": 118,
-   "direction": "Flat",
-   "delta": -1.3
-  },
-  {
-   "type": "sgv",
-   "mills": 1792825500000,
-   "sgv": 120,
-   "direction": "FortyFiveUp",
-   "delta": 3.5
-  },
-  {
-   "type": "sgv",
-   "mills": 1792825200000,
-   "sgv": 116,
-   "direction": "FortyFiveUp",
-   "delta": 3.2
-  },
-  {
-   "type": "sgv",
-   "mills": 1792824900000,
-   "sgv": 113,
-   "direction": "SingleUp",
-   "delta": 5.2
-  },
-  {
-   "type": "sgv",
-   "mills": 1792824600000,
-   "sgv": 108,
-   "direction": "SingleUp",
-   "delta": 8.4
-  },
-  {
-   "type": "sgv",
-   "mills": 1792824300000,
-   "sgv": 99,
-   "direction": "DoubleUp",
-   "delta": 11.4
-  },
-  {
-   "type": "sgv",
-   "mills": 1792824000000,
-   "sgv": 88,
-   "direction": "DoubleUp",
-   "delta": 10.3
-  },
-  {
-   "type": "sgv",
-   "mills": 1792823700000,
-   "sgv": 78,
-   "direction": "SingleUp",
-   "delta": 8.4
-  },
-  {
-   "type": "sgv",
-   "mills": 1792823400000,
-   "sgv": 69,
+   "mills": 1798041000000,
+   "sgv": 162,
    "direction": "Flat",
    "delta": -1.6
   },
   {
    "type": "sgv",
-   "mills": 1792823100000,
-   "sgv": 71,
+   "mills": 1798040700000,
+   "sgv": 164,
    "direction": "Flat",
-   "delta": -1.1
+   "delta": -2.3
   },
   {
    "type": "sgv",
-   "mills": 1792822800000,
-   "sgv": 72,
-   "direction": "FortyFiveDown",
+   "mills": 1798040400000,
+   "sgv": 166,
+   "direction": "Flat",
+   "delta": -2
+  },
+  {
+   "type": "sgv",
+   "mills": 1798040100000,
+   "sgv": 168,
+   "direction": "Flat",
+   "delta": -0.3
+  },
+  {
+   "type": "sgv",
+   "mills": 1798039800000,
+   "sgv": 168,
+   "direction": "Flat",
+   "delta": -0.5
+  },
+  {
+   "type": "sgv",
+   "mills": 1798039500000,
+   "sgv": 169,
+   "direction": "Flat",
+   "delta": 0
+  },
+  {
+   "type": "sgv",
+   "mills": 1798039200000,
+   "sgv": 169,
+   "direction": "Flat",
+   "delta": 0.7
+  },
+  {
+   "type": "sgv",
+   "mills": 1798038900000,
+   "sgv": 168,
+   "direction": "Flat",
+   "delta": 0.9
+  },
+  {
+   "type": "sgv",
+   "mills": 1798038600000,
+   "sgv": 167,
+   "direction": "Flat",
+   "delta": 0.2
+  },
+  {
+   "type": "sgv",
+   "mills": 1798038300000,
+   "sgv": 167,
+   "direction": "Flat",
+   "delta": 0.8
+  },
+  {
+   "type": "sgv",
+   "mills": 1798038000000,
+   "sgv": 166,
+   "direction": "Flat",
+   "delta": 2.8
+  },
+  {
+   "type": "sgv",
+   "mills": 1798037700000,
+   "sgv": 163,
+   "direction": "Flat",
+   "delta": 4.3
+  },
+  {
+   "type": "sgv",
+   "mills": 1798037400000,
+   "sgv": 159,
+   "direction": "Flat",
+   "delta": 3.2
+  },
+  {
+   "type": "sgv",
+   "mills": 1798037100000,
+   "sgv": 156,
+   "direction": "Flat",
+   "delta": 4.2
+  },
+  {
+   "type": "sgv",
+   "mills": 1798036800000,
+   "sgv": 152,
+   "direction": "FortyFiveUp",
+   "delta": 5.4
+  },
+  {
+   "type": "sgv",
+   "mills": 1798036500000,
+   "sgv": 146,
+   "direction": "Flat",
+   "delta": 3.7
+  },
+  {
+   "type": "sgv",
+   "mills": 1798036200000,
+   "sgv": 142,
+   "direction": "Flat",
+   "delta": 3.5
+  },
+  {
+   "type": "sgv",
+   "mills": 1798035900000,
+   "sgv": 139,
+   "direction": "Flat",
+   "delta": 4
+  },
+  {
+   "type": "sgv",
+   "mills": 1798035600000,
+   "sgv": 135,
+   "direction": "Flat",
+   "delta": 3.3
+  },
+  {
+   "type": "sgv",
+   "mills": 1798035300000,
+   "sgv": 132,
+   "direction": "Flat",
+   "delta": 3.9
+  },
+  {
+   "type": "sgv",
+   "mills": 1798035000000,
+   "sgv": 128,
+   "direction": "Flat",
+   "delta": 3.8
+  },
+  {
+   "type": "sgv",
+   "mills": 1798034700000,
+   "sgv": 124,
+   "direction": "FortyFiveUp",
+   "delta": 5.6
+  },
+  {
+   "type": "sgv",
+   "mills": 1798034400000,
+   "sgv": 118,
+   "direction": "FortyFiveUp",
+   "delta": 6.6
+  },
+  {
+   "type": "sgv",
+   "mills": 1798034100000,
+   "sgv": 112,
+   "direction": "FortyFiveUp",
+   "delta": 7.9
+  },
+  {
+   "type": "sgv",
+   "mills": 1798033800000,
+   "sgv": 104,
+   "direction": "FortyFiveUp",
+   "delta": 8.4
+  },
+  {
+   "type": "sgv",
+   "mills": 1798033500000,
+   "sgv": 95,
+   "direction": "FortyFiveUp",
+   "delta": 9.5
+  },
+  {
+   "type": "sgv",
+   "mills": 1798033200000,
+   "sgv": 86,
+   "direction": "SingleUp",
+   "delta": 10.5
+  },
+  {
+   "type": "sgv",
+   "mills": 1798032900000,
+   "sgv": 75,
+   "direction": "FortyFiveUp",
+   "delta": 7.1
+  },
+  {
+   "type": "sgv",
+   "mills": 1798032600000,
+   "sgv": 68,
+   "direction": "Flat",
+   "delta": -2
+  },
+  {
+   "type": "sgv",
+   "mills": 1798032300000,
+   "sgv": 70,
+   "direction": "Flat",
    "delta": -3.1
   },
   {
    "type": "sgv",
-   "mills": 1792822500000,
+   "mills": 1798032000000,
+   "sgv": 73,
+   "direction": "Flat",
+   "delta": -2
+  },
+  {
+   "type": "sgv",
+   "mills": 1798031700000,
    "sgv": 75,
-   "direction": "SingleDown",
-   "delta": -7.1
+   "direction": "Flat",
+   "delta": -3.4
   },
   {
    "type": "sgv",
-   "mills": 1792822200000,
+   "mills": 1798031400000,
+   "sgv": 79,
+   "direction": "Flat",
+   "delta": -3.4
+  },
+  {
+   "type": "sgv",
+   "mills": 1798031100000,
    "sgv": 82,
-   "direction": "SingleDown",
-   "delta": -7.5
+   "direction": "Flat",
+   "delta": -3.5
   },
   {
    "type": "sgv",
-   "mills": 1792821900000,
+   "mills": 1798030800000,
+   "sgv": 86,
+   "direction": "Flat",
+   "delta": -4.5
+  },
+  {
+   "type": "sgv",
+   "mills": 1798030500000,
    "sgv": 90,
-   "direction": "SingleDown",
-   "delta": -5.8
-  },
-  {
-   "type": "sgv",
-   "mills": 1792821600000,
-   "sgv": 95,
-   "direction": "SingleDown",
-   "delta": -8.4
-  },
-  {
-   "type": "sgv",
-   "mills": 1792821300000,
-   "sgv": 104,
-   "direction": "SingleDown",
-   "delta": -6.7
-  },
-  {
-   "type": "sgv",
-   "mills": 1792821000000,
-   "sgv": 110,
-   "direction": "SingleDown",
-   "delta": -7.9
-  },
-  {
-   "type": "sgv",
-   "mills": 1792820700000,
-   "sgv": 118,
-   "direction": "SingleDown",
-   "delta": -8.1
-  },
-  {
-   "type": "sgv",
-   "mills": 1792820400000,
-   "sgv": 126,
-   "direction": "SingleDown",
-   "delta": -7.6
+   "direction": "Flat",
+   "delta": -4.2
   }
  ],
  "results": {
-  "getDefinitions": "[[1,17,27,37],{\"id\":2,\"name\":3,\"description\":4,\"category\":5,\"icon\":6,\"triggerEventTypes\":7,\"triggerNotesContains\":4,\"lifespanHours\":9,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":10,\"notificationThresholds\":11,\"isFavorite\":12,\"dashboardVisibility\":13,\"visibility\":14,\"startEventType\":8,\"completionEventType\":4,\"mode\":15,\"createdAt\":16,\"updatedAt\":4},\"01a16d0b-b51e-7a84-997b-9b0f93de83e0\",\"CGM Sensor\",null,\"Sensor\",\"radio\",[8],\"Sensor Start\",240,\"Warn\",[],false,\"Always\",\"Private\",\"Duration\",\"2026-10-24T08:34:06.23899Z\",{\"id\":18,\"name\":19,\"description\":4,\"category\":20,\"icon\":21,\"triggerEventTypes\":22,\"triggerNotesContains\":4,\"lifespanHours\":24,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":10,\"notificationThresholds\":25,\"isFavorite\":12,\"dashboardVisibility\":13,\"visibility\":14,\"startEventType\":23,\"completionEventType\":4,\"mode\":15,\"createdAt\":26,\"updatedAt\":4},\"01a16d0b-b54a-7884-8615-1c4a91b9f61c\",\"Infusion Site\",\"Cannula\",\"syringe\",[23],\"Site Change\",72,[],\"2026-10-24T08:34:06.282387Z\",{\"id\":28,\"name\":29,\"description\":4,\"category\":30,\"icon\":31,\"triggerEventTypes\":32,\"triggerNotesContains\":4,\"lifespanHours\":34,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":10,\"notificationThresholds\":35,\"isFavorite\":12,\"dashboardVisibility\":13,\"visibility\":14,\"startEventType\":33,\"completionEventType\":4,\"mode\":15,\"createdAt\":36,\"updatedAt\":4},\"01a16d0b-b64a-7df9-a633-b36a33b9378d\",\"Pump Battery\",\"Battery\",\"battery\",[33],\"Pump Battery Change\",504,[],\"2026-10-24T08:34:06.538726Z\",{\"id\":38,\"name\":39,\"description\":4,\"category\":39,\"icon\":40,\"triggerEventTypes\":41,\"triggerNotesContains\":4,\"lifespanHours\":24,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":10,\"notificationThresholds\":43,\"isFavorite\":12,\"dashboardVisibility\":13,\"visibility\":14,\"startEventType\":42,\"completionEventType\":4,\"mode\":15,\"createdAt\":44,\"updatedAt\":4},\"01a16d0b-b5ca-7dfd-8c0f-54a322a9c231\",\"Reservoir\",\"cylinder\",[42],\"Insulin Change\",[],\"2026-10-24T08:34:06.410434Z\"]",
-  "getActiveInstances": "[[1,13,22,32],{\"id\":2,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":7,\"completedAt\":8,\"expectedEndAt\":9,\"scheduledAt\":8,\"startNotes\":8,\"completionNotes\":8,\"completionReason\":8,\"ageHours\":10,\"isActive\":11,\"lastAckedAt\":8,\"ackSnoozeMins\":8,\"schedule\":12},\"01a16d0b-b5c4-73ba-8cfd-d04618de3ec5\",\"01a16d0b-b54a-7884-8615-1c4a91b9f61c\",\"Infusion Site\",\"Cannula\",\"syringe\",\"2026-10-23T20:12:00Z\",null,\"2026-10-26T20:12:00Z\",12.36970031611111,true,[],{\"id\":14,\"definitionId\":15,\"definitionName\":16,\"category\":16,\"icon\":17,\"startedAt\":18,\"completedAt\":8,\"expectedEndAt\":19,\"scheduledAt\":8,\"startNotes\":8,\"completionNotes\":8,\"completionReason\":8,\"ageHours\":20,\"isActive\":11,\"lastAckedAt\":8,\"ackSnoozeMins\":8,\"schedule\":21},\"01a16d0b-b644-75e7-8dbe-6bcb8df254c9\",\"01a16d0b-b5ca-7dfd-8c0f-54a322a9c231\",\"Reservoir\",\"cylinder\",\"2026-10-23T20:09:00Z\",\"2026-10-26T20:09:00Z\",12.419700318305555,[],{\"id\":23,\"definitionId\":24,\"definitionName\":25,\"category\":26,\"icon\":27,\"startedAt\":28,\"completedAt\":8,\"expectedEndAt\":29,\"scheduledAt\":8,\"startNotes\":8,\"completionNotes\":8,\"completionReason\":8,\"ageHours\":30,\"isActive\":11,\"lastAckedAt\":8,\"ackSnoozeMins\":8,\"schedule\":31},\"01a16d0b-b543-731e-9ecf-ed1e1e9cb912\",\"01a16d0b-b51e-7a84-997b-9b0f93de83e0\",\"CGM Sensor\",\"Sensor\",\"radio\",\"2026-10-14T22:11:00Z\",\"2026-10-24T22:11:00Z\",226.3863669851389,[],{\"id\":33,\"definitionId\":34,\"definitionName\":35,\"category\":36,\"icon\":37,\"startedAt\":38,\"completedAt\":8,\"expectedEndAt\":39,\"scheduledAt\":8,\"startNotes\":8,\"completionNotes\":8,\"completionReason\":8,\"ageHours\":40,\"isActive\":11,\"lastAckedAt\":8,\"ackSnoozeMins\":8,\"schedule\":41},\"01a16d0b-b658-7613-8044-c0c12159fc7a\",\"01a16d0b-b64a-7df9-a633-b36a33b9378d\",\"Pump Battery\",\"Battery\",\"battery\",\"2026-10-13T08:33:00Z\",\"2026-11-03T08:33:00Z\",264.0197003185833,[]]",
-  "getPresets": "[[]]",
-  "getInstanceHistory": "[[1,15,26,32,38,44,50,61,67,73,84,90,96,101,107,113,119,125,131,137,143,149,155,161,167,173],{\"id\":2,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":7,\"completedAt\":8,\"expectedEndAt\":9,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":12,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":14},\"01a16d0b-b5ba-7d9d-86a3-ac41cfc135b3\",\"01a16d0b-b54a-7884-8615-1c4a91b9f61c\",\"Infusion Site\",\"Cannula\",\"syringe\",\"2026-10-20T21:42:00Z\",\"2026-10-23T20:12:00Z\",\"2026-10-23T21:42:00Z\",null,\"Completed\",82.8697019891111,false,[],{\"id\":16,\"definitionId\":17,\"definitionName\":18,\"category\":18,\"icon\":19,\"startedAt\":20,\"completedAt\":21,\"expectedEndAt\":22,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":23,\"ageHours\":24,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":25},\"01a16d0b-b639-744a-ad85-b8d48661114b\",\"01a16d0b-b5ca-7dfd-8c0f-54a322a9c231\",\"Reservoir\",\"cylinder\",\"2026-10-20T20:07:00Z\",\"2026-10-23T20:09:00Z\",\"2026-10-23T20:07:00Z\",\"Refilled\",84.45303532455556,[],{\"id\":27,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":28,\"completedAt\":7,\"expectedEndAt\":29,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":30,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":31},\"01a16d0b-b5b0-7491-b519-289271e29bb2\",\"2026-10-17T20:38:00Z\",\"2026-10-20T20:38:00Z\",155.93636865805556,[],{\"id\":33,\"definitionId\":17,\"definitionName\":18,\"category\":18,\"icon\":19,\"startedAt\":34,\"completedAt\":20,\"expectedEndAt\":35,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":23,\"ageHours\":36,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":37},\"01a16d0b-b62f-7daf-8edf-ef5359ade2ea\",\"2026-10-17T20:12:00Z\",\"2026-10-20T20:12:00Z\",156.36970199175,[],{\"id\":39,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":40,\"completedAt\":28,\"expectedEndAt\":41,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":42,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":43},\"01a16d0b-b5a6-706b-b018-ae040f6b474a\",\"2026-10-14T20:19:00Z\",\"2026-10-17T20:19:00Z\",228.2530353252222,[],{\"id\":45,\"definitionId\":17,\"definitionName\":18,\"category\":18,\"icon\":19,\"startedAt\":46,\"completedAt\":34,\"expectedEndAt\":47,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":23,\"ageHours\":48,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":49},\"01a16d0b-b624-7308-9222-165d9437d5d1\",\"2026-10-14T20:09:00Z\",\"2026-10-17T20:09:00Z\",228.41970199208333,[],{\"id\":51,\"definitionId\":52,\"definitionName\":53,\"category\":54,\"icon\":55,\"startedAt\":56,\"completedAt\":57,\"expectedEndAt\":58,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":59,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":60},\"01a16d0b-b539-713b-881e-10ea8aff8271\",\"01a16d0b-b51e-7a84-997b-9b0f93de83e0\",\"CGM Sensor\",\"Sensor\",\"radio\",\"2026-10-04T21:08:00Z\",\"2026-10-14T22:11:00Z\",\"2026-10-14T21:08:00Z\",467.4363686588611,[],{\"id\":62,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":63,\"completedAt\":40,\"expectedEndAt\":64,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":65,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":66},\"01a16d0b-b59b-71a1-9992-6006eaf1282e\",\"2026-10-11T21:45:00Z\",\"2026-10-14T21:45:00Z\",298.81970199230557,[],{\"id\":68,\"definitionId\":17,\"definitionName\":18,\"category\":18,\"icon\":19,\"startedAt\":69,\"completedAt\":46,\"expectedEndAt\":70,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":23,\"ageHours\":71,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":72},\"01a16d0b-b61a-775d-986d-df1ea46af726\",\"2026-10-11T19:33:00Z\",\"2026-10-14T19:33:00Z\",301.0197019924167,[],{\"id\":74,\"definitionId\":75,\"definitionName\":76,\"category\":77,\"icon\":78,\"startedAt\":79,\"completedAt\":80,\"expectedEndAt\":81,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":82,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":83},\"01a16d0b-b64e-7c72-b595-b7c9fba384a4\",\"01a16d0b-b64a-7df9-a633-b36a33b9378d\",\"Pump Battery\",\"Battery\",\"battery\",\"2026-09-22T09:44:00Z\",\"2026-10-13T08:33:00Z\",\"2026-10-13T09:44:00Z\",766.8363686592222,[],{\"id\":85,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":86,\"completedAt\":63,\"expectedEndAt\":87,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":88,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":89},\"01a16d0b-b591-7a9c-8baa-3d3f0bea9db0\",\"2026-10-08T20:00:00Z\",\"2026-10-11T20:00:00Z\",372.56970199269443,[],{\"id\":91,\"definitionId\":17,\"definitionName\":18,\"category\":18,\"icon\":19,\"startedAt\":92,\"completedAt\":69,\"expectedEndAt\":93,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":23,\"ageHours\":94,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":95},\"01a16d0b-b611-7b9a-ac16-e6da82051d37\",\"2026-10-08T20:37:00Z\",\"2026-10-11T20:37:00Z\",371.9530353261389,[],{\"id\":97,\"definitionId\":17,\"definitionName\":18,\"category\":18,\"icon\":19,\"startedAt\":98,\"completedAt\":92,\"expectedEndAt\":92,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":23,\"ageHours\":99,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":100},\"01a16d0b-b604-7055-b4ce-99814e06fd95\",\"2026-10-05T20:37:00Z\",443.95303532625,[],{\"id\":102,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":103,\"completedAt\":86,\"expectedEndAt\":104,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":105,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":106},\"01a16d0b-b586-7e6e-9398-611790f85e7e\",\"2026-10-05T21:03:00Z\",\"2026-10-08T21:03:00Z\",443.51970199302775,[],{\"id\":108,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":109,\"completedAt\":103,\"expectedEndAt\":110,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":111,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":112},\"01a16d0b-b57b-7981-aab1-bd5b5e9cafe4\",\"2026-10-02T20:53:00Z\",\"2026-10-05T20:53:00Z\",515.6863686598056,[],{\"id\":114,\"definitionId\":17,\"definitionName\":18,\"category\":18,\"icon\":19,\"startedAt\":115,\"completedAt\":98,\"expectedEndAt\":116,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":23,\"ageHours\":117,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":118},\"01a16d0b-b5f8-7337-8bd9-fb627872dc78\",\"2026-10-02T22:57:00Z\",\"2026-10-05T22:57:00Z\",513.6197019932222,[],{\"id\":120,\"definitionId\":52,\"definitionName\":53,\"category\":54,\"icon\":55,\"startedAt\":121,\"completedAt\":56,\"expectedEndAt\":122,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":123,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":124},\"01a16d0b-b52e-7bd5-856c-5951390938a5\",\"2026-09-24T22:55:00Z\",\"2026-10-04T22:55:00Z\",705.6530353266667,[],{\"id\":126,\"definitionId\":17,\"definitionName\":18,\"category\":18,\"icon\":19,\"startedAt\":127,\"completedAt\":115,\"expectedEndAt\":128,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":23,\"ageHours\":129,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":130},\"01a16d0b-b5ef-74a9-8715-ec4a4d0d43b6\",\"2026-09-29T21:22:00Z\",\"2026-10-02T21:22:00Z\",587.2030353269722,[],{\"id\":132,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":133,\"completedAt\":109,\"expectedEndAt\":134,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":135,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":136},\"01a16d0b-b570-701d-8a93-bda8c196b636\",\"2026-09-29T22:02:00Z\",\"2026-10-02T22:02:00Z\",586.5363686604167,[],{\"id\":138,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":139,\"completedAt\":133,\"expectedEndAt\":140,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":141,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":142},\"01a16d0b-b566-7ded-be65-f7cab6e8e134\",\"2026-09-26T23:03:00Z\",\"2026-09-29T23:03:00Z\",657.5197019938611,[],{\"id\":144,\"definitionId\":17,\"definitionName\":18,\"category\":18,\"icon\":19,\"startedAt\":145,\"completedAt\":127,\"expectedEndAt\":146,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":23,\"ageHours\":147,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":148},\"01a16d0b-b5e2-77e4-91c9-a31bcb62c2e9\",\"2026-09-26T22:30:00Z\",\"2026-09-29T22:30:00Z\",658.069701994,[],{\"id\":150,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":151,\"completedAt\":139,\"expectedEndAt\":152,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":153,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":154},\"01a16d0b-b558-7b67-ae4f-eb96da5d2272\",\"2026-09-23T20:59:00Z\",\"2026-09-26T20:59:00Z\",731.5863686607778,[],{\"id\":156,\"definitionId\":17,\"definitionName\":18,\"category\":18,\"icon\":19,\"startedAt\":157,\"completedAt\":145,\"expectedEndAt\":158,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":23,\"ageHours\":159,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":160},\"01a16d0b-b5d8-72c9-956c-c094e9c43276\",\"2026-09-23T22:22:00Z\",\"2026-09-26T22:22:00Z\",730.2030353275555,[],{\"id\":162,\"definitionId\":52,\"definitionName\":53,\"category\":54,\"icon\":55,\"startedAt\":163,\"completedAt\":121,\"expectedEndAt\":164,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":165,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":166},\"01a16d0b-b523-7294-aeb5-71a1c764faf7\",\"2026-09-15T00:16:00Z\",\"2026-09-25T00:16:00Z\",944.3030353276389,[],{\"id\":168,\"definitionId\":17,\"definitionName\":18,\"category\":18,\"icon\":19,\"startedAt\":169,\"completedAt\":157,\"expectedEndAt\":170,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":23,\"ageHours\":171,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":172},\"01a16d0b-b5ce-7b5e-b291-56c064468a50\",\"2026-09-20T23:02:00Z\",\"2026-09-23T23:02:00Z\",801.5363686610833,[],{\"id\":174,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":175,\"completedAt\":151,\"expectedEndAt\":176,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":177,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":178},\"01a16d0b-b54e-7066-b888-bb5081d001c4\",\"2026-09-20T22:15:00Z\",\"2026-09-23T22:15:00Z\",802.3197019945278,[]]",
-  "getActiveAlerts": "[[]]",
-  "getSummary": "[{\"current\":1,\"history\":9,\"iob\":10,\"cob\":11,\"trackers\":12,\"alarm\":4,\"predictions\":4,\"serverMills\":47},{\"sgv\":2,\"direction\":3,\"trendRate\":4,\"delta\":5,\"mills\":6,\"noise\":7,\"status\":8},103,\"FortyFiveDown\",null,-2.8,1792830600000,1,\"InRange\",[],9.03,75,[13,24,29,38],{\"id\":14,\"definitionId\":15,\"name\":16,\"icon\":17,\"category\":18,\"mode\":19,\"ageHours\":20,\"hoursUntilEvent\":4,\"urgency\":21,\"lifespanHours\":22,\"percentElapsed\":23},\"01a16d0b-b5c4-73ba-8cfd-d04618de3ec5\",\"01a16d0b-b54a-7884-8615-1c4a91b9f61c\",\"Infusion Site\",\"syringe\",\"Cannula\",\"Duration\",12.4,\"Info\",72,17,{\"id\":25,\"definitionId\":26,\"name\":27,\"icon\":28,\"category\":27,\"mode\":19,\"ageHours\":20,\"hoursUntilEvent\":4,\"urgency\":21,\"lifespanHours\":22,\"percentElapsed\":23},\"01a16d0b-b644-75e7-8dbe-6bcb8df254c9\",\"01a16d0b-b5ca-7dfd-8c0f-54a322a9c231\",\"Reservoir\",\"cylinder\",{\"id\":30,\"definitionId\":31,\"name\":32,\"icon\":33,\"category\":34,\"mode\":19,\"ageHours\":35,\"hoursUntilEvent\":4,\"urgency\":21,\"lifespanHours\":36,\"percentElapsed\":37},\"01a16d0b-b543-731e-9ecf-ed1e1e9cb912\",\"01a16d0b-b51e-7a84-997b-9b0f93de83e0\",\"CGM Sensor\",\"radio\",\"Sensor\",226.4,240,94,{\"id\":39,\"definitionId\":40,\"name\":41,\"icon\":42,\"category\":43,\"mode\":19,\"ageHours\":44,\"hoursUntilEvent\":4,\"urgency\":21,\"lifespanHours\":45,\"percentElapsed\":46},\"01a16d0b-b658-7613-8044-c0c12159fc7a\",\"01a16d0b-b64a-7df9-a633-b36a33b9378d\",\"Pump Battery\",\"battery\",\"Battery\",264,504,52,1792830851474]",
-  "getMyTenants": "[[1],{\"id\":2,\"slug\":3,\"displayName\":4,\"isActive\":5,\"sysCreatedAt\":6},\"01a16d0b-6d1e-7efc-b7c1-312b09b5d3f2\",\"films-1792830827786\",\"Sample\",true,\"2026-10-24T08:33:47.80701Z\"]",
+  "getWidgetDefinitions": "[{\"definitions\":1,\"description\":82},[2,10,15,20,25,29,34,39,41,46,50,56,61,64,68,72,77],{\"id\":3,\"name\":4,\"description\":5,\"defaultEnabled\":6,\"renderable\":7,\"icon\":8,\"placement\":9},\"BgDelta\",\"Current Glucose\",\"The live reading with its trend, change and age\",null,true,\"TrendingUp\",\"Top\",{\"id\":11,\"name\":12,\"description\":13,\"defaultEnabled\":6,\"renderable\":7,\"icon\":14,\"placement\":9},\"LastUpdated\",\"Last Updated\",\"Time since last glucose reading with device info\",\"Clock\",{\"id\":16,\"name\":17,\"description\":18,\"defaultEnabled\":6,\"renderable\":7,\"icon\":19,\"placement\":9},\"ConnectionStatus\",\"Connection Status\",\"Real-time data connection status\",\"Wifi\",{\"id\":21,\"name\":22,\"description\":23,\"defaultEnabled\":6,\"renderable\":7,\"icon\":24,\"placement\":9},\"Meals\",\"Recent Meals\",\"Recent meal entries and carb intake\",\"UtensilsCrossed\",{\"id\":26,\"name\":26,\"description\":27,\"defaultEnabled\":6,\"renderable\":7,\"icon\":28,\"placement\":9},\"Trackers\",\"Active tracker status and progress\",\"ListChecks\",{\"id\":30,\"name\":31,\"description\":32,\"defaultEnabled\":6,\"renderable\":7,\"icon\":33,\"placement\":9},\"TirChart\",\"Time in Range\",\"Stacked chart showing time in glucose ranges\",\"BarChart3\",{\"id\":35,\"name\":36,\"description\":37,\"defaultEnabled\":6,\"renderable\":7,\"icon\":38,\"placement\":9},\"DailySummary\",\"Daily Summary\",\"Last 24 hours of glucose statistics\",\"CalendarDays\",{\"id\":14,\"name\":14,\"description\":40,\"defaultEnabled\":6,\"renderable\":7,\"icon\":14,\"placement\":9},\"Current time and date display\",{\"id\":42,\"name\":43,\"description\":44,\"defaultEnabled\":6,\"renderable\":7,\"icon\":45,\"placement\":9},\"Tdd\",\"Total Daily Dose\",\"Last 24 hours of insulin with basal/bolus breakdown\",\"PieChart\",{\"id\":47,\"name\":47,\"description\":48,\"defaultEnabled\":6,\"renderable\":7,\"icon\":49,\"placement\":9},\"Goals\",\"Each goal in force, one at a time\",\"Target\",{\"id\":51,\"name\":52,\"description\":53,\"defaultEnabled\":7,\"renderable\":7,\"icon\":54,\"placement\":55},\"GlucoseChart\",\"Glucose Chart\",\"Main glucose trend chart with treatments\",\"LineChart\",\"Main\",{\"id\":57,\"name\":57,\"description\":58,\"defaultEnabled\":59,\"renderable\":59,\"icon\":60,\"placement\":55},\"Statistics\",\"BG statistics cards\",false,\"BarChart2\",{\"id\":62,\"name\":62,\"description\":63,\"defaultEnabled\":7,\"renderable\":7,\"icon\":8,\"placement\":55},\"Predictions\",\"Glucose prediction lines on chart\",{\"id\":65,\"name\":66,\"description\":67,\"defaultEnabled\":7,\"renderable\":7,\"icon\":38,\"placement\":55},\"DailyStats\",\"Daily Stats\",\"Recent entries card\",{\"id\":69,\"name\":69,\"description\":70,\"defaultEnabled\":7,\"renderable\":7,\"icon\":71,\"placement\":55},\"Treatments\",\"Recent treatments card\",\"Syringe\",{\"id\":73,\"name\":74,\"description\":75,\"defaultEnabled\":59,\"renderable\":59,\"icon\":76,\"placement\":55},\"Agp\",\"AGP\",\"Ambulatory glucose profile\",\"Activity\",{\"id\":78,\"name\":79,\"description\":80,\"defaultEnabled\":59,\"renderable\":59,\"icon\":81,\"placement\":55},\"BatteryStatus\",\"Battery Status\",\"Device battery status\",\"Battery\",\"Available dashboard widget definitions for configuration\"]",
+  "getPreference": "[{\"preferredGlucoseProcessing\":1},null]",
+  "getSourceDefaults": "[{\"rules\":1},[]]",
+  "getAvailability": "[{\"available\":1,\"year\":2,\"final\":1,\"from\":3,\"to\":4,\"opensOn\":5,\"closesOn\":6,\"reason\":7},true,2026,\"2025-12-01\",\"2026-11-30\",\"2026-12-01\",\"2027-01-31\",null]",
   "getAll": "[[]]",
-  "getSessionInfo": "[{\"isAuthenticated\":1,\"subjectId\":2,\"name\":3,\"email\":4,\"avatarUrl\":4,\"roles\":5,\"permissions\":7,\"expiresAt\":8},true,\"01a16d0b-6d39-7f79-bd78-fb86b69969a0\",\"dev\",null,[6],\"Owner\",[],\"2026-10-24T08:49:06+00:00\"]"
+  "getSessionInfo": "[{\"isAuthenticated\":1,\"unavailable\":2,\"subjectId\":3,\"name\":4,\"email\":5,\"avatarUrl\":5,\"roles\":6,\"permissions\":8,\"expiresAt\":9},true,false,\"01a2a399-1ac3-7b60-a4ff-4a30f35d73ee\",\"dev\",null,[7],\"Owner\",[],\"2026-12-23T16:05:59+00:00\"]",
+  "getSummary": "[{\"current\":1,\"history\":9,\"iob\":10,\"iobKnown\":11,\"noInsulinActionTime\":12,\"cob\":13,\"cobKnown\":11,\"cobMissingSettings\":4,\"iobDetail\":14,\"cobDetail\":19,\"basal\":21,\"loop\":25,\"basalInjection\":4,\"trackers\":29,\"alarm\":4,\"alarmKnown\":11,\"predictions\":4,\"thresholds\":63,\"staleAfterMills\":68,\"serverMills\":69},{\"sgv\":2,\"direction\":3,\"trendRate\":4,\"delta\":5,\"mills\":6,\"noise\":7,\"status\":8},162,\"Flat\",null,-2,1798041000000,0,\"InRange\",[],5.5,true,false,6,{\"source\":15,\"algorithm\":16,\"device\":16,\"basalIob\":17,\"extendedBolusCountedWhole\":12,\"holdsUntilMills\":18},\"Algorithm\",\"Trio\",0.82,1798042800000,{\"source\":15,\"algorithm\":16,\"device\":16,\"basalIob\":4,\"extendedBolusCountedWhole\":12,\"holdsUntilMills\":20},1798041600000,{\"rate\":22,\"origin\":15,\"scheduledRate\":22,\"profileName\":23,\"startMills\":24,\"endMills\":20,\"holdsUntilMills\":20},1,\"Demo Profile\",1798039800000,{\"algorithm\":16,\"dataSource\":26,\"cycleMills\":6,\"failure\":4,\"failureReason\":4,\"enactedUntilMills\":4,\"warnFromMills\":18,\"urgentFromMills\":27,\"eventualBg\":28,\"iob\":10,\"cob\":13,\"enacted\":4},\"dev-sample\",1798044600000,40,[30,40,46,55],{\"id\":31,\"definitionId\":32,\"name\":33,\"icon\":34,\"category\":35,\"mode\":36,\"ageHours\":37,\"hoursUntilEvent\":4,\"urgency\":4,\"lifespanHours\":38,\"percentElapsed\":39},\"01a2a399-1f3b-7a85-a819-33ebae95ab12\",\"01a2a399-1e97-7498-ba75-bbe9b24d4507\",\"Infusion Site\",\"syringe\",\"Cannula\",\"Duration\",66.9,72,93,{\"id\":41,\"definitionId\":42,\"name\":43,\"icon\":44,\"category\":43,\"mode\":36,\"ageHours\":45,\"hoursUntilEvent\":4,\"urgency\":4,\"lifespanHours\":38,\"percentElapsed\":39},\"01a2a399-1fd2-7e30-8421-8cd28d731558\",\"01a2a399-1f43-7ee9-84f9-bb5b5e0f472d\",\"Reservoir\",\"cylinder\",67,{\"id\":47,\"definitionId\":48,\"name\":49,\"icon\":50,\"category\":51,\"mode\":36,\"ageHours\":52,\"hoursUntilEvent\":4,\"urgency\":4,\"lifespanHours\":53,\"percentElapsed\":54},\"01a2a399-1ffe-71ff-a1bd-861753ac3382\",\"01a2a399-1fda-7d74-92fd-7e68bb4c8843\",\"Pump Battery\",\"battery\",\"Battery\",189.6,504,38,{\"id\":56,\"definitionId\":57,\"name\":58,\"icon\":59,\"category\":60,\"mode\":36,\"ageHours\":61,\"hoursUntilEvent\":4,\"urgency\":4,\"lifespanHours\":62,\"percentElapsed\":39},\"01a2a399-1e8f-772d-adbb-9cf2f185fc91\",\"01a2a399-1e53-75c5-aff9-7c06d738490b\",\"CGM Sensor\",\"radio\",\"Sensor\",223.6,240,{\"urgentLow\":64,\"low\":65,\"high\":66,\"urgentHigh\":67},54,70,250,260,720000,1798041071305]",
+  "getActiveAlerts": "[[]]",
+  "getUiSettings": "[{\"devices\":1,\"algorithm\":7,\"features\":21,\"notifications\":41,\"services\":48,\"dataQuality\":126},{\"connectedDevices\":2,\"autoConnect\":3,\"showRawData\":4,\"uploadEnabled\":3,\"cgmConfiguration\":5},[],true,false,{\"dataSourcePriority\":6},\"cgm\",{\"prediction\":8,\"autosens\":11,\"carbAbsorption\":14,\"loop\":16,\"safetyLimits\":19},{\"enabled\":3,\"minutes\":9,\"model\":10},30,\"ar2\",{\"enabled\":3,\"min\":12,\"max\":13},0.7,1.2,{\"defaultMinutes\":9,\"minRateGramsPerHour\":15},4,{\"enabled\":4,\"mode\":17,\"maxBasalRate\":15,\"maxBolus\":18,\"smbEnabled\":4,\"uamEnabled\":4},\"open\",10,{\"maxIOB\":18,\"maxDailyBasalMultiplier\":20},3,{\"display\":22,\"widgets\":26,\"plugins\":36,\"battery\":37,\"trackerPills\":39},{\"nightMode\":4,\"theme\":23,\"timeFormat\":24,\"units\":25,\"showRawBG\":4,\"focusHours\":20},\"system\",\"12\",\"mg/dl\",[27,30,32,34],{\"id\":28,\"enabled\":3,\"placement\":29},\"GlucoseChart\",\"Main\",{\"id\":31,\"enabled\":3,\"placement\":29},\"Predictions\",{\"id\":33,\"enabled\":3,\"placement\":29},\"DailyStats\",{\"id\":35,\"enabled\":3,\"placement\":29},\"Treatments\",{},{\"warnThreshold\":9,\"urgentThreshold\":38,\"enableAlerts\":3,\"recentMinutes\":9,\"showVoltage\":4,\"showStatistics\":3},20,{\"enabled\":3,\"visibility\":40},\"always\",{\"alarmConfiguration\":42},{\"version\":43,\"enabled\":3,\"soundEnabled\":3,\"vibrationEnabled\":3,\"globalVolume\":44,\"profiles\":45,\"customSounds\":46,\"emergencyContacts\":47},1,80,[],[],[],{\"connectedServices\":49,\"availableServices\":50,\"syncSettings\":125},[],[51,56,61,65,70,76,81,85,90,95,99,103,107,112,116,120],{\"id\":52,\"name\":52,\"type\":53,\"description\":54,\"icon\":55},\"Nightscout\",\"sync\",\"Sync glucose, treatment, device status, and profile data from a Nightscout instance\",\"nightscout\",{\"id\":57,\"name\":58,\"type\":53,\"description\":59,\"icon\":60},\"GoogleHealth\",\"Google Health\",\"Import health and fitness data from Google Health\",\"google-health\",{\"id\":62,\"name\":62,\"type\":6,\"description\":63,\"icon\":64},\"Eversense\",\"Read glucose through an Eversense NOW account that follows the person who wears the sensor. Nocturne does not read Eversense DMS.\",\"eversense\",{\"id\":66,\"name\":67,\"type\":53,\"description\":68,\"icon\":69},\"NocturneRemote\",\"Nocturne Remote\",\"Import data from a remote Nocturne instance\",\"nocturne\",{\"id\":71,\"name\":72,\"type\":73,\"description\":74,\"icon\":75},\"CareLink\",\"Medtronic CareLink\",\"pump\",\"Connect to Medtronic CareLink\",\"carelink\",{\"id\":77,\"name\":78,\"type\":6,\"description\":79,\"icon\":80},\"Twiist\",\"Twiist Insight\",\"Connect to Twiist Insight (Omnipod 5 / Tidepool Loop) via the follower API\",\"twiist\",{\"id\":82,\"name\":82,\"type\":6,\"description\":83,\"icon\":84},\"Dexcom\",\"Connect to Dexcom Share or Clarity\",\"dexcom\",{\"id\":86,\"name\":87,\"type\":73,\"description\":88,\"icon\":89},\"Tandem\",\"Tandem Source\",\"Import t:slim X2 / Mobi pump data (boluses, basal, CGM, alarms, profiles) from Tandem Source\",\"tandem\",{\"id\":91,\"name\":91,\"type\":92,\"description\":93,\"icon\":94},\"MyFitnessPal\",\"nutrition\",\"Sync food diary entries from MyFitnessPal for meal matching\",\"myfitnesspal\",{\"id\":96,\"name\":96,\"type\":73,\"description\":97,\"icon\":98},\"MyLife\",\"Connect to MyLife for pump data\",\"mylife\",{\"id\":100,\"name\":100,\"type\":53,\"description\":101,\"icon\":102},\"Oura\",\"Import sleep, heart rate and steps from an Oura data export\",\"oura\",{\"id\":104,\"name\":104,\"type\":53,\"description\":105,\"icon\":106},\"Glooko\",\"Import data from Glooko platform\",\"glooko\",{\"id\":108,\"name\":109,\"type\":53,\"description\":110,\"icon\":111},\"HomeAssistant\",\"Home Assistant\",\"Connect via the Home Assistant integration (HACS)\",\"home-assistant\",{\"id\":113,\"name\":113,\"type\":53,\"description\":114,\"icon\":115},\"Tidepool\",\"Sync glucose, treatment, and profile data from Tidepool\",\"tidepool\",{\"id\":117,\"name\":117,\"type\":53,\"description\":118,\"icon\":119},\"Gluroo\",\"Sync glucose, treatment, and profile data from Gluroo Global Connect\",\"gluroo\",{\"id\":121,\"name\":122,\"type\":6,\"description\":123,\"icon\":124},\"LibreLinkUp\",\"FreeStyle Libre\",\"Connect to LibreView for CGM data\",\"libre\",{\"autoSync\":3,\"syncOnAppOpen\":3,\"backgroundRefresh\":3},{\"sleepSchedule\":127,\"compressionLowDetection\":131,\"sensorChangeDetection\":132},{\"bedtimeHour\":128,\"wakeTimeHour\":129,\"timezone\":130},23,7,null,{\"enabled\":3,\"excludeFromStatistics\":3},{\"enabled\":3}]",
+  "getDefinitions": "[[1,18,30,42],{\"id\":2,\"name\":3,\"description\":4,\"category\":5,\"icon\":6,\"triggerEventTypes\":7,\"endEventTypes\":9,\"covers\":10,\"deviceComponent\":4,\"triggerNotesContains\":4,\"lifespanHours\":11,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":12,\"notificationThresholds\":13,\"isFavorite\":14,\"dashboardVisibility\":15,\"startEventType\":8,\"completionEventType\":4,\"mode\":16,\"createdAt\":17,\"updatedAt\":4},\"01a2a399-1e53-75c5-aff9-7c06d738490b\",\"CGM Sensor\",null,\"Sensor\",\"radio\",[8],\"Sensor Start\",[],[],240,\"Warn\",[],false,\"Always\",\"Duration\",\"2026-12-23T15:50:50.707839Z\",{\"id\":19,\"name\":20,\"description\":4,\"category\":21,\"icon\":22,\"triggerEventTypes\":23,\"endEventTypes\":25,\"covers\":26,\"deviceComponent\":4,\"triggerNotesContains\":4,\"lifespanHours\":27,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":12,\"notificationThresholds\":28,\"isFavorite\":14,\"dashboardVisibility\":15,\"startEventType\":24,\"completionEventType\":4,\"mode\":16,\"createdAt\":29,\"updatedAt\":4},\"01a2a399-1e97-7498-ba75-bbe9b24d4507\",\"Infusion Site\",\"Cannula\",\"syringe\",[24],\"Site Change\",[],[],72,[],\"2026-12-23T15:50:50.775609Z\",{\"id\":31,\"name\":32,\"description\":4,\"category\":33,\"icon\":34,\"triggerEventTypes\":35,\"endEventTypes\":37,\"covers\":38,\"deviceComponent\":4,\"triggerNotesContains\":4,\"lifespanHours\":39,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":12,\"notificationThresholds\":40,\"isFavorite\":14,\"dashboardVisibility\":15,\"startEventType\":36,\"completionEventType\":4,\"mode\":16,\"createdAt\":41,\"updatedAt\":4},\"01a2a399-1fda-7d74-92fd-7e68bb4c8843\",\"Pump Battery\",\"Battery\",\"battery\",[36],\"Pump Battery Change\",[],[],504,[],\"2026-12-23T15:50:51.098065Z\",{\"id\":43,\"name\":44,\"description\":4,\"category\":44,\"icon\":45,\"triggerEventTypes\":46,\"endEventTypes\":48,\"covers\":49,\"deviceComponent\":4,\"triggerNotesContains\":4,\"lifespanHours\":27,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":12,\"notificationThresholds\":50,\"isFavorite\":14,\"dashboardVisibility\":15,\"startEventType\":47,\"completionEventType\":4,\"mode\":16,\"createdAt\":51,\"updatedAt\":4},\"01a2a399-1f43-7ee9-84f9-bb5b5e0f472d\",\"Reservoir\",\"cylinder\",[47],\"Insulin Change\",[],[],[],\"2026-12-23T15:50:50.947965Z\"]",
+  "getPresets": "[[]]",
+  "getInstanceHistory": "[[1,16,28,35,42,54,61,68,80,87,94,101,108,115,122,129,136,143,150,157,164,171,178,185,192],{\"id\":2,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":7,\"recordedAt\":8,\"completedAt\":9,\"expectedEndAt\":10,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":13,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":15,\"shownFrom\":7},\"01a2a399-1f2c-7395-8850-abfa4be89ace\",\"01a2a399-1e97-7498-ba75-bbe9b24d4507\",\"Infusion Site\",\"Cannula\",\"syringe\",\"2026-12-17T20:44:00Z\",\"2026-12-23T15:50:50.924016Z\",\"2026-12-20T20:58:00Z\",\"2026-12-20T20:44:00Z\",null,\"Completed\",139.12025126891666,false,[],{\"id\":17,\"definitionId\":18,\"definitionName\":19,\"category\":19,\"icon\":20,\"startedAt\":21,\"recordedAt\":22,\"completedAt\":23,\"expectedEndAt\":24,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":25,\"ageHours\":26,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":27,\"shownFrom\":21},\"01a2a399-1fc6-7677-af06-3a307b123b29\",\"01a2a399-1f43-7ee9-84f9-bb5b5e0f472d\",\"Reservoir\",\"cylinder\",\"2026-12-17T20:13:00Z\",\"2026-12-23T15:50:51.078131Z\",\"2026-12-20T20:52:00Z\",\"2026-12-20T20:13:00Z\",\"Refilled\",139.63691796616666,[],{\"id\":29,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":30,\"recordedAt\":31,\"completedAt\":7,\"expectedEndAt\":32,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":33,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":34,\"shownFrom\":30},\"01a2a399-1f19-7ad0-af24-f6eb2165d064\",\"2026-12-14T20:06:00Z\",\"2026-12-23T15:50:50.905923Z\",\"2026-12-17T20:06:00Z\",211.75358463297223,[],{\"id\":36,\"definitionId\":18,\"definitionName\":19,\"category\":19,\"icon\":20,\"startedAt\":37,\"recordedAt\":38,\"completedAt\":21,\"expectedEndAt\":39,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":25,\"ageHours\":40,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":41,\"shownFrom\":37},\"01a2a399-1fb6-78c5-9003-2f88b1e02440\",\"2026-12-14T19:34:00Z\",\"2026-12-23T15:50:51.062135Z\",\"2026-12-17T19:34:00Z\",212.2869179671389,[],{\"id\":43,\"definitionId\":44,\"definitionName\":45,\"category\":46,\"icon\":47,\"startedAt\":48,\"recordedAt\":49,\"completedAt\":50,\"expectedEndAt\":51,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":52,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":53,\"shownFrom\":48},\"01a2a399-1ff3-728d-8f78-5d995c77bb7f\",\"01a2a399-1fda-7d74-92fd-7e68bb4c8843\",\"Pump Battery\",\"Battery\",\"battery\",\"2026-11-24T19:54:00Z\",\"2026-12-23T15:50:51.123048Z\",\"2026-12-15T18:16:00Z\",\"2026-12-15T19:54:00Z\",691.9535846338889,[],{\"id\":55,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":56,\"recordedAt\":57,\"completedAt\":30,\"expectedEndAt\":58,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":59,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":60,\"shownFrom\":56},\"01a2a399-1f0b-7e88-ac5f-fd6fa3e9f09a\",\"2026-12-11T20:51:00Z\",\"2026-12-23T15:50:50.891551Z\",\"2026-12-14T20:51:00Z\",283.003584634,[],{\"id\":62,\"definitionId\":18,\"definitionName\":19,\"category\":19,\"icon\":20,\"startedAt\":63,\"recordedAt\":64,\"completedAt\":37,\"expectedEndAt\":65,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":25,\"ageHours\":66,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":67,\"shownFrom\":63},\"01a2a399-1fa8-7d53-bce4-e662c990a524\",\"2026-12-11T20:09:00Z\",\"2026-12-23T15:50:51.04856Z\",\"2026-12-14T20:09:00Z\",283.7035846340833,[],{\"id\":69,\"definitionId\":70,\"definitionName\":71,\"category\":72,\"icon\":73,\"startedAt\":74,\"recordedAt\":75,\"completedAt\":76,\"expectedEndAt\":77,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":78,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":79,\"shownFrom\":74},\"01a2a399-1e7d-759c-8965-2bc5c91e8040\",\"01a2a399-1e53-75c5-aff9-7c06d738490b\",\"CGM Sensor\",\"Sensor\",\"radio\",\"2026-12-04T09:43:00Z\",\"2026-12-23T15:50:50.749376Z\",\"2026-12-14T08:16:00Z\",\"2026-12-14T09:43:00Z\",462.13691796747224,[],{\"id\":81,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":82,\"recordedAt\":83,\"completedAt\":56,\"expectedEndAt\":84,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":85,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":86,\"shownFrom\":82},\"01a2a399-1efa-7719-ad46-5201e1983682\",\"2026-12-08T20:48:00Z\",\"2026-12-23T15:50:50.87422Z\",\"2026-12-11T20:48:00Z\",355.0535846342222,[],{\"id\":88,\"definitionId\":18,\"definitionName\":19,\"category\":19,\"icon\":20,\"startedAt\":89,\"recordedAt\":90,\"completedAt\":63,\"expectedEndAt\":91,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":25,\"ageHours\":92,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":93,\"shownFrom\":89},\"01a2a399-1f9a-7f72-a62a-b5e20f78b909\",\"2026-12-08T20:46:00Z\",\"2026-12-23T15:50:51.034903Z\",\"2026-12-11T20:46:00Z\",355.0869179676389,[],{\"id\":95,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":96,\"recordedAt\":97,\"completedAt\":82,\"expectedEndAt\":98,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":99,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":100,\"shownFrom\":96},\"01a2a399-1ee6-78a4-ac76-3ff085fc6070\",\"2026-12-05T21:21:00Z\",\"2026-12-23T15:50:50.85453Z\",\"2026-12-08T21:21:00Z\",426.5035846343889,[],{\"id\":102,\"definitionId\":18,\"definitionName\":19,\"category\":19,\"icon\":20,\"startedAt\":103,\"recordedAt\":104,\"completedAt\":89,\"expectedEndAt\":105,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":25,\"ageHours\":106,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":107,\"shownFrom\":103},\"01a2a399-1f8e-71b3-b8e2-853ee9011dbe\",\"2026-12-05T21:12:00Z\",\"2026-12-23T15:50:51.022907Z\",\"2026-12-08T21:12:00Z\",426.6535846345,[],{\"id\":109,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":110,\"recordedAt\":111,\"completedAt\":96,\"expectedEndAt\":112,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":113,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":114,\"shownFrom\":110},\"01a2a399-1ed6-77ab-a031-e359c3482209\",\"2026-12-02T21:04:00Z\",\"2026-12-23T15:50:50.838927Z\",\"2026-12-05T21:04:00Z\",498.7869179678889,[],{\"id\":116,\"definitionId\":18,\"definitionName\":19,\"category\":19,\"icon\":20,\"startedAt\":117,\"recordedAt\":118,\"completedAt\":103,\"expectedEndAt\":119,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":25,\"ageHours\":120,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":121,\"shownFrom\":117},\"01a2a399-1f81-7fe6-89cc-8835069d962b\",\"2026-12-02T18:30:00Z\",\"2026-12-23T15:50:51.009204Z\",\"2026-12-05T18:30:00Z\",501.3535846346389,[],{\"id\":123,\"definitionId\":70,\"definitionName\":71,\"category\":72,\"icon\":73,\"startedAt\":124,\"recordedAt\":125,\"completedAt\":74,\"expectedEndAt\":126,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":127,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":128,\"shownFrom\":124},\"01a2a399-1e6d-7a89-a8d3-34d1e9b74b5b\",\"2026-11-24T08:21:00Z\",\"2026-12-23T15:50:50.733165Z\",\"2026-12-04T08:21:00Z\",703.5035846347222,[],{\"id\":130,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":131,\"recordedAt\":132,\"completedAt\":110,\"expectedEndAt\":133,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":134,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":135,\"shownFrom\":131},\"01a2a399-1ec9-7414-9b61-3df9ab608438\",\"2026-11-29T20:15:00Z\",\"2026-12-23T15:50:50.825794Z\",\"2026-12-02T20:15:00Z\",571.6035846347778,[],{\"id\":137,\"definitionId\":18,\"definitionName\":19,\"category\":19,\"icon\":20,\"startedAt\":138,\"recordedAt\":139,\"completedAt\":117,\"expectedEndAt\":140,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":25,\"ageHours\":141,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":142,\"shownFrom\":138},\"01a2a399-1f73-7feb-8558-272ff5fc97af\",\"2026-11-29T19:45:00Z\",\"2026-12-23T15:50:50.995938Z\",\"2026-12-02T19:45:00Z\",572.1035846354722,[],{\"id\":144,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":145,\"recordedAt\":146,\"completedAt\":131,\"expectedEndAt\":147,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":148,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":149,\"shownFrom\":145},\"01a2a399-1eb9-70eb-8450-7e3f9eb147a4\",\"2026-11-26T19:14:00Z\",\"2026-12-23T15:50:50.809958Z\",\"2026-11-29T19:14:00Z\",644.6202513021944,[],{\"id\":151,\"definitionId\":18,\"definitionName\":19,\"category\":19,\"icon\":20,\"startedAt\":152,\"recordedAt\":153,\"completedAt\":138,\"expectedEndAt\":154,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":25,\"ageHours\":155,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":156,\"shownFrom\":152},\"01a2a399-1f67-7360-b1e4-8d6dd575849e\",\"2026-11-26T19:06:00Z\",\"2026-12-23T15:50:50.983662Z\",\"2026-11-29T19:06:00Z\",644.7535846356388,[],{\"id\":158,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":159,\"recordedAt\":160,\"completedAt\":145,\"expectedEndAt\":161,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":162,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":163,\"shownFrom\":159},\"01a2a399-1eaa-7d57-916c-3dbbe8117895\",\"2026-11-23T21:27:00Z\",\"2026-12-23T15:50:50.794791Z\",\"2026-11-26T21:27:00Z\",714.4035846357223,[],{\"id\":165,\"definitionId\":18,\"definitionName\":19,\"category\":19,\"icon\":20,\"startedAt\":166,\"recordedAt\":167,\"completedAt\":152,\"expectedEndAt\":168,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":25,\"ageHours\":169,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":170,\"shownFrom\":166},\"01a2a399-1f56-7f9a-b131-8e1a8cc21ca7\",\"2026-11-23T20:48:00Z\",\"2026-12-23T15:50:50.966708Z\",\"2026-11-26T20:48:00Z\",715.0535846358056,[],{\"id\":172,\"definitionId\":44,\"definitionName\":45,\"category\":46,\"icon\":47,\"startedAt\":173,\"recordedAt\":174,\"completedAt\":48,\"expectedEndAt\":175,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":176,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":177,\"shownFrom\":173},\"01a2a399-1fe3-73b5-8f61-99cbabb3c71b\",\"2026-11-03T20:28:00Z\",\"2026-12-23T15:50:51.107309Z\",\"2026-11-24T20:28:00Z\",1195.38691796925,[],{\"id\":179,\"definitionId\":70,\"definitionName\":71,\"category\":72,\"icon\":73,\"startedAt\":180,\"recordedAt\":181,\"completedAt\":124,\"expectedEndAt\":182,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":183,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":184,\"shownFrom\":180},\"01a2a399-1e5c-7200-8e3a-ea85779e6888\",\"2026-11-14T09:19:00Z\",\"2026-12-23T15:50:50.716081Z\",\"2026-11-24T09:19:00Z\",942.5369179693056,[],{\"id\":186,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":187,\"recordedAt\":188,\"completedAt\":159,\"expectedEndAt\":189,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":190,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":191,\"shownFrom\":187},\"01a2a399-1e9d-72e5-a919-97542a636454\",\"2026-11-20T18:40:00Z\",\"2026-12-23T15:50:50.781895Z\",\"2026-11-23T18:40:00Z\",789.1869179693889,[],{\"id\":193,\"definitionId\":18,\"definitionName\":19,\"category\":19,\"icon\":20,\"startedAt\":194,\"recordedAt\":195,\"completedAt\":166,\"expectedEndAt\":196,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":25,\"ageHours\":197,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":198,\"shownFrom\":194},\"01a2a399-1f49-79f8-92ae-35882cd65368\",\"2026-11-20T19:00:00Z\",\"2026-12-23T15:50:50.953907Z\",\"2026-11-23T19:00:00Z\",788.8535846361667,[]]",
+  "getActiveInstances": "[[1,14,24,35],{\"id\":2,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":7,\"recordedAt\":8,\"completedAt\":9,\"expectedEndAt\":10,\"scheduledAt\":9,\"startNotes\":9,\"completionNotes\":9,\"completionReason\":9,\"ageHours\":11,\"isActive\":12,\"lastAckedAt\":9,\"ackSnoozeMins\":9,\"schedule\":13,\"shownFrom\":7},\"01a2a399-1f3b-7a85-a819-33ebae95ab12\",\"01a2a399-1e97-7498-ba75-bbe9b24d4507\",\"Infusion Site\",\"Cannula\",\"syringe\",\"2026-12-20T20:58:00Z\",\"2026-12-23T15:50:50.939635Z\",null,\"2026-12-23T20:58:00Z\",66.88691974952778,true,[],{\"id\":15,\"definitionId\":16,\"definitionName\":17,\"category\":17,\"icon\":18,\"startedAt\":19,\"recordedAt\":20,\"completedAt\":9,\"expectedEndAt\":21,\"scheduledAt\":9,\"startNotes\":9,\"completionNotes\":9,\"completionReason\":9,\"ageHours\":22,\"isActive\":12,\"lastAckedAt\":9,\"ackSnoozeMins\":9,\"schedule\":23,\"shownFrom\":19},\"01a2a399-1fd2-7e30-8421-8cd28d731558\",\"01a2a399-1f43-7ee9-84f9-bb5b5e0f472d\",\"Reservoir\",\"cylinder\",\"2026-12-20T20:52:00Z\",\"2026-12-23T15:50:51.090706Z\",\"2026-12-23T20:52:00Z\",66.98691975566666,[],{\"id\":25,\"definitionId\":26,\"definitionName\":27,\"category\":28,\"icon\":29,\"startedAt\":30,\"recordedAt\":31,\"completedAt\":9,\"expectedEndAt\":32,\"scheduledAt\":9,\"startNotes\":9,\"completionNotes\":9,\"completionReason\":9,\"ageHours\":33,\"isActive\":12,\"lastAckedAt\":9,\"ackSnoozeMins\":9,\"schedule\":34,\"shownFrom\":30},\"01a2a399-1ffe-71ff-a1bd-861753ac3382\",\"01a2a399-1fda-7d74-92fd-7e68bb4c8843\",\"Pump Battery\",\"Battery\",\"battery\",\"2026-12-15T18:16:00Z\",\"2026-12-23T15:50:51.134218Z\",\"2027-01-05T18:16:00Z\",189.58691975577779,[],{\"id\":36,\"definitionId\":37,\"definitionName\":38,\"category\":39,\"icon\":40,\"startedAt\":41,\"recordedAt\":42,\"completedAt\":9,\"expectedEndAt\":43,\"scheduledAt\":9,\"startNotes\":9,\"completionNotes\":9,\"completionReason\":9,\"ageHours\":44,\"isActive\":12,\"lastAckedAt\":9,\"ackSnoozeMins\":9,\"schedule\":45,\"shownFrom\":41},\"01a2a399-1e8f-772d-adbb-9cf2f185fc91\",\"01a2a399-1e53-75c5-aff9-7c06d738490b\",\"CGM Sensor\",\"Sensor\",\"radio\",\"2026-12-14T08:16:00Z\",\"2026-12-23T15:50:50.767111Z\",\"2026-12-24T08:16:00Z\",223.58691975588889,[]]"
  },
  "phases": [
   {
-   "results": {}
+   "results": {
+    "updateStatus": "[{\"id\":1,\"subjectId\":2,\"markKey\":3,\"status\":4,\"seenAt\":5,\"completedAt\":6},\"01a2a399-8605-7d6e-b47c-66aed833f632\",\"01a2a399-1ac3-7b60-a4ff-4a30f35d73ee\",\"wrapped.announce.2026\",\"dismissed\",\"2026-12-23T15:51:17.2673909Z\",\"2026-12-23T15:51:17.2675515Z\"]",
+    "getAll": "[[1],{\"id\":2,\"subjectId\":3,\"markKey\":4,\"status\":5,\"seenAt\":6,\"completedAt\":7},\"01a2a399-8605-7d6e-b47c-66aed833f632\",\"01a2a399-1ac3-7b60-a4ff-4a30f35d73ee\",\"wrapped.announce.2026\",\"dismissed\",\"2026-12-23T15:51:17.26739Z\",\"2026-12-23T15:51:17.267551Z\"]"
+   }
   },
   {
    "results": {
-    "getTriggerEventTypes": "[[1,2,3,4,5,6,7,8,9,10],\"Sensor Start\",\"Sensor Change\",\"Sensor Stop\",\"Transmitter Sensor Insert\",\"Site Change\",\"Cannula Change\",\"Pod Change\",\"Insulin Change\",\"Reservoir Change\",\"Pump Battery Change\"]"
+    "getTriggerEventTypes": "[[1,2,3,4,5,6,7,8,9,10,11],\"Sensor Start\",\"Sensor Change\",\"Sensor Stop\",\"Transmitter Sensor Insert\",\"Site Change\",\"Cannula Change\",\"Pod Change\",\"Pod Activated\",\"Insulin Change\",\"Reservoir Change\",\"Pump Battery Change\"]",
+    "getEndEventTypes": "[[1,2],\"Sensor Stop\",\"Pod Deactivated\"]"
    }
   },
   {
@@ -293,12 +304,25 @@
   },
   {
    "results": {
-    "updateDefinition": "[{\"submission\":1,\"result\":2},true,{\"id\":3,\"name\":4,\"description\":5,\"category\":6,\"icon\":7,\"triggerEventTypes\":8,\"triggerNotesContains\":5,\"lifespanHours\":10,\"lowReservoirUnits\":5,\"lowReservoirUrgency\":11,\"notificationThresholds\":12,\"isFavorite\":18,\"dashboardVisibility\":20,\"visibility\":21,\"startEventType\":9,\"completionEventType\":5,\"mode\":22,\"createdAt\":23,\"updatedAt\":24},\"01a16d0b-b54a-7884-8615-1c4a91b9f61c\",\"Infusion Site\",null,\"Cannula\",\"syringe\",[9],\"Site Change\",72,\"Warn\",[13],{\"id\":14,\"urgency\":11,\"hours\":15,\"description\":16,\"displayOrder\":17,\"pushEnabled\":18,\"audioEnabled\":18,\"audioSound\":5,\"vibrateEnabled\":18,\"respectQuietHours\":1,\"alertRuleId\":5,\"offsetMinutes\":19},\"01a16d0b-e901-7ecd-bf59-8dcd66cd654c\",-6,\"Change your site tonight\",0,false,3960,\"Always\",\"Private\",\"Duration\",\"2026-10-24T08:34:06.282387Z\",\"2026-10-24T08:34:19.567586Z\"]",
-    "getDefinitions": "[[1,17,36,46],{\"id\":2,\"name\":3,\"description\":4,\"category\":5,\"icon\":6,\"triggerEventTypes\":7,\"triggerNotesContains\":4,\"lifespanHours\":9,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":10,\"notificationThresholds\":11,\"isFavorite\":12,\"dashboardVisibility\":13,\"visibility\":14,\"startEventType\":8,\"completionEventType\":4,\"mode\":15,\"createdAt\":16,\"updatedAt\":4},\"01a16d0b-b51e-7a84-997b-9b0f93de83e0\",\"CGM Sensor\",null,\"Sensor\",\"radio\",[8],\"Sensor Start\",240,\"Warn\",[],false,\"Always\",\"Private\",\"Duration\",\"2026-10-24T08:34:06.23899Z\",{\"id\":18,\"name\":19,\"description\":4,\"category\":20,\"icon\":21,\"triggerEventTypes\":22,\"triggerNotesContains\":4,\"lifespanHours\":24,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":10,\"notificationThresholds\":25,\"isFavorite\":12,\"dashboardVisibility\":13,\"visibility\":14,\"startEventType\":23,\"completionEventType\":4,\"mode\":15,\"createdAt\":34,\"updatedAt\":35},\"01a16d0b-b54a-7884-8615-1c4a91b9f61c\",\"Infusion Site\",\"Cannula\",\"syringe\",[23],\"Site Change\",72,[26],{\"id\":27,\"urgency\":10,\"hours\":28,\"description\":29,\"displayOrder\":30,\"pushEnabled\":12,\"audioEnabled\":12,\"audioSound\":4,\"vibrateEnabled\":12,\"respectQuietHours\":31,\"alertRuleId\":32,\"offsetMinutes\":33},\"01a16d0b-e901-7ecd-bf59-8dcd66cd654c\",-6,\"Change your site tonight\",0,true,\"01a16d0b-e977-7623-b624-6b335566e627\",3960,\"2026-10-24T08:34:06.282387Z\",\"2026-10-24T08:34:19.567586Z\",{\"id\":37,\"name\":38,\"description\":4,\"category\":39,\"icon\":40,\"triggerEventTypes\":41,\"triggerNotesContains\":4,\"lifespanHours\":43,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":10,\"notificationThresholds\":44,\"isFavorite\":12,\"dashboardVisibility\":13,\"visibility\":14,\"startEventType\":42,\"completionEventType\":4,\"mode\":15,\"createdAt\":45,\"updatedAt\":4},\"01a16d0b-b64a-7df9-a633-b36a33b9378d\",\"Pump Battery\",\"Battery\",\"battery\",[42],\"Pump Battery Change\",504,[],\"2026-10-24T08:34:06.538726Z\",{\"id\":47,\"name\":48,\"description\":4,\"category\":48,\"icon\":49,\"triggerEventTypes\":50,\"triggerNotesContains\":4,\"lifespanHours\":24,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":10,\"notificationThresholds\":52,\"isFavorite\":12,\"dashboardVisibility\":13,\"visibility\":14,\"startEventType\":51,\"completionEventType\":4,\"mode\":15,\"createdAt\":53,\"updatedAt\":4},\"01a16d0b-b5ca-7dfd-8c0f-54a322a9c231\",\"Reservoir\",\"cylinder\",[51],\"Insulin Change\",[],\"2026-10-24T08:34:06.410434Z\"]",
-    "getActiveInstances": "[[1,17,26,36],{\"id\":2,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":7,\"completedAt\":8,\"expectedEndAt\":9,\"scheduledAt\":8,\"startNotes\":8,\"completionNotes\":8,\"completionReason\":8,\"ageHours\":10,\"isActive\":11,\"lastAckedAt\":8,\"ackSnoozeMins\":8,\"schedule\":12},\"01a16d0b-b5c4-73ba-8cfd-d04618de3ec5\",\"01a16d0b-b54a-7884-8615-1c4a91b9f61c\",\"Infusion Site\",\"Cannula\",\"syringe\",\"2026-10-23T20:12:00Z\",null,\"2026-10-26T20:12:00Z\",12.372156295555556,true,[13],{\"urgency\":14,\"firesAt\":15,\"description\":16},\"Warn\",\"2026-10-26T14:12:00Z\",\"Change your site tonight\",{\"id\":18,\"definitionId\":19,\"definitionName\":20,\"category\":20,\"icon\":21,\"startedAt\":22,\"completedAt\":8,\"expectedEndAt\":23,\"scheduledAt\":8,\"startNotes\":8,\"completionNotes\":8,\"completionReason\":8,\"ageHours\":24,\"isActive\":11,\"lastAckedAt\":8,\"ackSnoozeMins\":8,\"schedule\":25},\"01a16d0b-b644-75e7-8dbe-6bcb8df254c9\",\"01a16d0b-b5ca-7dfd-8c0f-54a322a9c231\",\"Reservoir\",\"cylinder\",\"2026-10-23T20:09:00Z\",\"2026-10-26T20:09:00Z\",12.42215659025,[],{\"id\":27,\"definitionId\":28,\"definitionName\":29,\"category\":30,\"icon\":31,\"startedAt\":32,\"completedAt\":8,\"expectedEndAt\":33,\"scheduledAt\":8,\"startNotes\":8,\"completionNotes\":8,\"completionReason\":8,\"ageHours\":34,\"isActive\":11,\"lastAckedAt\":8,\"ackSnoozeMins\":8,\"schedule\":35},\"01a16d0b-b543-731e-9ecf-ed1e1e9cb912\",\"01a16d0b-b51e-7a84-997b-9b0f93de83e0\",\"CGM Sensor\",\"Sensor\",\"radio\",\"2026-10-14T22:11:00Z\",\"2026-10-24T22:11:00Z\",226.38882325802777,[],{\"id\":37,\"definitionId\":38,\"definitionName\":39,\"category\":40,\"icon\":41,\"startedAt\":42,\"completedAt\":8,\"expectedEndAt\":43,\"scheduledAt\":8,\"startNotes\":8,\"completionNotes\":8,\"completionReason\":8,\"ageHours\":44,\"isActive\":11,\"lastAckedAt\":8,\"ackSnoozeMins\":8,\"schedule\":45},\"01a16d0b-b658-7613-8044-c0c12159fc7a\",\"01a16d0b-b64a-7df9-a633-b36a33b9378d\",\"Pump Battery\",\"Battery\",\"battery\",\"2026-10-13T08:33:00Z\",\"2026-11-03T08:33:00Z\",264.02215659144446,[]]",
-    "getInstanceHistory": "[[1,19,30,38,44,52,58,69,77,83,94,102,108,113,121,129,135,141,147,155,163,169,177,183,189,195],{\"id\":2,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":7,\"completedAt\":8,\"expectedEndAt\":9,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":12,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":14},\"01a16d0b-b5ba-7d9d-86a3-ac41cfc135b3\",\"01a16d0b-b54a-7884-8615-1c4a91b9f61c\",\"Infusion Site\",\"Cannula\",\"syringe\",\"2026-10-20T21:42:00Z\",\"2026-10-23T20:12:00Z\",\"2026-10-23T21:42:00Z\",null,\"Completed\",82.87215640747222,false,[15],{\"urgency\":16,\"firesAt\":17,\"description\":18},\"Warn\",\"2026-10-23T15:42:00Z\",\"Change your site tonight\",{\"id\":20,\"definitionId\":21,\"definitionName\":22,\"category\":22,\"icon\":23,\"startedAt\":24,\"completedAt\":25,\"expectedEndAt\":26,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":27,\"ageHours\":28,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":29},\"01a16d0b-b639-744a-ad85-b8d48661114b\",\"01a16d0b-b5ca-7dfd-8c0f-54a322a9c231\",\"Reservoir\",\"cylinder\",\"2026-10-20T20:07:00Z\",\"2026-10-23T20:09:00Z\",\"2026-10-23T20:07:00Z\",\"Refilled\",84.4554899236389,[],{\"id\":31,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":32,\"completedAt\":7,\"expectedEndAt\":33,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":34,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":35},\"01a16d0b-b5b0-7491-b519-289271e29bb2\",\"2026-10-17T20:38:00Z\",\"2026-10-20T20:38:00Z\",155.93882325802778,[36],{\"urgency\":16,\"firesAt\":37,\"description\":18},\"2026-10-20T14:38:00Z\",{\"id\":39,\"definitionId\":21,\"definitionName\":22,\"category\":22,\"icon\":23,\"startedAt\":40,\"completedAt\":24,\"expectedEndAt\":41,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":27,\"ageHours\":42,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":43},\"01a16d0b-b62f-7daf-8edf-ef5359ade2ea\",\"2026-10-17T20:12:00Z\",\"2026-10-20T20:12:00Z\",156.3721566235278,[],{\"id\":45,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":46,\"completedAt\":32,\"expectedEndAt\":47,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":48,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":49},\"01a16d0b-b5a6-706b-b018-ae040f6b474a\",\"2026-10-14T20:19:00Z\",\"2026-10-17T20:19:00Z\",228.25548995708334,[50],{\"urgency\":16,\"firesAt\":51,\"description\":18},\"2026-10-17T14:19:00Z\",{\"id\":53,\"definitionId\":21,\"definitionName\":22,\"category\":22,\"icon\":23,\"startedAt\":54,\"completedAt\":40,\"expectedEndAt\":55,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":27,\"ageHours\":56,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":57},\"01a16d0b-b624-7308-9222-165d9437d5d1\",\"2026-10-14T20:09:00Z\",\"2026-10-17T20:09:00Z\",228.42215662411112,[],{\"id\":59,\"definitionId\":60,\"definitionName\":61,\"category\":62,\"icon\":63,\"startedAt\":64,\"completedAt\":65,\"expectedEndAt\":66,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":67,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":68},\"01a16d0b-b539-713b-881e-10ea8aff8271\",\"01a16d0b-b51e-7a84-997b-9b0f93de83e0\",\"CGM Sensor\",\"Sensor\",\"radio\",\"2026-10-04T21:08:00Z\",\"2026-10-14T22:11:00Z\",\"2026-10-14T21:08:00Z\",467.4388232908889,[],{\"id\":70,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":71,\"completedAt\":46,\"expectedEndAt\":72,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":73,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":74},\"01a16d0b-b59b-71a1-9992-6006eaf1282e\",\"2026-10-11T21:45:00Z\",\"2026-10-14T21:45:00Z\",298.8221566243611,[75],{\"urgency\":16,\"firesAt\":76,\"description\":18},\"2026-10-14T15:45:00Z\",{\"id\":78,\"definitionId\":21,\"definitionName\":22,\"category\":22,\"icon\":23,\"startedAt\":79,\"completedAt\":54,\"expectedEndAt\":80,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":27,\"ageHours\":81,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":82},\"01a16d0b-b61a-775d-986d-df1ea46af726\",\"2026-10-11T19:33:00Z\",\"2026-10-14T19:33:00Z\",301.0221566246111,[],{\"id\":84,\"definitionId\":85,\"definitionName\":86,\"category\":87,\"icon\":88,\"startedAt\":89,\"completedAt\":90,\"expectedEndAt\":91,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":92,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":93},\"01a16d0b-b64e-7c72-b595-b7c9fba384a4\",\"01a16d0b-b64a-7df9-a633-b36a33b9378d\",\"Pump Battery\",\"Battery\",\"battery\",\"2026-09-22T09:44:00Z\",\"2026-10-13T08:33:00Z\",\"2026-10-13T09:44:00Z\",766.8388232913888,[],{\"id\":95,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":96,\"completedAt\":71,\"expectedEndAt\":97,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":98,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":99},\"01a16d0b-b591-7a9c-8baa-3d3f0bea9db0\",\"2026-10-08T20:00:00Z\",\"2026-10-11T20:00:00Z\",372.57215662480553,[100],{\"urgency\":16,\"firesAt\":101,\"description\":18},\"2026-10-11T14:00:00Z\",{\"id\":103,\"definitionId\":21,\"definitionName\":22,\"category\":22,\"icon\":23,\"startedAt\":104,\"completedAt\":79,\"expectedEndAt\":105,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":27,\"ageHours\":106,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":107},\"01a16d0b-b611-7b9a-ac16-e6da82051d37\",\"2026-10-08T20:37:00Z\",\"2026-10-11T20:37:00Z\",371.9554899583056,[],{\"id\":109,\"definitionId\":21,\"definitionName\":22,\"category\":22,\"icon\":23,\"startedAt\":110,\"completedAt\":104,\"expectedEndAt\":104,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":27,\"ageHours\":111,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":112},\"01a16d0b-b604-7055-b4ce-99814e06fd95\",\"2026-10-05T20:37:00Z\",443.9554899583889,[],{\"id\":114,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":115,\"completedAt\":96,\"expectedEndAt\":116,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":117,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":118},\"01a16d0b-b586-7e6e-9398-611790f85e7e\",\"2026-10-05T21:03:00Z\",\"2026-10-08T21:03:00Z\",443.52215662516664,[119],{\"urgency\":16,\"firesAt\":120,\"description\":18},\"2026-10-08T15:03:00Z\",{\"id\":122,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":123,\"completedAt\":115,\"expectedEndAt\":124,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":125,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":126},\"01a16d0b-b57b-7981-aab1-bd5b5e9cafe4\",\"2026-10-02T20:53:00Z\",\"2026-10-05T20:53:00Z\",515.688823292,[127],{\"urgency\":16,\"firesAt\":128,\"description\":18},\"2026-10-05T14:53:00Z\",{\"id\":130,\"definitionId\":21,\"definitionName\":22,\"category\":22,\"icon\":23,\"startedAt\":131,\"completedAt\":110,\"expectedEndAt\":132,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":27,\"ageHours\":133,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":134},\"01a16d0b-b5f8-7337-8bd9-fb627872dc78\",\"2026-10-02T22:57:00Z\",\"2026-10-05T22:57:00Z\",513.6221566257223,[],{\"id\":136,\"definitionId\":60,\"definitionName\":61,\"category\":62,\"icon\":63,\"startedAt\":137,\"completedAt\":64,\"expectedEndAt\":138,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":139,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":140},\"01a16d0b-b52e-7bd5-856c-5951390938a5\",\"2026-09-24T22:55:00Z\",\"2026-10-04T22:55:00Z\",705.6554899591389,[],{\"id\":142,\"definitionId\":21,\"definitionName\":22,\"category\":22,\"icon\":23,\"startedAt\":143,\"completedAt\":131,\"expectedEndAt\":144,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":27,\"ageHours\":145,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":146},\"01a16d0b-b5ef-74a9-8715-ec4a4d0d43b6\",\"2026-09-29T21:22:00Z\",\"2026-10-02T21:22:00Z\",587.2054899591944,[],{\"id\":148,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":149,\"completedAt\":123,\"expectedEndAt\":150,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":151,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":152},\"01a16d0b-b570-701d-8a93-bda8c196b636\",\"2026-09-29T22:02:00Z\",\"2026-10-02T22:02:00Z\",586.5388232926389,[153],{\"urgency\":16,\"firesAt\":154,\"description\":18},\"2026-10-02T16:02:00Z\",{\"id\":156,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":157,\"completedAt\":149,\"expectedEndAt\":158,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":159,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":160},\"01a16d0b-b566-7ded-be65-f7cab6e8e134\",\"2026-09-26T23:03:00Z\",\"2026-09-29T23:03:00Z\",657.5221566261389,[161],{\"urgency\":16,\"firesAt\":162,\"description\":18},\"2026-09-29T17:03:00Z\",{\"id\":164,\"definitionId\":21,\"definitionName\":22,\"category\":22,\"icon\":23,\"startedAt\":165,\"completedAt\":143,\"expectedEndAt\":166,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":27,\"ageHours\":167,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":168},\"01a16d0b-b5e2-77e4-91c9-a31bcb62c2e9\",\"2026-09-26T22:30:00Z\",\"2026-09-29T22:30:00Z\",658.0721566263055,[],{\"id\":170,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":171,\"completedAt\":157,\"expectedEndAt\":172,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":173,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":174},\"01a16d0b-b558-7b67-ae4f-eb96da5d2272\",\"2026-09-23T20:59:00Z\",\"2026-09-26T20:59:00Z\",731.5888232931111,[175],{\"urgency\":16,\"firesAt\":176,\"description\":18},\"2026-09-26T14:59:00Z\",{\"id\":178,\"definitionId\":21,\"definitionName\":22,\"category\":22,\"icon\":23,\"startedAt\":179,\"completedAt\":165,\"expectedEndAt\":180,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":27,\"ageHours\":181,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":182},\"01a16d0b-b5d8-72c9-956c-c094e9c43276\",\"2026-09-23T22:22:00Z\",\"2026-09-26T22:22:00Z\",730.2054899599444,[],{\"id\":184,\"definitionId\":60,\"definitionName\":61,\"category\":62,\"icon\":63,\"startedAt\":185,\"completedAt\":137,\"expectedEndAt\":186,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":187,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":188},\"01a16d0b-b523-7294-aeb5-71a1c764faf7\",\"2026-09-15T00:16:00Z\",\"2026-09-25T00:16:00Z\",944.3054899600278,[],{\"id\":190,\"definitionId\":21,\"definitionName\":22,\"category\":22,\"icon\":23,\"startedAt\":191,\"completedAt\":179,\"expectedEndAt\":192,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":27,\"ageHours\":193,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":194},\"01a16d0b-b5ce-7b5e-b291-56c064468a50\",\"2026-09-20T23:02:00Z\",\"2026-09-23T23:02:00Z\",801.5388232934445,[],{\"id\":196,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":197,\"completedAt\":171,\"expectedEndAt\":198,\"scheduledAt\":10,\"startNotes\":10,\"completionNotes\":10,\"completionReason\":11,\"ageHours\":199,\"isActive\":13,\"lastAckedAt\":10,\"ackSnoozeMins\":10,\"schedule\":200},\"01a16d0b-b54e-7066-b888-bb5081d001c4\",\"2026-09-20T22:15:00Z\",\"2026-09-23T22:15:00Z\",802.3221566268611,[201],{\"urgency\":16,\"firesAt\":202,\"description\":18},\"2026-09-23T16:15:00Z\"]",
-    "getPresets": "[[]]",
     "getActiveAlerts": "[[]]"
+   }
+  },
+  {
+   "results": {}
+  },
+  {
+   "results": {}
+  },
+  {
+   "results": {}
+  },
+  {
+   "results": {
+    "updateDefinition": "[{\"submission\":1,\"result\":2},true,{\"id\":3,\"name\":4,\"description\":5,\"category\":6,\"icon\":7,\"triggerEventTypes\":8,\"endEventTypes\":10,\"covers\":11,\"deviceComponent\":5,\"triggerNotesContains\":5,\"lifespanHours\":12,\"lowReservoirUnits\":5,\"lowReservoirUrgency\":13,\"notificationThresholds\":14,\"isFavorite\":21,\"dashboardVisibility\":22,\"startEventType\":9,\"completionEventType\":5,\"mode\":23,\"createdAt\":24,\"updatedAt\":25},\"01a2a399-1e97-7498-ba75-bbe9b24d4507\",\"Infusion Site\",null,\"Cannula\",\"syringe\",[9],\"Site Change\",[],[],72,\"Warn\",[15],{\"id\":16,\"urgency\":13,\"hours\":17,\"description\":18,\"displayOrder\":19,\"alertRuleId\":5,\"offsetMinutes\":20},\"01a2a399-9c5f-726e-93d3-840d2740b1c7\",-6,\"Change your site tonight\",0,3960,false,\"Always\",\"Duration\",\"2026-12-23T15:50:50.775609Z\",\"2026-12-23T15:51:23.0193978Z\"]",
+    "getDefinitions": "[[1,18,38,50],{\"id\":2,\"name\":3,\"description\":4,\"category\":5,\"icon\":6,\"triggerEventTypes\":7,\"endEventTypes\":9,\"covers\":10,\"deviceComponent\":4,\"triggerNotesContains\":4,\"lifespanHours\":11,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":12,\"notificationThresholds\":13,\"isFavorite\":14,\"dashboardVisibility\":15,\"startEventType\":8,\"completionEventType\":4,\"mode\":16,\"createdAt\":17,\"updatedAt\":4},\"01a2a399-1e53-75c5-aff9-7c06d738490b\",\"CGM Sensor\",null,\"Sensor\",\"radio\",[8],\"Sensor Start\",[],[],240,\"Warn\",[],false,\"Always\",\"Duration\",\"2026-12-23T15:50:50.707839Z\",{\"id\":19,\"name\":20,\"description\":4,\"category\":21,\"icon\":22,\"triggerEventTypes\":23,\"endEventTypes\":25,\"covers\":26,\"deviceComponent\":4,\"triggerNotesContains\":4,\"lifespanHours\":27,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":12,\"notificationThresholds\":28,\"isFavorite\":14,\"dashboardVisibility\":15,\"startEventType\":24,\"completionEventType\":4,\"mode\":16,\"createdAt\":36,\"updatedAt\":37},\"01a2a399-1e97-7498-ba75-bbe9b24d4507\",\"Infusion Site\",\"Cannula\",\"syringe\",[24],\"Site Change\",[],[],72,[29],{\"id\":30,\"urgency\":12,\"hours\":31,\"description\":32,\"displayOrder\":33,\"alertRuleId\":34,\"offsetMinutes\":35},\"01a2a399-9c5f-726e-93d3-840d2740b1c7\",-6,\"Change your site tonight\",0,\"01a2a399-9cdc-76bf-8e87-7f453fa3b65b\",3960,\"2026-12-23T15:50:50.775609Z\",\"2026-12-23T15:51:23.019397Z\",{\"id\":39,\"name\":40,\"description\":4,\"category\":41,\"icon\":42,\"triggerEventTypes\":43,\"endEventTypes\":45,\"covers\":46,\"deviceComponent\":4,\"triggerNotesContains\":4,\"lifespanHours\":47,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":12,\"notificationThresholds\":48,\"isFavorite\":14,\"dashboardVisibility\":15,\"startEventType\":44,\"completionEventType\":4,\"mode\":16,\"createdAt\":49,\"updatedAt\":4},\"01a2a399-1fda-7d74-92fd-7e68bb4c8843\",\"Pump Battery\",\"Battery\",\"battery\",[44],\"Pump Battery Change\",[],[],504,[],\"2026-12-23T15:50:51.098065Z\",{\"id\":51,\"name\":52,\"description\":4,\"category\":52,\"icon\":53,\"triggerEventTypes\":54,\"endEventTypes\":56,\"covers\":57,\"deviceComponent\":4,\"triggerNotesContains\":4,\"lifespanHours\":27,\"lowReservoirUnits\":4,\"lowReservoirUrgency\":12,\"notificationThresholds\":58,\"isFavorite\":14,\"dashboardVisibility\":15,\"startEventType\":55,\"completionEventType\":4,\"mode\":16,\"createdAt\":59,\"updatedAt\":4},\"01a2a399-1f43-7ee9-84f9-bb5b5e0f472d\",\"Reservoir\",\"cylinder\",[55],\"Insulin Change\",[],[],[],\"2026-12-23T15:50:50.947965Z\"]",
+    "getActiveInstances": "[[1,18,28,39],{\"id\":2,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":7,\"recordedAt\":8,\"completedAt\":9,\"expectedEndAt\":10,\"scheduledAt\":9,\"startNotes\":9,\"completionNotes\":9,\"completionReason\":9,\"ageHours\":11,\"isActive\":12,\"lastAckedAt\":9,\"ackSnoozeMins\":9,\"schedule\":13,\"shownFrom\":7},\"01a2a399-1f3b-7a85-a819-33ebae95ab12\",\"01a2a399-1e97-7498-ba75-bbe9b24d4507\",\"Infusion Site\",\"Cannula\",\"syringe\",\"2026-12-20T20:58:00Z\",\"2026-12-23T15:50:50.939635Z\",null,\"2026-12-23T20:58:00Z\",66.88978651316667,true,[14],{\"urgency\":15,\"firesAt\":16,\"description\":17},\"Warn\",\"2026-12-23T14:58:00Z\",\"Change your site tonight\",{\"id\":19,\"definitionId\":20,\"definitionName\":21,\"category\":21,\"icon\":22,\"startedAt\":23,\"recordedAt\":24,\"completedAt\":9,\"expectedEndAt\":25,\"scheduledAt\":9,\"startNotes\":9,\"completionNotes\":9,\"completionReason\":9,\"ageHours\":26,\"isActive\":12,\"lastAckedAt\":9,\"ackSnoozeMins\":9,\"schedule\":27,\"shownFrom\":23},\"01a2a399-1fd2-7e30-8421-8cd28d731558\",\"01a2a399-1f43-7ee9-84f9-bb5b5e0f472d\",\"Reservoir\",\"cylinder\",\"2026-12-20T20:52:00Z\",\"2026-12-23T15:50:51.090706Z\",\"2026-12-23T20:52:00Z\",66.98978710019445,[],{\"id\":29,\"definitionId\":30,\"definitionName\":31,\"category\":32,\"icon\":33,\"startedAt\":34,\"recordedAt\":35,\"completedAt\":9,\"expectedEndAt\":36,\"scheduledAt\":9,\"startNotes\":9,\"completionNotes\":9,\"completionReason\":9,\"ageHours\":37,\"isActive\":12,\"lastAckedAt\":9,\"ackSnoozeMins\":9,\"schedule\":38,\"shownFrom\":34},\"01a2a399-1ffe-71ff-a1bd-861753ac3382\",\"01a2a399-1fda-7d74-92fd-7e68bb4c8843\",\"Pump Battery\",\"Battery\",\"battery\",\"2026-12-15T18:16:00Z\",\"2026-12-23T15:50:51.134218Z\",\"2027-01-05T18:16:00Z\",189.58978710427778,[],{\"id\":40,\"definitionId\":41,\"definitionName\":42,\"category\":43,\"icon\":44,\"startedAt\":45,\"recordedAt\":46,\"completedAt\":9,\"expectedEndAt\":47,\"scheduledAt\":9,\"startNotes\":9,\"completionNotes\":9,\"completionReason\":9,\"ageHours\":48,\"isActive\":12,\"lastAckedAt\":9,\"ackSnoozeMins\":9,\"schedule\":49,\"shownFrom\":45},\"01a2a399-1e8f-772d-adbb-9cf2f185fc91\",\"01a2a399-1e53-75c5-aff9-7c06d738490b\",\"CGM Sensor\",\"Sensor\",\"radio\",\"2026-12-14T08:16:00Z\",\"2026-12-23T15:50:50.767111Z\",\"2026-12-24T08:16:00Z\",223.58978710480557,[]]",
+    "getInstanceHistory": "[[1,20,32,41,48,60,69,76,88,97,104,113,120,129,136,143,152,159,168,175,184,191,198,205,214],{\"id\":2,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":7,\"recordedAt\":8,\"completedAt\":9,\"expectedEndAt\":10,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":13,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":15,\"shownFrom\":7},\"01a2a399-1f2c-7395-8850-abfa4be89ace\",\"01a2a399-1e97-7498-ba75-bbe9b24d4507\",\"Infusion Site\",\"Cannula\",\"syringe\",\"2026-12-17T20:44:00Z\",\"2026-12-23T15:50:50.924016Z\",\"2026-12-20T20:58:00Z\",\"2026-12-20T20:44:00Z\",null,\"Completed\",139.1231520913611,false,[16],{\"urgency\":17,\"firesAt\":18,\"description\":19},\"Warn\",\"2026-12-20T14:44:00Z\",\"Change your site tonight\",{\"id\":21,\"definitionId\":22,\"definitionName\":23,\"category\":23,\"icon\":24,\"startedAt\":25,\"recordedAt\":26,\"completedAt\":27,\"expectedEndAt\":28,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":29,\"ageHours\":30,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":31,\"shownFrom\":25},\"01a2a399-1fc6-7677-af06-3a307b123b29\",\"01a2a399-1f43-7ee9-84f9-bb5b5e0f472d\",\"Reservoir\",\"cylinder\",\"2026-12-17T20:13:00Z\",\"2026-12-23T15:50:51.078131Z\",\"2026-12-20T20:52:00Z\",\"2026-12-20T20:13:00Z\",\"Refilled\",139.63981876816666,[],{\"id\":33,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":34,\"recordedAt\":35,\"completedAt\":7,\"expectedEndAt\":36,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":37,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":38,\"shownFrom\":34},\"01a2a399-1f19-7ad0-af24-f6eb2165d064\",\"2026-12-14T20:06:00Z\",\"2026-12-23T15:50:50.905923Z\",\"2026-12-17T20:06:00Z\",211.75648543566666,[39],{\"urgency\":17,\"firesAt\":40,\"description\":19},\"2026-12-17T14:06:00Z\",{\"id\":42,\"definitionId\":22,\"definitionName\":23,\"category\":23,\"icon\":24,\"startedAt\":43,\"recordedAt\":44,\"completedAt\":25,\"expectedEndAt\":45,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":29,\"ageHours\":46,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":47,\"shownFrom\":43},\"01a2a399-1fb6-78c5-9003-2f88b1e02440\",\"2026-12-14T19:34:00Z\",\"2026-12-23T15:50:51.062135Z\",\"2026-12-17T19:34:00Z\",212.28981876919445,[],{\"id\":49,\"definitionId\":50,\"definitionName\":51,\"category\":52,\"icon\":53,\"startedAt\":54,\"recordedAt\":55,\"completedAt\":56,\"expectedEndAt\":57,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":58,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":59,\"shownFrom\":54},\"01a2a399-1ff3-728d-8f78-5d995c77bb7f\",\"01a2a399-1fda-7d74-92fd-7e68bb4c8843\",\"Pump Battery\",\"Battery\",\"battery\",\"2026-11-24T19:54:00Z\",\"2026-12-23T15:50:51.123048Z\",\"2026-12-15T18:16:00Z\",\"2026-12-15T19:54:00Z\",691.956485436,[],{\"id\":61,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":62,\"recordedAt\":63,\"completedAt\":34,\"expectedEndAt\":64,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":65,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":66,\"shownFrom\":62},\"01a2a399-1f0b-7e88-ac5f-fd6fa3e9f09a\",\"2026-12-11T20:51:00Z\",\"2026-12-23T15:50:50.891551Z\",\"2026-12-14T20:51:00Z\",283.0064854361111,[67],{\"urgency\":17,\"firesAt\":68,\"description\":19},\"2026-12-14T14:51:00Z\",{\"id\":70,\"definitionId\":22,\"definitionName\":23,\"category\":23,\"icon\":24,\"startedAt\":71,\"recordedAt\":72,\"completedAt\":43,\"expectedEndAt\":73,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":29,\"ageHours\":74,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":75,\"shownFrom\":71},\"01a2a399-1fa8-7d53-bce4-e662c990a524\",\"2026-12-11T20:09:00Z\",\"2026-12-23T15:50:51.04856Z\",\"2026-12-14T20:09:00Z\",283.70648543630557,[],{\"id\":77,\"definitionId\":78,\"definitionName\":79,\"category\":80,\"icon\":81,\"startedAt\":82,\"recordedAt\":83,\"completedAt\":84,\"expectedEndAt\":85,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":86,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":87,\"shownFrom\":82},\"01a2a399-1e7d-759c-8965-2bc5c91e8040\",\"01a2a399-1e53-75c5-aff9-7c06d738490b\",\"CGM Sensor\",\"Sensor\",\"radio\",\"2026-12-04T09:43:00Z\",\"2026-12-23T15:50:50.749376Z\",\"2026-12-14T08:16:00Z\",\"2026-12-14T09:43:00Z\",462.13981876975,[],{\"id\":89,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":90,\"recordedAt\":91,\"completedAt\":62,\"expectedEndAt\":92,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":93,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":94,\"shownFrom\":90},\"01a2a399-1efa-7719-ad46-5201e1983682\",\"2026-12-08T20:48:00Z\",\"2026-12-23T15:50:50.87422Z\",\"2026-12-11T20:48:00Z\",355.0564854365278,[95],{\"urgency\":17,\"firesAt\":96,\"description\":19},\"2026-12-11T14:48:00Z\",{\"id\":98,\"definitionId\":22,\"definitionName\":23,\"category\":23,\"icon\":24,\"startedAt\":99,\"recordedAt\":100,\"completedAt\":71,\"expectedEndAt\":101,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":29,\"ageHours\":102,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":103,\"shownFrom\":99},\"01a2a399-1f9a-7f72-a62a-b5e20f78b909\",\"2026-12-08T20:46:00Z\",\"2026-12-23T15:50:51.034903Z\",\"2026-12-11T20:46:00Z\",355.08981877005556,[],{\"id\":105,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":106,\"recordedAt\":107,\"completedAt\":90,\"expectedEndAt\":108,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":109,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":110,\"shownFrom\":106},\"01a2a399-1ee6-78a4-ac76-3ff085fc6070\",\"2026-12-05T21:21:00Z\",\"2026-12-23T15:50:50.85453Z\",\"2026-12-08T21:21:00Z\",426.5064854368333,[111],{\"urgency\":17,\"firesAt\":112,\"description\":19},\"2026-12-08T15:21:00Z\",{\"id\":114,\"definitionId\":22,\"definitionName\":23,\"category\":23,\"icon\":24,\"startedAt\":115,\"recordedAt\":116,\"completedAt\":99,\"expectedEndAt\":117,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":29,\"ageHours\":118,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":119,\"shownFrom\":115},\"01a2a399-1f8e-71b3-b8e2-853ee9011dbe\",\"2026-12-05T21:12:00Z\",\"2026-12-23T15:50:51.022907Z\",\"2026-12-08T21:12:00Z\",426.65648543702775,[],{\"id\":121,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":122,\"recordedAt\":123,\"completedAt\":106,\"expectedEndAt\":124,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":125,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":126,\"shownFrom\":122},\"01a2a399-1ed6-77ab-a031-e359c3482209\",\"2026-12-02T21:04:00Z\",\"2026-12-23T15:50:50.838927Z\",\"2026-12-05T21:04:00Z\",498.7898187704722,[127],{\"urgency\":17,\"firesAt\":128,\"description\":19},\"2026-12-05T15:04:00Z\",{\"id\":130,\"definitionId\":22,\"definitionName\":23,\"category\":23,\"icon\":24,\"startedAt\":131,\"recordedAt\":132,\"completedAt\":115,\"expectedEndAt\":133,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":29,\"ageHours\":134,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":135,\"shownFrom\":131},\"01a2a399-1f81-7fe6-89cc-8835069d962b\",\"2026-12-02T18:30:00Z\",\"2026-12-23T15:50:51.009204Z\",\"2026-12-05T18:30:00Z\",501.35648543769446,[],{\"id\":137,\"definitionId\":78,\"definitionName\":79,\"category\":80,\"icon\":81,\"startedAt\":138,\"recordedAt\":139,\"completedAt\":82,\"expectedEndAt\":140,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":141,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":142,\"shownFrom\":138},\"01a2a399-1e6d-7a89-a8d3-34d1e9b74b5b\",\"2026-11-24T08:21:00Z\",\"2026-12-23T15:50:50.733165Z\",\"2026-12-04T08:21:00Z\",703.5064854378334,[],{\"id\":144,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":145,\"recordedAt\":146,\"completedAt\":122,\"expectedEndAt\":147,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":148,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":149,\"shownFrom\":145},\"01a2a399-1ec9-7414-9b61-3df9ab608438\",\"2026-11-29T20:15:00Z\",\"2026-12-23T15:50:50.825794Z\",\"2026-12-02T20:15:00Z\",571.6064854379445,[150],{\"urgency\":17,\"firesAt\":151,\"description\":19},\"2026-12-02T14:15:00Z\",{\"id\":153,\"definitionId\":22,\"definitionName\":23,\"category\":23,\"icon\":24,\"startedAt\":154,\"recordedAt\":155,\"completedAt\":131,\"expectedEndAt\":156,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":29,\"ageHours\":157,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":158,\"shownFrom\":154},\"01a2a399-1f73-7feb-8558-272ff5fc97af\",\"2026-11-29T19:45:00Z\",\"2026-12-23T15:50:50.995938Z\",\"2026-12-02T19:45:00Z\",572.1064854381111,[],{\"id\":160,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":161,\"recordedAt\":162,\"completedAt\":145,\"expectedEndAt\":163,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":164,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":165,\"shownFrom\":161},\"01a2a399-1eb9-70eb-8450-7e3f9eb147a4\",\"2026-11-26T19:14:00Z\",\"2026-12-23T15:50:50.809958Z\",\"2026-11-29T19:14:00Z\",644.6231521048888,[166],{\"urgency\":17,\"firesAt\":167,\"description\":19},\"2026-11-29T13:14:00Z\",{\"id\":169,\"definitionId\":22,\"definitionName\":23,\"category\":23,\"icon\":24,\"startedAt\":170,\"recordedAt\":171,\"completedAt\":154,\"expectedEndAt\":172,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":29,\"ageHours\":173,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":174,\"shownFrom\":170},\"01a2a399-1f67-7360-b1e4-8d6dd575849e\",\"2026-11-26T19:06:00Z\",\"2026-12-23T15:50:50.983662Z\",\"2026-11-29T19:06:00Z\",644.7564854384167,[],{\"id\":176,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":177,\"recordedAt\":178,\"completedAt\":161,\"expectedEndAt\":179,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":180,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":181,\"shownFrom\":177},\"01a2a399-1eaa-7d57-916c-3dbbe8117895\",\"2026-11-23T21:27:00Z\",\"2026-12-23T15:50:50.794791Z\",\"2026-11-26T21:27:00Z\",714.4064854385277,[182],{\"urgency\":17,\"firesAt\":183,\"description\":19},\"2026-11-26T15:27:00Z\",{\"id\":185,\"definitionId\":22,\"definitionName\":23,\"category\":23,\"icon\":24,\"startedAt\":186,\"recordedAt\":187,\"completedAt\":170,\"expectedEndAt\":188,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":29,\"ageHours\":189,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":190,\"shownFrom\":186},\"01a2a399-1f56-7f9a-b131-8e1a8cc21ca7\",\"2026-11-23T20:48:00Z\",\"2026-12-23T15:50:50.966708Z\",\"2026-11-26T20:48:00Z\",715.0564854387222,[],{\"id\":192,\"definitionId\":50,\"definitionName\":51,\"category\":52,\"icon\":53,\"startedAt\":193,\"recordedAt\":194,\"completedAt\":54,\"expectedEndAt\":195,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":196,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":197,\"shownFrom\":193},\"01a2a399-1fe3-73b5-8f61-99cbabb3c71b\",\"2026-11-03T20:28:00Z\",\"2026-12-23T15:50:51.107309Z\",\"2026-11-24T20:28:00Z\",1195.3898187721388,[],{\"id\":199,\"definitionId\":78,\"definitionName\":79,\"category\":80,\"icon\":81,\"startedAt\":200,\"recordedAt\":201,\"completedAt\":138,\"expectedEndAt\":202,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":203,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":204,\"shownFrom\":200},\"01a2a399-1e5c-7200-8e3a-ea85779e6888\",\"2026-11-14T09:19:00Z\",\"2026-12-23T15:50:50.716081Z\",\"2026-11-24T09:19:00Z\",942.53981877225,[],{\"id\":206,\"definitionId\":3,\"definitionName\":4,\"category\":5,\"icon\":6,\"startedAt\":207,\"recordedAt\":208,\"completedAt\":177,\"expectedEndAt\":209,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":12,\"ageHours\":210,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":211,\"shownFrom\":207},\"01a2a399-1e9d-72e5-a919-97542a636454\",\"2026-11-20T18:40:00Z\",\"2026-12-23T15:50:50.781895Z\",\"2026-11-23T18:40:00Z\",789.1898187723611,[212],{\"urgency\":17,\"firesAt\":213,\"description\":19},\"2026-11-23T12:40:00Z\",{\"id\":215,\"definitionId\":22,\"definitionName\":23,\"category\":23,\"icon\":24,\"startedAt\":216,\"recordedAt\":217,\"completedAt\":186,\"expectedEndAt\":218,\"scheduledAt\":11,\"startNotes\":11,\"completionNotes\":11,\"completionReason\":29,\"ageHours\":219,\"isActive\":14,\"lastAckedAt\":11,\"ackSnoozeMins\":11,\"schedule\":220,\"shownFrom\":216},\"01a2a399-1f49-79f8-92ae-35882cd65368\",\"2026-11-20T19:00:00Z\",\"2026-12-23T15:50:50.953907Z\",\"2026-11-23T19:00:00Z\",788.8564854395834,[]]",
+    "getPresets": "[[]]"
    }
   }
  ]
