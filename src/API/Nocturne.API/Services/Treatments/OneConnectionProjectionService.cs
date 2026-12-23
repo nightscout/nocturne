@@ -11,8 +11,8 @@ namespace Nocturne.API.Services.Treatments;
 /// </summary>
 /// <remarks>
 /// A request's own scope may hold no connection, since its reader can still narrow, so the page is read in a scope opened
-/// for the reader the request has now (<see cref="TenantReader"/>), by the projection of that scope. The reads of a single
-/// treatment run in the request's scope as they are.
+/// for the reader the request has now (<see cref="TenantReader"/>), by the projection of that scope. Every
+/// other read runs in the request's scope.
 /// </remarks>
 internal sealed class OneConnectionProjectionService(
     IServiceProvider scope,

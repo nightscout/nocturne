@@ -2,12 +2,15 @@ using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -20,7 +23,8 @@ namespace Nocturne.API.Tests.Integration;
 /// </summary>
 /// <remarks>
 /// A table whose read fails counts as empty, so a read broken by the shared connection would lose its treatments and not
-/// fail. The two are therefore compared over every kind of treatment, and none may be missing.
+/// fail. The two are therefore compared over rows in every table a page reads, with duplicate groups, deleted meals
+/// and carbs with foods among them, and no kind may be missing.
 /// </remarks>
 [Collection(ApiIntegrationShards.Five)]
 [Trait("Category", "Integration")]
@@ -28,9 +32,16 @@ public class TreatmentPageOnOneConnectionIntegrationTests(ApiIntegrationTestFixt
     : ApiIntegrationTestBase(fixture, output)
 {
     private const int Rounds = 30;
+    private const int DeletedMeals = 3;
+
+    private static readonly string[] SharedWithTreatments =
+        ["Meal Bolus", "Correction Bolus", "Carb Correction", "Temp Basal", "Bolus Wizard"];
 
     private static readonly string[] Kinds =
-        ["Meal Bolus", "Correction Bolus", "Carb Correction", "Temp Basal", "Note", "Site Change", "BG Check", "Temporary Target", "Profile Switch"];
+    [
+        .. SharedWithTreatments, "Note", "Site Change", "BG Check", "Profile Switch",
+        "Temporary Target", "Temporary Override", "Exercise", "OpenAPS Offline",
+    ];
 
     private readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
@@ -39,6 +50,57 @@ public class TreatmentPageOnOneConnectionIntegrationTests(ApiIntegrationTestFixt
         await base.InitializeAsync();
         var uploads = Enumerable.Range(0, Rounds * Kinds.Length).Select(i => Upload(Kinds[i % Kinds.Length], _now.AddMinutes(-10 * (i + 1)))).ToArray();
         (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments.json", uploads)).EnsureSuccessStatusCode();
+
+        var meals = await AuthenticatedClient.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/treatments.json?find[eventType]=Meal%20Bolus&count={DeletedMeals}");
+        foreach (var meal in meals.EnumerateArray())
+            (await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{meal.GetProperty("_id").GetString()}")).EnsureSuccessStatusCode();
+
+        await SeedCopiesAndFoodsAsync();
+    }
+
+    /// <summary>A hidden copy of every bolus and temporary target, each in a group its original leads, and a food for every carb intake.</summary>
+    private async Task SeedCopiesAndFoodsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        foreach (var bolus in await db.Boluses.AsNoTracking().ToListAsync())
+        {
+            Link(db, RecordType.Bolus, bolus.Id, bolus.Timestamp, out var copy);
+            (bolus.Id, bolus.LegacyId, bolus.SyncIdentifier, bolus.CorrelationId, bolus.DataSource, bolus.IsDuplicate) =
+                (copy, $"copy-{copy}", null, null, "copies", true);
+            db.Boluses.Add(bolus);
+        }
+
+        var targets = await db.StateSpans.AsNoTracking().Where(s => s.Category == nameof(StateSpanCategory.TemporaryTarget)).ToListAsync();
+        targets.Should().HaveCountGreaterThan(9, "a shorter list of copies is not read in a planned transaction");
+        foreach (var target in targets)
+        {
+            Link(db, RecordType.StateSpan, target.Id, target.StartTimestamp, out var copy);
+            (target.Id, target.LegacyId, target.OriginalId, target.Source, target.IsDuplicate) =
+                (copy, $"copy-{copy}", $"copy-{copy}", "copies", true);
+            db.StateSpans.Add(target);
+        }
+
+        db.TreatmentFoods.AddRange((await db.CarbIntakes.Select(c => c.Id).ToListAsync()).Select(id => new TreatmentFoodEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, CarbIntakeId = id, Portions = 1, Carbs = 5, Note = "toast",
+        }));
+        await db.SaveChangesAsync();
+    }
+
+    private void Link(NocturneDbContext db, RecordType type, Guid original, DateTime at, out Guid copy)
+    {
+        copy = Guid.CreateVersion7();
+        var group = Guid.CreateVersion7();
+        foreach (var (id, primary) in new[] { (original, true), (copy, false) })
+        {
+            db.LinkedRecords.Add(new LinkedRecordEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, CanonicalId = group, RecordType = RecordTypeKeys.Key(type),
+                RecordId = id, IsPrimary = primary, SourceTimestamp = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
+                DataSource = primary ? "originals" : "copies",
+            });
+        }
     }
 
     private static Dictionary<string, object> Upload(string kind, DateTimeOffset at)
@@ -58,6 +120,10 @@ public class TreatmentPageOnOneConnectionIntegrationTests(ApiIntegrationTestFixt
             (upload["glucose"], upload["glucoseType"], upload["units"]) = (110, "Finger", "mg/dl");
         if (kind == "Temporary Target")
             (upload["targetTop"], upload["targetBottom"], upload["duration"], upload["units"]) = (140, 140, 9, "mg/dl");
+        if (kind is "Temporary Override" or "Exercise" or "OpenAPS Offline")
+            upload["duration"] = 9;
+        if (kind == "Bolus Wizard")
+            upload["insulin"] = 0;
         if (kind == "Profile Switch")
             (upload["profile"], upload["duration"]) = ("Default", 0);
         return upload;
@@ -100,6 +166,9 @@ public class TreatmentPageOnOneConnectionIntegrationTests(ApiIntegrationTestFixt
             var range = new LegacyTreatmentRange(null, null, limit, Descending: true);
             var page = Served(await shared.GetProjectedTreatmentsAsync(range));
             page.Should().Equal(Served(await separate.GetProjectedTreatmentsAsync(range)), "a page of {0} is the same", limit);
+
+            var withDeleted = Served(await shared.GetProjectedTreatmentsAsync(range with { IncludeDeleted = true }));
+            withDeleted.Should().Equal(Served(await separate.GetProjectedTreatmentsAsync(range with { IncludeDeleted = true })));
         }
 
         var history = Served(await shared.GetProjectedTreatmentsModifiedSinceAsync(0, 1000));
@@ -107,14 +176,16 @@ public class TreatmentPageOnOneConnectionIntegrationTests(ApiIntegrationTestFixt
 
         var kinds = (await shared.GetProjectedTreatmentsAsync(new LegacyTreatmentRange(null, null, int.MaxValue, true)))
             .CountBy(t => t.EventType).ToDictionary();
-        if (reader == "share of glucose")
-            kinds.Keys.Should().Equal("BG Check");
-        else if (reader != "share of treatments")
-            kinds.Keys.Should().BeEquivalentTo(Kinds);
+        kinds.Keys.Should().BeEquivalentTo(reader switch
+        {
+            "share of glucose" => ["BG Check"],
+            "share of treatments" => SharedWithTreatments,
+            _ => Kinds,
+        });
         if (reader == "clamped member")
             kinds.Values.Sum().Should().BeInRange(1, 24 * 6);
         if (reader == "member")
-            kinds.Values.Should().AllBeEquivalentTo(Rounds);
+            kinds.Should().BeEquivalentTo(Kinds.ToDictionary(k => k, k => k == "Meal Bolus" ? Rounds - DeletedMeals : Rounds));
     }
 
     private static List<string> Served(IEnumerable<Treatment> treatments) => [.. treatments.Select(t => JsonSerializer.Serialize(t))];
