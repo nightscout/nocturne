@@ -121,6 +121,27 @@ public class NightscoutMovedEntryTests
         harness.State.Resume.Should().ContainKey(harness.FullReconcileKey);
     }
 
+    /// <summary>Each missing record is compared with those beside it, however many others are missing.</summary>
+    [Fact]
+    public async Task One_id_the_source_cannot_find_beside_the_last_of_ten_missing_records_keeps_them()
+    {
+        var harness = new Harness("sgv");
+        for (var i = 0; i < 300; i++)
+        {
+            var id = $"cccccccccccccccccccc{i:x4}";
+            harness.AddBoth(id, asObjectId: i != 275);
+            harness.Move(id, Now.AddMinutes(-20 - i));
+            harness.Store[id] = Now.UtcDateTime.AddMinutes(-20 - i);
+        }
+
+        for (var i = 0; i < 10; i++)
+            harness.Store[$"dddddddddddddddddddd{i:x4}"] = Now.UtcDateTime.AddMinutes(-20 - (30 * i) - 1);
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Deleted.Should().BeEmpty();
+    }
+
     /// <summary>
     /// The source keeps a record Nocturne sent under an <c>_id</c> of its own, with the stored key as <c>identifier</c>. It
     /// is offered to the store, which decides whether the document differs from what was sent.

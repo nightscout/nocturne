@@ -114,7 +114,17 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                             held.Add(id);
                         return copies.Count > 0 || mayHold;
                     },
-                    cancellationToken);
+                    cancellationToken,
+                    async (ids, ct) =>
+                    {
+                        var hex = missing.Where(s => ids.Contains(s.LegacyId) && MongoObjectId.IsObjectIdAnyCase(s.LegacyId)).ToList();
+                        string[] asked = [.. hex.Select(s => s.LegacyId)];
+                        return recent is not null && asked.Length > 0
+                            && await HidesAnyOfAsync<Treatment>(
+                                "treatments", asked, Nearest(recent.ServedObjectIds, hex.Select(s => s.At)), ct)
+                            ? asked
+                            : [];
+                    });
                 if (confirmed is null)
                     return new PagedCrawlOutcome(0, true);
 

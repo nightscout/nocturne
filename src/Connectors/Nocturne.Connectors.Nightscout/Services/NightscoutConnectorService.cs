@@ -1171,7 +1171,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         Func<IReadOnlySet<string>, CancellationToken, Task<int>> DeleteAsync,
         Func<string, DateTime, CancellationToken, Task<bool>> FoundAroundAsync,
         Func<IReadOnlyCollection<string>, ISet<string>, CancellationToken, Task> FindAtAnyDateAsync,
-        Func<string[], CancellationToken, Task<bool>> HidesAnyAsync)
+        Func<IReadOnlyCollection<string>, string[], CancellationToken, Task<bool>> HidesAnyAsync)
     {
         /// <summary>
         ///     The documents the lookups served, those of a canary and of a source that ignored the find among them
@@ -1205,7 +1205,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 return copies.Count > 0 || mayHold;
             },
             (ids, held, ct) => FindTreatmentsAtAnyDateAsync(ids, found, held, ct),
-            (ids, ct) => HidesAnyOfAsync<Treatment>("treatments", ids, ct))
+            (missing, served, ct) => HidesAnyOfAsync<Treatment>("treatments", missing, served, ct))
         {
             Found = found,
         };
@@ -1226,7 +1226,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             (ids, ct) => publisher.Glucose.DeleteEntriesAsync(ConnectorSource, ids, ct),
             (id, at, ct) => EntryFoundAroundAsync(id, at, found, ct),
             (ids, held, ct) => FindEntriesAtAnyDateAsync(ids, found, held, ct),
-            (ids, ct) => HidesAnyOfAsync<Entry>("entries", ids, ct))
+            (missing, served, ct) => HidesAnyOfAsync<Entry>("entries", missing, served, ct))
         {
             Found = found,
         };
@@ -1244,7 +1244,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             (ids, ct) => publisher.Metadata.DeleteActivityAsync(ConnectorSource, ids, ct),
             (id, at, ct) => ActivityFoundAroundAsync(id, at, found, ct),
             (ids, held, ct) => FindActivitiesAtAnyDateAsync(ids, found, held, ct),
-            (ids, ct) => HidesAnyOfAsync<Activity>("activity", ids, ct))
+            (missing, served, ct) => HidesAnyOfAsync<Activity>("activity", missing, served, ct))
         {
             Found = found,
         };
@@ -1410,7 +1410,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     await gone.FindAtAnyDateAsync(asked, held, ct);
 
                 var missing = candidates.Where(c => ids.Contains(c.Id) && !held.Contains(c.Id) && MongoObjectId.IsObjectIdAnyCase(c.Id)).ToList();
-                if (missing.Count > 0 && await gone.HidesAnyAsync(Nearest(servedObjectIds, [.. missing.Select(c => c.At)]), ct))
+                if (missing.Count > 0 && await gone.HidesAnyAsync(
+                        [.. missing.Select(c => c.Id)], Nearest(servedObjectIds, missing.Select(c => c.At)), ct))
                 {
                     held.UnionWith(missing.Select(c => c.Id));
                     _logger.LogWarning(

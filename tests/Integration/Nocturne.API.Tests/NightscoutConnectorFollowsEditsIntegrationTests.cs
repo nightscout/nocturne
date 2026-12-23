@@ -177,7 +177,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     /// The newest treatment is the canary and is looked up once, by its <c>_id</c> as the source served
     /// it. One the source served is never looked up as missing, whichever id the store has since given
     /// it. Only the treatment the source deleted is, by each field it can be found under, near its stored time and
-    /// then at any date.
+    /// then at any date. Last, the ids of those the source served are compared.
     /// </summary>
     [Fact]
     public async Task A_treatment_the_source_served_is_not_looked_up_as_missing_and_the_one_it_deleted_is()
@@ -194,7 +194,8 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await ServedNearAsync(gone)).Should().BeEmpty();
         _upstream.IdReads.Select(read => read[(read.LastIndexOf('&') + 1)..]).Should().Equal(
             $"find[_id]={recent}", $"find[_id]={goneId}", $"find[id]={goneId}", $"find[identifier][$in][0]={goneId}",
-            $"find[_id][$in][0]={goneId}", $"find[id]={goneId}", $"find[identifier][$in][0]={goneId}");
+            $"find[_id][$in][0]={goneId}", $"find[id]={goneId}", $"find[identifier][$in][0]={goneId}",
+            $"find[_id][$in][1]={recent}");
     }
 
     /// <summary>A meal of three hours ago, stored, with the hourly full check done, so the next catch-up reads 12 hours.</summary>

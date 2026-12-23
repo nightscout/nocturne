@@ -2187,7 +2187,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
         }
 
-        await LeaveToUnchangedAsync(models, stored, result, ct);
+        await LeaveNotesToServedAsync(models.Notes, stored, result, ct);
 
         // A record belongs to the treatment its legacy id names, not to its group: a meal's bolus and
         // its separately keyed carbs share a group. A record whose legacy id names no treatment of the
@@ -2349,49 +2349,34 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// Takes out of <paramref name="models"/> each part that no row is stored under and whose sync key the row of a
-    /// treatment the pull left out as unchanged holds (<see cref="LeftOutTreatments"/>). The upsert would match that
-    /// row by the key and put the part under the other treatment's id. When both treatments are in the batch the
-    /// upsert itself leaves the row to the one stored under its id.
+    /// Takes out of <paramref name="notes"/> each that no row is stored under and whose sync key the note of a
+    /// treatment the pull left out holds: an echo, or one unchanged (<see cref="LeftOutTreatments"/>). The upsert would
+    /// match that row by the key and put the text under the other treatment's id. Such a note is selected on every sync
+    /// that reads it, since it has no row of its own.
     /// </summary>
     /// <remarks>
-    /// Such a part is of a second document of one record, which has no row of its own and so is selected on every sync
-    /// that reads it. Copies that different calls of a pull read are not told apart, and the last one written stands.
+    /// Notes that different calls of a pull read are not told apart, and the last one written stands. Doses are left to
+    /// the upsert: which of two documents of one dose counts is not for the order of a batch to say.
     /// </remarks>
-    private async Task LeaveToUnchangedAsync(
-        BatchModels models, StoredRows stored, TreatmentDecomposition result, CancellationToken ct)
+    private async Task LeaveNotesToServedAsync(
+        List<V4Models.Note> notes, StoredRows stored, TreatmentDecomposition result, CancellationToken ct)
     {
-        var unchanged = LeftOutTreatments.Unchanged
+        var served = LeftOutTreatments.Unchanged.Concat(LeftOutTreatments.Echoes)
             .Where(t => t.IsValid != false && !string.IsNullOrEmpty(t.SyncIdentifier) && t.Id is { Length: > 0 })
             .ToLookup(t => t.SyncIdentifier!, t => t.Id!, StringComparer.Ordinal);
-        if (unchanged.Count == 0)
+        var unstored = notes
+            .Where(n => !string.IsNullOrEmpty(n.SyncIdentifier) && served.Contains(n.SyncIdentifier)
+                && stored.KeyOf<V4Models.Note>(n.LegacyId) is null)
+            .ToList();
+        if (unstored.Count == 0)
             return;
 
-        await LeaveAsync(models.Boluses, _repositories.Boluses.GetByLegacyIdsAsync);
-        await LeaveAsync(models.CarbIntakes, _repositories.CarbIntakes.GetByLegacyIdsAsync);
-        await LeaveAsync(models.BGChecks, _repositories.BGChecks.GetByLegacyIdsAsync);
-        await LeaveAsync(models.Notes, _repositories.Notes.GetByLegacyIdsAsync);
-        await LeaveAsync(models.DeviceEvents, _repositories.DeviceEvents.GetByLegacyIdsAsync);
-        await LeaveAsync(models.TempBasals, _repositories.TempBasals.GetByLegacyIdsAsync);
-
-        async Task LeaveAsync<TRecord>(
-            List<TRecord> records, Func<IEnumerable<string>, CancellationToken, Task<IEnumerable<TRecord>>> readAsync)
-            where TRecord : class, V4Models.IV4Record, V4Models.ISyncIdentified
+        var held = (await _repositories.Notes.GetByLegacyIdsAsync(unstored.SelectMany(n => served[n.SyncIdentifier!]).Distinct(), ct))
+            .Select(n => KeyHeldBy(n)).ToHashSet();
+        foreach (var note in unstored.Where(n => held.Contains(KeyHeldBy(n))))
         {
-            var unstored = records
-                .Where(r => !string.IsNullOrEmpty(r.SyncIdentifier) && unchanged.Contains(r.SyncIdentifier)
-                    && stored.KeyOf<TRecord>(r.LegacyId) is null)
-                .ToList();
-            if (unstored.Count == 0)
-                return;
-
-            var held = (await readAsync(unstored.SelectMany(r => unchanged[r.SyncIdentifier!]).Distinct(), ct))
-                .Select(r => KeyHeldBy(r)).ToHashSet();
-            foreach (var record in unstored.Where(r => held.Contains(KeyHeldBy(r))))
-            {
-                records.Remove(record);
-                result.HeldByAnother.Add(record);
-            }
+            notes.Remove(note);
+            result.HeldByAnother.Add(note);
         }
     }
 
@@ -3350,6 +3335,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         async Task AskAsync(Type model, IReadOnlyList<LinkedCopy> copies, Treatment read)
         {
+            var meals = model == typeof(V4Models.CarbIntake) ? await MealIdsOfAsync(db, [.. copies.Select(c => c.Id)], ct) : null;
             foreach (var group in copies.Where(c => LegacyIdCase.Stored(c.LegacyId) is not { } id || !invalidated.Contains(id))
                 .GroupBy(c => c.Group))
             {
@@ -3357,7 +3343,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 {
                     var question = new StoredCopy(
                         copy.LegacyId is { Length: > 0 } id ? id : copy.Id.ToString(), copy.Id, copy.At,
-                        document => StoresAs(document, model), read);
+                        document => StoresAs(document, model), read)
+                    {
+                        OtherIds = [.. meals?[copy.Id] ?? []],
+                    };
                     if (!await ServedRecords.StillServedAsync(question, ct))
                         continue;
 
@@ -3368,6 +3357,24 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The ids write-back can have sent each of <paramref name="carbs"/> under with a bolus of its group, by row id: it
+    /// sends a meal as one document under the bolus's legacy id, or its carbs apart
+    /// (<see cref="PreBolusSplit.WriteBackCarbsId"/>).
+    /// </summary>
+    private static async Task<ILookup<Guid, string>> MealIdsOfAsync(NocturneDbContext db, Guid[] carbs, CancellationToken ct)
+    {
+        var meals = carbs.Length == 0
+            ? []
+            : await db.CarbIntakes.AsNoTracking().Where(c => carbs.Contains(c.Id) && c.CorrelationId != null)
+                .Join(
+                    db.Boluses.AsNoTracking().Where(b => b.LegacyId != null),
+                    c => c.CorrelationId, b => b.CorrelationId, (c, b) => new { c.Id, Meal = b.LegacyId! })
+                .ToListAsync(ct);
+        return meals.SelectMany(m => new[] { m.Meal, PreBolusSplit.WriteBackCarbsId(m.Meal) }.Select(id => (m.Id, Key: id)))
+            .ToLookup(m => m.Id, m => m.Key);
     }
 
     /// <summary>Whether <paramref name="treatment"/> is stored as, or keeps, a row of <paramref name="model"/>.</summary>
@@ -4521,9 +4528,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             .ThenBy(s => s.LegacyId!.ToLower())
             .Select(s => new
             {
-                Id = s.LegacyId!,
-                At = s.StartTimestamp,
-                s.EndTimestamp,
+                Id = s.LegacyId!, At = s.StartTimestamp, s.EndTimestamp,
                 Trio = s.Category == nameof(StateSpanCategory.Override) && s.MetadataJson != null
                     && EF.Functions.JsonContains(s.MetadataJson, LegacyTreatmentTables.TrioExerciseJson),
             })

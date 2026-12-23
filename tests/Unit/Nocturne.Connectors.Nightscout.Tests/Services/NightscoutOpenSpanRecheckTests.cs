@@ -678,6 +678,23 @@ public class NightscoutOpenSpanRecheckTests
         harness.Deleted.Should().BeEmpty("the other missing one may be under such an id as well");
     }
 
+    /// <summary>15.0.8 finds a moved override under a string <c>_id</c> by nothing, so what else it holds decides.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task A_moved_open_override_no_find_reaches_goes_only_when_the_source_can_find_what_it_serves(bool holdsAnother, bool goes)
+    {
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add("bbbbbbbbbbbbbbbbbbbbbbb1", Now.AddMinutes(-5), Carbs);
+        harness.Upstream.Add("bbbbbbbbbbbbbbbbbbbbbbb2", Now.AddMinutes(-10), Carbs, asObjectId: !holdsAnother);
+        harness.Upstream.Add(Override1, DaysAgo.AddDays(-5), Indefinite, asObjectId: false);
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Deleted.Any(ids => ids.Contains(Override1)).Should().Be(goes);
+    }
+
     /// <summary>An ObjectId stored in upper case is still an ObjectId, so the lookup asks for it and finds the source's copy.</summary>
     [Fact]
     public async Task A_stored_treatment_under_an_upper_case_object_id_is_looked_up_by_id_and_kept()

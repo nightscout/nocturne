@@ -208,6 +208,13 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             .GoverningRow();
 
     /// <summary>
+    /// Whether the row a record of a batch was matched to by its legacy id is kept from another record of the batch, with
+    /// a legacy id of its own, that holds the same sync key. By default that record is written onto the row, as a
+    /// re-corrected dose uploaded again is.
+    /// </summary>
+    protected virtual bool KeepsRowsMatchedByLegacyId => false;
+
+    /// <summary>
     /// SyncId-upsert split: intra-batch keep-last per (DataSource, SyncIdentifier), then match existing
     /// rows in the DB by that key and apply the write to them. Persists the updates inside the
     /// transaction before returning so the base's insert loop (which clears the tracker) doesn't lose them.
@@ -218,9 +225,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// <see cref="V4RepositoryBase{TModel,TEntity}.UpsertSplit.HeldByAnother"/>.
     /// </summary>
     /// <remarks>
-    /// The row a record of the batch was matched to by its legacy id holds that record, so another record is not
-    /// written onto it by the key: it would put its content under the first one's id. A record with no legacy id is a
-    /// later version of the row it names, and is written.
+    /// A record with no legacy id is a later version of the row it names, and is written onto it also where
+    /// <see cref="KeepsRowsMatchedByLegacyId"/>.
     /// </remarks>
     protected override async Task<UpsertSplit> SplitUpsertsAsync(
         NocturneDbContext ctx, List<TEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
@@ -252,7 +258,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                     continue;
                 }
 
-                if (matchedByLegacyId.Contains(existing.Id) && !string.IsNullOrEmpty(entity.LegacyId))
+                if (KeepsRowsMatchedByLegacyId && matchedByLegacyId.Contains(existing.Id) && !string.IsNullOrEmpty(entity.LegacyId))
                 {
                     heldByAnother.Add(entity);
                     continue;

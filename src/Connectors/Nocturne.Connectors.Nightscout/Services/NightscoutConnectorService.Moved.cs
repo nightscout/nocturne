@@ -88,10 +88,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         {
             foreach (var group in ids.Chunk(IdsPerFind))
             {
-                if (_movedFinds.Left <= TimeSpan.Zero)
-                    throw new TimeoutException("Finds by id used all the time they have in a sync.");
-
-                await FindWithinAsync(_movedFinds, async limited =>
+                await FindMovedWithinAsync(async limited =>
                 {
                     foreach (var find in finds)
                     {
@@ -106,9 +103,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         }
         catch (FindsCutOffException)
         {
-            var until = Clock.GetUtcNow().UtcDateTime + LookUpAgainAfter;
-            foreach (var id in ids.Where(id => !held.Contains(id)))
-                _lookups.Remember(LookupSource, CutOff(id), until);
+            RememberCutOff(ids.Where(id => !held.Contains(id)));
             throw;
         }
     }
@@ -127,21 +122,19 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             + FindIn("_id", ids.SelectMany(LegacyIdCase.UpstreamForms)),
             LookUpMoved<T>(), cancellationToken, maxAttempts: maxAttempts);
 
-    /// <summary>
-    ///     The most values one <c>[$in]</c> lists, as many as <see cref="IdsPerFind"/> allows a find.
-    /// </summary>
+    /// <summary>The most values one <c>[$in]</c> lists, as many as <see cref="IdsPerFind"/> allows a find.</summary>
     private const int ValuesPerFind = 20;
 
     /// <summary>
-    ///     Up to <see cref="ValuesPerFind"/> of <paramref name="served"/>, those nearest in time to each of
-    ///     <paramref name="times"/> in turn: a source changes the form it stores an <c>_id</c> in when it is upgraded or
-    ///     the uploader changes, so the documents beside a missing one are the most like it.
+    ///     The <see cref="ValuesPerFind"/> of <paramref name="served"/> nearest in time to each of
+    ///     <paramref name="times"/>: a source changes the form it stores an <c>_id</c> in when it is upgraded or the
+    ///     uploader changes, so the documents beside a missing one are the most like it.
     /// </summary>
-    private static string[] Nearest(IReadOnlyDictionary<string, DateTime> served, IReadOnlyList<DateTime> times) =>
+    private static string[] Nearest(IReadOnlyDictionary<string, DateTime> served, IEnumerable<DateTime> times) =>
     [
-        .. times
-            .SelectMany(at => served.OrderBy(s => (s.Value - at).Duration()).Take(ValuesPerFind).Select((s, rank) => (s.Key, rank)))
-            .OrderBy(s => s.rank).Select(s => s.Key).Distinct(StringComparer.Ordinal).Take(ValuesPerFind),
+        .. times.Distinct()
+            .SelectMany(at => served.OrderBy(s => (s.Value - at).Duration()).Take(ValuesPerFind).Select(s => s.Key))
+            .Distinct(StringComparer.Ordinal),
     ];
 
     /// <summary>
@@ -152,27 +145,61 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// <remarks>
     ///     Up to 15.0.6 an <c>[$in]</c> finds the strings and a plain find the ObjectIds; on 15.0.7 and 15.0.8 both find
     ///     the ObjectIds; from 15.0.9 both find either. So the ids an <c>[$in]</c> leaves out are all of one form, and a
-    ///     plain find of one of them decides. A missing string <c>_id</c> with only ObjectIds beside it is not told
-    ///     from a deleted ObjectId.
+    ///     plain find of one of them decides. A missing string <c>_id</c> with only ObjectIds among
+    ///     <paramref name="served"/> is not told from a deleted ObjectId.
     /// </remarks>
-    private async Task<bool> HidesAnyOfAsync<T>(string collection, string[] served, CancellationToken cancellationToken)
+    /// <param name="collection">The collection.</param>
+    /// <param name="missing">The ids about to be taken as gone, not looked up again for a while when the finds are cut off.</param>
+    /// <param name="served">The ids to compare (<see cref="Nearest"/>).</param>
+    /// <param name="cancellationToken">Cancels the finds.</param>
+    /// <exception cref="TimeoutException">The finds were cut off, or an earlier search used all the time.</exception>
+    private async Task<bool> HidesAnyOfAsync<T>(
+        string collection, IReadOnlyCollection<string> missing, string[] served, CancellationToken cancellationToken)
         where T : ProcessableDocumentBase
     {
-        const string operation = "CompareIds";
         if (served.Length == 0)
             return false;
 
-        var found = await FetchDocumentsAsync<T>(
-            $"/api/v1/{collection}.json?count={ValuesPerFind}" + FindIn("_id", served), operation, cancellationToken);
-        var left = served.FirstOrDefault(id => !Holds(found, id));
-        return left is not null && !Holds(
-            await FetchDocumentsAsync<T>(
-                $"/api/v1/{collection}.json?count=1&find[_id]={Uri.EscapeDataString(left)}", operation, cancellationToken),
-            left);
+        try
+        {
+            return await FindMovedWithinAsync(async limited =>
+            {
+                foreach (var ids in served.Chunk(ValuesPerFind))
+                {
+                    var found = await FindAsync(ValuesPerFind, FindIn("_id", ids), limited);
+                    if (ids.FirstOrDefault(id => !Holds(found, id)) is { } left)
+                        return !Holds(await FindAsync(1, FindAny("_id", [left]), limited), left);
+                }
+
+                return false;
+            }, cancellationToken);
+        }
+        catch (FindsCutOffException)
+        {
+            RememberCutOff(missing);
+            throw;
+        }
+
+        Task<Served<T>> FindAsync(int count, string find, CancellationToken ct) => FetchDocumentsAsync<T>(
+            $"/api/v1/{collection}.json?count={count}{find}", "CompareIds", ct, maxAttempts: 1);
 
         static bool Holds(Served<T> answer, string id) =>
             answer.Documents.Any(d => string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase))
             || answer.Unreadable.Any(d => MayBe(d, id));
+    }
+
+    /// <summary>Runs <paramref name="finds"/> in the time <see cref="_movedFinds"/> has left (<see cref="FindWithinAsync{T}"/>).</summary>
+    /// <exception cref="TimeoutException">The finds were cut off, or there was no time left.</exception>
+    private Task<T> FindMovedWithinAsync<T>(Func<CancellationToken, Task<T>> finds, CancellationToken cancellationToken) =>
+        _movedFinds.Left <= TimeSpan.Zero
+            ? throw new TimeoutException("Finds by id used all the time they have in a sync.")
+            : FindWithinAsync(_movedFinds, finds, cancellationToken);
+
+    private void RememberCutOff(IEnumerable<string> ids)
+    {
+        var until = Clock.GetUtcNow().UtcDateTime + LookUpAgainAfter;
+        foreach (var id in ids)
+            _lookups.Remember(LookupSource, CutOff(id), until);
     }
 
     /// <summary>

@@ -9,6 +9,9 @@ namespace Nocturne.Connectors.Core.Services;
 /// <param name="Read">The treatment whose read takes the record away, as the source served it.</param>
 public abstract record StoredRecord(string LegacyId, Guid RecordId, DateTime At, Treatment Read)
 {
+    /// <summary>The other ids of documents that can hold the record, such as that of the meal it was sent in.</summary>
+    public IReadOnlyList<string> OtherIds { get; init; } = [];
+
     /// <summary>Whether <paramref name="document"/>, a valid one of this record, still holds what the record holds.</summary>
     public abstract bool IsHeldBy(Treatment document);
 }

@@ -157,7 +157,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// </summary>
     private static Holding HoldingOf(Served<Treatment> served, StoredRecord record)
     {
-        string[] keys = [record.LegacyId, record.RecordId.ToString()];
+        string[] keys = [record.LegacyId, record.RecordId.ToString(), .. record.OtherIds];
         if (served.Unreadable.Any(document => keys.Any(key => MayBe(document, key))))
             return Holding.Held;
 
