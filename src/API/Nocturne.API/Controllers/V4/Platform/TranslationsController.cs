@@ -73,7 +73,6 @@ public partial class TranslationsController(
     private static partial Regex LocalePattern();
 
     [HttpPost("contributions")]
-    [RemoteCommand]
     [EnableRateLimiting(ServiceRegistrationExtensions.ContributionsRateLimitPolicy)]
     [ProducesResponseType(typeof(TranslationContributionResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
