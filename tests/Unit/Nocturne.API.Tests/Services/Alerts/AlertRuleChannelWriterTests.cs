@@ -30,13 +30,8 @@ public class AlertRuleChannelWriterTests
         db.Subjects.Add(new SubjectEntity { Id = member, Name = "Member", IsActive = subjectIsActive });
         db.ChatIdentityDirectory.Add(new ChatIdentityDirectoryEntry
         {
-            Id = Guid.CreateVersion7(),
-            Platform = "discord",
-            PlatformUserId = Account,
-            TenantId = Tenant,
-            NocturneUserId = member,
-            Label = "home",
-            DisplayName = "Home",
+            Id = Guid.CreateVersion7(), Platform = "discord", PlatformUserId = Account, TenantId = Tenant,
+            NocturneUserId = member, Label = "home", DisplayName = "Home",
         });
         await db.SaveChangesAsync();
 

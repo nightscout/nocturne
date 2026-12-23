@@ -24,10 +24,7 @@ public class AlertPayloadsMetByTests
 
     private static readonly SensorContext Sensor = new()
     {
-        LatestValue = 95m,
-        LatestTimestamp = Now,
-        TrendRate = null,
-        LastReadingAt = Now,
+        LatestValue = 95m, LatestTimestamp = Now, TrendRate = null, LastReadingAt = Now,
     };
 
     private static AlertPayload Build(IReadOnlyList<AlertMetPoint>? metBy) =>

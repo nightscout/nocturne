@@ -34,6 +34,12 @@ public class PredictionService : IPredictionService
     /// <summary>With fewer readings, how much of the carbs was absorbed is not known.</summary>
     private const int LeastReadingsForCob = 5;
 
+    /// <summary>
+    /// How old the newest reading may be for COB to be known: oref counts nothing as absorbed after it. Some
+    /// sources deliver a reading 20 minutes late.
+    /// </summary>
+    private static readonly TimeSpan CobReadingAge = TimeSpan.FromMinutes(30);
+
     /// <summary>The minutes to the peak of oref's ultra-rapid curve.</summary>
     private const int UltraRapidPeak = 55;
 
@@ -227,12 +233,13 @@ public class PredictionService : IPredictionService
         carbs >= OrefLeastCarbs && mills >= nowMills - (long)OrefCarbWindow.TotalMilliseconds;
 
     /// <summary>
-    /// Carbs on board from every carb entry that still counts, or null when the readings do not reach back to
-    /// the oldest of them.
+    /// Carbs on board from every carb entry that still counts, or null when the readings do not show how much
+    /// of them was absorbed.
     /// </summary>
     /// <remarks>
     /// The library counts only the newest carb entry. As in oref0's <c>lib/meal/total.js</c>, each entry is taken
-    /// in turn as the meal, with all the carbs since it, and the highest answer holds.
+    /// in turn as the meal, with all the carbs since it, and the highest answer holds. An answer for a meal from
+    /// before the first reading can only be too high, so it matters only when it is the highest.
     /// </remarks>
     private double? CobOfEveryMeal(
         OrefModels.OrefProfile profile, List<OrefModels.GlucoseReading> readings,
@@ -245,7 +252,7 @@ public class PredictionService : IPredictionService
             .ToList();
         if (meals.Count == 0)
             return 0;
-        if (readings.Count < LeastReadingsForCob || readings[^1].Date > meals[^1].Mills)
+        if (readings.Count < LeastReadingsForCob || nowMills - readings[0].Date > (long)CobReadingAge.TotalMilliseconds)
             return null;
 
         var insulin = treatments.Where(t => t.Insulin is not null)
@@ -253,16 +260,20 @@ public class PredictionService : IPredictionService
             .ToList();
         var carbs = 0.0;
         var highest = 0.0;
+        var highestUnseen = 0.0;
         foreach (var meal in meals)
         {
             carbs += meal.Carbs!.Value;
             var sinceMeal = new OrefModels.OrefTreatment { EventType = meal.EventType, Mills = meal.Mills, Carbs = carbs };
             if (CalculateCob(profile, readings, [.. insulin, sinceMeal], now)?.Cob is not { } cob)
                 return null;
-            highest = Math.Max(highest, cob);
+            if (readings[^1].Date <= meal.Mills)
+                highest = Math.Max(highest, cob);
+            else
+                highestUnseen = Math.Max(highestUnseen, cob);
         }
 
-        return highest;
+        return highestUnseen > highest ? null : highest;
     }
 
     /// <summary>

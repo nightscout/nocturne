@@ -51,10 +51,7 @@ public class OidcSignInCompletionTests
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly OidcProvider _provider = new()
     {
-        Id = Guid.NewGuid(),
-        Name = "Google",
-        IssuerUrl = "https://accounts.google.com",
-        ClientId = "nocturne",
+        Id = Guid.NewGuid(), Name = "Google", IssuerUrl = "https://accounts.google.com", ClientId = "nocturne",
         IsEnabled = true,
     };
     private readonly OidcOptions _options = new();
@@ -140,21 +137,13 @@ public class OidcSignInCompletionTests
         _service.CompleteLoginAsync(
             new OidcAuthService.OidcStateData
             {
-                Intent = "login",
-                ReturnUrl = "/reports",
-                ProviderId = _provider.Id,
-                Nonce = "n",
-                TenantSlug = "erik",
-                CreatedAt = DateTimeOffset.UtcNow,
-                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
+                Intent = "login", ReturnUrl = "/reports", ProviderId = _provider.Id, Nonce = "n", TenantSlug = "erik",
+                CreatedAt = DateTimeOffset.UtcNow, ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
             },
             _provider,
             new OidcAuthService.OidcIdTokenClaims
             {
-                Sub = "google-123",
-                Email = "user@example.com",
-                EmailVerified = emailVerified,
-                Sid = "sid",
+                Sub = "google-123", Email = "user@example.com", EmailVerified = emailVerified, Sid = "sid",
             },
             _tenantId,
             Ip,

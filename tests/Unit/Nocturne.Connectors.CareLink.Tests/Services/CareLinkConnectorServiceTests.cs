@@ -649,16 +649,16 @@ public class CareLinkConnectorServiceTests
 
     private static CareLinkConnectorConfiguration DeviceEventsOnlyConfiguration(
         bool syncDeviceEvents = true, bool syncBoluses = false) => new()
-        {
-            Username = "user@example.com",
-            Server = "EU",
-            SyncGlucose = false,
-            SyncDeviceStatus = false,
-            SyncBoluses = syncBoluses,
-            SyncCarbIntake = false,
-            SyncTempBasals = false,
-            SyncDeviceEvents = syncDeviceEvents,
-        };
+    {
+        Username = "user@example.com",
+        Server = "EU",
+        SyncGlucose = false,
+        SyncDeviceStatus = false,
+        SyncBoluses = syncBoluses,
+        SyncCarbIntake = false,
+        SyncTempBasals = false,
+        SyncDeviceEvents = syncDeviceEvents,
+    };
 
     private static async Task<SyncResult> SyncAsync(
         IConnectorPublisher store, double? units, long uploadedAt,

@@ -803,8 +803,7 @@ public class AlertSweepJobWallClockTests
     {
         var fixture = new Fixture(AlertConditionType.SiteAge, """{"schema_version": 2, "operator": ">", "minutes": 4320}""")
         {
-            LastReadingAt = T0,
-            LastSiteChangeAt = T0,
+            LastReadingAt = T0, LastSiteChangeAt = T0,
         };
         await fixture.SweepAt(T0.AddMinutes(1));
 
@@ -1296,8 +1295,7 @@ public class AlertSweepJobWallClockTests
             var snapshots = otherRules
                 .Select(r => new AlertRuleSnapshot(
                     r.Id, Tenant, r.Name, r.ConditionType, r.ConditionParams,
-                    AlertRuleSeverity.Warning, "{}", 0, false, null) with
-                { OnUnknown = r.OnUnknown })
+                    AlertRuleSeverity.Warning, "{}", 0, false, null) with { OnUnknown = r.OnUnknown })
                 .Prepend(snapshot)
                 .ToList();
 

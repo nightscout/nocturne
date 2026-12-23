@@ -34,11 +34,7 @@ public class CredentialAuditTests : IDisposable
         db.Subjects.Add(new SubjectEntity { Id = _stranger, Name = "Stranger" });
         db.OidcProviders.Add(new OidcProviderEntity
         {
-            Id = _provider,
-            Name = "Provider",
-            IssuerUrl = Issuer,
-            ClientId = "nocturne",
-            IsEnabled = true,
+            Id = _provider, Name = "Provider", IssuerUrl = Issuer, ClientId = "nocturne", IsEnabled = true,
         });
         db.SaveChanges();
     }
@@ -359,11 +355,7 @@ public class CredentialAuditTests : IDisposable
         {
             db.OidcProviders.Add(new OidcProviderEntity
             {
-                Id = relay,
-                Name = "Relay",
-                IssuerUrl = "https://relay.example",
-                ClientId = "first",
-                IsEnabled = true,
+                Id = relay, Name = "Relay", IssuerUrl = "https://relay.example", ClientId = "first", IsEnabled = true,
                 ProviderType = OidcProvider.NocturneRelayType,
             });
             await db.SaveChangesAsync();

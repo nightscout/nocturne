@@ -702,6 +702,49 @@ public class PredictionServiceTests
         PredBgsZt = [150, 146, 142],
     };
 
+    [Theory]
+    [InlineData(15, 42, 42.0)]
+    [InlineData(42, 42, 42.0)]
+    [InlineData(43, 42, null)]
+    public async Task AMealFromBeforeTheReadings_LeavesCobUnknownOnlyWhenItsAnswerIsTheHighest(double snack, double lunch, double? cob)
+    {
+        SeedReading();
+        var service = Build("test", Meals((240, 10), (50, 60)), therapySettings: SettingsWithDia().Object, runThrough: true);
+        service.CobOfMeal = carbs => carbs == 70 ? snack : lunch;
+
+        var forecast = await service.GetPredictionsAsync();
+
+        service.CobSent.Should().Be(cob ?? 0);
+        (forecast.Cob is null).Should().Be(cob is null);
+    }
+
+    [Theory]
+    [InlineData(30, true)]
+    [InlineData(31, false)]
+    public async Task ReadingsThatStopped_LeaveCobUnknownAndTheForecastStanding(int newestMinutesAgo, bool known)
+    {
+        SeedReadings(LevelReadings().Select(e => new Entry { Mgdl = e.Mgdl, Mills = e.Mills - newestMinutesAgo * 60_000 }).ToArray());
+        var service = Build("test", Meals((60, 60)), therapySettings: SettingsWithDia().Object, runThrough: true);
+
+        var forecast = await service.GetPredictionsAsync();
+
+        (forecast.Cob is not null).Should().Be(known);
+        forecast.Predictions.Default.Should().Equal(OrefOutput.PredictedBg);
+    }
+
+    [Fact]
+    public async Task Cob_IsWorkedOutWithTheInsulinIobHas()
+    {
+        SeedReading();
+        var service = Build("test", Meals((50, 60), (10, 12)), therapySettings: SettingsWithDia().Object, runThrough: true);
+
+        await service.GetPredictionsAsync();
+
+        var given = service.Treatments!.Where(t => t.Insulin is not null).Select(t => (t.Mills, t.Insulin)).ToList();
+        given.Should().HaveCount(2);
+        service.CobInsulin.Should().HaveCount(2).And.AllSatisfy(insulin => insulin.Should().BeEquivalentTo(given));
+    }
+
     private static ITreatmentService Meals(params (int MinutesAgo, double Carbs)[] meals)
     {
         IReadOnlyList<Treatment> treatments = meals
@@ -861,6 +904,7 @@ public class PredictionServiceTests
         /// <summary>What oref answers for the carbs since a meal; null for <see cref="CalculatedCob"/>.</summary>
         public Func<double, double>? CobOfMeal { get; set; }
         public List<(long MillsAgo, double Carbs)> CobMeals { get; } = [];
+        public List<List<(long? Mills, double? Insulin)>> CobInsulin { get; } = [];
         public List<OrefModels.GlucoseReading>? CobReadings { get; private set; }
         public OrefModels.GlucoseStatus? StatusSent { get; private set; }
 
@@ -883,6 +927,7 @@ public class PredictionServiceTests
             CobCalculations++;
             CobReadings = glucose;
             CobMeals.Add(treatments.Where(t => t.Carbs is not null).Select(t => (now.ToUnixTimeMilliseconds() - t.Mills!.Value, t.Carbs!.Value)).Single());
+            CobInsulin.Add(treatments.Where(t => t.Insulin is not null).Select(t => (t.Mills, t.Insulin)).ToList());
             if (CobOfMeal is not null)
                 return new OrefModels.CobResult { Cob = CobOfMeal(treatments.Single(t => t.Carbs is not null).Carbs!.Value) };
             return new OrefModels.CobResult { Cob = OrefGivesCob ? CalculatedCob : null };
