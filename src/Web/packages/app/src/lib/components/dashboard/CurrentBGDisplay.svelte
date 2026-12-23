@@ -149,7 +149,7 @@
     isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status)
   );
   const minutesAgo = $derived(
-    lastUpdated > 0 ? Math.max(0, Math.floor((currentTime.getTime() - lastUpdated) / 60000)) : null
+    lastUpdated ? Math.max(0, Math.floor((currentTime.getTime() - lastUpdated) / 60000)) : null
   );
   const legacyFallbacks = $derived(
     visibleLegacyFallbacks(realtimeStore.legacyFallbacks, hiddenLegacyFallbacks.current)

@@ -256,6 +256,24 @@ describe("chart data engine — realtime glucose source", () => {
     expect(axisMax()).toBeCloseTo(250 * 1.05);
   });
 
+  it("breaks the line over a gap a missed read left, until a read covers it", () => {
+    let store!: RealtimeStore;
+    const engine = mountSidebar(sidebar, (s) => {
+      store = s;
+      setListRead(s, "glucose", "failed", {
+        fromMs: Date.now() - 2 * HOUR,
+        toMs: Date.now() - 15 * MINUTE,
+      });
+    });
+    const runStarts = () => engine.glucoseData.filter((p) => p.startsRun).map((p) => p.sgv);
+
+    expect(runStarts()).toEqual([110]);
+
+    setListRead(store, "glucose", "loaded");
+    flushSync();
+    expect(runStarts()).toEqual([]);
+  });
+
   it("makes no remote call at all", async () => {
     vi.mocked(getPredictionStatus).mockClear();
     mountSidebar();

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { formatInsulinDisplay, time } from "#lib/utils/formatting.js";
+  import { readGapText } from "#lib/utils/read-gap-text.svelte.js";
   import StatusPill from "./StatusPill.svelte";
   import { missingSettingInfo } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { IOBPillData, PillInfoItem } from "#lib/types/status-pills.js";
@@ -24,7 +25,9 @@
     const items: PillInfoItem[] = [];
 
     // Last bolus info
-    if (data.lastBolus) {
+    if (data.lastBolus === null) {
+      items.push({ label: "Last bolus", value: readGapText() });
+    } else if (data.lastBolus) {
       const when = time(data.lastBolus.mills);
       const amount = `${formatInsulinDisplay(data.lastBolus.insulin)}U`;
       items.push({ label: "Last bolus", value: `${amount} @ ${when}` });

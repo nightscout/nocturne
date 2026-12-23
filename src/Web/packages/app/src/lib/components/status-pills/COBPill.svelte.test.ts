@@ -104,3 +104,22 @@ describe("COBPill with an unknown COB", () => {
     expect(page.getByText("No carb ratio").elements()).toHaveLength(0);
   });
 });
+
+describe("COBPill while the carbs have a gap", () => {
+  const NOTICE = "Could not load all data.";
+
+  it("says so in place of the last carbs, until a read covers the gap", async () => {
+    const view = render(COBPill, { data: { ...withCarbs(), lastCarbs: null } });
+
+    await page.getByRole("button").click();
+    await expect.element(page.getByText("Last carbs")).toBeVisible();
+    await expect.element(page.getByText(NOTICE)).toBeVisible();
+
+    await view.rerender({
+      data: { ...withCarbs(), lastCarbs: { mills: Date.now(), carbs: 35 } },
+    });
+
+    await expect.element(page.getByText(/35g/)).toBeVisible();
+    expect(page.getByText(NOTICE).elements()).toHaveLength(0);
+  });
+});

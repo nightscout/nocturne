@@ -10,6 +10,7 @@ import {
   entryRecordId,
   newestCapped,
   newestFirst,
+  type ReadGap,
   type StorageAction,
 } from "./window-list.svelte";
 import {
@@ -198,6 +199,9 @@ function createLists() {
 
 type StoreLists = ReturnType<typeof createLists>;
 
+/** The lists that know which period a missed read left open. */
+export type RowList = keyof StoreLists;
+
 /** The list a native record broadcast lands in, by its `recordType`; the store holds no other. */
 const RECORD_TYPE_LISTS: Partial<Record<string, Exclude<keyof StoreLists, "glucose">>> = {
   bolus: "boluses",
@@ -276,6 +280,23 @@ export class RealtimeStore {
     return lists.some((list) => held[list]?.failed ?? others[list]);
   }
 
+  /**
+   * Whether a missed read can hide a row of these lists later than `sinceMs`. A total of the rows
+   * from then on is then not known, nor is the row at `sinceMs` known to be the last one. False
+   * says nothing of the rows before `sinceMs`: a list may still have a gap ({@link readFailed}).
+   */
+  lacksRowsSince(sinceMs: number, ...lists: RowList[]): boolean {
+    return lists.some((list) => {
+      const { gap } = this.lists[list];
+      return gap !== null && gap.toMs > sinceMs;
+    });
+  }
+
+  /** The period the held readings may lack some of, null when they are whole. */
+  get glucoseGap(): ReadGap | null {
+    return this.lists.glucose.gap;
+  }
+
   private markLoaded(list: StoreRead): void {
     this.failed[list] = false;
   }
@@ -336,6 +357,10 @@ export class RealtimeStore {
   /** Current time state (updated every second) */
   now = $state(Date.now());
   private timeInterval: ReturnType<typeof setTimeout> | null = null;
+  /** When the clock was last looked at; null while the ticker does not run. */
+  private tickedAt: number | null = null;
+  /** A longer time between two looks at the clock is a sleep, not a busy page. */
+  private static readonly SLEEP_JUMP_MS = 10_000;
 
   /** When any realtime event last arrived; drives the stale check. */
   private lastEventReceived = Date.now();
@@ -553,13 +578,10 @@ export class RealtimeStore {
    */
   direction = $derived(this.currentEntry?.direction ?? "");
 
-  /** Time since last update */
-  lastUpdated = $derived(this.currentEntry?.mills || Date.now());
-  timeSinceUpdate = $derived.by(() => {
-    return this.now - this.lastUpdated;
-  });
+  /** When the current reading was taken; null when there is none, or it carries no time. */
+  lastUpdated = $derived(this.currentEntry?.mills || null);
 
-  /** Human readable time since last update */
+  /** Human readable time since {@link lastUpdated}, empty when that is not known. */
   timeSinceReading = $derived(relativeAge(this.lastUpdated, { now: this.now }));
 
   /**
@@ -646,9 +668,8 @@ export class RealtimeStore {
 
     // Start time ticker and visibility change listener
     if (typeof window !== "undefined") {
-      this.timeInterval = setInterval(() => {
-        this.now = Date.now();
-      }, 1000);
+      this.tickedAt = Date.now();
+      this.timeInterval = setInterval(() => this.tick(), 1000);
 
       // Foreground safety net: while visible the dashboard relies solely on the realtime
       // socket. A silently-stalled socket (still "connected" but not delivering) otherwise
@@ -664,7 +685,8 @@ export class RealtimeStore {
       this.handleVisibilityChange = () => {
         if (document.visibilityState === "visible") {
           // Snap now immediately so time-since displays don't lag
-          this.now = Date.now();
+          this.tick();
+          this.loseFeed();
           this.stopBackgroundPolling();
           this.clearDisconnectNotice();
           this.websocketClient.ensureConnected();
@@ -679,6 +701,7 @@ export class RealtimeStore {
           void this.rereadFailedNotifications();
         } else {
           this.hiddenSince ??= Date.now();
+          this.loseFeed();
           this.clearDisconnectNotice();
           console.log("[RealtimeStore] Page hidden, starting background polling...");
           this.startBackgroundPolling();
@@ -688,7 +711,7 @@ export class RealtimeStore {
 
       // Add window focus listener for app switching (browser stays visible but loses focus)
       this.handleWindowFocus = () => {
-        this.now = Date.now();
+        this.tick();
         console.log("[RealtimeStore] Window focused, checking for backfill...");
         this.performBackfillIfNeeded();
       };
@@ -778,6 +801,7 @@ export class RealtimeStore {
       // long after the starting reads missed as much as a reconnection.
       const mayHaveMissed = this.connectedBefore || this.isDataStale();
       if (mayHaveMissed) {
+        this.loseFeed();
         this.statusRevision++;
         this.treatmentRevision++;
       }
@@ -788,6 +812,7 @@ export class RealtimeStore {
     });
 
     this.websocketClient.on("disconnect", () => {
+      this.loseFeed();
       this.scheduleDisconnectNotice();
     });
 
@@ -1376,6 +1401,7 @@ export class RealtimeStore {
     if (this.timeInterval) {
       clearInterval(this.timeInterval);
     }
+    this.tickedAt = null;
     if (this.foregroundPollInterval) {
       clearInterval(this.foregroundPollInterval);
     }
@@ -1576,7 +1602,27 @@ export class RealtimeStore {
 
   /** Any realtime event, whether or not it changed a held array. */
   private markEventReceived(): void {
+    this.noticeSleep();
     this.lastEventReceived = Date.now();
+    for (const list of Object.values(this.lists)) list.feedArrived();
+  }
+
+  private tick(): void {
+    this.noticeSleep();
+    this.now = Date.now();
+    if (this.isDataStale()) for (const list of Object.values(this.lists)) list.feedSilent();
+  }
+
+  /** A sleeping computer runs no ticker, and its socket loses what was sent meanwhile. */
+  private noticeSleep(): void {
+    if (this.tickedAt === null) return;
+    const now = Date.now();
+    if (Math.abs(now - this.tickedAt) > RealtimeStore.SLEEP_JUMP_MS) this.loseFeed();
+    this.tickedAt = now;
+  }
+
+  private loseFeed(): void {
+    for (const list of Object.values(this.lists)) list.loseFeed();
   }
 }
 
@@ -1659,8 +1705,8 @@ interface SummaryReads {
 }
 
 /**
- * The store's own `currentBG`/`lastUpdated` fall back to 0 and the current time for the dashboard
- * tiles, which cannot tell an absent reading from a real one.
+ * The store's own `currentBG` falls back to 0 for the dashboard tiles, which cannot tell an absent
+ * reading from a real one.
  */
 export function clockGlucoseSourceOf(
   store: Pick<RealtimeStore, "currentEntry" | "direction" | "demoMode">,
