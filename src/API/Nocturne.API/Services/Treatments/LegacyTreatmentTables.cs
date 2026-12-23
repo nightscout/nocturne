@@ -248,6 +248,18 @@ internal interface ILegacyTreatmentTable
 internal interface ILegacyKeyedTreatmentTable : ILegacyTreatmentTable
 {
     LegacyKeyedRecords Records { get; }
+
+    /// <summary>
+    /// <see cref="ILegacyTreatmentTable.LiveByCorrelationAsync"/>, only the records before <paramref name="before"/> and,
+    /// when it is given, not before <paramref name="from"/>.
+    /// </summary>
+    Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+        NocturneDbContext context,
+        IReadOnlyCollection<Guid> correlationIds,
+        DateTime? from,
+        DateTime before,
+        CancellationToken ct
+    );
 }
 
 /// <summary>What to do with the repository of one keyed table, whose record type the caller does not name.</summary>
@@ -499,6 +511,31 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
         var ids = correlationIds.Select(id => (Guid?)id).ToList();
         return await LiveAsync(
             context, e => ids.Contains(EF.Property<Guid?>(e, nameof(IV4Record.CorrelationId))), ct);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+        NocturneDbContext context,
+        IReadOnlyCollection<Guid> correlationIds,
+        DateTime? from,
+        DateTime before,
+        CancellationToken ct
+    )
+    {
+        var ids = correlationIds.Select(id => (Guid?)id).ToList();
+        return context.LookUpPlannedForAsync<IReadOnlyList<FetchedRecord>>(
+            ids.Count,
+            async token =>
+            [
+                .. (await Table(context)
+                    .AsNoTracking()
+                    .ExcludeDuplicates()
+                    .InWindow(from, null)
+                    .Where(e => e.Timestamp < before
+                        && ids.Contains(EF.Property<Guid?>(e, nameof(IV4Record.CorrelationId))))
+                    .ToListAsync(token)).Select(Fetch),
+            ],
+            ct);
     }
 
     /// <inheritdoc />
@@ -1017,6 +1054,16 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     public Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationAsync(
         NocturneDbContext context,
         IReadOnlyCollection<Guid> correlationIds,
+        CancellationToken ct
+    ) => Task.FromResult<IReadOnlyList<FetchedRecord>>([]);
+
+    /// <inheritdoc />
+    /// <remarks>An activation is never a meal's partner.</remarks>
+    public Task<IReadOnlyList<FetchedRecord>> LiveByCorrelationBeforeAsync(
+        NocturneDbContext context,
+        IReadOnlyCollection<Guid> correlationIds,
+        DateTime? from,
+        DateTime before,
         CancellationToken ct
     ) => Task.FromResult<IReadOnlyList<FetchedRecord>>([]);
 

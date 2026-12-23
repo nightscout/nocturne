@@ -80,7 +80,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
 
     /// <summary>
     /// The page sizes read from a start (<see cref="PageStartAsync"/>). Below it each table's own limit reads little
-    /// that the page leaves out, and above it the caller wants everything in a window.
+    /// that the page leaves out, and above it so much of the tables is read that the start saves little.
     /// </summary>
     private const int MinLimitReadFromAStart = 200, MaxLimitReadFromAStart = 10_000;
 
@@ -112,9 +112,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     /// hold a full page.
     /// </summary>
     /// <remarks>
-    /// Every treatment from <paramref name="start"/> on is as the full read serves it: a meal has its bolus's time and
-    /// may have carbs from before it, or carbs whose bolus is from before it, so the other half of each is read by its
-    /// correlation, unless <paramref name="range"/> leaves it out. When they fill the page, no older treatment is on it.
+    /// A meal has its bolus's time and may have carbs from before <paramref name="start"/>, or carbs from after it whose
+    /// bolus is from before it, so the other half of each is read by its correlation, unless <paramref name="range"/>
+    /// leaves it out. The full read serves a meal in two when its other half is past the row limit of its table; this
+    /// one serves it whole. When the treatments from <paramref name="start"/> on fill the page, no older one is on it.
     /// </remarks>
     private async Task<IReadOnlyList<Treatment>?> PageFromAsync(
         NocturneDbContext db, LegacyTreatmentRange range, DateTime start, CancellationToken ct)
@@ -127,13 +128,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             .ToHashSet();
         if (correlations.Count > 0)
         {
-            var seen = rows.Select(RecordId).ToHashSet();
             foreach (var table in LegacyTreatmentTables.MealTables)
             {
-                rows.AddRange((await FetchSafe(table, t => t.LiveByCorrelationAsync(db, correlations, ct)))
-                    .Where(half => seen.Add(RecordId(half))
-                        && StartOf(half) < start
-                        && (range.From is not { } from || StartOf(half) >= from)));
+                rows.AddRange(await LegacyTreatmentTables.GuardedAsync(
+                    table, _logger, () => table.LiveByCorrelationBeforeAsync(db, correlations, range.From, start, ct), []));
             }
         }
 

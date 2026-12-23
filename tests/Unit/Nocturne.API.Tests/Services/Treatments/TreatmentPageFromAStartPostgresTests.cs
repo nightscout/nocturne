@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -41,6 +42,22 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             if (command.CommandText.Contains("FROM notes AS", StringComparison.Ordinal)
                 && command.CommandText.Contains("LIMIT", StringComparison.Ordinal))
                 Bounded.Add(command.CommandText.Contains(".timestamp >= ", StringComparison.Ordinal));
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    /// <summary>The lower time bound of each page read of the notes table.</summary>
+    private sealed class NoteStarts : DbCommandInterceptor
+    {
+        public List<DateTime> Starts { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("FROM notes AS", StringComparison.Ordinal)
+                && command.CommandText.Contains("LIMIT", StringComparison.Ordinal))
+                Starts.Add(command.Parameters.Cast<DbParameter>().Select(p => p.Value).OfType<DateTime>().Min());
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
@@ -82,7 +99,7 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
     /// <summary>
     /// <paramref name="doses"/> temp basals and boluses five minutes apart, two of them at each fifth instant. Every
     /// ninth dose is the bolus of a meal, whose carbs come up to two days before it or a day after it, and every
-    /// eleventh has a note of its treatment. Another note and carb intake stand alone every few hours, back to well
+    /// eleventh has a note of its treatment. Every third meal has a second, larger bolus 30 hours before the first. Another note and carb intake stand alone every few hours, back to well
     /// before the first dose.
     /// </summary>
     private async Task SeedAsync(Guid tenant, int doses)
@@ -106,6 +123,14 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
                         Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, CorrelationId = meal, Carbs = 20 + i % 7,
                         Timestamp = at.AddHours(i % 72 - 48),
                     });
+                    if (i % 27 == 0)
+                    {
+                        db.Boluses.Add(new BolusEntity
+                        {
+                            Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"larger-{i}", CorrelationId = meal, Insulin = 9,
+                            Timestamp = at.AddHours(-30),
+                        });
+                    }
                 }
             }
             else
@@ -137,6 +162,25 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
             {
                 Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"carbs-{i}", Timestamp = at.AddMinutes(1), Carbs = 5,
             });
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Makes each two of the newest <paramref name="count"/> temp basals one group served once, though neither is flagged.</summary>
+    private async Task PairTempBasalsAsync(Guid tenant, int count)
+    {
+        await using var db = Context(tenant);
+        var newest = db.TempBasals.OrderByDescending(t => t.Timestamp).Take(count).ToList();
+        foreach (var pair in newest.Chunk(2))
+        {
+            var group = Guid.CreateVersion7();
+            pair[1].SysCreatedAt = pair[0].SysCreatedAt.AddDays(-1);
+            db.LinkedRecords.AddRange(pair.Select((t, i) => new LinkedRecordEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, CanonicalId = group, RecordType = RecordTypeKeys.Key(RecordType.TempBasal),
+                RecordId = t.Id, SourceTimestamp = t.Timestamp.ToMills(), DataSource = $"source-{i}", IsPrimary = i == 0,
+            }));
         }
 
         await db.SaveChangesAsync();
@@ -174,10 +218,12 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
         var tenant = await TenantAsync();
         await SeedAsync(tenant, doses: 1500);
         var (from, to) = (Newest.AddDays(-3), Newest.AddDays(-1));
+        var filtered = new NoteStarts();
 
-        var page = await ReadAsync(Projection(tenant), 300, 300, from, to);
+        var page = await ReadAsync(Projection(tenant, filtered), 300, 300, from, to);
 
         page.Should().HaveCount(300).And.Equal(await ReadAsync(Projection(tenant), int.MaxValue, 300, from, to));
+        filtered.Starts.Should().ContainSingle().Which.Should().BeAfter(from);
     }
 
     [Fact]
@@ -191,6 +237,20 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
 
         page.Should().HaveCount(300).And.Equal(await ReadAsync(Projection(tenant), int.MaxValue, 300));
         notes.Bounded.Should().Equal(false);
+    }
+
+    [Fact]
+    public async Task APageItsStartDoesNotFillIsReadToTheLimitOfEveryTable()
+    {
+        var tenant = await TenantAsync();
+        await SeedAsync(tenant, doses: 1500);
+        await PairTempBasalsAsync(tenant, count: 800);
+        var notes = new NotePages();
+
+        var page = await ReadAsync(Projection(tenant, notes), 500, 500);
+
+        page.Should().HaveCount(500).And.Equal(await ReadAsync(Projection(tenant), int.MaxValue, 500));
+        notes.Bounded.Should().Equal(true, false);
     }
 
     [Theory]
