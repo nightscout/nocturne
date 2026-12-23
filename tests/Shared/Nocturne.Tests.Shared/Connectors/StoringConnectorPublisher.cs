@@ -17,7 +17,8 @@ namespace Nocturne.Tests.Shared.Connectors;
 ///     key has nothing to skip on and is listed in <see cref="Unkeyed"/>. A record type with none of
 ///     the four (entries and profiles, for example) is only counted in <see cref="NotDeduplicated"/>,
 ///     because its real key is not modelled. A state span is upserted on its key, as the store writes
-///     a span again with what it is given, so a span that ends later replaces the open one held. A
+///     a span again with what it is given, so a span that ends later replaces the open one held. A bolus or
+///     carb intake that carries a sync identifier is upserted too, as the store writes it onto the row that holds it. A
 ///     device status is keyed on its <see cref="DeviceStatus.Id"/>. A repeat of
 ///     that id through <see cref="PublishDeviceStatusAsync"/> replaces the stored one, the way the store
 ///     updates it, and through <see cref="PublishRecentDeviceStatusAsync"/> is skipped, as the store
@@ -204,7 +205,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                     _unkeyed.Add(record!);
                 else if (_stored.TryAdd((typeof(T).Name, key), record!))
                     added++;
-                else if (replaceHeld)
+                else if (replaceHeld || record is Bolus { SyncIdentifier.Length: > 0 } or CarbIntake { SyncIdentifier.Length: > 0 })
                     _stored[(typeof(T).Name, key)] = record!;
             }
         }
@@ -281,6 +282,15 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                     .Select(id => _stored.TryGetValue((nameof(CarbIntake), id), out var stored) ? (Id: id, Stored: stored as CarbIntake) : default)
                     .Where(found => found.Stored is not null)
                     .ToDictionary(found => found.Id, found => found.Stored!.Id));
+    }
+    public Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyDictionary<string, Bolus>>(
+                legacyIds
+                    .Select(id => _stored.GetValueOrDefault((nameof(Bolus), id)))
+                    .OfType<Bolus>()
+                    .ToDictionary(bolus => bolus.LegacyId!));
     }
     public Task<int?> PublishRecentTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(treatments);
     public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Task.FromResult(0);

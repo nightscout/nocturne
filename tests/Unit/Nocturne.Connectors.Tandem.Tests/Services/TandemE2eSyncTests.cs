@@ -2237,6 +2237,11 @@ public partial class TandemE2eSyncTests
         public Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, Guid>>(new Dictionary<string, Guid>());
 
+        public Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, Bolus>>(
+                Boluses.Where(bolus => legacyIds.Contains(bolus.LegacyId)).GroupBy(bolus => bolus.LegacyId!)
+                    .ToDictionary(rows => rows.Key, rows => rows.Last()));
+
         public Task<int?> PublishRecentTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult<int?>(0);
 

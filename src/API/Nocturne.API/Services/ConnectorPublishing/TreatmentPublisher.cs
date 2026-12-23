@@ -502,6 +502,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(
+        string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
+        => await StoredRedate.ReadAsync(_repositories.Boluses, legacyIds, source, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<int> DeleteTreatmentsAsync(
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
     {

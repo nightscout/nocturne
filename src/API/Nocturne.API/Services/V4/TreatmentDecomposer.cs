@@ -1243,6 +1243,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             CarbInput = treatment.Carbs,
             InsulinOnBoard = treatment.InsulinOnBoard,
             InsulinRecommendation = treatment.InsulinRecommendationForCorrection,
+            InsulinRecommendationForCorrection = treatment.InsulinRecommendationForCorrection,
             CarbRatio = treatment.CR,
             CalculationType = MapCalculationType(treatment.CalculationType),
             Device = UploadedDevice(treatment),

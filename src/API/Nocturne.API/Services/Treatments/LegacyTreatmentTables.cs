@@ -1933,7 +1933,8 @@ internal static class LegacyTreatmentTables
             BloodGlucoseInputSource = bc.BloodGlucoseInputSource,
             Carbs = bc.CarbInput,
             InsulinOnBoard = bc.InsulinOnBoard,
-            InsulinRecommendationForCorrection = bc.InsulinRecommendation,
+            // A record that does not tell the correction apart holds it as its recommendation when it came from v1.
+            InsulinRecommendationForCorrection = bc.InsulinRecommendationForCorrection ?? bc.InsulinRecommendation,
             CR = bc.CarbRatio,
             CalculationType = bc.CalculationType.HasValue
                 ? (Nocturne.Core.Models.CalculationType)(int)bc.CalculationType.Value

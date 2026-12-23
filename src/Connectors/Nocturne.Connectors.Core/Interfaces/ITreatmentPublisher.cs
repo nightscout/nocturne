@@ -223,6 +223,14 @@ public interface ITreatmentPublisher
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The live boluses <paramref name="source"/> has stored under one of <paramref name="legacyIds"/>, by legacy id.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(
+        string source,
+        IReadOnlyCollection<string> legacyIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Publishes treatments a source may already have delivered: one never stored is created, and
     /// one the source has changed since it was stored is written again. Nothing the user deleted
     /// comes back.
