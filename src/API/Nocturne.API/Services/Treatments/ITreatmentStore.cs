@@ -116,6 +116,13 @@ internal interface ITreatmentStore
     Task<TreatmentReadBack> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct = default);
 
+    /// <summary>
+    /// What upstream is sent of the edited treatment <paramref name="written"/>: itself, unless it is carbs served apart
+    /// from a bolus that holds their legacy id. Upstream holds the two as one document, which the carbs alone would
+    /// replace, so it is sent as the bolus is served, or with those carbs when that has none.
+    /// </summary>
+    Task<Treatment> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default);
+
     /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedCopiesAsync"/>
     Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
 

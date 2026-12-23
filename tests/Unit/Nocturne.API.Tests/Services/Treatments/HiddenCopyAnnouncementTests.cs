@@ -45,6 +45,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
     private readonly List<(string Action, string Id)> _sent = [];
     private readonly List<(string Action, string Id)> _writeBack = [];
+    private readonly List<Treatment> _documents = [];
     private readonly List<(string Id, string Json)> _v1 = [];
     private readonly Dictionary<string, string> _v3 = [];
     private readonly HashSet<Guid> _v4 = [];
@@ -78,7 +79,11 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             .Callback<IReadOnlyList<Treatment>, CancellationToken>((items, _) => _writeBack.AddRange(items.Select(t => ("create", t.Id!))))
             .Returns(Task.CompletedTask);
         writeBack.Setup(s => s.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
-            .Callback<Treatment, CancellationToken>((item, _) => _writeBack.Add(("update", item.Id!)))
+            .Callback<Treatment, CancellationToken>((item, _) =>
+            {
+                _writeBack.Add(("update", item.Id!));
+                _documents.Add(item);
+            })
             .Returns(Task.CompletedTask);
         writeBack.Setup(s => s.OnDeletedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
             .Callback<Treatment, CancellationToken>((item, _) => _writeBack.Add(("delete", item.Id!)))
@@ -693,20 +698,84 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         }
     }
 
-    [Fact]
-    public async Task Carbs_sent_again_are_answered_with_an_id_that_names_them_alone()
+    /// <summary>
+    /// The carbs keep the legacy id of the meal whatever is sent with them, so the app that sent the meal finds them by it
+    /// again, and does not write its carbs onto those of the other source.
+    /// </summary>
+    [Theory]
+    [InlineData("edit", false)]
+    [InlineData("edit", true)]
+    [InlineData("edit with notes", false)]
+    [InlineData("edit with insulin", false)]
+    [InlineData("send with insulin", false)]
+    [InlineData("patch", true)]
+    [InlineData("patch the notes", false)]
+    public async Task The_meal_sent_again_after_a_write_of_its_carbs_served_apart_restores_only_them(string write, bool mealHasNotes)
     {
-        await UploadAsync(Dose("Correction Bolus", Pump));
-        var carbs = await AddCarbsAsync(24, OtherPump);
+        var meal = Meal(Pump);
+        var key = meal.Id!;
+        meal.Notes = mealHasNotes ? "lunch" : null;
+        await UploadAsync(meal);
+        await AddCarbsAsync(50, OtherPump);
         await ReloadAsync();
+        var apart = _v1.Single(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Insulin is null).Id;
+        var id = MongoObjectId.FromGuid(Guid.Parse(apart));
+        var insulin = write.EndsWith("insulin", StringComparison.Ordinal) ? 1.0 : 0;
 
-        var answered = await UploadAsync(Resent(Dose("Carb Correction", OtherPump), MongoObjectId.FromGuid(carbs), 40));
+        for (var time = 0; time < 2; time++)
+        {
+            var sent = Resent(Dose("Carb Correction", Pump), id, 20);
+            sent.Notes = write == "edit with notes" ? "synthetic text" : null;
+            sent.Insulin = insulin > 0 ? insulin : null;
+            if (write.StartsWith("patch", StringComparison.Ordinal))
+                await _service.PatchTreatmentAsync(id, write == "patch"
+                    ? JsonSerializer.SerializeToElement(new { carbs = 20 })
+                    : JsonSerializer.SerializeToElement(new { notes = "synthetic text" }));
+            else if (write.StartsWith("send", StringComparison.Ordinal))
+                await UploadAsync(sent);
+            else
+                await _service.UpdateTreatmentAsync(id, sent);
 
-        answered.Should().Be(carbs.ToString());
+            await HoldsWhatReadsServeAsync();
+            HoldsOnce(2.35 + insulin, write == "patch the notes" ? 74 : 70);
+            _documents.Where(d => d.LegacyId == key).Should().OnlyContain(
+                d => d.Insulin == 2.35, "upstream holds the bolus and the carbs as one document");
+        }
+
+        var again = Resent(Meal(Pump), key);
+        again.Notes = mealHasNotes ? "lunch" : null;
+        await UploadAsync(again);
+
         await HoldsWhatReadsServeAsync();
-        await _service.DeleteTreatmentAsync(answered);
+        HoldsOnce(2.35 + insulin, 74);
+        (await ServedAsync()).Select(t => t.Carbs ?? 0).Where(c => c > 0).Should().BeEquivalentTo([50.0, 24.0]);
+
+        if (insulin > 0)
+        {
+            await _service.DeleteTreatmentAsync(id);
+            await HoldsWhatReadsServeAsync();
+            HoldsOnce(2.35, 50);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, 20)]
+    [InlineData(false, 24)]
+    public async Task A_batch_with_a_meal_and_its_carbs_served_apart_leaves_the_others(bool mealFirst, double left)
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id!;
+        await UploadAsync(meal);
+        await AddCarbsAsync(50, OtherPump);
+        await ReloadAsync();
+        var apart = _v1.Single(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Insulin is null).Id;
+        var carbs = Resent(Dose("Carb Correction", Pump), MongoObjectId.FromGuid(Guid.Parse(apart)), 20);
+        var again = Resent(Meal(Pump), key);
+
+        await _service.CreateTreatmentsAsync(mealFirst ? [again, carbs] : [carbs, again]);
+
         await HoldsWhatReadsServeAsync();
-        HoldsOnce(2.35, 0);
+        HoldsOnce(2.35, 50 + left);
     }
 
     [Theory]
@@ -1368,7 +1437,13 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         return treatment;
     }
 
-    private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    /// <summary>The time, once it has passed: a read of what changed since it leaves out a write in the same millisecond.</summary>
+    private static long Now()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        SpinWait.SpinUntil(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() > now);
+        return now;
+    }
 
     private async Task<List<Treatment>> ServedAsync() => [.. await _service.GetTreatmentsAsync(find: null, count: 100)];
 

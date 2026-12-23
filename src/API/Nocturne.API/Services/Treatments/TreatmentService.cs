@@ -432,7 +432,7 @@ internal class TreatmentService : ITreatmentService
         if (inserted.Count > 0)
             await _events.OnCreatedAsync(inserted, CancellationToken.None);
         foreach (var reupload in reuploads)
-            await _events.OnUpdatedAsync(reupload, CancellationToken.None);
+            await _events.OnUpdatedAsync(await UpstreamDocumentAsync(reupload), CancellationToken.None);
         if (stored.Any(s => s.Records.Any(r => r is Core.Models.V4.Bolus && s.InsertedRows.Contains(r.Id))
                 && s.Records.Any(r => r is Core.Models.V4.CarbIntake && !s.InsertedRows.Contains(r.Id))))
             await SendMealsLeftUpstreamAsync(reshaped, distinct.Select(t => t.Id).ToHashSet());
@@ -750,9 +750,23 @@ internal class TreatmentService : ITreatmentService
 
         var inserted = copies?.Inserted.SelectMany(ids => ids).ToHashSet();
         var reshaped = await AnnounceServedAsync(await ServedAfterEditAsync(written, copies), [], copies, inserted);
-        await _events.OnUpdatedAsync(written, ct);
+        await _events.OnUpdatedAsync(await UpstreamDocumentAsync(written), ct);
         if (written.RecordId is { } lead && inserted?.Contains(lead) == true)
             await SendMealsLeftUpstreamAsync(reshaped, new HashSet<string?> { written.Id });
+    }
+
+    /// <remarks>The write has committed, so a failed read sends the treatment as it was written.</remarks>
+    private async Task<Treatment> UpstreamDocumentAsync(Treatment written)
+    {
+        try
+        {
+            return await _store.GetUpstreamDocumentAsync(written, CancellationToken.None) ?? written;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "The document upstream holds of treatment {Id} could not be read", written.Id);
+            return written;
+        }
     }
 
     /// <summary>
@@ -762,7 +776,7 @@ internal class TreatmentService : ITreatmentService
     private async Task SendMealsLeftUpstreamAsync(ServedReshape reshaped, IReadOnlySet<string?> written)
     {
         foreach (var left in reshaped.Changes.Where(change => !change.Created && !written.Contains(change.Served.Id)))
-            await _events.OnUpdatedAsync(left.Served, CancellationToken.None);
+            await _events.OnUpdatedAsync(await UpstreamDocumentAsync(left.Served), CancellationToken.None);
     }
 
     /// <summary>
