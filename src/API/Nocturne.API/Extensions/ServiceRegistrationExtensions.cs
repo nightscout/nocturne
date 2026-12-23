@@ -715,6 +715,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<SpentPasskeyChallengeCleanupJob>();
         services.AddScheduledJob<PendingIdentityLinkCleanupJob>();
         services.AddScheduledJob<TrustedDeviceCleanupJob>();
+        services.AddScheduledJob<AbandonedEnrolmentCleanupJob>();
         services.AddScheduledJob<RefreshTokenCleanupJob>();
         services.AddScheduledJob<MembershipLapseJob>();
 
@@ -1211,6 +1212,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IRecordChangeSubscriber, StateSpanRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, SettledSpanTreatments>();
         services.AddScoped<IRecordChangeSubscriber, LegacyStorageRecordChangeSubscriber>();
+        services.AddScoped<IRecordChangeSubscriber, AnnouncementRecordChangeSubscriber>();
         services.AddScoped<IGlucoseReadingBroadcaster, HomeAssistantGlucoseBroadcaster>();
 
         // Push notifications
@@ -1444,7 +1446,8 @@ public static class ServiceRegistrationExtensions
             configuration,
             pollingService: typeof(ConnectorBackgroundService<,>)
         );
-        services.AddSingleton(ConnectorSyncBudget.FromConfiguration(configuration));
+        services.AddSingleton(ConnectorSyncBudget.FromConfiguration(configuration, out var refused));
+        services.AddRefusedConnectorSettings(refused);
         services.AddHostedService<ConnectorRealtimeSupervisor>();
         // IMeterFactory comes from the host; AddMetrics keeps the registration self-sufficient for a
         // host that has not enabled the OpenTelemetry metrics pipeline.

@@ -6,7 +6,7 @@ import {
 import { createHash } from "crypto";
 import logger from "./logger.js";
 import MessageTranslator from "./message-translator.js";
-import { AlarmLevel, EngineAlarmEvents } from "../constants.js";
+import { AlarmLevel, EngineAlarmEvents, TREATMENT_ANNOUNCEMENT_EVENT } from "../constants.js";
 import { fieldsOf, type Payload } from "./payload.js";
 import type { AlarmEvent } from "../types.js";
 import type { AlarmAckSubscriber } from "./socketio-server.js";
@@ -301,6 +301,10 @@ class SignalRClient {
     this.alarmConnection.on("announcement", (message: unknown) => {
       logger.debug("Received announcement from SignalR:", message);
       this.messageHandler.handleAnnouncement(message);
+    });
+
+    this.alarmConnection.on(TREATMENT_ANNOUNCEMENT_EVENT, (announcement: unknown) => {
+      this.messageHandler.handleTreatmentAnnouncement(announcement);
     });
 
     this.alarmConnection.on("notification", (notification: unknown) => {

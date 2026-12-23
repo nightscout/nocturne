@@ -354,7 +354,6 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// refused with `409 Conflict`.
     /// </remarks>
     [HttpPost("restore")]
-    [RemoteCommand]
     [RequireDeclaredWriteScope]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
