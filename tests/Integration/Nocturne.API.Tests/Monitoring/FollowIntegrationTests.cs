@@ -101,7 +101,7 @@ public class FollowIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
         (await follower.GetAsync($"{Windows}/active")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await follower.PostAsJsonAsync(Windows, new { id = Guid.NewGuid(), scope = "all", startedAt = Now }))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await follower.PostAsync($"{Rules}/{Guid.NewGuid()}/toggle", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await follower.PatchAsync($"{Rules}/{Guid.NewGuid()}/toggle", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await follower.PostAsJsonAsync("/api/v4/glucose/sensor", new { timestamp = Now, mgdl = 100 }))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
@@ -187,7 +187,7 @@ public class FollowIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
         Version(second, "dndWindows").Should().Be(Version(first, "dndWindows"));
 
         var rule = (await JsonAsync(_owner, Rules)).AsArray().Single()!["id"]!.GetValue<string>();
-        (await _owner.PostAsync($"{Rules}/{rule}/toggle", null)).EnsureSuccessStatusCode();
+        (await _owner.PatchAsync($"{Rules}/{rule}/toggle", null)).EnsureSuccessStatusCode();
         var toggled = await FollowAsync(_owner);
         Version(toggled, "alertRules").Should().NotBe(Version(first, "alertRules"));
         Version(toggled, "dndWindows").Should().Be(Version(first, "dndWindows"));
@@ -251,11 +251,16 @@ public class FollowIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
     [Fact]
     public async Task A_guest_link_and_a_caller_with_no_credential_are_refused()
     {
-        using var link = await _owner.PostAsJsonAsync("/api/v4/guest-links", new
+        await using var conn = await OpenPostgresAsync();
+        var (adminId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, "Follow Admin");
+        using var admin = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, adminId));
+        using var link = await admin.PostAsJsonAsync("/api/v4/guest-links", new
         {
             label = "Visitor",
             scopes = new[] { "glucose.read", "alerts.read" },
         });
+        link.StatusCode.Should().Be(HttpStatusCode.OK, await link.Content.ReadAsStringAsync());
         var code = (await link.Content.ReadFromJsonAsync<JsonObject>())!["code"]!.GetValue<string>();
         using var guest = Fixture.CreateHttpClient(new HttpClientHandler { UseCookies = true });
         (await guest.PostAsJsonAsync("/api/v4/guest-links/activate", new { code })).EnsureSuccessStatusCode();
