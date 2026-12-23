@@ -56,6 +56,7 @@
   bind:ref
   bind:value
   bind:placeholder
+  calendarLabel="Calendar"
   {weekdayFormat}
   {disableDaysOutsideMonth}
   class={cn(

@@ -29,6 +29,7 @@
   bind:value={value as never}
   bind:ref
   bind:placeholder
+  calendarLabel="Calendar"
   {weekdayFormat}
   class={cn("p-3", className)}
   {...restProps}

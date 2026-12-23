@@ -6,7 +6,7 @@ const PRINT_PLAIN =
   "print:border-transparent print:bg-transparent print:bg-none print:px-0 print:text-foreground";
 
 export const badgeVariants = tv({
-  base: `${PRINT_PLAIN} focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium transition-[color,box-shadow] focus-visible:ring-[3px] [&>svg]:pointer-events-none [&>svg]:size-3`,
+  base: `focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium transition-[color,box-shadow] focus-visible:ring-[3px] [&>svg]:pointer-events-none [&>svg]:size-3 ${PRINT_PLAIN}`,
   variants: {
     variant: {
       default: "bg-primary text-primary-foreground [a&]:hover:bg-primary/90 border-transparent",

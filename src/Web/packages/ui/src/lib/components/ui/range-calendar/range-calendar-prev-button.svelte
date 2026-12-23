@@ -2,7 +2,7 @@
   import { RangeCalendar as RangeCalendarPrimitive } from "bits-ui";
   import ChevronLeftIcon from "@lucide/svelte/icons/chevron-left";
   import { buttonVariants, type ButtonVariant } from "../button/index.js";
-  import { cn } from "../../../utils";
+  import { cn, type WithoutChild } from "../../../utils";
 
   let {
     ref = $bindable(null),
@@ -10,7 +10,7 @@
     children,
     variant = "ghost",
     ...restProps
-  }: RangeCalendarPrimitive.PrevButtonProps & {
+  }: WithoutChild<RangeCalendarPrimitive.PrevButtonProps> & {
     variant?: ButtonVariant;
   } = $props();
 </script>
@@ -24,9 +24,13 @@
   )}
   {...restProps}
 >
-  {#if children}
-    {@render children()}
-  {:else}
-    <ChevronLeftIcon class="size-4" />
-  {/if}
+  {#snippet child({ props })}
+    <button {...props} aria-label="Previous">
+      {#if children}
+        {@render children()}
+      {:else}
+        <ChevronLeftIcon class="size-4" />
+      {/if}
+    </button>
+  {/snippet}
 </RangeCalendarPrimitive.PrevButton>

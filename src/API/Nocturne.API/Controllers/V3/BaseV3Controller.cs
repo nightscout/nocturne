@@ -7,6 +7,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -895,7 +896,8 @@ public abstract class BaseV3Controller<T> : ControllerBase
             return true;
 
         if (holds)
-            return SameValue(value, storedValue!);
+            return SameValue(value, storedValue!)
+                || (field is "app" or "device" && StoredName(collection, value) is { } name && name == StringOf(storedValue));
 
         return field switch
         {
@@ -904,6 +906,15 @@ public abstract class BaseV3Controller<T> : ControllerBase
             _ => false,
         };
     }
+
+    /// <summary>
+    /// A sent <c>app</c> or <c>device</c> as its column cuts it, so a client restating a longer name than the store
+    /// keeps is not refused for a change it did not make.
+    /// </summary>
+    private static string? StoredName(V3Collection collection, JsonNode? sent) =>
+        StringOf(sent) is not { } name ? null
+        : collection == V3Collection.Settings ? ColumnText.Fit(name, ColumnLengths.Settings.Provenance)
+        : ColumnText.DeviceOrApp(name);
 
     /// <summary>
     /// Whether the served document holds <paramref name="field"/>. A null is a field it leaves unset.

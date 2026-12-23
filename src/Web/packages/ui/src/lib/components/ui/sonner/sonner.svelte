@@ -8,6 +8,8 @@
 <Sonner
   theme={mode.current}
   class="group"
+  containerAriaLabel="Notifications"
+  closeButtonAriaLabel="Close notification"
   style="--normal-bg: var(--popover); --normal-text: var(--popover-foreground); --normal-border: var(--border);"
   {...restProps}
 />

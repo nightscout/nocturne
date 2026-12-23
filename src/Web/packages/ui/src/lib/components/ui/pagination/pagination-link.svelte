@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Pagination as PaginationPrimitive } from "bits-ui";
-  import { cn } from "../../../utils";
+  import { cn, type WithoutChild } from "../../../utils";
   import { type Props, buttonVariants } from "../button/index.js";
 
   let {
@@ -11,15 +11,11 @@
     page,
     children,
     ...restProps
-  }: PaginationPrimitive.PageProps &
+  }: WithoutChild<PaginationPrimitive.PageProps> &
     Props & {
       isActive: boolean;
     } = $props();
 </script>
-
-{#snippet Fallback()}
-  {page.value}
-{/snippet}
 
 <PaginationPrimitive.Page
   bind:ref
@@ -34,6 +30,17 @@
     }),
     className
   )}
-  children={children || Fallback}
   {...restProps}
-/>
+>
+  <!-- bits-ui sets its own English aria-label on this part over the one it is given, and on the
+       Next and Previous buttons of the calendars. The label after the props wins. -->
+  {#snippet child({ props })}
+    <button {...props} aria-label={`Page ${page.value}`}>
+      {#if children}
+        {@render children()}
+      {:else}
+        {page.value}
+      {/if}
+    </button>
+  {/snippet}
+</PaginationPrimitive.Page>

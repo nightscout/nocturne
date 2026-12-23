@@ -17,7 +17,12 @@
     className
   )}
 >
-  <RangeCalendarPrimitive.YearSelect bind:ref class="absolute inset-0 opacity-0" {...restProps}>
+  <RangeCalendarPrimitive.YearSelect
+    bind:ref
+    aria-label="Select a year"
+    class="absolute inset-0 opacity-0"
+    {...restProps}
+  >
     {#snippet child({ props, yearItems, selectedYearItem })}
       <select {...props} {value}>
         {#each yearItems as yearItem (yearItem.value)}

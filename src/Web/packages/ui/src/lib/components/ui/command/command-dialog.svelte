@@ -9,7 +9,7 @@
     open = $bindable(false),
     ref = $bindable(null),
     value = $bindable(""),
-    title = "Command Palette",
+    title = "Command palette",
     description = "Search for a command to run",
     portalProps,
     children,
