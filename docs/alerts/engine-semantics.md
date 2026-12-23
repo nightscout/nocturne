@@ -1452,14 +1452,15 @@ The rule applies to every comparison of `now - anchor`:
 | `hysteresis_started_at` | the tracker's hysteresis window (§6.1), including a start adopted from `UpdatedAt` |
 | `held_since` | the hold's bound (§6.4) |
 | `updated_at` | the tracker's last decision, which a held evaluation reads to tell whether its hold is continuous (§6.4) |
+| `watched_until` | the start of a gap under an acknowledged excursion (§6.5.8), where beyond the tolerance reads as over the bound, not as unknown |
 
 Two instants are meant to be ahead of `now` and are exempt, so their elapsed time is negative
 until they pass: a **scheduled** (event) `tracker_age` instance's time, and `LatestReceivedAt`.
 The arrival is the host's own record of when it stored the reading, and replay reads a reading
 stored after its tick as fresh there (§8), so an arrival after `now` is fresh (§3).
 
-`enabled_at` and the four state instants are written from the host's clock, so they are ahead of
-`now` only when that clock went back, or when two hosts' clocks differ. The rule treats them as
+`enabled_at` and the first four state instants are written from the host's clock, and `watched_until`
+is never after the `now` it was written at, so they are ahead of `now` only when that clock went back, or when two hosts' clocks differ. The rule treats them as
 any anchor.
 
 `active_pump_modes` holds one start per active span, and a `pump_state` leaf judges the start it
@@ -1513,7 +1514,7 @@ the notification keeps the instant the fact was ahead to and is archived once `n
 notification is reported after the evaluation it comes from, and a failure to write it never stops
 an evaluation. Instants the
 host writes from its own clock (`enabled_at`, `sustained`, `hysteresis_started_at`,
-`held_since`, `updated_at`, `active_alerts`) are logged, not notified: the owner cannot set the host's clock.
+`held_since`, `updated_at`, `watched_until`, `active_alerts`) are logged, not notified: the owner cannot set the host's clock.
 For a pump mode with no span open at `now`, the host also sends the soonest open span of that mode dated up to the
 tolerance ahead of `now`, as §4 selects a reading, since a device's clock usually dates it. It holds back a span dated
 further ahead. A live pass that reads pump modes reports a span that starts further ahead, open or closed, as the reading
@@ -1667,7 +1668,8 @@ are the hysteresis-start adoption of §6, which reads it only in hysteresis with
 held evaluation never makes, and the bound below.
 
 So an open excursion whose fact disappears or goes stale (§3) stays open under `hold`,
-neither continuing nor entering hysteresis, until the bound, and a rule whose fact has never
+neither continuing nor entering hysteresis, until the bound (its acknowledgement does not outlast a
+gap of more than 30 minutes, §6.5.8), and a rule whose fact has never
 arrived opens nothing; under `not_met` the first closes through hysteresis as it would on a false
 reading. Leaf timers follow the `sustained` rule of §3 whatever `OnUnknown` says. Auto-resolve (§7
 step 5) still runs on a held evaluation: a known true auto-resolve tree closes the excursion, and
@@ -1794,8 +1796,8 @@ They describe the open excursion only. Opening an excursion starts them empty, a
 (hysteresis expiry, force-close, the closes of §6.4) clears them, so nothing carries from one
 excursion to the next. A restored state keeps them only while it holds an open excursion
 (`active` or `hysteresis`); restored onto an idle rule they are dropped. The evaluation and tracker
-entry points carry them through unchanged, and only `tracker_act` changes them. An action never
-moves `updated_at`.
+entry points carry them through unchanged, and only `tracker_act` changes them, but for the
+acknowledgement that a long gap ends (§6.5.8). An action never moves `updated_at`.
 
 #### 6.5.2 Actions
 
@@ -2023,12 +2025,13 @@ the clock moved to `now`. While a repeat can come due, its instant contributes t
 (§5.3), so a phone host can sleep until it.
 
 **Re-notifications.** Every `renotify` transition carries its cause and, when above 0, its count and
-level: `interval: true` for a repeat, `lapse` with the lapse reason for a snooze lapse (§6.5.4), and
-`released: true` for a release (§6.5.6). Only interval repeats advance the count. A lapse and a
+level: `interval: true` for a repeat, `lapse` with the lapse reason for a snooze lapse (§6.5.4),
+`released: true` for a release (§6.5.6), and `after_gap: true` for an acknowledgement that a long gap
+ended (§6.5.8), which starts the count again. Only interval repeats advance the count. A lapse and a
 release re-notify at the current level without advancing it, since a snooze is attention and a
 release is not neglect, and both move the clock. `tracker_act` takes the rule's `renotify` for those
 actions too; without it they re-notify at level 0. Acknowledgement stops repeats and escalation for
-the excursion, and a new excursion starts at count 0, level 0. `alert_state` chains keep working, but
+the excursion while it lasts, and a new excursion starts at count 0, level 0. `alert_state` chains keep working, but
 they are not the escalation mechanism.
 
 **Host.** The engine decides when and how loud; the host decides how to deliver. A phone host maps a
@@ -2043,7 +2046,7 @@ at or below the lowest level above L with one that does, and the payload keeps l
 that goes to a member, sent while the members cannot be read, is not known to have stopped, so the
 send does not pass it; a mute is one member's, and does not send the alert higher. The no-channel
 row of a send is left only when no channel at any level sends. The payload
-carries the level, and on a re-notification its `cause` (`interval`, `snooze_lapse`, `release`),
+carries the level, and on a re-notification its `cause` (`interval`, `snooze_lapse`, `release`, `gap`),
 mapped from the transition's flags in one place, so webhooks and Home Assistant see both. A notice
 that a rule cannot be evaluated or waits for data goes to every channel.
 
@@ -2109,6 +2112,115 @@ still re-notifies, without the policy: at level 0, and leaving the clock where i
 and logs nothing above debug for a repeat that waits. The backend has no throttle that stops a send:
 the device-action throttle limits only the live nudge, never the alert.
 
+#### 6.5.8 A long gap ends the acknowledgement
+
+An acknowledgement says that somebody knows of the alert and watches it. Nobody can watch through a
+gap in the readings. So when an acknowledged excursion's rule had nothing usable to be judged on for
+**more than 30 minutes** (`LONG_GAP`, one constant of the crate, exported to hosts as
+`nocturne_alerts_long_gap_ms`; no rule or tenant sets it), and the first evaluation that can judge it
+again finds its condition still true, the acknowledgement ends and the alert is sent again. A gap of
+30 minutes or less changes nothing.
+
+**The acknowledgement ends, not the excursion.** The excursion keeps its ordinal and its start, so
+the history has one line, a host has one episode to escalate, and there is no "resolved" message for
+a condition nobody saw resolve. A close and a new opening on one evaluation would give two of each.
+The excursion is then as any unacknowledged one: it can be acknowledged, which counts afresh, and
+snoozed. An excursion that was not acknowledged is left alone: nobody quietened it, and its repeats
+(§6.5.7) are what sends it again.
+
+**What a gap is measured from.** The tracker carries one more lifecycle field, on the wire
+`watched_until`, present only while the excursion is acknowledged and cleared as those of §6.5.1 are.
+What it holds depends on what the rule's body reads:
+
+| The body reads | A gap runs from | To |
+|---|---|---|
+| a judged glucose leaf (§3, glucose freshness), `predicted`, or a limit from `latest_glucose` | the newest usable reading the rule was last judged on, by the reading's own time | the time of the usable reading it is judged on now |
+| none of those, but `eventual_glucose` or `carbs_required` | the same, of the loop's determination (its `At`) | the same |
+| none of those | `HeldSince` (§6.4), the first evaluation that could not judge the rule | `now` |
+
+- A reading is **usable** when it has a value, is fresh by the rule's bound and its sensor's state is
+  ok or absent, as `threshold` reads it. An instant after `now` is read as `now`.
+- The start of the hold is not the measure for glucose. The hold starts only once the last reading is
+  stale, so the bound would come 12 minutes late by default and a rule could move it; and a `hold`
+  rule over readings alone is not evaluated in an outage at all (§5.1), so there may be no hold to
+  measure. Forecasts carry no time of their own (§3), and are built from the readings.
+- A rule that reads no glucose gets no gap from the glucose stopping. It has one only where it was
+  held. An evaluation that did not happen is no evidence that its facts were missing. A rule that
+  reads the time since data stopped (`signal_loss`, `staleness`), and nothing in the first two rows,
+  is such a rule: the outage is what it watches.
+- An evaluation whose root is unknown moves nothing, whatever `on_unknown` makes of it. Nor does one
+  that knows its root without a usable reading (or determination) where the rule has one of the first
+  two rows, as when `signal_loss` holds an `or` true through an outage.
+- With no `watched_until`, a gap in the first two rows runs from the acknowledgement. That is an
+  acknowledgement no judged evaluation has followed yet, or a state stored before the field existed.
+  In doubt the alert is sent: an old state that has been acknowledged for more than 30 minutes is sent
+  once more, on the first evaluation after the upgrade that finds its condition true.
+- The acknowledgement itself must be more than 30 minutes old by `now`. Somebody who acknowledged the
+  alert inside the gap, knowing there were no readings, is not told again until as long has passed.
+
+**The evaluation that ends the gap.** On an evaluation whose root is known, after the tracker and the
+auto-resolve (§7), with an excursion open and acknowledged:
+
+| Gap over the bound | Root | Outcome |
+|---|---|---|
+| no | true or false | `watched_until` moves to the time judged now (glucose, determination), or clears |
+| yes | true | the acknowledgement ends |
+| yes | false | `watched_until` keeps the start of the gap, so a resume (§6) finds the same gap and ends the acknowledgement; a close ends it with nothing sent |
+
+Ending clears `acknowledged_at`, `watched_until` and `renotify_count`, and the result reports
+`acknowledgement_ended: true`. The excursion is active, since the root is true. The alert is sent
+again, as a `renotify` with `after_gap: true` (§6.5.7) at level 0, unless one of these holds:
+
+- it is **snoozed**, lapsed or not. A snooze has an end the person chose, and it still ends there. A
+  gap does not shorten it, and its lapse sends the alert, which it does now that nothing is
+  acknowledged;
+- it is **silent** (§6.5.6). The higher alert is open and answers for its own gap. The release sends
+  the lower one, for the same reason.
+
+The level is 0 and the count starts again because nobody has left this alert unanswered yet; its
+escalation is the opening's. Its repeat clock starts at `now` when the rule has `renotify` or the
+excursion had a clock. An **auto-resolve** is not touched by a gap: an unknown evaluation neither
+breaks nor starts its `sustained` run (§3), and one that closes the excursion on this evaluation wins,
+so nothing is sent for it.
+
+**Readings that arrive late.** A reading that fills the gap before the rule is judged on a newer one
+ends it by its own time: judged at 12:00, then at 12:33 on a reading of 12:20, the gap is 20 minutes.
+When a batch arrives at once, a host evaluates only its newest. So `evaluate` takes `arrivals`, a list
+of `{at, received_at}`: the usable readings after the last one the rule was judged on, in any order.
+A gap is then the longest stretch between two readings in a row. A reading counts only if it was
+received at most 30 minutes after it was taken: one that came later tells what happened, not what
+anybody saw. So after an uploader was offline for 45 minutes the batch fills the gap, and after five
+hours it does not.
+
+A host sends `arrivals` only where the readings can have been on another screen while they were
+missing here, as a server's are. A host that receives the sensor itself sends none: a sensor that
+hands over its stored readings after it was out of range fills a gap in which that host showed
+nothing. A late reading older than the one the rule was last judged on is never judged, so it moves
+nothing and sends nothing.
+
+**Restarts and clocks.** `watched_until` is stored state, so a host that restarts in the gap finds it
+where it was. The start of a gap (the last reading judged, the hold, or the acknowledgement) more than
+the clock tolerance ahead of `now` (§5.4) says that the clock went back, and the length of the gap is
+not known: it reads as over the bound, so the alert is sent, and a start stored in `watched_until`
+is reported as `watched_until` in `clock_anomaly`. A clock that is put forward lengthens the gap, which
+sends it too. Known limit: a clock that ran fast and is put right within a gap shortens it by the
+correction, and a gap that then measures 30 minutes or less is not seen.
+
+This fails in a stated direction. A rule that reads glucose and another fact is sent again after a gap
+in the glucose even if the other fact alone held it true throughout. An alert sent once too often is
+put right with one press; a low that stays quiet because of something somebody did hours before is not
+seen at all.
+
+**Host.** The backend stores `watched_until` on the excursion beside its acknowledgement. An
+evaluation carries both, with the snooze, the silence and the repeat clock, and what it returns is
+written in the transaction of its tracker decision, only while the excursion still holds the
+acknowledgement the evaluation read: an acknowledgement that lands meanwhile stands. Ending one also
+marks its event on the timeline ended, records the re-notification and holds the opening owed as a
+release does (§6.5.6), so a run that dies after the write is finished by the sweep. A member's mute is
+that member's acknowledgement: with no acknowledgement for everyone, the first mute is sent as one,
+and ending it deletes the excursion's mutes. An acknowledgement the host made itself as it sent an
+`info` alert is nobody's, and is not sent.
+
 ---
 
 ## 7. Per-evaluation driver sequence (orchestrator contract)
@@ -2137,6 +2249,8 @@ drops `alert_state` chains whose parents are disabled/deleted — host-side):
    once; one that re-armed and opened in step 3 found it false. Consequence: a rule whose
    resolve predicate is already true when its body opens produces an open + close pair on
    the same tick, then opens nothing while both trees hold (§6.3).
+
+   Then, with an excursion still open and the root known, the gap check of §6.5.8.
 
 6. `next_change_at` (§5.3) is read from the trees, the context, and the timers and
    tracker as steps 2 to 5 left them.

@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "scenario": "long-gap-of-determinations",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "met_by": [
+          {
+            "leaf_id": 0,
+            "kind": "eventual_glucose",
+            "value": 55
+          }
+        ],
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "next_change_at": "2026-01-05T12:12:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "met_by": [
+          {
+            "leaf_id": 0,
+            "kind": "eventual_glucose",
+            "value": 55
+          }
+        ],
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "acknowledged_at": "2026-01-05T12:01:00Z",
+          "watched_until": "2026-01-05T12:05:00Z"
+        },
+        "next_change_at": "2026-01-05T12:17:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z",
+        "watched_until": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "unknown": true,
+        "unknown_facts": [
+          {
+            "fact": "aps_determination",
+            "reason": "stale"
+          }
+        ],
+        "transition": "none",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "held_since": "2026-01-05T12:30:00Z",
+          "acknowledged_at": "2026-01-05T12:01:00Z",
+          "watched_until": "2026-01-05T12:05:00Z"
+        },
+        "next_change_at": "2026-01-06T12:30:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:01:00Z",
+        "watched_until": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "met_by": [
+          {
+            "leaf_id": 0,
+            "kind": "eventual_glucose",
+            "value": 55
+          }
+        ],
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "acknowledgement_ended": true,
+        "renotify": {
+          "type": "renotify",
+          "after_gap": true
+        },
+        "next_change_at": "2026-01-05T12:48:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    }
+  ]
+}

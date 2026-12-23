@@ -798,6 +798,7 @@ fn the_lifecycle_corpus_round_trips_through_the_c_abi() {
         )
         .expect("parse expected");
         let mut tracker = Value::Null;
+        let (mut timers, mut not_true) = (json!({}), json!({}));
         let steps = scenario["steps"].as_array().expect("steps");
         for (i, step) in steps.iter().enumerate() {
             let mut request = step.clone();
@@ -805,7 +806,13 @@ fn the_lifecycle_corpus_round_trips_through_the_c_abi() {
             let call = fields.remove("call").expect("call");
             fields.insert("schema_version".into(), json!(1));
             fields.insert("tracker".into(), tracker.clone());
+            let evaluates = call == "evaluate";
+            if evaluates {
+                fields.insert("timers".into(), timers.clone());
+                fields.insert("not_true".into(), not_true.clone());
+            }
             let response = match call.as_str().expect("call name") {
+                "evaluate" => evaluate(&request),
                 "tracker_process" => process(&request),
                 "tracker_force_close" => force_close(&request),
                 "tracker_close_elapsed_hysteresis" => close_elapsed(&request),
@@ -817,7 +824,13 @@ fn the_lifecycle_corpus_round_trips_through_the_c_abi() {
             if let Some(flag) = response.get("malformed_policy") {
                 projected.insert("malformed_policy".into(), flag.clone());
             }
-            projected.insert("transition".into(), response["transition"].clone());
+            if evaluates {
+                projected.insert("result".into(), response["result"].clone());
+                timers = response["timers"].clone();
+                not_true = response["not_true"].clone();
+            } else {
+                projected.insert("transition".into(), response["transition"].clone());
+            }
             let mut t = Map::new();
             for key in [
                 "state",
@@ -827,6 +840,7 @@ fn the_lifecycle_corpus_round_trips_through_the_c_abi() {
                 "silenced_since",
                 "renotify_count",
                 "renotify_from",
+                "watched_until",
             ] {
                 if let Some(v) = response["tracker"].get(key) {
                     t.insert(key.into(), v.clone());
@@ -930,4 +944,93 @@ fn a_repeat_reads_the_stored_clock_and_refuses_an_invalid_renotify() {
         &json!({ "interval_minutes": 5, "steps": [{ "after": 0, "level": 1 }] }),
     );
     assert_eq!(invalid["ok"], json!(false));
+}
+
+/// An acknowledged low over 70 from 12:00, evaluated at `now` on a reading of
+/// that instant, with `fields` over the request's own.
+fn acknowledged_low_at(now: &str, watched_until: Option<&str>, fields: &Value) -> Value {
+    let mut request = json!({
+        "schema_version": 1,
+        "rule": {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "condition_type": "threshold",
+            "condition_params": { "schema_version": 2, "operator": "<", "value": 70 },
+        },
+        "context": { "latest_value": 60, "latest_timestamp": now, "last_reading_at": now },
+        "now": now,
+        "tracker": {
+            "state": "active",
+            "active_excursion_ordinal": 1,
+            "updated_at": "2026-01-05T12:00:00Z",
+            "acknowledged_at": "2026-01-05T12:01:00Z",
+        },
+    });
+    if let Some(at) = watched_until {
+        request["tracker"]["watched_until"] = json!(at);
+    }
+    if let (Some(request), Some(fields)) = (request.as_object_mut(), fields.as_object()) {
+        request.extend(fields.clone());
+    }
+    evaluate(&request)
+}
+
+#[test]
+fn a_state_stored_before_watched_until_measures_from_the_acknowledgement() {
+    let none = json!({});
+    let old = acknowledged_low_at("2026-01-05T12:40:00Z", None, &none);
+    assert_eq!(old["result"]["acknowledgement_ended"], json!(true));
+    assert_eq!(
+        old["result"]["renotify"],
+        json!({ "type": "renotify", "after_gap": true })
+    );
+    assert!(old["tracker"].get("acknowledged_at").is_none());
+
+    let recent = acknowledged_low_at("2026-01-05T12:31:00Z", None, &none);
+    assert!(recent["result"].get("acknowledgement_ended").is_none());
+    assert_eq!(
+        recent["tracker"]["watched_until"],
+        json!("2026-01-05T12:31:00Z")
+    );
+
+    let watched = acknowledged_low_at("2026-01-05T12:40:00Z", Some("2026-01-05T12:35:00Z"), &none);
+    assert!(watched["result"].get("acknowledgement_ended").is_none());
+}
+
+#[test]
+fn arrivals_are_optional_and_checked() {
+    let now = "2026-01-05T12:40:00Z";
+    let since = Some("2026-01-05T12:05:00Z");
+    let ended = |fields: Value| {
+        let response = acknowledged_low_at(now, since, &fields);
+        assert_eq!(response["ok"], json!(true), "{}", response["error"]);
+        response["result"].get("acknowledgement_ended").is_some()
+    };
+    assert!(ended(json!({})));
+    assert!(ended(json!({ "arrivals": null })));
+    assert!(ended(json!({ "arrivals": [] })));
+    assert!(!ended(json!({ "arrivals": [
+        { "at": "2026-01-05T12:20:00Z", "received_at": "2026-01-05T12:40:00Z" },
+    ] })));
+    // Taken 31 minutes before it was received.
+    assert!(ended(json!({ "arrivals": [
+        { "at": "2026-01-05T12:09:00Z", "received_at": "2026-01-05T12:40:00Z" },
+    ] })));
+
+    assert_error(
+        &acknowledged_low_at(
+            now,
+            since,
+            &json!({ "arrivals": [{ "at": "2026-01-05T12:20:00Z" }] }),
+        ),
+        "missing field `received_at`",
+    );
+    assert_error(
+        &acknowledged_low_at(now, Some("0000-01-01T00:00:00Z"), &json!({})),
+        "tracker.watched_until is outside the supported timestamp range",
+    );
+}
+
+#[test]
+fn the_long_gap_is_thirty_minutes() {
+    assert_eq!(crate::nocturne_alerts_long_gap_ms(), 30 * 60 * 1000);
 }
