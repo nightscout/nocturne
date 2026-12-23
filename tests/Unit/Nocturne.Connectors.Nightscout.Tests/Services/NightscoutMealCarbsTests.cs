@@ -255,6 +255,18 @@ public class NightscoutMealCarbsTests
         harness.Answers.Should().Equal(true);
     }
 
+    /// <summary>The read ends at such a page, so the carbs may lie below it, whatever other id the page names.</summary>
+    [Fact]
+    public async Task A_page_of_which_nothing_can_be_read_does_not_show_that_the_carbs_are_gone()
+    {
+        var harness = new Harness { CarbsAt = MealAt.AddDays(-3) };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0fe", harness.CarbsAt, d => d["boluscalc"] = "synthetic text");
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(true);
+    }
+
     /// <summary>Nothing around the carbs' own time is an answer, since the source serves the meal at the meal's.</summary>
     [Fact]
     public async Task An_empty_read_at_the_carbs_own_time_is_an_answer_when_the_meals_time_serves_the_meal()

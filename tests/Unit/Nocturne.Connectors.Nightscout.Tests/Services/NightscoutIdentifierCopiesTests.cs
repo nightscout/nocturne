@@ -88,19 +88,24 @@ public class NightscoutIdentifierCopiesTests
     }
 
     /// <summary>A uuid key is the same key in either case, as the store holds it.</summary>
-    [Fact]
-    public async Task A_uuid_key_names_the_id_copy_in_either_case()
+    [Theory]
+    [InlineData(SyncDataType.Boluses, false)]
+    [InlineData(SyncDataType.Boluses, true)]
+    [InlineData(SyncDataType.Activity, false)]
+    [InlineData(SyncDataType.Activity, true)]
+    public async Task A_uuid_key_names_the_id_copy_in_either_case(SyncDataType type, bool idInUpperCase)
     {
+        var upper = UuidKey.ToUpperInvariant();
         var harness = new Harness
         {
             Documents =
             [
-                Document(SyncDataType.Boluses, Moved, UuidKey.ToUpperInvariant(), Now.AddMinutes(-3), 3),
-                Document(SyncDataType.Boluses, UuidKey, null, Now.AddMinutes(-2), 1),
+                Document(type, Moved, idInUpperCase ? UuidKey : upper, Now.AddMinutes(-3), 3),
+                Document(type, idInUpperCase ? upper : UuidKey, null, Now.AddMinutes(-2), 1),
             ],
         };
 
-        (await harness.PublishedBySyncAsync(SyncDataType.Boluses)).Should().Equal(UuidKey);
+        (await harness.PublishedBySyncAsync(type)).Should().ContainSingle().Which.Should().BeEquivalentTo(UuidKey);
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -359,6 +360,55 @@ public class NightscoutMovedTreatmentTests
         harness.Refuses = null;
         (await harness.SyncAsync()).Success.Should().BeTrue();
         harness.Store[Subject].Should().Be(StoredAt.UtcDateTime.AddDays(-10));
+    }
+
+    /// <summary>
+    /// The row keeps the dose of a document that could not be read and is older than the window, so once its note is
+    /// forgotten nothing asks for it again.
+    /// </summary>
+    [Fact]
+    public async Task A_kept_dose_is_forgotten_only_once_its_readable_document_was_stored()
+    {
+        var storedAt = Now.AddHours(-30);
+        var movedTo = Now.AddDays(-10);
+        var harness = new Harness { Refuses = Subject };
+        harness.Store[Subject] = storedAt.UtcDateTime;
+        harness.Upstream.Add(Subject, movedTo, Carbs);
+        harness.State.Resume["KeptDosesRecorded"] = Now.UtcDateTime.AddHours(-1);
+        harness.State.Vendor["KeptDoses"] = JsonSerializer.SerializeToNode(new[]
+        {
+            new { Id = Subject, SourceId = Subject, StoredAt = storedAt.UtcDateTime, DocumentAt = Now.UtcDateTime.AddMinutes(-40) },
+        })!;
+
+        (await harness.SyncAsync()).Success.Should().BeFalse();
+        harness.Store[Subject].Should().Be(storedAt.UtcDateTime);
+
+        harness.Refuses = null;
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+        harness.Store[Subject].Should().Be(movedTo.UtcDateTime);
+        harness.State.Vendor.Should().NotContainKey("KeptDoses");
+    }
+
+    /// <summary>The window serves the record under its own <c>_id</c>; its copy, stored as a row too, moved out of it.</summary>
+    [Fact]
+    public async Task A_looked_up_copy_of_a_record_the_window_served_does_not_move_that_record()
+    {
+        const string copy = "bbbbbbbbbbbbbbbbbbbbbbb3";
+        var harness = new Harness();
+        harness.AddBoth(Subject);
+        harness.Store[copy] = StoredAt.UtcDateTime;
+        harness.Upstream.Add(copy, StoredAt.AddDays(-10), t =>
+        {
+            Carbs(t);
+            t["identifier"] = Subject;
+        });
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Upstream.IdReads.Should().Contain(q => q.Contains(copy, StringComparison.Ordinal));
+        harness.Store[Subject].Should().Be(StoredAt.UtcDateTime);
+        harness.Republished.Should().BeEmpty();
+        harness.Deleted.Should().BeEmpty();
     }
 
     private static void Carbs(JsonObject treatment)
