@@ -104,7 +104,6 @@ public class GlookoV3Series
     [JsonPropertyName("pumpCamapsPumpDeliverySuspendedMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsPumpDeliverySuspendedMode { get; set; }
     [JsonPropertyName("pumpCamapsNoPumpConnectivityMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsNoPumpConnectivityMode { get; set; }
     [JsonPropertyName("pumpCamapsBluetoothTurnedOffMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsBluetoothTurnedOffMode { get; set; }
-    [JsonPropertyName("pumpCamapsNoCgmMode")] public GlookoV3PumpModeDataPoint[]? PumpCamapsNoCgmMode { get; set; }
 
     // Pump mode series — Control-IQ
     [JsonPropertyName("pumpControliqAutomaticMode")] public GlookoV3PumpModeDataPoint[]? PumpControliqAutomaticMode { get; set; }
@@ -271,9 +270,9 @@ public class GlookoV3InsulinDataPoint : GlookoV3DataPointBase
     public bool? Delivered { get; set; }
 
     /// <summary>
-    ///     Gets the insulin dose, preferring Value, then Y.
+    ///     Gets the insulin dose, preferring Value, then Y. Null when Glooko sent neither.
     /// </summary>
-    public double ActualUnits => Value ?? Y ?? 0;
+    public double? ActualUnits => Value ?? Y;
 
     /// <summary>
     ///     Gets the insulin name, preferring Name, then Label.

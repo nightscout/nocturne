@@ -1,12 +1,13 @@
 import { isRedirect } from "@sveltejs/kit";
 import type { RouteId } from "$app/types";
 import { isRefusal } from "#lib/forms/submit-error.js";
-import { DiabetesPopulation, SleepSource } from "#lib/api/index.js";
+import { DiabetesPopulation, SleepSource, type DataOverviewYearsResponse } from "#lib/api/index.js";
 import { getActogramRange } from "#lib/api/actogram.remote.js";
 import { getChartData } from "#lib/api/chart-data.remote.js";
 import { getBatteryReportData } from "#lib/api/battery.remote.js";
 import {
   getAvailableYears,
+  getEHbA1cTimeline,
   getYearSummary,
 } from "#lib/api/generated/dataOverviews.generated.remote.js";
 import {
@@ -18,6 +19,7 @@ import {
   getRecurringEvents,
   getSettingsEvidence,
 } from "#lib/api/generated/loopAnalysis.generated.remote.js";
+import { getAll as getLabResults } from "#lib/api/generated/labHbA1cs.generated.remote.js";
 import { getActiveSchedules } from "#lib/api/generated/profiles.generated.remote.js";
 import { getAll as getSensorGlucose } from "#lib/api/generated/sensorGlucoses.generated.remote.js";
 import {
@@ -265,6 +267,11 @@ export async function startPageOpening(
     send("getYearSummary", getYearSummary, { year: new Date(servedAt).getFullYear() });
   } else if (routeId === "/(authenticated)/reports/comparison") {
     send("getReportsToday", () => getReportsToday(), {});
+  } else if (routeId === "/(authenticated)/reports/ehba1c") {
+    const years = Promise.resolve(getAvailableYears());
+    send("getAvailableYears", () => years, {});
+    send("getLabResults", () => getLabResults(), {});
+    send("getEHbA1cTimelines", () => years.then(readTimelines), {});
   } else {
     const report = REPORTS[routeId];
     if (!report || !satisfiesAllScopes(locals.effectivePermissions ?? [], report.scopes ?? [])) {
@@ -277,6 +284,13 @@ export async function startPageOpening(
     servedAt,
     answers: Object.fromEntries(opened.map(({ key, answer }) => [key, answer])),
   };
+}
+
+/** The timeline of each year with data, or of this year when none has any. */
+function readTimelines({ years }: DataOverviewYearsResponse) {
+  return Promise.all(
+    (years?.length ? years : [new Date().getFullYear()]).map((year) => getEHbA1cTimeline({ year }))
+  );
 }
 
 /** Whether every read of the report has started. */

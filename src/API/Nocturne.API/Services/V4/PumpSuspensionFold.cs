@@ -107,16 +107,20 @@ internal sealed class PumpSuspensionFold
 
     /// <summary>
     /// Adds to <paramref name="spans"/> the stored pump-mode spans it does not hold yet that
-    /// <see cref="IStateSpanService.GetStateSpansKeyedOrEndingAsync"/> reads.
+    /// <see cref="IStateSpanService.GetStateSpansKeyedOrEndingAsync"/> reads, or with <paramref name="pastClamp"/>
+    /// <see cref="IStateSpanService.GetStateSpansKeyedOrEndingPastClampAsync"/>.
     /// </summary>
     public static async Task ReadSpansAsync(
         IStateSpanService service, SpanState spans, IReadOnlyCollection<string> keys, IReadOnlyCollection<DateTime> endingAt,
-        IReadOnlyCollection<DateTime> firstSuspensionAfter, CancellationToken ct)
+        IReadOnlyCollection<DateTime> firstSuspensionAfter, CancellationToken ct, bool pastClamp = false)
     {
         var pumpModes = spans[StateSpanCategory.PumpMode];
         var held = pumpModes.Select(s => s.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var read = await service.GetStateSpansKeyedOrEndingAsync(
-            StateSpanCategory.PumpMode, keys, endingAt, firstSuspensionAfter, ct);
+        var read = pastClamp
+            ? await service.GetStateSpansKeyedOrEndingPastClampAsync(
+                StateSpanCategory.PumpMode, keys, endingAt, firstSuspensionAfter, ct)
+            : await service.GetStateSpansKeyedOrEndingAsync(
+                StateSpanCategory.PumpMode, keys, endingAt, firstSuspensionAfter, ct);
         pumpModes.AddRange(read.Where(s => s.Id is not { } id || !held.Contains(id)));
     }
 
