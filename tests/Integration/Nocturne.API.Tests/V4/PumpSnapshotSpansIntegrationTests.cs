@@ -176,6 +176,32 @@ public class PumpSnapshotSpansIntegrationTests(ApiIntegrationTestFixture fixture
 
         await PostAsync(clamped, "/api/v4/device-status/pump", backlog);
         (await SpansAsync()).Should().BeEquivalentTo("Automatic -1800-", "Suspended -1800--1740");
+
+        var writers = await WritersAsync("pump_snapshots");
+        writers.Should().ContainSingle().Which.Should().NotBeNull("the credential is a grant");
+        (await WritersAsync("state_spans")).Should().Equal(writers);
+    }
+
+    private async Task<List<Guid?>> WritersAsync(string table)
+    {
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        return [.. await conn.QueryAsync(
+            $"SELECT DISTINCT writer_grant_id FROM {table}",
+            reader => reader.IsDBNull(0) ? (Guid?)null : reader.GetGuid(0))];
+    }
+
+    [Theory]
+    [InlineData("0001-01-01T00:00:00", 600)]
+    [InlineData("9999-12-31T23:59:59", -600)]
+    [InlineData("not a time", 600)]
+    public async Task A_v4_clock_that_names_no_instant_is_stored_as_sent(string clock, int utcOffset)
+    {
+        await PostAsync("/api/v4/device-status/pump", new[] { new { timestamp = Iso(0), device = Device, clock, utcOffset } });
+
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        (await conn.QueryAsync("SELECT clock FROM pump_snapshots", reader => reader.GetString(0))).Should().Equal(clock);
     }
 
     [Theory]

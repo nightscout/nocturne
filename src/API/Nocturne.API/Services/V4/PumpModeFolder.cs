@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
+using Nocturne.API.Services.Audit;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
@@ -27,9 +29,11 @@ public interface IPumpModeFolder
 /// <inheritdoc/>
 /// <remarks>
 /// The fold runs in a job scope of its own that reads as no one: under a history-clamped writer's clamp, a
-/// suspension before the window would open and the resume after it would not find it to end. It answers nothing.
+/// suspension before the window would open and the resume after it would not find it to end. It answers nothing,
+/// and the spans keep the uploader as their writer, as the snapshots do.
 /// </remarks>
-internal sealed class WrittenPumpModeFolder(IServiceProvider scope, ITenantAccessor tenantAccessor) : IPumpModeFolder
+internal sealed class WrittenPumpModeFolder(
+    IServiceProvider scope, ITenantAccessor tenantAccessor, IAuditContext auditContext) : IPumpModeFolder
 {
     public const string AuditEndpoint = "pump-mode-fold";
 
@@ -40,6 +44,8 @@ internal sealed class WrittenPumpModeFolder(IServiceProvider scope, ITenantAcces
             return;
 
         await using var job = TenantJobScope.Open(scope, tenantAccessor.Context, AuditEndpoint);
+        if (job.ServiceProvider.GetRequiredService<IAuditContext>() is AuditContext audit)
+            audit.KeptWriterGrantId = auditContext.WriterGrantId;
         var stored = await job.ServiceProvider.GetRequiredService<IPumpSnapshotRepository>()
             .GetByIdsAsync([.. written.Select(p => p.Id)], ct);
         if (stored.Count > 0)
