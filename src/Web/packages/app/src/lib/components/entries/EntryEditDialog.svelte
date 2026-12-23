@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { refreshAll } from "$app/navigation";
   import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
   import { FormError, useSubmission, type Submission } from "#lib/forms/index.js";
   import type {
@@ -41,6 +42,7 @@
   import { toast } from "svelte-sonner";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { canWriteEntryKind } from "./can-log-events";
+  import { unreadableNumbers } from "./unreadable-numbers";
   import { useToastSubmission } from "#lib/forms/index.js";
   import {
     create as createBolusRemote,
@@ -183,12 +185,15 @@
   /** The sections saved since the dialog opened, so that a second save updates them. */
   let savedRecords = $state<Partial<Record<EntryCategoryId, StoredRecord>>>({});
 
-  /** The stored record a section edits, or undefined when saving the section creates one. */
-  function storedRecord(kind: EntryCategoryId): StoredRecord | undefined {
-    if (savedRecords[kind]) return savedRecords[kind];
+  /** The record of a kind that the dialog opened on. */
+  function openedRecord(kind: EntryCategoryId): StoredRecord | undefined {
     if (entry?.kind === kind) return entry.data;
     return correlatedRecords.find((r) => r.kind === kind)?.data;
   }
+
+  /** The stored record a section edits, or undefined when saving the section creates one. */
+  const storedRecord = (kind: EntryCategoryId): StoredRecord | undefined =>
+    savedRecords[kind] ?? openedRecord(kind);
 
   // Determine which form to use per section (create vs update)
   const existingBolus = $derived(storedRecord("bolus"));
@@ -244,16 +249,64 @@
   const carbsBlank = $derived(
     sections.carbs != null && !existingCarbs?.id && !isEntered(sections.carbs.carbs)
   );
+  const bolusIsNormal = $derived(
+    (sections.bolus?.bolusType ?? BolusType.Normal) === BolusType.Normal
+  );
+  // The duration field is hidden for a Normal bolus, so one entered before the type was changed
+  // back does not count. A record the dialog opened on keeps its own: an update cannot change its
+  // type, and one sent without a duration clears it.
+  const bolusDuration = $derived(
+    bolusIsNormal && !openedRecord("bolus") ? undefined : sections.bolus?.duration
+  );
   const bolusIncomplete = $derived.by(() => {
     if (!bolusBlank || !sections.bolus) return false;
-    const { bolusType, duration, programmed, delivered, insulinType, unabsorbed } = sections.bolus;
+    const { programmed, delivered, insulinType, unabsorbed } = sections.bolus;
     return (
-      (bolusType ?? BolusType.Normal) !== BolusType.Normal ||
-      [duration, programmed, delivered, insulinType, unabsorbed].some(isEntered)
+      !bolusIsNormal ||
+      [bolusDuration, programmed, delivered, insulinType, unabsorbed].some(isEntered)
     );
   });
   const carbsIncomplete = $derived(carbsBlank && carbsPendingFoods.length > 0);
-  const amountMissing = $derived(bolusIncomplete || carbsIncomplete);
+
+  /** The labels of the number fields whose text the browser cannot read, by section. */
+  const unreadable = $state<Partial<Record<EntryCategoryId, string[]>>>({});
+
+  /** Whether a section takes an amount and has none. */
+  function lacksAmount(key: EntryCategoryId): boolean {
+    switch (key) {
+      case "bolus":
+        return !isEntered(sections.bolus?.insulin);
+      case "carbs":
+        return !isEntered(sections.carbs?.carbs);
+      case "bgCheck":
+        return !isEntered(sections.bgCheck?.glucose);
+      case "basalInjection":
+        return !isEntered(sections.basalInjection?.units);
+      default:
+        return false;
+    }
+  }
+
+  /** Why a section holds the save, or undefined when it does not. */
+  function heldReason(key: EntryCategoryId): string | string[] | undefined {
+    const labels = unreadable[key] ?? [];
+    if (labels.length > 0) {
+      return labels.map((label) => `Nocturne cannot read the number in ${label}. Enter it again.`);
+    }
+    // Saved again without one, the amount already stored would become 0.
+    if (savedRecords[key] && lacksAmount(key)) {
+      return "Nocturne already saved this section. You cannot save it again without an amount.";
+    }
+    if (key === "bolus" && bolusIncomplete) {
+      return "Enter the insulin for this bolus. You cannot save it without an amount.";
+    }
+    if (key === "carbs" && carbsIncomplete) {
+      return "Enter the carbs for these foods. You cannot save them without an amount.";
+    }
+    return undefined;
+  }
+
+  const saveHeld = $derived(activeSectionKeys.some((key) => heldReason(key) !== undefined));
 
   const sectionsToSave = $derived(
     activeSectionKeys.filter((key) => {
@@ -416,43 +469,63 @@
   /** Settles the section being submitted with the record it stored, if it stored one. */
   let finishSection: (stored: StoredRecord | undefined) => void = () => {};
 
+  /** Whether the save in progress stored a record, so that the page has something to refresh. */
+  let wroteRecord = false;
+
   async function handleSave() {
     isSaving = true;
-    saveError = null;
     try {
-      // One after the other, so that each section can send the id the one before it was given. New
-      // records go first: the server gives an id when it creates a record, not when it updates one.
-      const isCreate = (key: EntryCategoryId) => !storedRecord(key)?.id;
-      const keys = [
-        ...sectionsToSave.filter(isCreate),
-        ...sectionsToSave.filter((key) => !isCreate(key)),
-      ];
-      for (const key of keys) {
-        await tick();
-        const form = formRefs[key];
-        if (!form) {
-          saveError ??= "Nocturne did not save all sections.";
-          continue;
-        }
-        const stored = await new Promise<StoredRecord | undefined>((resolve) => {
-          finishSection = resolve;
-          form.requestSubmit();
-        });
-        if (stored) savedRecords[key] = stored;
+      await saveSections();
+      if (saveError) {
+        toast.error(saveError);
+        // Before the next save is offered: a refresh that fails can reload the page under it.
+        await refreshPage();
+        return;
       }
     } finally {
       isSaving = false;
     }
-    reportSaved();
-  }
-
-  function reportSaved() {
-    if (saveError) {
-      toast.error(saveError);
-      return;
-    }
     toast.success(isEditing ? "Entry updated" : "Entry created");
     setOpen(false);
+    await refreshPage();
+  }
+
+  async function saveSections() {
+    saveError = null;
+    wroteRecord = false;
+    // One after the other, so that each section can send the id the one before it was given. New
+    // records go first: the server gives an id when it creates a record, not when it updates one.
+    const isCreate = (key: EntryCategoryId) => !storedRecord(key)?.id;
+    const keys = [
+      ...sectionsToSave.filter(isCreate),
+      ...sectionsToSave.filter((key) => !isCreate(key)),
+    ];
+    for (const key of keys) {
+      await tick();
+      const form = formRefs[key];
+      if (!form) {
+        saveError ??= "Nocturne did not save all sections.";
+        continue;
+      }
+      const stored = await new Promise<StoredRecord | undefined>((resolve) => {
+        finishSection = resolve;
+        form.requestSubmit();
+      });
+      if (stored) savedRecords[key] = stored;
+    }
+  }
+
+  /**
+   * The refresh that SvelteKit runs after each form by itself. {@link saveSection} turns that off,
+   * so that a section does not wait for it and its failure does not read as a failed save.
+   */
+  async function refreshPage() {
+    if (!wroteRecord) return;
+    try {
+      await refreshAll();
+    } catch (err) {
+      console.error("Failed to refresh the page after a save:", err);
+    }
   }
 
   /**
@@ -474,7 +547,7 @@
 
   async function saveSection(
     section: Submission,
-    submit: () => Promise<boolean>,
+    submit: () => Promise<boolean> & { updates: () => Promise<boolean> },
     result: () => unknown,
     failure: string,
     onSaved?: (id: string) => void | Promise<void>
@@ -482,15 +555,19 @@
     let stored: StoredRecord | undefined;
     try {
       let saved: unknown;
-      await section.run(submit, async () => {
-        saved = result();
-        if (!saved) return false;
-        realtimeStore?.noteTreatmentWrite();
-        const id = isRecord(saved) ? nonEmptyString(saved.id) : undefined;
-        if (!isRecord(saved) || !id) return;
-        stored = { id, correlationId: nonEmptyString(saved.correlationId) };
-        await onSaved?.(id);
-      });
+      await section.run(
+        () => submit().updates(),
+        async () => {
+          saved = result();
+          if (!saved) return false;
+          wroteRecord = true;
+          realtimeStore?.noteTreatmentWrite();
+          const id = isRecord(saved) ? nonEmptyString(saved.id) : undefined;
+          if (!isRecord(saved) || !id) return;
+          stored = { id, correlationId: nonEmptyString(saved.correlationId) };
+          await onSaved?.(id);
+        }
+      );
       if (section.error || !saved) saveError ??= section.error ?? failure;
     } finally {
       finishSection(stored);
@@ -589,8 +666,8 @@
         )}
       />
     {/if}
-    {#if sections.bolus?.duration != null}
-      <input {...bolusPayload.duration.as("hidden", sections.bolus.duration)} />
+    {#if bolusDuration != null}
+      <input {...bolusPayload.duration.as("hidden", bolusDuration)} />
     {/if}
     {#if sections.bolus?.programmed != null}
       <input {...bolusPayload.programmed.as("hidden", sections.bolus.programmed)} />
@@ -786,112 +863,108 @@
   </Dialog.Header>
 
   <div class="space-y-4">
-    <!-- Shared Timestamp -->
-    <div class="space-y-1.5">
-      <Label for="entry-timestamp">Date & time</Label>
-      <Input
-        id="entry-timestamp"
-        type="datetime-local"
-        value={millsToInputValue(mills)}
-        onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
-          const val = e.currentTarget.value;
-          if (val) mills = inputValueToMills(val);
-        }}
-      />
-    </div>
-
-    {#if isEditing && sourceDisplayName}
-      <div class="flex items-center gap-2 text-sm">
-        <span class="text-muted-foreground">Source:</span>
-        <span class="font-medium">{sourceDisplayName}</span>
+    <!-- A change made during a save would not be in it. The forms that are sent are outside. -->
+    <div class="space-y-4" inert={isSaving}>
+      <!-- Shared Timestamp -->
+      <div class="space-y-1.5">
+        <Label for="entry-timestamp">Date & time</Label>
+        <Input
+          id="entry-timestamp"
+          type="datetime-local"
+          value={millsToInputValue(mills)}
+          onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
+            const val = e.currentTarget.value;
+            if (val) mills = inputValueToMills(val);
+          }}
+        />
       </div>
-    {/if}
 
-    <Separator />
-
-    <!-- Active Sections -->
-    {#each activeSectionKeys as key, i (key)}
-      {#if i > 0}
-        <Separator />
+      {#if isEditing && sourceDisplayName}
+        <div class="flex items-center gap-2 text-sm">
+          <span class="text-muted-foreground">Source:</span>
+          <span class="font-medium">{sourceDisplayName}</span>
+        </div>
       {/if}
 
-      {#if key === "bolus" && sections.bolus != null}
-        <BolusSection
-          bind:bolus={sections.bolus}
-          onRemove={canRemoveSection("bolus") ? () => removeSection("bolus") : undefined}
-        />
-        {#if bolusIncomplete}
-          <FormError
-            issues="Enter the insulin for this bolus. You cannot save it without an amount."
-          />
-        {/if}
-      {:else if key === "carbs" && sections.carbs != null}
-        <CarbIntakeSection
-          bind:carbIntake={sections.carbs}
-          carbIntakeId={carbsPendingFoods.length > 0 ? undefined : existingCarbs?.id}
-          bind:pendingFoods={carbsPendingFoods}
-          onRemove={canRemoveSection("carbs") ? () => removeSection("carbs") : undefined}
-        />
-        {#if carbsIncomplete}
-          <FormError
-            issues="Enter the carbs for these foods. You cannot save them without an amount."
-          />
-        {/if}
-      {:else if key === "bgCheck" && sections.bgCheck != null}
-        <BGCheckSection
-          bind:bgCheck={sections.bgCheck}
-          onRemove={canRemoveSection("bgCheck") ? () => removeSection("bgCheck") : undefined}
-        />
-      {:else if key === "note" && sections.note != null}
-        <NoteSection
-          bind:note={sections.note}
-          onRemove={canRemoveSection("note") ? () => removeSection("note") : undefined}
-        />
-      {:else if key === "deviceEvent" && sections.deviceEvent != null}
-        <DeviceEventSection
-          bind:deviceEvent={sections.deviceEvent}
-          onRemove={canRemoveSection("deviceEvent")
-            ? () => removeSection("deviceEvent")
-            : undefined}
-        />
-      {:else if key === "basalInjection" && sections.basalInjection != null}
-        <BasalInjectionSection
-          bind:injection={sections.basalInjection}
-          onRemove={canRemoveSection("basalInjection")
-            ? () => removeSection("basalInjection")
-            : undefined}
-        />
-      {/if}
-    {/each}
+      <Separator />
 
-    <!-- Add Section Dropdown -->
-    {#if inactiveSectionKeys.length > 0}
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          {#snippet child({ props }: { props: Record<string, unknown> })}
-            <Button {...props} variant="outline" size="sm" class="w-full">
-              <Plus class="mr-2 h-4 w-4" />
-              Add section
-            </Button>
-          {/snippet}
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="start">
-          {#each inactiveSectionKeys as key (key)}
-            {@const Icon = sectionIcons[key]}
-            <DropdownMenu.Item onclick={() => addSection(key)}>
-              <Icon class="mr-2 h-4 w-4" />
-              {entryCategoryName(key)}
-            </DropdownMenu.Item>
-          {/each}
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-    {/if}
+      <!-- Active Sections -->
+      {#each activeSectionKeys as key, i (key)}
+        {#if i > 0}
+          <Separator />
+        {/if}
+
+        <div class="space-y-4" {@attach unreadableNumbers((labels) => (unreadable[key] = labels))}>
+          {#if key === "bolus" && sections.bolus != null}
+            <BolusSection
+              bind:bolus={sections.bolus}
+              onRemove={canRemoveSection("bolus") ? () => removeSection("bolus") : undefined}
+            />
+          {:else if key === "carbs" && sections.carbs != null}
+            <CarbIntakeSection
+              bind:carbIntake={sections.carbs}
+              carbIntakeId={carbsPendingFoods.length > 0 ? undefined : existingCarbs?.id}
+              bind:pendingFoods={carbsPendingFoods}
+              onRemove={canRemoveSection("carbs") ? () => removeSection("carbs") : undefined}
+            />
+          {:else if key === "bgCheck" && sections.bgCheck != null}
+            <BGCheckSection
+              bind:bgCheck={sections.bgCheck}
+              onRemove={canRemoveSection("bgCheck") ? () => removeSection("bgCheck") : undefined}
+            />
+          {:else if key === "note" && sections.note != null}
+            <NoteSection
+              bind:note={sections.note}
+              onRemove={canRemoveSection("note") ? () => removeSection("note") : undefined}
+            />
+          {:else if key === "deviceEvent" && sections.deviceEvent != null}
+            <DeviceEventSection
+              bind:deviceEvent={sections.deviceEvent}
+              onRemove={canRemoveSection("deviceEvent")
+                ? () => removeSection("deviceEvent")
+                : undefined}
+            />
+          {:else if key === "basalInjection" && sections.basalInjection != null}
+            <BasalInjectionSection
+              bind:injection={sections.basalInjection}
+              onRemove={canRemoveSection("basalInjection")
+                ? () => removeSection("basalInjection")
+                : undefined}
+            />
+          {/if}
+          <FormError issues={heldReason(key)} />
+        </div>
+      {/each}
+
+      <!-- Add Section Dropdown -->
+      {#if inactiveSectionKeys.length > 0}
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            {#snippet child({ props }: { props: Record<string, unknown> })}
+              <Button {...props} variant="outline" size="sm" class="w-full">
+                <Plus class="mr-2 h-4 w-4" />
+                Add section
+              </Button>
+            {/snippet}
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="start">
+            {#each inactiveSectionKeys as key (key)}
+              {@const Icon = sectionIcons[key]}
+              <DropdownMenu.Item onclick={() => addSection(key)}>
+                <Icon class="mr-2 h-4 w-4" />
+                {entryCategoryName(key)}
+              </DropdownMenu.Item>
+            {/each}
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+      {/if}
+    </div>
 
     {#if saveError && Object.keys(savedRecords).length > 0}
       <p role="status" class="text-sm text-muted-foreground">
         Nocturne saved some of these sections. Save again to save the rest.
       </p>
-    {:else if nothingToSave && !deviceEventLocked && !amountMissing}
+    {:else if nothingToSave && !deviceEventLocked && !saveHeld}
       <p class="text-sm text-muted-foreground">Enter an amount to save.</p>
     {/if}
 
@@ -925,7 +998,7 @@
       <Button
         type="button"
         onclick={handleSave}
-        disabled={isSaving || deletion.busy || formsPending || nothingToSave || amountMissing}
+        disabled={isSaving || deletion.busy || formsPending || nothingToSave || saveHeld}
       >
         {#if isSaving || formsPending}
           <Loader2 class="mr-2 h-4 w-4 animate-spin" />

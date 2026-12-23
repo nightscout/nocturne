@@ -8,6 +8,12 @@ import type { EntryRecord } from "#lib/constants/entry-categories.js";
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("svelte-sonner", () => ({ toast: { success: vi.fn(), error: toastError } }));
 
+const refreshAll = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  refreshAll,
+}));
+
 // What each form's handler received once its schema accepted the post, keyed by record kind and
 // `create` or `update`.
 const handlers = vi.hoisted(() => {
@@ -111,6 +117,9 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
 // Closing the dialog steps browser history back, which in the test runner leaves the test page.
 vi.mock("#lib/hooks/dialog-history.svelte.js", () => ({ useDialogHistory: () => {} }));
 
+import { create as createBolus } from "#lib/api/generated/bolus.generated.remote.js";
+import { create as createCarbs } from "#lib/api/generated/carbIntakes.generated.remote.js";
+import { updatedBy } from "#lib/test-stubs/remote-resource.js";
 import EntryEditDialog from "./EntryEditDialog.svelte";
 
 const at = Date.UTC(2026, 9, 27, 7, 30);
@@ -130,12 +139,24 @@ async function addSection(name: string) {
   await page.getByRole("menuitem", { name }).click();
 }
 
+/** Types into a number field key by key; `fill` refuses text that is not a number. */
+async function typeInto(label: string, text: string) {
+  await page.getByLabelText(label).click();
+  await userEvent.keyboard(text);
+}
+
+async function chooseBolusType(name: string) {
+  await page.getByLabelText("Bolus type").click();
+  await page.getByRole("option", { name }).click();
+}
+
 const received = (handler: string, call = 0) => handlers[handler].mock.calls[call][0];
 
 describe("EntryEditDialog saves", () => {
   beforeEach(() => {
     for (const handler of Object.values(handlers)) handler.mockClear();
     toastError.mockClear();
+    refreshAll.mockClear();
     pageState.data = { effectivePermissions: ["*"] };
   });
 
@@ -516,5 +537,203 @@ describe("EntryEditDialog saves", () => {
       await expect.element(reason).not.toBeInTheDocument();
       await expect.element(saveButton()).toBeEnabled();
     });
+  });
+
+  describe("a number the browser cannot read", () => {
+    const unreadable = (label: string) =>
+      page.getByText(`Nocturne cannot read the number in ${label}. Enter it again.`);
+
+    it("holds the save and says why, beside carbs that are valid", async () => {
+      const onClose = vi.fn();
+      render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await page.getByLabelText("Carbs (g)").fill("30");
+      await expect.element(saveButton()).toBeEnabled();
+      await typeInto("Insulin (U)", "2e");
+
+      await expect.element(unreadable("Insulin (U)")).toBeVisible();
+      await expect.element(saveButton()).toBeDisabled();
+
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await expect.element(unreadable("Insulin (U)")).not.toBeInTheDocument();
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bolus.create")).toMatchObject({ insulin: 2 });
+      expect(received("carbs.create")).toMatchObject({ carbs: 30 });
+    });
+
+    it.each<{ entry: EntryRecord; label: string }>([
+      { entry: { kind: "bolus", data: { id: id(1), insulin: 2 } }, label: "Insulin (U)" },
+      { entry: { kind: "carbs", data: { id: id(2), carbs: 30 } }, label: "Carbs (g)" },
+      { entry: { kind: "bgCheck", data: { id: id(3), glucose: 120 } }, label: "Glucose" },
+      { entry: { kind: "basalInjection", data: { id: id(6), units: 10 } }, label: "Units (U)" },
+    ])("holds the save of a stored $entry.kind", async ({ entry, label }) => {
+      render(EntryEditDialog, { open: true, entry, onClose: () => {} });
+      const save = page.getByRole("button", { name: "Save changes" });
+      await expect.element(save).toBeEnabled();
+
+      await page.getByLabelText(label, { exact: true }).fill("");
+      await typeInto(label, "-");
+
+      await expect.element(unreadable(label)).toBeVisible();
+      await expect.element(save).toBeDisabled();
+    });
+
+    it("no longer holds the save once its field is gone", async () => {
+      render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+
+      await enterMeal();
+      await chooseBolusType("Square wave");
+      await typeInto("Duration (min)", "3e");
+      await expect.element(unreadable("Duration (min)")).toBeVisible();
+      await expect.element(saveButton()).toBeDisabled();
+
+      await chooseBolusType("Normal");
+      await expect.element(unreadable("Duration (min)")).not.toBeInTheDocument();
+      await expect.element(saveButton()).toBeEnabled();
+    });
+  });
+
+  describe("a duration left from another bolus type", () => {
+    it("does not hold the save of the carbs", async () => {
+      render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+
+      await page.getByLabelText("Carbs (g)").fill("30");
+      await chooseBolusType("Square wave");
+      await page.getByLabelText("Duration (min)").fill("60");
+      await expect.element(saveButton()).toBeDisabled();
+
+      await chooseBolusType("Normal");
+      await expect.element(saveButton()).toBeEnabled();
+    });
+
+    it("is not sent with a new Normal bolus", async () => {
+      const onClose = vi.fn();
+      render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await chooseBolusType("Square wave");
+      await page.getByLabelText("Duration (min)").fill("60");
+      await chooseBolusType("Normal");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bolus.create")).not.toHaveProperty("duration");
+    });
+  });
+
+  describe("the page refresh", () => {
+    it("runs once, after the last section", async () => {
+      const onClose = vi.fn();
+      const refreshesTurnedOff = () =>
+        updatedBy(createBolus).length + updatedBy(createCarbs).length;
+      const before = refreshesTurnedOff();
+      render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
+      expect(refreshesTurnedOff() - before).toBe(2);
+      expect(refreshAll.mock.invocationCallOrder[0]).toBeGreaterThan(
+        handlers["carbs.create"].mock.invocationCallOrder[0]
+      );
+    });
+
+    it("runs when a section failed and another was saved", async () => {
+      handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
+      render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+
+      await enterMeal();
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
+      expect(toastError).toHaveBeenCalledOnce();
+    });
+
+    it("does not run when nothing was saved", async () => {
+      handlers["bolus.create"].mockRejectedValueOnce({ status: 500 });
+      render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await expect.element(saveButton()).toBeEnabled();
+      expect(refreshAll).not.toHaveBeenCalled();
+    });
+
+    it("does not make a save fail when it fails", async () => {
+      refreshAll.mockRejectedValueOnce(new Error("offline"));
+      const onClose = vi.fn();
+      render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(toastError).not.toHaveBeenCalled();
+    });
+
+    it("creates no second record when it fails after a partial save", async () => {
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
+      handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
+      refreshAll.mockRejectedValueOnce(new Error("offline"));
+      const onClose = vi.fn();
+      render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await saveButton().click();
+      await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(handlers["bolus.create"]).toHaveBeenCalledOnce();
+      expect(received("bolus.update")).toMatchObject({ id: id(1) });
+    });
+  });
+
+  it("takes no change while it saves, and sends what was entered", async () => {
+    let answer = (_saved: { id: string }) => {};
+    handlers["bolus.create"].mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve))
+    );
+    const onClose = vi.fn();
+    render(EntryEditDialog, { open: true, entry: null, onClose });
+
+    await enterMeal();
+    const carbs = page.getByLabelText("Carbs (g)").element();
+    expect(carbs.closest("[inert]")).toBeNull();
+    await saveButton().click();
+
+    await vi.waitFor(() => expect(handlers["bolus.create"]).toHaveBeenCalledOnce());
+    const held = carbs.closest("[inert]");
+    expect(held).not.toBeNull();
+    expect(held?.querySelector("form")).toBeNull();
+
+    answer({ id: id(1) });
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(received("bolus.create")).toMatchObject({ insulin: 2 });
+    expect(received("carbs.create")).toMatchObject({ carbs: 30 });
+  });
+
+  it("holds the second save when the amount of a saved section was cleared", async () => {
+    handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
+    render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+    const reason = page.getByText(
+      "Nocturne already saved this section. You cannot save it again without an amount."
+    );
+
+    await enterMeal();
+    await saveButton().click();
+    await expect.element(page.getByText("Nocturne saved some of these sections.")).toBeVisible();
+    await expect.element(saveButton()).toBeEnabled();
+
+    await page.getByLabelText("Insulin (U)").fill("");
+    await expect.element(reason).toBeVisible();
+    await expect.element(saveButton()).toBeDisabled();
+    expect(handlers["bolus.update"]).not.toHaveBeenCalled();
   });
 });
