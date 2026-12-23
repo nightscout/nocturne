@@ -199,7 +199,7 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
                 Origin = V4Models.TempBasalOrigin.Manual,
                 DataSource = "mylife-connector",
                 LegacyId = Guid.NewGuid().ToString("N"),
-            }));
+            }, WriteOrigin.Live));
 
         await PostAsync("/api/v1/profile", FlatProfile(store, 2.0, DaysAgo(18)));
 
