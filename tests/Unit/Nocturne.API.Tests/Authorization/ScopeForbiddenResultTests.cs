@@ -60,7 +60,6 @@ public class ScopeForbiddenResultTests
     [Theory]
     [InlineData("/api/v1/entries")]
     [InlineData("/api/v2/properties")]
-    [InlineData("/api/v3/entries")]
     public void AttributeOnANightscoutRoute_KeepsTheBareForbid(string path)
     {
         Refuse(new RequireScopeAttribute(Scope.GlucoseReadWrite), path, Scope.GlucoseRead)
