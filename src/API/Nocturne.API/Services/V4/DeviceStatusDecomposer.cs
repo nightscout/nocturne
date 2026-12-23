@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
@@ -14,6 +15,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Logging;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 
 using V4Models = Nocturne.Core.Models.V4;
@@ -1107,6 +1109,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         var models = batch
             .Select((status, i) => BuildModels(status, source, devices[i].Pump, devices[i].Uploader, links, group))
             .ToList();
+        if (group is null)
+            (batch, models) = await WithoutRefusedMovesAsync(batch, models, source, result, ct);
+        if (batch.Count == 0)
+            return result;
 
         await WriteSnapshotsAsync(models, group, result, origin, ct);
         await StampLoopAsync(result, ct);
@@ -1116,6 +1122,36 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         await _pumpModes.FoldAsync(result.StoredRecords.OfType<V4Models.PumpSnapshot>(), spans, result.SpanOwners, ct);
         await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
         return result;
+    }
+
+    /// <summary>
+    /// The statuses of <paramref name="batch"/> with their models, without each status whose write would move a
+    /// snapshot the caller's history clamp hides into the window. Such a status is refused whole, since the rest of it
+    /// would be stored under a time its hidden snapshot does not have.
+    /// </summary>
+    private async Task<(IReadOnlyList<BatchStatus> Batch, List<BatchModels> Models)> WithoutRefusedMovesAsync(
+        IReadOnlyList<BatchStatus> batch, List<BatchModels> models, string? source, DeviceStatusDecomposition result,
+        CancellationToken ct)
+    {
+        HashSet<object> refused = new(ReferenceEqualityComparer.Instance);
+        refused.UnionWith(await _apsRepo.FindRefusedMovesAsync([.. models.Select(m => m.Aps).OfType<V4Models.ApsSnapshot>()], replaced: [], ct));
+        refused.UnionWith(await _pumpRepo.FindRefusedMovesAsync([.. models.Select(m => m.Pump).OfType<V4Models.PumpSnapshot>()], replaced: [], ct));
+        refused.UnionWith(await _uploaderRepo.FindRefusedMovesAsync([.. models.Select(m => m.Uploader).OfType<V4Models.UploaderSnapshot>()], replaced: [], ct));
+        if (refused.Count == 0)
+            return (batch, models);
+
+        var refusal = new HistoryClampRefusalException();
+        var kept = batch.Zip(models).ToList();
+        foreach (var (status, _) in kept.Where(s => IsRefused(s.Second)))
+        {
+            Logger.LogRefused(nameof(DeviceStatus), refusal.Message, source ?? "api", refusal);
+            result.Reject(status.Status, refusal.Message);
+        }
+
+        kept.RemoveAll(s => IsRefused(s.Second));
+        return ([.. kept.Select(s => s.First)], [.. kept.Select(s => s.Second)]);
+
+        bool IsRefused(BatchModels m) => new object?[] { m.Aps, m.Pump, m.Uploader }.Any(r => r is not null && refused.Contains(r));
     }
 
     /// <inheritdoc />
@@ -1495,8 +1531,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             .FirstOrDefault(s => s.StartTimestamp > at && IsUploaderSpan(s, device));
 
         var before = next?.StartTimestamp ?? DateTime.MaxValue;
+        var storedDevice = ColumnText.DeviceOrApp(device);
         var contraryAt = marks
-            .Where(m => (device is null || m.Device == device) && m.Timestamp > at && m.Timestamp < before
+            .Where(m => (device is null || m.Device == storedDevice) && m.Timestamp > at && m.Timestamp < before
                         && StoredKey(m) != key)
             .OrderBy(m => m.Timestamp).ThenBy(m => m.Id)
             .FirstOrDefault()?.Timestamp;
@@ -1660,12 +1697,22 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             Suspended = ds.Pump.ReportedSuspended(),
             PumpStatus = ds.Pump.Status?.Status,
             PumpMode = ds.Pump.PumpMode,
-            Clock = ds.Pump.Clock,
+            Clock = ClockToStore(ds.Pump.Clock),
             Iob = ds.Pump.Iob?.Iob,
             BolusIob = ds.Pump.Iob?.BolusIob,
             AdditionalProperties = UploadedExtras.OfPump(ds.Pump),
         };
     }
+
+    /// <summary>
+    /// <paramref name="clock"/> as sent, or the time it names when it is longer than its column: the folds read the
+    /// clock back from the stored snapshot, and a cut date string such as JavaScript's with a long zone name does
+    /// not parse.
+    /// </summary>
+    private static string? ClockToStore(string? clock) =>
+        clock?.Length > ColumnLengths.PumpSnapshot.Clock && RecordTime.ParseUploaded(clock) is { } at
+            ? at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)
+            : clock;
 
     /// <remarks>
     /// The battery is <c>uploader.battery</c> when the status sends one, else the flattened <c>uploaderBattery</c>,

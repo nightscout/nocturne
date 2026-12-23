@@ -47,6 +47,7 @@ public class FoodEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISoftDe
     /// </summary>
     [Column("type")]
     [MaxLength(ColumnLengths.Food.Type)]
+    [FitToColumn]
     public string Type { get; set; } = "food";
 
     /// <summary>
@@ -54,6 +55,7 @@ public class FoodEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISoftDe
     /// </summary>
     [Column("category")]
     [MaxLength(ColumnLengths.Food.Category)]
+    [FitToColumn]
     public string Category { get; set; } = string.Empty;
 
     /// <summary>
@@ -61,6 +63,7 @@ public class FoodEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISoftDe
     /// </summary>
     [Column("subcategory")]
     [MaxLength(ColumnLengths.Food.Subcategory)]
+    [FitToColumn]
     public string Subcategory { get; set; } = string.Empty;
 
     /// <summary>
@@ -68,6 +71,7 @@ public class FoodEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISoftDe
     /// </summary>
     [Column("name")]
     [MaxLength(ColumnLengths.Food.Name)]
+    [FitToColumn]
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
@@ -111,6 +115,7 @@ public class FoodEntity : ITenantScoped, IAuditable, ISystemTimestamped, ISoftDe
     /// </summary>
     [Column("unit")]
     [MaxLength(ColumnLengths.Food.Unit)]
+    [FitToColumn]
     public string Unit { get; set; } = "g";
 
     /// <summary>

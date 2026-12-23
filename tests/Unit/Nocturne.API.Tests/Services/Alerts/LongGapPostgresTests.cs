@@ -122,7 +122,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
                 new RustBackedAlertEngine(
                     Trackers, gate, new AlertEngineErrors(new TestMeterFactory(), Time), new ConditionVersionLog(),
                     new NotTrueRecordingFloor(Time), canonical.Object, Time, NullLogger<RustBackedAlertEngine>.Instance),
-                Alerts, gate, new AlertRuleDecisions(Time), tenant, enricher.Object, opened.Object, resolution,
+                new StoredSupersession(Alerts), gate, new AlertRuleDecisions(Time), tenant, enricher.Object, opened.Object, resolution,
                 Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IClockAnomalyNotice>(), Mock.Of<IAlertSupersessionCheck>(),
                 new AcknowledgementEndedHandler(
                     Alerts,
@@ -296,11 +296,14 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         patient.Sent.Should().BeEmpty();
     }
 
-    [NativeFact]
-    public async Task A_batch_from_an_uploader_that_was_offline_fills_the_gap()
+    [NativeTheory]
+    [InlineData(5)]
+    [InlineData(1500)]
+    public async Task A_batch_from_an_uploader_that_was_offline_fills_the_gap_however_old_the_acknowledgement(int watchedUntil)
     {
         var patient = await AcknowledgedLowAsync();
-        patient.At(50);
+        await patient.EditAsync(e => e.WatchedUntil = T0.AddMinutes(watchedUntil));
+        patient.At(watchedUntil + 45);
         foreach (var late in new[] { 40, 30, 20, 10, 0 })
             patient.Store(60, late);
 

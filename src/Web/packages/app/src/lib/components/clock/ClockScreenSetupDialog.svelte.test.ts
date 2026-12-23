@@ -63,9 +63,7 @@ describe("ClockScreenSetupDialog", () => {
       .toBeVisible();
     await expect
       .element(
-        page.getByText(
-          words("To stop all screens, delete this clock face. The link then stops working")
-        )
+        page.getByText(words("To stop all screens, delete this clock. The link then stops working"))
       )
       .toBeVisible();
     await expect

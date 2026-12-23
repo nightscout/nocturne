@@ -21,6 +21,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -126,12 +127,15 @@ public class TreatmentBatchFailureIntegrationTests(ApiIntegrationTestFixture fix
             .Which.GetProperty("reason").GetString().Should().StartWith("A text value is longer than Nocturne can store");
     }
 
+    /// <summary>No food text or carbs a client sends is too large for a food line, so a trigger refuses this one.</summary>
     [Fact]
     public async Task A_food_line_the_store_refuses_rejects_only_its_treatment()
     {
+        await using var refusal = await RowRefusal.OfAsync(
+            Fixture.MigratorConnectionString, "INSERT", "treatment_foods", "NEW.note = 'refused'", PostgresErrorCodes.StringDataRightTruncation);
         var batch = new object[]
         {
-            new { eventType = "Meal Bolus", carbs = 30, foodType = new string('f', 1200), created_at = "2026-09-30T03:00:00.000Z" },
+            new { eventType = "Meal Bolus", carbs = 30, foodType = "refused", created_at = "2026-09-30T03:00:00.000Z" },
             new { eventType = "Meal Bolus", carbs = 20, foodType = "toast", created_at = "2026-09-30T03:05:00.000Z" },
         };
 
