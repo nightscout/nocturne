@@ -171,6 +171,9 @@ public class DataPassPinTests
             share policy wrapped_link_images: b08354ecc6279a27
             share policy wrapped_links: 57f15bdbf8fa9409
             """),
+        ("20261223031831_DropAppBuildLinks", """
+            share policy app_build_links: removed
+            """),
     ];
 
     /// <summary>

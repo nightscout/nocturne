@@ -461,9 +461,6 @@ msgstr "Dernière mise à jour : 21 février 2026"
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
 #: src/routes/(authenticated)/settings/access-requests/+page.svelte
 #: src/routes/(authenticated)/settings/access-requests/+page.svelte
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
@@ -596,7 +593,6 @@ msgstr "Code de vérification"
 #: src/routes/(authenticated)/settings/account/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 #: src/routes/(authenticated)/settings/teams/+page.svelte
 #: src/routes/(authenticated)/trackers/+page.svelte
 #: src/routes/(unauthenticated)/setup/hub/HubBasics.svelte
@@ -2952,8 +2948,6 @@ msgstr "Terminé"
 #: src/lib/components/trackers/TrackerCompletionDialog.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 #: src/routes/(authenticated)/notifications/+page.svelte
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 #: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Failed"
@@ -11469,7 +11463,6 @@ msgstr "Profils quotidiens de pas avec superposition glycémique"
 #: src/lib/utils/data-type-labels.svelte.ts
 #: src/routes/(authenticated)/reports/steps/+page.svelte
 #: src/routes/(authenticated)/reports/steps/+page.svelte
-#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Steps"
 msgstr "Pas"
@@ -11858,7 +11851,6 @@ msgstr "LoopJaune"
 msgid "LoopRed"
 msgstr "LoopRouge"
 
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "AAPS"
 msgstr "AAPS"
@@ -12325,10 +12317,8 @@ msgstr "Dernière synchronisation : {0}"
 #~ msgid "Requests"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Succeeded"
-msgstr ""
+#~ msgid "Succeeded"
+#~ msgstr ""
 
 #~ msgid "Last successful write-back: {0}"
 #~ msgstr ""
@@ -12381,8 +12371,6 @@ msgstr "Échec de l'annulation de la migration"
 #~ msgid "Validating"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 msgid "Running"
@@ -14071,7 +14059,6 @@ msgstr "Gravité : {0}"
 #: src/lib/components/people/PersonPanel.svelte
 #: src/lib/components/teams/PersonStaffPanel.svelte
 #: src/lib/components/therapy-timeline/ChangeDetail.svelte
-#: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/+page.svelte
 msgid "Loading…"
 msgstr "Chargement…"
@@ -15620,7 +15607,6 @@ msgid "Leave blank to keep current value"
 msgstr "Laissez vide pour conserver la valeur actuelle"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "GitHub"
 msgstr "GitHub"
@@ -25167,7 +25153,6 @@ msgid "Google Health is connected, but imports are paused because your Nocturne 
 msgstr "Google Health est connecté, mais les importations sont en pause car votre opérateur Nocturne a désactivé Google Health."
 
 #: src/lib/components/admin/RelayCard.svelte
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
 msgid "Disconnect"
 msgstr "Déconnecter"
@@ -28919,8 +28904,6 @@ msgstr "Ajoutez les aliments que vous consommez régulièrement avec leur teneur
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 #: src/routes/(authenticated)/notifications/+page.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 #: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Canceled"
@@ -37550,7 +37533,6 @@ msgid "The release notes for this version are not available."
 msgstr "Les notes de version pour cette version ne sont pas disponibles."
 
 #: src/lib/components/notifications/ReleaseNotesDialog.svelte
-#: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
 msgid "<0/> Open on GitHub"
 msgstr "<0/> Ouvrir sur GitHub"
 
@@ -46953,8 +46935,6 @@ msgstr "Votre accès prend fin le {0}. Cet identifiant cessera alors de fonction
 #: src/lib/components/alerts/AlertFallbacks.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/teams/WaitingLinks.svelte
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
 msgid "Waiting"
 msgstr "En attente"
 
@@ -61500,7 +61480,6 @@ msgid "What it is for"
 msgstr "À quoi cela sert"
 
 #: ../portal/src/lib/components/docs/SkillList.svelte
-#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
 msgid "Files"
 msgstr "Fichiers"
 
@@ -63434,8 +63413,6 @@ msgid "This server does not have a plan token yet."
 msgstr ""
 
 #: src/lib/components/admin/RelayCard.svelte
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
 msgid "Connect again"
 msgstr ""
 
@@ -64444,611 +64421,449 @@ msgstr ""
 msgid "If you cannot find the original value, you can delete the encrypted keys as a last resort. Do these steps in the directory with the Compose files and <0/>."
 msgstr ""
 
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/navigation/settings-navigation.svelte.ts
-#: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
-msgid "App builds"
-msgstr ""
+#~ msgid "App builds"
+#~ msgstr ""
 
-#: src/lib/navigation/settings-navigation.svelte.ts
-msgid "Build an app in your own GitHub repository."
-msgstr ""
+#~ msgid "Build an app in your own GitHub repository."
+#~ msgstr ""
 
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-msgid "build"
-msgstr ""
+#~ msgid "build"
+#~ msgstr ""
 
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-msgid "APK"
-msgstr ""
+#~ msgid "APK"
+#~ msgstr ""
 
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-msgid "keystore"
-msgstr ""
+#~ msgid "keystore"
+#~ msgstr ""
 
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-msgid "signing key"
-msgstr ""
+#~ msgid "signing key"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "Nocturne does not use the repository now. The Nocturne GitHub app stays installed on GitHub until you remove it there."
-msgstr ""
+#~ msgid "Nocturne does not use the repository now. The Nocturne GitHub app stays installed on GitHub until you remove it there."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "<0/> Open the GitHub app settings"
-msgstr ""
+#~ msgid "<0/> Open the GitHub app settings"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "Repository: <0/>"
-msgstr ""
+#~ msgid "Repository: <0/>"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "GitHub account: <0/>"
-msgstr ""
+#~ msgid "GitHub account: <0/>"
+#~ msgstr ""
 
-#. 0: formatDateTime(link.linkedAt)
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "Connected on {0}"
-msgstr ""
+#~ msgid "Connected on {0}"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "Only the person who connected this repository can change it or start a build. You can connect your own repository instead."
-msgstr ""
+#~ msgid "Only the person who connected this repository can change it or start a build. You can connect your own repository instead."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "The repository did not pass the checks. Nocturne does not write to it or start builds."
-msgstr ""
+#~ msgid "The repository did not pass the checks. Nocturne does not write to it or start builds."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "Nocturne could not read the repository on GitHub."
-msgstr ""
+#~ msgid "Nocturne could not read the repository on GitHub."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "The signing key is not saved in the repository."
-msgstr ""
+#~ msgid "The signing key is not saved in the repository."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "This page cannot save the signing key for this app."
-msgstr ""
+#~ msgid "This page cannot save the signing key for this app."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "Replace the signing key"
-msgstr ""
+#~ msgid "Replace the signing key"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "The new signing key is saved. The next build uses it."
-msgstr ""
+#~ msgid "The new signing key is saved. The next build uses it."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "Connect my own repository"
-msgstr ""
+#~ msgid "Connect my own repository"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "<0/> Disconnect the repository"
-msgstr ""
+#~ msgid "<0/> Disconnect the repository"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "Disconnect the repository?"
-msgstr ""
+#~ msgid "Disconnect the repository?"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/AppBuildTarget.svelte
-msgid "Nocturne stops using the repository. The repository, its signing key and its builds stay on GitHub."
-msgstr ""
+#~ msgid "Nocturne stops using the repository. The repository, its signing key and its builds stay on GitHub."
+#~ msgstr ""
 
 #~ msgid "The Nocturne GitHub app cannot get access to a repository that you are an admin of. Give the app access to your {0} repository on GitHub, then connect again."
 #~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Select a repository"
-msgstr ""
+#~ msgid "Select a repository"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
-msgid "(public)"
-msgstr ""
+#~ msgid "(public)"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
-msgid "Repository"
-msgstr ""
+#~ msgid "Repository"
+#~ msgstr ""
 
 #~ msgid "The Nocturne GitHub app can get access to more than one repository. Select your {0} repository."
 #~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
-msgid "<0/> Use this repository"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
-msgid "This is the last list that Nocturne got from GitHub."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
-msgid "No builds yet."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
-#: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
-msgid "Recent builds"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
-msgid "<0/> Details"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/BuildRuns.svelte
-msgid "Select Details on a build to see its steps and its files. When a build succeeds, download the APK file from the files of the build."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
-msgid "The build runs in a private GitHub repository that you own, and the app is signed with your own key. Nocturne starts the build and shows its progress."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
-msgid "Your browser locks the signing key before it sends it. The Nocturne server does not receive the key or its passwords. The Nocturne GitHub app has no permission to change the code in your repository."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
-msgid "<0/> Connect a repository"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
-msgid "Nocturne received a GitHub address that is not secure. Reload the page and try again."
-msgstr ""
-
-#. 0: template; 1: template
-#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
-msgid "Make your private copy of the {0} template on GitHub. If you already have a {1} repository, go to step 2."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
-msgid "<0/> Make the repository"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
-msgid "Install the Nocturne GitHub app on that repository only, and approve the request. GitHub then sends you back to this page."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
-msgid "Connect the repository"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
-msgid "These are the last details that Nocturne got from GitHub."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
-msgid "Nocturne is getting the build details from GitHub."
-msgstr ""
-
-#. 1.0: job.name
-#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
-msgid "<0/> Open the log <1>of {0}</1> on GitHub"
-msgstr ""
-
-#. 0: job.name
-#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
-msgid "Steps of {0}"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
-msgid "Files of this build"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
-msgid "<0/> Download <1/>"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/RunDetails.svelte
-msgid "Each Download link goes to GitHub. To download a file, you must be signed in to GitHub in this browser, with an account that can see the repository."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/StartBuild.svelte
-msgid "The build started. It shows in the list below in about one minute."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/StartBuild.svelte
-msgid "<0/> Start build"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "App builds are not configured on this Nocturne server."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Nocturne does not know this app."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "No repository is connected. Connect a repository first."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Select a repository first."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "You cannot use this repository. Select a repository that you are an admin of and that the Nocturne GitHub app can get access to."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The repository did not pass the checks. It must be private and made from the template of the app."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "GitHub could not find the repository. Connect the repository again."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Nocturne could not find this build on GitHub. Reload the page."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Nocturne cannot write this secret to the repository."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Nocturne did not accept a value. Check the values and try again."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The connection attempt is not valid or it expired. Start again from this page."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Your GitHub account cannot get access to this installation. Connect again with the GitHub account that has the repository."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "You are not an admin of a repository that the Nocturne GitHub app can get access to. Give the app access to your build repository, then connect again."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Only the person who connected this repository can do this."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The person who connected this repository is not an admin of it now. Connect the repository again with an admin account."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "You were not signed in to Nocturne when GitHub sent you back. Sign in, then connect again."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Your Nocturne account cannot use app builds now. Sign in again. If the problem continues, ask a site owner."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The Nocturne GitHub app is not installed on the repository now. Connect the repository again."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "GitHub did not give access. Connect again, and approve the request on GitHub."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "GitHub refused the request. Try again. If the problem continues, connect the repository again."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "GitHub did not accept the request. Check the values and try again."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "GitHub received too many requests. Wait some minutes, then try again."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "GitHub did not respond. Try again later."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Nocturne could not connect the repository. Try again."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Nocturne could not complete the request. Try again."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The app build connection changed. Reload the page."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Nocturne could not get the details of this build. Reload the page."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The repository is connected to Nocturne."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "AndroidAPS, built by the AAPS Builder workflow in your GitHub repository."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "AAPS Builder"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "GitHub not available"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Repository not correct"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Admin role missing"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Signing key missing"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Ready"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The repository is public. Make it private on GitHub."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The repository is a template repository. Disable the template setting on GitHub."
-msgstr ""
-
-#. 0: template
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The repository was not made from the {0} template. Make a new repository from the template."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The repository did not pass a check."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Skipped"
-msgstr ""
-
-#. 0: started
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Started {0}."
-msgstr ""
-
-#. 0: started; 1: completed
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Started {0}. Completed {1}."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The build did not start yet."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "GitHub has no steps for this build."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "No files yet. The files show here when the build is complete."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "This build made no files."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "GitHub has no files for this build."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "This build made no files. Start a new build."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "GitHub keeps this file for a limited time."
-msgstr ""
-
-#. 0: until
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "GitHub keeps this file until {0}."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "This file was made before the build was run again on GitHub."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "GitHub deleted this file. Start a new build to make the file again."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "AAPS version"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Variant"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Type latest, or the tag of an AAPS release."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Use fullRelease for the usual AAPS app."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The password must have 8 or more characters."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The passwords are not the same."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Use only the letters a to z and A to Z, the digits 0 to 9, and symbols such as ! ? #. Do not use spaces, accented letters or the | character."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "This file is not a keystore file."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "This file is too large to be a signing keystore."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Type the keystore password, the alias and the key password."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The passwords and the alias cannot contain the | character."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The keystore password is not correct."
-msgstr ""
-
-#. 0: aliases.join(", ")
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The keystore has no key with this alias. Aliases in the file: {0}."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The keystore has no key with this alias."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The key password is not correct."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Select Import my key, and import the backup file that you downloaded."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "Select Import my key, and choose the keystore file again."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "Nocturne could not read the keystore in this browser. Try again."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "Nocturne could not make the key in this browser. Try again."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "The build signs the app with your key. Your browser locks the key with the public key of your repository before it sends it. The Nocturne server does not receive the key or its passwords."
-msgstr ""
-
-#. 0: appName
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "If {0} is already installed on your phone, import the key that you use now. Only an app signed with the same key can update the installed app."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "<0/> Import my key"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "<0/> Make a new key"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "Keystore file (.jks, .keystore, .p12 or .pfx)"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "Keystore password"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "Key alias"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "The key password is the same as the keystore password"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "Key password"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "<0/> Check the key"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "The keystore and the passwords are correct."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "Nocturne could not fully read this keystore. The build checks the passwords."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "Password for the new key"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "Type the password again"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "<0/> Make the key"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "Download the backup file and keep it with the password in a safe place. Nocturne cannot recover the key or its password."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "The alias of the key is key0. Write it down with the password."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "Each later update of the app must be signed with this key. An app signed with a different key cannot update the installed app."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "CAUTION"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "Download the backup file before you save the key."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "<0/> Download the backup file"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/SigningKeyStep.svelte
-msgid "<0/> Save the key to GitHub"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
-msgid "App builds - Settings - Nocturne"
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
-msgid "Build an app in your own GitHub repository, signed with your own key."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
-msgid "You must have permission to change the site settings to use app builds."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
-msgid "This Nocturne server has no GitHub app for app builds."
-msgstr ""
-
-#: src/routes/(authenticated)/settings/app-builds/app-builds-page.svelte
-msgid "How the server operator configures app builds"
-msgstr ""
+#~ msgid "<0/> Use this repository"
+#~ msgstr ""
+
+#~ msgid "This is the last list that Nocturne got from GitHub."
+#~ msgstr ""
+
+#~ msgid "No builds yet."
+#~ msgstr ""
+
+#~ msgid "Recent builds"
+#~ msgstr ""
+
+#~ msgid "<0/> Details"
+#~ msgstr ""
+
+#~ msgid "Select Details on a build to see its steps and its files. When a build succeeds, download the APK file from the files of the build."
+#~ msgstr ""
+
+#~ msgid "The build runs in a private GitHub repository that you own, and the app is signed with your own key. Nocturne starts the build and shows its progress."
+#~ msgstr ""
+
+#~ msgid "Your browser locks the signing key before it sends it. The Nocturne server does not receive the key or its passwords. The Nocturne GitHub app has no permission to change the code in your repository."
+#~ msgstr ""
+
+#~ msgid "<0/> Connect a repository"
+#~ msgstr ""
+
+#~ msgid "Nocturne received a GitHub address that is not secure. Reload the page and try again."
+#~ msgstr ""
+
+#~ msgid "Make your private copy of the {0} template on GitHub. If you already have a {1} repository, go to step 2."
+#~ msgstr ""
+
+#~ msgid "<0/> Make the repository"
+#~ msgstr ""
+
+#~ msgid "Install the Nocturne GitHub app on that repository only, and approve the request. GitHub then sends you back to this page."
+#~ msgstr ""
+
+#~ msgid "Connect the repository"
+#~ msgstr ""
+
+#~ msgid "These are the last details that Nocturne got from GitHub."
+#~ msgstr ""
+
+#~ msgid "Nocturne is getting the build details from GitHub."
+#~ msgstr ""
+
+#~ msgid "<0/> Open the log <1>of {0}</1> on GitHub"
+#~ msgstr ""
+
+#~ msgid "Steps of {0}"
+#~ msgstr ""
+
+#~ msgid "Files of this build"
+#~ msgstr ""
+
+#~ msgid "<0/> Download <1/>"
+#~ msgstr ""
+
+#~ msgid "Each Download link goes to GitHub. To download a file, you must be signed in to GitHub in this browser, with an account that can see the repository."
+#~ msgstr ""
+
+#~ msgid "The build started. It shows in the list below in about one minute."
+#~ msgstr ""
+
+#~ msgid "<0/> Start build"
+#~ msgstr ""
+
+#~ msgid "App builds are not configured on this Nocturne server."
+#~ msgstr ""
+
+#~ msgid "Nocturne does not know this app."
+#~ msgstr ""
+
+#~ msgid "No repository is connected. Connect a repository first."
+#~ msgstr ""
+
+#~ msgid "Select a repository first."
+#~ msgstr ""
+
+#~ msgid "You cannot use this repository. Select a repository that you are an admin of and that the Nocturne GitHub app can get access to."
+#~ msgstr ""
+
+#~ msgid "The repository did not pass the checks. It must be private and made from the template of the app."
+#~ msgstr ""
+
+#~ msgid "GitHub could not find the repository. Connect the repository again."
+#~ msgstr ""
+
+#~ msgid "Nocturne could not find this build on GitHub. Reload the page."
+#~ msgstr ""
+
+#~ msgid "Nocturne cannot write this secret to the repository."
+#~ msgstr ""
+
+#~ msgid "Nocturne did not accept a value. Check the values and try again."
+#~ msgstr ""
+
+#~ msgid "The connection attempt is not valid or it expired. Start again from this page."
+#~ msgstr ""
+
+#~ msgid "Your GitHub account cannot get access to this installation. Connect again with the GitHub account that has the repository."
+#~ msgstr ""
+
+#~ msgid "You are not an admin of a repository that the Nocturne GitHub app can get access to. Give the app access to your build repository, then connect again."
+#~ msgstr ""
+
+#~ msgid "Only the person who connected this repository can do this."
+#~ msgstr ""
+
+#~ msgid "The person who connected this repository is not an admin of it now. Connect the repository again with an admin account."
+#~ msgstr ""
+
+#~ msgid "You were not signed in to Nocturne when GitHub sent you back. Sign in, then connect again."
+#~ msgstr ""
+
+#~ msgid "Your Nocturne account cannot use app builds now. Sign in again. If the problem continues, ask a site owner."
+#~ msgstr ""
+
+#~ msgid "The Nocturne GitHub app is not installed on the repository now. Connect the repository again."
+#~ msgstr ""
+
+#~ msgid "GitHub did not give access. Connect again, and approve the request on GitHub."
+#~ msgstr ""
+
+#~ msgid "GitHub refused the request. Try again. If the problem continues, connect the repository again."
+#~ msgstr ""
+
+#~ msgid "GitHub did not accept the request. Check the values and try again."
+#~ msgstr ""
+
+#~ msgid "GitHub received too many requests. Wait some minutes, then try again."
+#~ msgstr ""
+
+#~ msgid "GitHub did not respond. Try again later."
+#~ msgstr ""
+
+#~ msgid "Nocturne could not connect the repository. Try again."
+#~ msgstr ""
+
+#~ msgid "Nocturne could not complete the request. Try again."
+#~ msgstr ""
+
+#~ msgid "The app build connection changed. Reload the page."
+#~ msgstr ""
+
+#~ msgid "Nocturne could not get the details of this build. Reload the page."
+#~ msgstr ""
+
+#~ msgid "The repository is connected to Nocturne."
+#~ msgstr ""
+
+#~ msgid "AndroidAPS, built by the AAPS Builder workflow in your GitHub repository."
+#~ msgstr ""
+
+#~ msgid "AAPS Builder"
+#~ msgstr ""
+
+#~ msgid "GitHub not available"
+#~ msgstr ""
+
+#~ msgid "Repository not correct"
+#~ msgstr ""
+
+#~ msgid "Admin role missing"
+#~ msgstr ""
+
+#~ msgid "Signing key missing"
+#~ msgstr ""
+
+#~ msgid "Ready"
+#~ msgstr ""
+
+#~ msgid "The repository is public. Make it private on GitHub."
+#~ msgstr ""
+
+#~ msgid "The repository is a template repository. Disable the template setting on GitHub."
+#~ msgstr ""
+
+#~ msgid "The repository was not made from the {0} template. Make a new repository from the template."
+#~ msgstr ""
+
+#~ msgid "The repository did not pass a check."
+#~ msgstr ""
+
+#~ msgid "Skipped"
+#~ msgstr ""
+
+#~ msgid "Started {0}."
+#~ msgstr ""
+
+#~ msgid "Started {0}. Completed {1}."
+#~ msgstr ""
+
+#~ msgid "The build did not start yet."
+#~ msgstr ""
+
+#~ msgid "GitHub has no steps for this build."
+#~ msgstr ""
+
+#~ msgid "No files yet. The files show here when the build is complete."
+#~ msgstr ""
+
+#~ msgid "This build made no files."
+#~ msgstr ""
+
+#~ msgid "GitHub has no files for this build."
+#~ msgstr ""
+
+#~ msgid "This build made no files. Start a new build."
+#~ msgstr ""
+
+#~ msgid "GitHub keeps this file for a limited time."
+#~ msgstr ""
+
+#~ msgid "GitHub keeps this file until {0}."
+#~ msgstr ""
+
+#~ msgid "This file was made before the build was run again on GitHub."
+#~ msgstr ""
+
+#~ msgid "GitHub deleted this file. Start a new build to make the file again."
+#~ msgstr ""
+
+#~ msgid "AAPS version"
+#~ msgstr ""
+
+#~ msgid "Variant"
+#~ msgstr ""
+
+#~ msgid "Type latest, or the tag of an AAPS release."
+#~ msgstr ""
+
+#~ msgid "Use fullRelease for the usual AAPS app."
+#~ msgstr ""
+
+#~ msgid "The password must have 8 or more characters."
+#~ msgstr ""
+
+#~ msgid "The passwords are not the same."
+#~ msgstr ""
+
+#~ msgid "Use only the letters a to z and A to Z, the digits 0 to 9, and symbols such as ! ? #. Do not use spaces, accented letters or the | character."
+#~ msgstr ""
+
+#~ msgid "This file is not a keystore file."
+#~ msgstr ""
+
+#~ msgid "This file is too large to be a signing keystore."
+#~ msgstr ""
+
+#~ msgid "Type the keystore password, the alias and the key password."
+#~ msgstr ""
+
+#~ msgid "The passwords and the alias cannot contain the | character."
+#~ msgstr ""
+
+#~ msgid "The keystore password is not correct."
+#~ msgstr ""
+
+#~ msgid "The keystore has no key with this alias. Aliases in the file: {0}."
+#~ msgstr ""
+
+#~ msgid "The keystore has no key with this alias."
+#~ msgstr ""
+
+#~ msgid "The key password is not correct."
+#~ msgstr ""
+
+#~ msgid "Select Import my key, and import the backup file that you downloaded."
+#~ msgstr ""
+
+#~ msgid "Select Import my key, and choose the keystore file again."
+#~ msgstr ""
+
+#~ msgid "Nocturne could not read the keystore in this browser. Try again."
+#~ msgstr ""
+
+#~ msgid "Nocturne could not make the key in this browser. Try again."
+#~ msgstr ""
+
+#~ msgid "The build signs the app with your key. Your browser locks the key with the public key of your repository before it sends it. The Nocturne server does not receive the key or its passwords."
+#~ msgstr ""
+
+#~ msgid "If {0} is already installed on your phone, import the key that you use now. Only an app signed with the same key can update the installed app."
+#~ msgstr ""
+
+#~ msgid "<0/> Import my key"
+#~ msgstr ""
+
+#~ msgid "<0/> Make a new key"
+#~ msgstr ""
+
+#~ msgid "Keystore file (.jks, .keystore, .p12 or .pfx)"
+#~ msgstr ""
+
+#~ msgid "Keystore password"
+#~ msgstr ""
+
+#~ msgid "Key alias"
+#~ msgstr ""
+
+#~ msgid "The key password is the same as the keystore password"
+#~ msgstr ""
+
+#~ msgid "Key password"
+#~ msgstr ""
+
+#~ msgid "<0/> Check the key"
+#~ msgstr ""
+
+#~ msgid "The keystore and the passwords are correct."
+#~ msgstr ""
+
+#~ msgid "Nocturne could not fully read this keystore. The build checks the passwords."
+#~ msgstr ""
+
+#~ msgid "Password for the new key"
+#~ msgstr ""
+
+#~ msgid "Type the password again"
+#~ msgstr ""
+
+#~ msgid "<0/> Make the key"
+#~ msgstr ""
+
+#~ msgid "Download the backup file and keep it with the password in a safe place. Nocturne cannot recover the key or its password."
+#~ msgstr ""
+
+#~ msgid "The alias of the key is key0. Write it down with the password."
+#~ msgstr ""
+
+#~ msgid "Each later update of the app must be signed with this key. An app signed with a different key cannot update the installed app."
+#~ msgstr ""
+
+#~ msgid "CAUTION"
+#~ msgstr ""
+
+#~ msgid "Download the backup file before you save the key."
+#~ msgstr ""
+
+#~ msgid "<0/> Download the backup file"
+#~ msgstr ""
+
+#~ msgid "<0/> Save the key to GitHub"
+#~ msgstr ""
+
+#~ msgid "App builds - Settings - Nocturne"
+#~ msgstr ""
+
+#~ msgid "Build an app in your own GitHub repository, signed with your own key."
+#~ msgstr ""
+
+#~ msgid "You must have permission to change the site settings to use app builds."
+#~ msgstr ""
+
+#~ msgid "This Nocturne server has no GitHub app for app builds."
+#~ msgstr ""
+
+#~ msgid "How the server operator configures app builds"
+#~ msgstr ""
 
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Send the records you add or change in Nocturne to the source"
@@ -65757,39 +65572,29 @@ msgstr ""
 msgid "{0}d <0><0/></0>"
 msgstr ""
 
-#. 0: template
-#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
-msgid "Give the app access to your {0} repository on GitHub, then connect again."
-msgstr ""
+#~ msgid "Give the app access to your {0} repository on GitHub, then connect again."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
-msgid "Give the app access to your repository on GitHub, then connect again."
-msgstr ""
+#~ msgid "Give the app access to your repository on GitHub, then connect again."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
-msgid "The Nocturne GitHub app cannot get access to a repository that you are an admin of. <0/>"
-msgstr ""
+#~ msgid "The Nocturne GitHub app cannot get access to a repository that you are an admin of. <0/>"
+#~ msgstr ""
 
-#. 0: template
-#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
-msgid "Select your {0} repository."
-msgstr ""
+#~ msgid "Select your {0} repository."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
-msgid "Select your repository."
-msgstr ""
+#~ msgid "Select your repository."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/ChooseRepository.svelte
-msgid "The Nocturne GitHub app can get access to more than one repository. <0/>"
-msgstr ""
+#~ msgid "The Nocturne GitHub app can get access to more than one repository. <0/>"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/ConnectRepository.svelte
-msgid "Make your private copy of the template on GitHub. If you already have a copy, go to step 2."
-msgstr ""
+#~ msgid "Make your private copy of the template on GitHub. If you already have a copy, go to step 2."
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/app-builds/app-builds-copy.svelte.ts
-msgid "The repository was not made from the correct template. Make a new repository from the template."
-msgstr ""
+#~ msgid "The repository was not made from the correct template. Make a new repository from the template."
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "Deny the access request from this user? They will not be granted access to your data."
