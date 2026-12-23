@@ -4,7 +4,7 @@ import { getAvailability } from "#lib/api/generated/wrappeds.generated.remote.js
 import { whenIdle } from "#lib/utils/when-idle.js";
 
 /**
- * The open review's year and whether it is the final one, for a viewer `allowed` to read reports.
+ * The open review's year, for a viewer `allowed` to read reports.
  * Call it while a component initialises: it starts an effect.
  */
 export function openWrapped(allowed: () => boolean) {
@@ -28,10 +28,6 @@ export function openWrapped(allowed: () => boolean) {
     /** The review's year while it is open, else null. */
     get year(): number | null {
       return availability?.available && availability.year ? availability.year : null;
-    },
-    /** Whether the open review's period is over, so its numbers no longer change. */
-    get final(): boolean {
-      return availability?.final ?? false;
     },
   };
 }

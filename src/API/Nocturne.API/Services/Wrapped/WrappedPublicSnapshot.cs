@@ -94,7 +94,6 @@ public static class WrappedPublicSnapshot
         return new WrappedStory
         {
             Year = story.Year,
-            Final = story.Final,
             From = story.From,
             To = story.To,
             TimeZone = null,
@@ -134,16 +133,16 @@ public static class WrappedPublicSnapshot
 
     private static WrappedSlide StripSlide(
         WrappedSlide slide, IReadOnlySet<WrappedSlideKind> kinds, IReadOnlySet<WrappedChapter> chapters) => slide.Kind switch
-    {
-        WrappedSlideKind.Cover when slide.Cover is { } cover =>
-            slide with { Cover = new WrappedCoverPayload([.. cover.Chapters.Where(chapters.Contains)]) },
-        WrappedSlideKind.Crew when slide.Crew is { } crew =>
-            slide with { Crew = crew with { People = [], Hero = null } },
-        WrappedSlideKind.Steps when slide.Steps is { } steps => slide with { Steps = WorldSteps(steps) },
-        WrappedSlideKind.Coda when slide.Coda is { } coda =>
-            slide with { Coda = coda with { Headlines = [.. coda.Headlines.Where(kinds.Contains)] } },
-        _ => slide,
-    };
+        {
+            WrappedSlideKind.Cover when slide.Cover is { } cover =>
+                slide with { Cover = new WrappedCoverPayload([.. cover.Chapters.Where(chapters.Contains)]) },
+            WrappedSlideKind.Crew when slide.Crew is { } crew =>
+                slide with { Crew = crew with { People = [], Hero = null } },
+            WrappedSlideKind.Steps when slide.Steps is { } steps => slide with { Steps = WorldSteps(steps) },
+            WrappedSlideKind.Coda when slide.Coda is { } coda =>
+                slide with { Coda = coda with { Headlines = [.. coda.Headlines.Where(kinds.Contains)] } },
+            _ => slide,
+        };
 
     private static WrappedStepsPayload WorldSteps(WrappedStepsPayload steps)
     {
