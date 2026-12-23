@@ -225,7 +225,7 @@ public class LibreConnectorServiceTests
             new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+        result.Reason.Should().Be(ConnectorSyncReason.SignInAccountLocked);
     }
 
     /// <summary>Only a 401 says that the session ended; any other failure keeps it.</summary>
@@ -539,11 +539,16 @@ public class LibreConnectorServiceTests
         Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
     {
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
-            LibreLinkUpConnectorConfiguration config, CancellationToken cancellationToken) =>
-            Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
-                ++signIns.Count <= signIns.Accepted
-                    ? ($"token-{signIns.Count}", DateTime.UtcNow.AddHours(24), null)
-                    : (null, DateTime.MinValue, null));
+            LibreLinkUpConnectorConfiguration config, CancellationToken cancellationToken)
+        {
+            if (++signIns.Count <= signIns.Accepted)
+                return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
+                    ($"token-{signIns.Count}", DateTime.UtcNow.AddHours(24), null));
+
+            RecordSignInRefused(ConnectorSyncReason.SignInAccountLocked);
+            return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
+                (null, DateTime.MinValue, null));
+        }
     }
 
     private sealed class ServiceFixture

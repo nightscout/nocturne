@@ -76,6 +76,13 @@ public class DexcomAuthTokenProvider(
     }
 
     /// <summary>
+    ///     Whether a 2xx answer holds an id. Share clients read the zero GUID, like an empty string, as no
+    ///     id. Held as a session it would be refused at each read, and each run would sign in again.
+    /// </summary>
+    private static bool IsIssuedId(string id) =>
+        id.Length > 0 && !(Guid.TryParse(id, out var guid) && guid == Guid.Empty);
+
+    /// <summary>
     ///     Resolves the publisher account id, or null plus whether the failure is worth another
     ///     attempt. An empty id on a 2xx is Dexcom's answer for this account, not a transient fault.
     /// </summary>
@@ -103,7 +110,7 @@ public class DexcomAuthTokenProvider(
         var accountId = await response.Content.ReadAsStringAsync(cancellationToken);
         accountId = accountId.Trim('"');
 
-        if (!string.IsNullOrEmpty(accountId)) return (accountId, false);
+        if (IsIssuedId(accountId)) return (accountId, false);
         _logger.LogError("Dexcom authentication returned empty account ID");
         return (null, false);
     }
@@ -133,7 +140,7 @@ public class DexcomAuthTokenProvider(
         var sessionId = await response.Content.ReadAsStringAsync(cancellationToken);
         sessionId = sessionId.Trim('"');
 
-        if (!string.IsNullOrEmpty(sessionId)) return (sessionId, false);
+        if (IsIssuedId(sessionId)) return (sessionId, false);
         _logger.LogError("Dexcom session creation returned empty session ID");
         return (null, false);
     }
@@ -147,7 +154,8 @@ public class DexcomAuthTokenProvider(
     private async Task<bool> ShouldRetryFailureAsync(
         HttpResponseMessage response, string operationName, CancellationToken cancellationToken)
     {
-        var code = DexcomErrorCode.Read(await response.Content.ReadAsStringAsync(cancellationToken));
+        var code = ReadJsonString(
+            await response.Content.ReadAsStringAsync(cancellationToken), DexcomConstants.ErrorCodeProperty);
         if (code == null || !DexcomConstants.RejectedCredentialCodes.Contains(code))
             return await HandleErrorResponseAsync(response, operationName, cancellationToken);
 

@@ -358,6 +358,7 @@ public class DexcomConnectorServiceSyncTests
         var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
 
         result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable, "a session refused as soon as it was issued is a fault of Dexcom's");
         result.ItemsSynced.Should().BeEmpty();
         reads.Should().Be(2);
         signIns.Count.Should().Be(2);
@@ -373,7 +374,7 @@ public class DexcomConnectorServiceSyncTests
         var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+        result.Reason.Should().Be(ConnectorSyncReason.SignInAccountLocked);
         result.ItemsSynced.Should().BeEmpty("the source was not read");
     }
 
@@ -487,10 +488,15 @@ public class DexcomConnectorServiceSyncTests
             Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
     {
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
-            DexcomConnectorConfiguration config, CancellationToken cancellationToken) =>
-            Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
-                ++signIns.Count <= signIns.Accepted
-                    ? ($"session-{signIns.Count}", DateTime.UtcNow.AddHours(24), null)
-                    : (null, DateTime.MinValue, null));
+            DexcomConnectorConfiguration config, CancellationToken cancellationToken)
+        {
+            if (++signIns.Count <= signIns.Accepted)
+                return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
+                    ($"session-{signIns.Count}", DateTime.UtcNow.AddHours(24), null));
+
+            RecordSignInRefused(ConnectorSyncReason.SignInAccountLocked);
+            return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
+                (null, DateTime.MinValue, null));
+        }
     }
 }

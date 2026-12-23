@@ -153,7 +153,8 @@ public class DexcomConnectorService
         );
 
         if (!response.IsSuccessStatusCode
-            && DexcomErrorCode.Read(await response.Content.ReadAsStringAsync(cancellationToken)) is { } code
+            && DexcomAuthTokenProvider.ReadJsonString(
+                await response.Content.ReadAsStringAsync(cancellationToken), DexcomConstants.ErrorCodeProperty) is { } code
             && DexcomConstants.EndedSessionCodes.Contains(code))
             throw new DexcomSessionEndedException(code, response.StatusCode);
 

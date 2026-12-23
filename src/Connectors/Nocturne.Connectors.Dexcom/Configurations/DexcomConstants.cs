@@ -29,6 +29,9 @@ public static class DexcomConstants
         AccountLockedCode,
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The property of a failed answer that names the failure by its code.</summary>
+    public const string ErrorCodeProperty = "Code";
+
     /// <summary>
     ///     What Dexcom Share says of a session it no longer honours. Like
     ///     <see cref="RejectedCredentialCodes"/> they arrive as HTTP 500, so the status alone does not
