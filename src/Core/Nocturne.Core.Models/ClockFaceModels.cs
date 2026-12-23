@@ -115,8 +115,8 @@ public class ClockFaceConfig
             Rows =
             [
                 new ClockRow { Elements = [Element("sg", 40, "dynamic"), Element("arrow", 25, "dynamic")] },
-                new ClockRow { Elements = [Element("delta", 14, "dynamic", showUnits: true)] },
-                new ClockRow { Elements = [Element("age", 10, color: null, opacity: 0.7)] },
+                new ClockRow { Elements = [Element("delta", 20, "dynamic", showUnits: true)] },
+                new ClockRow { Elements = [Element("age", 18, color: null, opacity: 0.7)] },
             ],
             Settings = settings,
         };

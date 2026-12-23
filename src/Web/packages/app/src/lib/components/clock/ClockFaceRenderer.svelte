@@ -377,12 +377,12 @@
   <div
     data-testid="clock-face-rows"
     class="relative z-10 flex flex-col items-center p-2"
-    style="gap: {3 * scale}px;"
+    style="gap: {12 * scale}px;"
   >
     {@render editor?.above()}
     {#each config?.rows ?? [] as row, rowIndex (rowIndex)}
       {#snippet rowContent()}
-        <div class="flex items-center" style="gap: {2 * scale}px;">
+        <div class="flex items-center" style="gap: {8 * scale}px;">
           {#each row.elements ?? [] as element, elementIndex (elementIndex)}
             {#if !isBackgroundChart(element)}
               {#snippet content()}

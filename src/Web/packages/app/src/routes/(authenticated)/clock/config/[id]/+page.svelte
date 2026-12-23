@@ -547,7 +547,7 @@
   <Button
     variant="destructive"
     size="icon-2xs"
-    class="absolute -right-2 -top-2 z-10"
+    class="absolute -right-5 -top-5 z-10"
     onclick={(e) => {
       e.stopPropagation();
       removeElement(rowIndex, elementId);
@@ -608,7 +608,7 @@
   >
     {@render content()}
     {#if config.rows[rowIndex].elements.filter((e) => !isBackgroundChart(e)).length === 0}
-      <span class="text-sm text-white/30">Drop elements here</span>
+      <span class="text-sm text-white/70">Drop elements here</span>
     {/if}
   </div>
 {/snippet}
