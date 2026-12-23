@@ -86,7 +86,7 @@
     state.fieldValues = { ...state.shownValues };
   }
 
-  /** The server keeps a field that is left out, and clears a plain field that is sent blank. */
+  /** A blank value can clear a field, so only what the reader changed is sent. */
   function editedValues(state: PlatformState): Record<string, string> {
     return Object.fromEntries(
       Object.entries(state.fieldValues).filter(([key, value]) => value !== state.shownValues[key])
@@ -267,7 +267,9 @@
                   placeholder={
                     fieldConfigured && !field.plain
                       ? "Leave blank to keep current value"
-                      : "Not set"
+                      : fieldConfigured && !field.value
+                        ? "The saved value cannot be read. Enter it again."
+                        : "Not set"
                   }
                   bind:value={state.fieldValues[name]}
                   aria-describedby={

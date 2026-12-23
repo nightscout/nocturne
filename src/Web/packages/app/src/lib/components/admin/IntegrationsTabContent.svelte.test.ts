@@ -128,6 +128,21 @@ describe("plain and secret fields", () => {
     await expect.element(token).toHaveAttribute("placeholder", "Leave blank to keep current value");
   });
 
+  it("asks for a plain value again when the stored one cannot be read", async () => {
+    await render(IntegrationsTabContent, {
+      platforms: [{ ...whatsapp, fields: whatsapp.fields!.map(({ value: _, ...field }) => field) }],
+      onSave: vi.fn(),
+      onDelete: vi.fn(),
+    });
+
+    await expect
+      .element(page.getByLabelText("Alert Template Name"))
+      .toHaveAttribute("placeholder", "The saved value cannot be read. Enter it again.");
+    await expect
+      .element(page.getByLabelText("Alert Template Language"))
+      .toHaveAttribute("placeholder", "Not set");
+  });
+
   it("sends an emptied plain field blank, leaves the untouched ones out, and shows what is stored", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     await render(IntegrationsTabContent, {
@@ -144,6 +159,9 @@ describe("plain and secret fields", () => {
     });
 
     await page.getByLabelText("Alert Template Name").fill("");
+    await expect
+      .element(page.getByLabelText("Alert Template Name"))
+      .toHaveAttribute("placeholder", "Not set");
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
     await expect.poll(() => onSave.mock.calls.length).toBe(1);

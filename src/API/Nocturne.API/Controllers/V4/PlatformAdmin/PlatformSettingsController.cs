@@ -53,7 +53,7 @@ public class PlatformSettingsController : ControllerBase
 
     /// <summary>
     /// Upserts platform settings for a category. A field left out, or a blank secret, keeps the stored
-    /// value; a blank plain field clears it, and is refused when the field is required.
+    /// value; a blank plain field clears it, and is refused when the field is required and has no default.
     /// Google Health takes effect on the next request; bot settings require a frontend restart.
     /// </summary>
     [HttpPut("{category}")]
