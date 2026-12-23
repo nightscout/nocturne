@@ -113,7 +113,7 @@ internal sealed class BasalSegmentService : IBasalSegmentService
                 continue;
             }
 
-            foreach (var slice in ProfileVersionCache.Slice(resources.Schedules, span.StartMills, spanEnd, BeforeFirstVersion.Newest))
+            foreach (var slice in ProfileVersionCache.Slice(resources.Schedules, span.StartMills, spanEnd))
             {
                 foreach (var zone in resources.ZonesOver(slice.StartMills, slice.EndMills))
                     result.Add(new ScheduleAssignment(

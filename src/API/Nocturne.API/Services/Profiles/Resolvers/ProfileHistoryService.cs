@@ -12,7 +12,7 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 
 /// <summary>
 /// Cuts a window at every profile span and every stored schedule version inside it, reading the
-/// versions as <see cref="ActiveProfileSchedulesService"/> does.
+/// versions through <see cref="ProfileVersionCache"/>, as every profile resolver reads them.
 /// </summary>
 internal sealed class ProfileHistoryService : IProfileHistoryService
 {
@@ -26,7 +26,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     private readonly ISensitivityScheduleRepository _sensitivity;
     private readonly ITargetRangeScheduleRepository _targetRange;
     private readonly ITherapySettingsRepository _therapySettings;
-    private readonly ITherapySettingsResolver _settings;
+    private readonly IPatientRecordRepository _patientRecords;
     private readonly ProfileVersionCache _versions;
     private readonly IApsSnapshotRepository _apsSnapshots;
     private readonly IStateSpanRepository _stateSpans;
@@ -39,7 +39,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
         ISensitivityScheduleRepository sensitivity,
         ITargetRangeScheduleRepository targetRange,
         ITherapySettingsRepository therapySettings,
-        ITherapySettingsResolver settings,
+        IPatientRecordRepository patientRecords,
         ProfileVersionCache versions,
         IApsSnapshotRepository apsSnapshots,
         IStateSpanRepository stateSpans)
@@ -51,7 +51,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
         _sensitivity = sensitivity;
         _targetRange = targetRange;
         _therapySettings = therapySettings;
-        _settings = settings;
+        _patientRecords = patientRecords;
         _versions = versions;
         _apsSnapshots = apsSnapshots;
         _stateSpans = stateSpans;
@@ -214,6 +214,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
 
     private async Task<List<Piece>> PiecesAsync(long fromMs, long toMs, CancellationToken ct)
     {
+        var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecords, ct);
         var pieces = new List<Piece>();
         foreach (var span in await _activeProfile.GetProfileSpansForRangeAsync(fromMs, toMs, ct))
         {
@@ -222,7 +223,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
             var pending = Meaningful(span.Adjustment);
 
             // Sequential: see INocturneDbContextFactory.
-            var settings = await StoredAsync(_therapySettings, span.ProfileName, toMs, ct);
+            var settings = await _versions.GetVersionsAsync(_therapySettings, span.ProfileName, ct);
             if (span.Schedules is { } snapshot)
             {
                 var from = span.StartMills;
@@ -230,7 +231,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
                 {
                     pieces.Add(new Piece(
                         from, cut, span.ProfileName, pending, reported,
-                        await _settings.GetTimezoneAtAsync(from, ct: ct),
+                        ActiveSchedule.TimezoneAt(patientTimezone, snapshot.Timezone, settings, from),
                         Values(snapshot.Basal), Values(snapshot.Sensitivity), Values(snapshot.CarbRatio), Ranges(snapshot.Targets)));
                     from = cut;
                 }
@@ -238,10 +239,10 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
                 continue;
             }
 
-            var basal = await StoredAsync(_basal, span.ProfileName, toMs, ct);
-            var sensitivity = await StoredAsync(_sensitivity, span.ProfileName, toMs, ct);
-            var carbRatio = await StoredAsync(_carbRatio, span.ProfileName, toMs, ct);
-            var targets = await StoredAsync(_targetRange, span.ProfileName, toMs, ct);
+            var basal = await _versions.GetVersionsAsync(_basal, span.ProfileName, ct);
+            var sensitivity = await _versions.GetVersionsAsync(_sensitivity, span.ProfileName, ct);
+            var carbRatio = await _versions.GetVersionsAsync(_carbRatio, span.ProfileName, ct);
+            var targets = await _versions.GetVersionsAsync(_targetRange, span.ProfileName, ct);
 
             var cuts = Cuts(basal, span.StartMills, end)
                 .Concat(Cuts(sensitivity, span.StartMills, end))
@@ -255,13 +256,14 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
             var start = span.StartMills;
             foreach (var cut in cuts)
             {
+                var at = start.ToUtcDateTime();
                 pieces.Add(new Piece(
                     start, cut, span.ProfileName, pending, reported,
-                    await _settings.GetTimezoneAtAsync(start, span.ProfileName, ct),
-                    Values(InForce(basal, start)?.Entries),
-                    Values(InForce(sensitivity, start)?.Entries),
-                    Values(InForce(carbRatio, start)?.Entries),
-                    Ranges(InForce(targets, start)?.Entries)));
+                    ActiveSchedule.TimezoneAt(patientTimezone, null, settings, start),
+                    Values(ProfileVersionCache.ActiveAt(basal, at)?.Entries),
+                    Values(ProfileVersionCache.ActiveAt(sensitivity, at)?.Entries),
+                    Values(ProfileVersionCache.ActiveAt(carbRatio, at)?.Entries),
+                    Ranges(ProfileVersionCache.ActiveAt(targets, at)?.Entries)));
                 start = cut;
             }
         }
@@ -272,19 +274,9 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     private static CircadianAdjustment? Meaningful(CircadianAdjustment? adjustment) =>
         adjustment is null or { Percentage: 100, TimeshiftMs: 0 } ? null : adjustment;
 
-    /// <summary>The stored versions a window ending at <paramref name="toMs"/> may read, newest first.</summary>
-    private async Task<TRecord[]> StoredAsync<TRecord>(
-        IProfileScopedRepository<TRecord> repo, string profileName, long toMs, CancellationToken ct)
-        where TRecord : class, IV4Record, IProfileScoped =>
-        [.. (await _versions.GetVersionsAsync(repo, profileName, ct)).Where(v => v.Timestamp.ToMills() < toMs)];
-
     private static IEnumerable<long> Cuts<TRecord>(TRecord[] newestFirst, long fromMs, long toMs)
         where TRecord : class, IV4Record =>
-        ProfileVersionCache.Slice(newestFirst, fromMs, toMs, BeforeFirstVersion.Oldest).Skip(1).Select(s => s.StartMills);
-
-    private static TRecord? InForce<TRecord>(TRecord[] newestFirst, long atMs)
-        where TRecord : class, IV4Record =>
-        newestFirst.FirstOrDefault(v => v.Timestamp.ToMills() <= atMs) ?? newestFirst.LastOrDefault();
+        ProfileVersionCache.Slice(newestFirst, fromMs, toMs).Skip(1).Select(s => s.StartMills);
 
     private static List<Timed> Values(List<ScheduleEntry>? entries) =>
         Ordered(entries?.Select(e => new Timed(ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time), e.Value, null)));

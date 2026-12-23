@@ -113,16 +113,14 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
             : await _patientRecordRepo.GetCarbAbsorptionRateAsync(ct) is > 0 and var ownRate ? ownRate : null;
     }
 
-    public Task<string?> GetTimezoneAsync(string? specProfile = null, CancellationToken ct = default) =>
-        GetTimezoneAtAsync(_time.GetUtcNow().ToUnixTimeMilliseconds(), specProfile, ct);
-
     /// <remarks>The order is <see cref="ScheduleTimeHelper.TimezoneOf"/>'s.</remarks>
-    public async Task<string?> GetTimezoneAtAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
+    public async Task<string?> GetTimezoneAsync(string? specProfile = null, CancellationToken ct = default)
     {
         var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct);
         if (!string.IsNullOrEmpty(patientTimezone))
             return patientTimezone;
 
+        var timeMills = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var (profileName, snapshot) = await StoreAndSnapshotAsync(timeMills, specProfile, ct);
         var settings = await GetCachedSettingsAsync(
             profileName, timeMills.ToUtcDateTime(), ct);

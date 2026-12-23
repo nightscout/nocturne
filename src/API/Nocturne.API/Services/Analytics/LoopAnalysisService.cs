@@ -41,6 +41,7 @@ internal sealed partial class LoopAnalysisService(
     ICobCalculator cobCalculator,
     ITherapySettingsRepository therapySettingsRepository,
     IPatientRecordRepository patientRecordRepository,
+    ProfileVersionCache profileVersions,
     AidSystemMetricsReader aidSystemMetrics,
     DeviceDateClockResolver deviceDates,
     IDeviceEventRepository deviceEventRepository,
@@ -256,16 +257,15 @@ internal sealed partial class LoopAnalysisService(
         [.. profiles.Select(p => new ProfileInterval(p.ProfileName, p.StartMills, p.EndMills ?? to))];
 
     /// <summary>
-    /// Each profile's stored versions, newest first, read once per profile name, for
-    /// <see cref="ProfileVersionCache.ActiveAt"/>.
+    /// Each profile's stored versions, newest first, for <see cref="ProfileVersionCache.ActiveAt"/>.
     /// </summary>
-    private static async Task<Dictionary<string, T[]>> VersionsByProfileAsync<T>(
+    private async Task<Dictionary<string, T[]>> VersionsByProfileAsync<T>(
         IEnumerable<ProfileSpan> profiles, IProfileScopedRepository<T> repository, CancellationToken ct)
         where T : class, IV4Record, IProfileScoped
     {
         var versions = new Dictionary<string, T[]>(StringComparer.Ordinal);
         foreach (var name in profiles.Select(p => p.ProfileName).Distinct(StringComparer.Ordinal))
-            versions[name] = [.. (await repository.GetByProfileNameAsync(name, ct)).OrderByDescending(v => v.Timestamp)];
+            versions[name] = await profileVersions.GetVersionsAsync(repository, name, ct);
         return versions;
     }
 

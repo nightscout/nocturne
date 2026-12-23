@@ -3,7 +3,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 
@@ -89,6 +91,49 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
         rates.Should().NotEqual(await UnshiftedAsync(point, ownSchedules ? OwnSchedules() : null), "the timeshift moves the schedule");
     }
 
+    /// <param name="dataSource">Where the versions come from: a hand-entered profile reads its first version there, any other its newest.</param>
+    [Theory]
+    [InlineData(null, 2.0, 70)]
+    [InlineData(DataSources.ManualEntry, 1.0, 35)]
+    public async Task BeforeTheFirstVersion_TheHistoryAndTheReports_ReadTheSchedulesInsulinOnBoardIsCalculatedFrom(
+        string? dataSource, double basal, double sensitivity)
+    {
+        var first = From + 40 * Hour;
+        _basal.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new BasalSchedule { ProfileName = "Default", DataSource = dataSource, Timestamp = Utc(To + Hour), Entries = Schedule(2.0, 2.0) },
+            new BasalSchedule { ProfileName = "Default", DataSource = dataSource, Timestamp = Utc(first), Entries = Schedule(1.0, 1.0) },
+        ]);
+        _sensitivity.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new SensitivitySchedule { ProfileName = "Default", DataSource = dataSource, Timestamp = Utc(To + Hour), Entries = Schedule(70, 70) },
+            new SensitivitySchedule { ProfileName = "Default", DataSource = dataSource, Timestamp = Utc(first), Entries = Schedule(35, 35) },
+        ]);
+        _active.Setup(a => a.GetProfileSpansForRangeAsync(From, To, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ProfileSpan("Default", From, To, null)]);
+
+        var segments = await new BasalSegmentService(_active.Object, _basal.Object, _settings.Object, _patient, _versions)
+            .GetSegmentsAsync(From, To).ToListAsync();
+        var timeline = await Timeline().BuildAsync(From, To);
+        var history = await History().GetHistoryAsync(From, To);
+        var lanes = await History().GetLanesAsync(From, To, loop: false, temporaryTargets: false);
+        var reported = (await new ActiveProfileSchedulesService(
+            _active.Object, _basal.Object, _carbRatio.Object, _sensitivity.Object, Mock.Of<ITargetRangeScheduleRepository>(),
+            _versions).GetForRangeAsync(From, To)).Single();
+
+        segments[0].UnitsPerHour.Should().Be(basal);
+        timeline.SnapshotAt(From).FindSensitivityAt(From).Should().Be(sensitivity);
+        history.Versions[0].Basal[0].Value.Should().Be(basal);
+        history.Versions[0].Sensitivity[0].Value.Should().Be(sensitivity);
+        lanes.Basal[0].Value.Should().Be(basal);
+        lanes.Sensitivity[0].Value.Should().Be(sensitivity);
+        reported.Basal[0].Value.Should().Be(basal);
+        reported.Sensitivity[0].Value.Should().Be(sensitivity);
+        history.Versions[^1].Basal[0].Value.Should().Be(1.0, "the first version is in force from its start");
+
+        static DateTime Utc(long mills) => DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime;
+    }
+
     [Fact]
     public async Task TheEndOfATimelineOfANamedProfile_ReadsTheVersionInForceThere()
     {
@@ -116,11 +161,21 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
         return rates;
     }
 
+    private ProfileHistoryService History()
+    {
+        var activations = new Mock<IProfileActivationResolver>();
+        activations.Setup(a => a.GetRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        return new ProfileHistoryService(
+            _active.Object, activations.Object, _basal.Object, _carbRatio.Object, _sensitivity.Object,
+            Mock.Of<ITargetRangeScheduleRepository>(), _settings.Object, _patient, _versions,
+            Mock.Of<IApsSnapshotRepository>(), Mock.Of<IStateSpanRepository>());
+    }
+
     private TherapyTimelineResolver Timeline() => new(
         new TherapySettingsResolver(
             _settings.Object, Mock.Of<IPatientInsulinRepository>(), _patient, _active.Object, _versions, new FakeTimeProvider(),
             NullLogger<TherapySettingsResolver>.Instance),
-        _active.Object, _settings.Object, _sensitivity.Object, _carbRatio.Object, _versions, NullLogger<TherapyTimelineResolver>.Instance);
+        _active.Object, _settings.Object, _patient, _sensitivity.Object, _carbRatio.Object, _versions, NullLogger<TherapyTimelineResolver>.Instance);
 
     private void SwitchTo(CircadianAdjustment adjustment, ProfileActivationSnapshot? schedules)
     {

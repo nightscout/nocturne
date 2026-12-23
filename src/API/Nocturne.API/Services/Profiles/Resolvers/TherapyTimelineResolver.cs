@@ -17,6 +17,7 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
     private readonly ITherapySettingsResolver _therapySettings;
     private readonly IActiveProfileResolver _activeProfileResolver;
     private readonly ITherapySettingsRepository _therapySettingsRepo;
+    private readonly IPatientRecordRepository _patientRecordRepo;
     private readonly ISensitivityScheduleRepository _sensitivityRepo;
     private readonly ICarbRatioScheduleRepository _carbRatioRepo;
     private readonly ProfileVersionCache _versions;
@@ -26,6 +27,7 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         ITherapySettingsResolver therapySettings,
         IActiveProfileResolver activeProfileResolver,
         ITherapySettingsRepository therapySettingsRepo,
+        IPatientRecordRepository patientRecordRepo,
         ISensitivityScheduleRepository sensitivityRepo,
         ICarbRatioScheduleRepository carbRatioRepo,
         ProfileVersionCache versions,
@@ -35,6 +37,7 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         _therapySettings = therapySettings;
         _activeProfileResolver = activeProfileResolver;
         _therapySettingsRepo = therapySettingsRepo;
+        _patientRecordRepo = patientRecordRepo;
         _sensitivityRepo = sensitivityRepo;
         _carbRatioRepo = carbRatioRepo;
         _versions = versions;
@@ -147,7 +150,7 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         var anchorDt = anchorMills.ToUtcDateTime();
 
         // Sequential: see INocturneDbContextFactory.
-        // An activation's own DIA, carb rate and timezone win over the stored profile's, as
+        // An activation's own DIA and carb rate win over the stored profile's, as
         // TherapySettingsResolver reads them at a point.
         var dia = schedules is not null && TherapySettingsResolver.SnapshotDia(schedules) is { } snapshotDia
             ? snapshotDia
@@ -155,9 +158,11 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         var carbsHr = schedules is { CarbsHr: > 0 }
             ? schedules.CarbsHr
             : await _therapySettings.GetCarbAbsorptionRateAsync(anchorMills, profileName, ct);
-        var timezoneId = schedules is not null
-            ? await _therapySettings.GetTimezoneAtAsync(anchorMills, ct: ct)
-            : await _therapySettings.GetTimezoneAtAsync(anchorMills, profileName, ct);
+        var timezoneId = ActiveSchedule.TimezoneAt(
+            await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct),
+            schedules?.Timezone,
+            await _versions.GetVersionsAsync(_therapySettingsRepo, profileName, ct),
+            anchorMills);
         var sens = await ActiveSchedule.EntriesAsync(
             anchorDt, profileName, schedules, _sensitivityRepo, _versions, s => s.Entries, s => s.Sensitivity, ct);
         var carbRatio = await ActiveSchedule.EntriesAsync(

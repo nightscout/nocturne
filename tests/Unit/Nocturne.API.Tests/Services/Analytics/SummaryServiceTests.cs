@@ -1,3 +1,5 @@
+using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Services.Profiles.Resolvers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
@@ -85,6 +87,7 @@ public class SummaryServiceTests
             _mockIobCobReader.Object,
             _mockActiveProfileResolver.Object,
             _mockTherapySettings.Object,
+            new ProfileVersionCache(TestTenantCache.Create()),
             new ProfileProjectionService(
                 _mockTherapySettings.Object,
                 _mockBasal.Object,
@@ -238,6 +241,20 @@ public class SummaryServiceTests
             .Select(t => t!["absolute"]!.GetValue<double>())
             .ToList();
         gapFill.Should().NotBeEmpty().And.OnlyContain(rate => rate == 0.9);
+    }
+
+    [Fact]
+    public async Task GetSummaryAsync_ReadsTheVersionInForce_NotOneThatStartsLater()
+    {
+        List<TherapySettings> rows =
+        [
+            StoredRow("Day", true, 14, 1.4, Minutes(60)),
+            StoredRow("Day", true, 12, 0.9, Minutes(-60)),
+        ];
+
+        var summary = await SummaryJsonAsync(rows, null);
+
+        summary["profile"]!.ToJsonString().Should().Contain("0.9").And.NotContain("1.4");
     }
 
     [Fact]

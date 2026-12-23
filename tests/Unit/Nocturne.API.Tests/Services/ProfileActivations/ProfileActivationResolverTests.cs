@@ -140,7 +140,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         var basal = new BasalRateResolver(
             _basal.Object, _therapy.Object, patient, active, versions, NullLogger<BasalRateResolver>.Instance);
         var timeline = new TherapyTimelineResolver(
-            settings, active, _therapy.Object, Mock.Of<ISensitivityScheduleRepository>(),
+            settings, active, _therapy.Object, patient, Mock.Of<ISensitivityScheduleRepository>(),
             Mock.Of<ICarbRatioScheduleRepository>(), versions, NullLogger<TherapyTimelineResolver>.Instance);
 
         async Task<int> ReadsOf(Func<Task> resolve)
@@ -157,7 +157,7 @@ public sealed class ProfileActivationResolverTests : IDisposable
         var named = specProfile is null ? 1 : 0;
         (await ReadsOf(() => settings.GetDIAAsync(T0, specProfile))).Should().Be(named);
         (await ReadsOf(() => settings.GetCarbAbsorptionRateAsync(T0, specProfile))).Should().Be(named);
-        (await ReadsOf(() => settings.GetTimezoneAtAsync(T0, specProfile))).Should().Be(named);
+        (await ReadsOf(() => settings.GetTimezoneAsync(specProfile))).Should().Be(named);
     }
 
     private static ProfileActivationSnapshot Snapshot(double basal, bool everyKind = true) => new()

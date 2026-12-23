@@ -125,6 +125,7 @@ public class LoopAnalysisServiceReadTests
             cobCalculator: Mock.Of<ICobCalculator>(),
             therapySettingsRepository: therapySettings ?? Mock.Of<ITherapySettingsRepository>(),
             patientRecordRepository: patientRecords ?? Mock.Of<IPatientRecordRepository>(),
+            profileVersions: new ProfileVersionCache(TestTenantCache.Create()),
             aidSystemMetrics: MetricsReader(),
             deviceDates: DeviceDateClockDoubles.Utc(),
             deviceEventRepository: _deviceEvents.Object,

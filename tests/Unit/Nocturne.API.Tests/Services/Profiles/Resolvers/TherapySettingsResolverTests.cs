@@ -58,8 +58,8 @@ public class TherapySettingsResolverTests : IDisposable
     {
         _patientRecordRepo.Setup(r => r.GetAsync(default)).ReturnsAsync(new PatientRecord { Timezone = "Australia/Sydney" });
 
-        (await _sut.GetTimezoneAtAsync(NoonMills)).Should().Be("Australia/Sydney");
-        (await _sut.GetTimezoneAtAsync(NoonMills + 60_000)).Should().Be("Australia/Sydney");
+        (await _sut.GetTimezoneAsync()).Should().Be("Australia/Sydney");
+        (await _sut.GetTimezoneAsync()).Should().Be("Australia/Sydney");
 
         _patientRecordRepo.Verify(r => r.GetAsync(default), Times.Once);
     }
@@ -408,14 +408,14 @@ public class TherapySettingsResolverTests : IDisposable
     }
 
     [Fact]
-    public async Task GetDIAAndGetTimezoneAt_OfANamedProfile_ReadThatProfileAndNotTheActivation()
+    public async Task GetDIAAndGetTimezone_OfANamedProfile_ReadThatProfileAndNotTheActivation()
     {
         _activeProfileResolver.SetupActive(schedules: new ProfileActivationSnapshot { Dia = 7, Timezone = "America/New_York" });
         _repo.Setup(r => r.GetByProfileNameAsync("Weekend", It.IsAny<CancellationToken>()))
             .ReturnsAsync([new TherapySettings { ProfileName = "Weekend", Dia = 4, Timezone = "Europe/Berlin" }]);
 
         (await _sut.GetDIAAsync(NoonMills, "Weekend")).Should().Be(4);
-        (await _sut.GetTimezoneAtAsync(NoonMills, "Weekend")).Should().Be("Europe/Berlin");
+        (await _sut.GetTimezoneAsync("Weekend")).Should().Be("Europe/Berlin");
     }
 
     [Fact]
