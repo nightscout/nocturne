@@ -184,6 +184,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         // window every cycle, so handing over every still-pending row re-matches and re-notifies
         // all of them every cycle.
         var idsForMatching = new HashSet<Guid>();
+        var recorrected = new HashSet<Guid>();
 
         var batchFoodCache = new Dictionary<string, FoodEntity>(StringComparer.OrdinalIgnoreCase);
         var batchEntryKeys = new HashSet<(string ConnectorSource, string ExternalEntryId)>();
@@ -340,7 +341,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                     if (entryEntity.ConsumedAt != import.ConsumedAt
                         && entryEntity.Status == ConnectorFoodEntryStatus.Pending)
                     {
-                        idsForMatching.Add(entryEntity.Id);
+                        (import.IsRecorrection ? recorrected : idsForMatching).Add(entryEntity.Id);
                     }
 
                     entryEntity.ConsumedAt = import.ConsumedAt;
@@ -363,7 +364,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
 
         if (results.Count == 0)
         {
-            return new ConnectorFoodEntryUpsert([], idsForMatching);
+            return new ConnectorFoodEntryUpsert([], idsForMatching, recorrected);
         }
 
         var foodsChanged = db.ChangeTracker.Entries<FoodEntity>().Any(e => e.State == EntityState.Modified);
@@ -373,7 +374,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         if (foodsChanged)
             await _changes.PublishWrittenAsync([typeof(Food)]);
 
-        return new ConnectorFoodEntryUpsert(results, idsForMatching);
+        return new ConnectorFoodEntryUpsert(results, idsForMatching, recorrected);
     }
 
     /// <summary>How many imports of one source <see cref="ReadStoredAsync"/> looks up with one set of queries.</summary>
@@ -441,6 +442,45 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         : !string.IsNullOrWhiteSpace(import.ExternalFoodId) ? import.ExternalFoodId.Trim()
         : null;
 
+    private sealed record MissingEntry(Guid Id, string ExternalEntryId);
+
+    /// <remarks>
+    /// Only entries still awaiting a decision are missing. A matched or dismissed one has been acted on, and
+    /// pending is the only status that produces match suggestions.
+    /// </remarks>
+    private static async Task<List<MissingEntry>> ReadMissingAsync(
+        NocturneDbContext db,
+        string connectorSource,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        IReadOnlySet<string> presentExternalEntryIds,
+        CancellationToken ct)
+    {
+        var candidates = await db.ConnectorFoodEntries
+            .AsNoTracking()
+            .Where(e => e.ConnectorSource == connectorSource
+                        && e.Status == ConnectorFoodEntryStatus.Pending
+                        && e.ConsumedAt >= from
+                        && e.ConsumedAt <= to)
+            .Select(e => new MissingEntry(e.Id, e.ExternalEntryId))
+            .ToListAsync(ct);
+
+        return [.. candidates.Where(e => !presentExternalEntryIds.Contains(e.ExternalEntryId))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> FindMissingAsync(
+        string connectorSource,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        IReadOnlySet<string> presentExternalEntryIds,
+        CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var missing = await ReadMissingAsync(db, connectorSource, from, to, presentExternalEntryIds, ct);
+        return [.. missing.Select(e => e.ExternalEntryId)];
+    }
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<Guid>> MarkMissingAsDeletedAsync(
         string connectorSource,
@@ -452,21 +492,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
     {
         await using var db = await _contexts.CreateAsync(ct);
 
-        // Only entries still awaiting a decision are withdrawn. A matched or dismissed one has been
-        // acted on. Pending is also the only status that produces match suggestions.
-        var candidates = await db.ConnectorFoodEntries
-            .AsNoTracking()
-            .Where(e => e.ConnectorSource == connectorSource
-                        && e.Status == ConnectorFoodEntryStatus.Pending
-                        && e.ConsumedAt >= from
-                        && e.ConsumedAt <= to)
-            .Select(e => new { e.Id, e.ExternalEntryId })
-            .ToListAsync(ct);
-
-        var removed = candidates
-            .Where(e => !presentExternalEntryIds.Contains(e.ExternalEntryId))
-            .Select(e => e.Id)
-            .ToList();
+        var removed = await ReadMissingAsync(db, connectorSource, from, to, presentExternalEntryIds, ct);
         if (removed.Count == 0)
         {
             return [];
@@ -478,7 +504,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             async token =>
             {
                 var withdrawn = new List<Guid>(removed.Count);
-                foreach (var id in removed)
+                foreach (var (id, _) in removed)
                 {
                     var claimed = await db.ConnectorFoodEntries
                         .Where(e => e.Id == id && e.Status == ConnectorFoodEntryStatus.Pending)
@@ -601,15 +627,15 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<string, string>> GetStoredMealNamesAsync(
+    public async Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredEntriesAsync(
         string connectorSource, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await db.ConnectorFoodEntries
             .AsNoTracking()
             .Where(e => e.ConnectorSource == connectorSource && e.Status != ConnectorFoodEntryStatus.Deleted)
-            .Select(e => new { e.ExternalEntryId, e.MealName })
-            .ToDictionaryAsync(e => e.ExternalEntryId, e => e.MealName, ct);
+            .Select(e => new { e.ExternalEntryId, e.MealName, e.ConsumedAt })
+            .ToDictionaryAsync(e => e.ExternalEntryId, e => new StoredFoodEntry(e.MealName, e.ConsumedAt), ct);
     }
 
     /// <inheritdoc />

@@ -62,6 +62,9 @@ public static class MyFitnessPalConstants
 
     public const string SyncFoodDiaryEntriesOperationName = "SyncFoodDiaryEntries";
 
+    /// <summary>The type of an entry the diary still has; one in any other state carries no fields but its id.</summary>
+    public const string ActiveEntryType = "ActiveFoodDiaryEntry";
+
     /// <summary>
     ///     Edges requested per page. The server caps this at 100; larger values are silently
     ///     clamped, so ask for the maximum to keep the initial history walk short.

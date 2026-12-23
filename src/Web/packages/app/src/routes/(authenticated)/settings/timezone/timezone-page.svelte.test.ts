@@ -6,7 +6,12 @@ import { formatDateTime, formatMediumDate } from "#lib/utils/formatting.js";
 
 const state = vi.hoisted(() => ({
   connectors: [] as { connectorId: string; displayName: string; leavesDataBefore?: string }[],
-  outcomes: [] as { connectorId: string; outcome: RecorrectOutcomeKind; unreadBefore?: string }[],
+  outcomes: [] as {
+    connectorId: string;
+    outcome: RecorrectOutcomeKind;
+    unreadBefore?: string;
+    unreadable?: number;
+  }[],
   recorrect: vi.fn(),
   query: undefined as unknown,
 }));
@@ -144,6 +149,34 @@ describe("timezone history page", () => {
         )
         .toBeInTheDocument();
       expect(page.getByText("MyFitnessPal: re-imported.").elements()).toHaveLength(0);
+    }
+  );
+
+  it.each([
+    {
+      outcome: RecorrectOutcomeKind.Resynced,
+      unreadable: 1,
+      note: /Nocturne could not read 1 record\. If/,
+    },
+    {
+      outcome: RecorrectOutcomeKind.CutShort,
+      unreadable: 3,
+      note: /Nocturne could not read 3 records\. If/,
+    },
+    { outcome: RecorrectOutcomeKind.Resynced, unreadable: 0, note: undefined },
+    { outcome: RecorrectOutcomeKind.Failed, unreadable: 3, note: undefined },
+  ])(
+    "says when $unreadable records could not be read ($outcome)",
+    async ({ outcome, unreadable, note }) => {
+      state.connectors = [{ connectorId: "myfitnesspal", displayName: "MyFitnessPal" }];
+      state.outcomes = [{ connectorId: "myfitnesspal", outcome, unreadable }];
+      await render(Page);
+      await page.getByRole("button", { name: "Re-import data" }).click();
+      await page.getByRole("button", { name: "Re-import", exact: true }).click();
+      const line = page.getByRole("listitem").filter({ hasText: "MyFitnessPal:" });
+      await expect.element(line).toBeInTheDocument();
+      if (note) await expect.element(line).toHaveTextContent(note);
+      else await expect.element(line).not.toHaveTextContent(/could not read/);
     }
   );
 
