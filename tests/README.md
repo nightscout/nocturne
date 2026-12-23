@@ -334,7 +334,8 @@ node .github/scripts/coverage-report.mjs --base origin/main \
 ## CI
 
 `.github/workflows/tests.yml` starts with a `changes` job (`dorny/paths-filter`) that skips jobs a
-pull request does not touch; pushes to main and manual runs test everything. Require
+pull request does not touch; manual runs test everything, and so do pushes to main that did not come
+through the merge queue. Require
 `tests-passed`: it is green when every job it depends on passed or was skipped.
 
 On main a run that has started always finishes, and a newer push replaces the run that waits. In a
@@ -369,13 +370,24 @@ Two workflows change main without a pull request, and both change translations o
 commit as a status that says it was not tested (`.github/scripts/land-commit.cjs`). Once a check is
 required, GitHub refuses every other direct push to main of a commit without it.
 
+The workflows are ready for a merge queue, which is on once a ruleset for main requires it
+(Settings, Rules); until then `gh pr merge` merges at once. The queue tests each pull request again
+on top of main and the pull requests ahead of it (`merge_group`), with the same path filter, and
+moves main to the commit it tested. `CodeQL (...)` reports success in a merge group without a scan;
+main is scanned after the merge. Main's own run then leaves out the jobs the queue passed on that
+commit, except those that leave a cache or a coverage report behind
+(`.github/scripts/queue-passed.sh`). A direct push gets the full run. With the queue on, `gh pr
+merge` only adds a pull request to it: it is merged when `gh pr view` says `MERGED`. A change to
+`src/Web/vendor/water-ui` needs a merge commit, which the queue does not make: an administrator
+merges it with `gh pr merge --merge --admin`.
+
 `build` compiles every test project once and runs the API client codegen; `unit`, `integration-db`,
 `integration-api`, `alert-corpus-check` and `alerts-ffi-parity` run its assemblies with
 `--no-build`, and `web-static` (typechecks, lint, the node suites), `web-app-unit` and
 `web-app-browser` read its generated client. `sdk-tolerant-models` (Java) and `sdk-rust` generate
 an SDK from its OpenAPI document and build it, so a spec a generator cannot build fails the pull
 request instead of `sdk-publish.yml` on a release tag. `images` builds the API and web images once and `e2e`,
-`migration-upgrade`, `migration-overlap` and `home-assistant-image` (the Home Assistant app image, pull requests only) load
+`migration-upgrade`, `migration-overlap` and `home-assistant-image` (the Home Assistant app image, pull requests and merge groups only) load
 them from artifacts. It runs beside `build` to keep the e2e path short, so it generates its
 own client for the web image. The repeated setup lives in composite actions under
 `.github/actions/`: .NET and the NuGet cache, Node and pnpm with the store cache, Playwright's

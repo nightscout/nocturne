@@ -57,6 +57,9 @@ public class NightscoutConnectorPaginationTests
             treatmentMock.Setup(p => p.GetOpenSpanTreatmentsAsync(
                     It.IsAny<string>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([]);
+            treatmentMock.Setup(p => p.GetClosedSpanTreatmentsAsync(
+                    It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
             treatmentMock.Setup(p => p.PublishTreatmentsAsync(
                     It.IsAny<IEnumerable<Treatment>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Callback<IEnumerable<Treatment>, string, WriteOrigin, CancellationToken>(
@@ -362,7 +365,7 @@ public class NightscoutConnectorPaginationTests
     {
         // The whole batch is one publish, so its rejection belongs to every sub-type the batch was
         // carrying — a tenant told only that "treatments" failed cannot tell which of their toggles
-        // is affected, and the counts still report what the sync handed over.
+        // is affected. None of it was saved, so each counts 0.
         var handler = new SequentialMockHandler();
         handler.Enqueue(JsonResponse(Array.Empty<Entry>())); // auth check
         handler.Enqueue(JsonResponse(CreateTreatments(5, BaseTime)));
@@ -415,8 +418,8 @@ public class NightscoutConnectorPaginationTests
         result.ItemsSynced.Should().BeEquivalentTo(
             new Dictionary<Nocturne.Connectors.Core.Models.SyncDataType, int>
             {
-                [Nocturne.Connectors.Core.Models.SyncDataType.Boluses] = 5,
-                [Nocturne.Connectors.Core.Models.SyncDataType.CarbIntake] = 5,
+                [Nocturne.Connectors.Core.Models.SyncDataType.Boluses] = 0,
+                [Nocturne.Connectors.Core.Models.SyncDataType.CarbIntake] = 0,
             });
     }
 

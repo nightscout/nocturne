@@ -1,0 +1,26 @@
+name: Cache
+description: >-
+  actions/cache, except that a merge group only reads. What a run in a merge group saves belongs to
+  the queue's temporary branch, where no later run can read it, and would push main's caches out.
+
+inputs:
+  path:
+    required: true
+    description: The paths to cache.
+  key:
+    required: true
+    description: The exact key.
+
+runs:
+  using: composite
+  steps:
+    - if: github.event_name != 'merge_group'
+      uses: actions/cache@v5
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+    - if: github.event_name == 'merge_group'
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}

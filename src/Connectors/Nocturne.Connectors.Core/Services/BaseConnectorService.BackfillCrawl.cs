@@ -8,10 +8,7 @@ namespace Nocturne.Connectors.Core.Services;
 public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
 {
     /// <summary>Outcome of one crawled collection, spanning every page of the crawl.</summary>
-    /// <param name="Count">
-    ///     The records handed to a publish, a refused page included, as
-    ///     <see cref="RecordPublishOutcome"/> counts them.
-    /// </param>
+    /// <param name="Count">The records of the pages the store took, so none of a refused page.</param>
     /// <param name="Success">Whether the store took every page; a refused page ends the crawl.</param>
     /// <param name="Oldest">The oldest published record time, or null when none had one.</param>
     protected sealed record PagedCrawlOutcome(int Count, bool Success, DateTime? Oldest = null)
@@ -28,7 +25,8 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     /// <summary>When a background run's backfill crawls stop taking pages; null outside one.</summary>
     private DateTimeOffset? _backfillDeadline;
 
-    private bool BackfillBudgetSpent => _backfillDeadline is { } deadline && Clock.GetUtcNow() >= deadline;
+    /// <summary>Whether a background run has spent <see cref="BackfillBudget"/>; never so on a range.</summary>
+    protected bool BackfillBudgetSpent => _backfillDeadline is { } deadline && Clock.GetUtcNow() >= deadline;
 
     /// <summary>
     ///     Starts the backfill budget when <paramref name="armed"/>, for a run that crawls like the
@@ -326,7 +324,6 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
             if (progress.Pages > 0 && beforePage is not null)
                 await beforePage();
 
-            progress.Count += page.Length;
             if (progress.Lowest is null)
                 progress.FirstUnpublished = page.Select(crawl.TimeOf).Max();
             if (!await crawl.PublishAsync(page))
@@ -337,6 +334,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
 
             progress.FirstUnpublished = null;
 
+            progress.Count += page.Length;
             progress.Pages++;
             progress.LastPageLength = page.Length;
             var latestCredible = WatermarkCeiling();

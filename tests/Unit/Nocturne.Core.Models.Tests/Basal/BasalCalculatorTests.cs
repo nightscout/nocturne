@@ -348,4 +348,66 @@ public class BasalCalculatorTests
 
         BasalCalculator.BuildSegments(window, [assignment]).Should().BeEmpty();
     }
+
+    // ─── agreement with the lookup at one time ─────────────────────────────────
+
+    /// <summary>
+    /// The first entry of each schedule is not at midnight, so the hours before it read the earliest entry,
+    /// from whatever hour the window starts.
+    /// </summary>
+    [Theory]
+    [InlineData(0, "UTC")]
+    [InlineData(3, "UTC")]
+    [InlineData(-3, "UTC")]
+    [InlineData(23, "Pacific/Auckland")]
+    [InlineData(-23, "America/New_York")]
+    public void Every_hour_reads_the_entry_a_lookup_at_that_time_reads(int timeshiftHours, string timezone)
+    {
+        List<ScheduleEntry> entries = [Entry("22:00", 0.5), Entry("06:00", 1.0), Entry("12:30", 1.7), Entry("06:00", 1.2)];
+        var end = Jan15Midnight + 2 * DayMs;
+
+        for (var start = Jan15Midnight; start < Jan15Midnight + DayMs; start += HourMs)
+        {
+            var segs = BasalCalculator.BuildSegments(
+                new BasalWindow(start, end),
+                [Assign(0, long.MaxValue, entries, timeshiftMs: timeshiftHours * HourMs, tz: timezone)]).ToList();
+
+            segs[0].StartMills.Should().Be(start);
+            segs[^1].EndMills.Should().Be(end);
+            for (var t = start; t < end; t += HourMs / 2)
+            {
+                var second = ScheduleEntryTime.SecondsOfDay(
+                    t + timeshiftHours * HourMs, TimeZoneInfo.FindSystemTimeZoneById(timezone));
+                ScheduleEntryTime.TryEntryAt(entries, second, e => e.TimeAsSeconds!.Value, out var expected);
+                segs.Single(s => s.StartMills <= t && t < s.EndMills).UnitsPerHour
+                    .Should().Be(expected.Value, "from {0} at {1}", start, t);
+            }
+        }
+    }
+
+    [Fact]
+    public void A_night_before_the_first_entry_is_given_at_the_earliest_entrys_rate()
+    {
+        var segs = BasalCalculator.BuildSegments(
+            new BasalWindow(Jan15Midnight - 4 * HourMs, Jan15Midnight + 8 * HourMs),
+            [Assign(0, long.MaxValue, [Entry("06:00", 1.0), Entry("22:00", 0.5)])]).ToList();
+
+        segs.Select(s => ((s.StartMills - Jan15Midnight) / HourMs, (s.EndMills - Jan15Midnight) / HourMs, s.UnitsPerHour))
+            .Should().Equal((-4, -2, 1.0), (-2, 0, 0.5), (0, 6, 1.0), (6, 8, 1.0));
+        segs.Sum(s => s.Units).Should().BeApproximately(11.0, 1e-9);
+    }
+
+    [Fact]
+    public void Of_two_entries_inside_a_spring_forward_gap_the_later_is_in_force_after_it()
+    {
+        // 2026-03-08 02:00 EST → 03:00 EDT, at 07:00 UTC.
+        var gapEnd = new DateTimeOffset(2026, 3, 8, 7, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+
+        var segs = BasalCalculator.BuildSegments(
+            new BasalWindow(gapEnd - HourMs, gapEnd + HourMs),
+            [Assign(0, long.MaxValue, [Entry("00:00", 0.5), Entry("02:00", 0.8), Entry("02:30", 1.0)], tz: "America/New_York")])
+            .ToList();
+
+        segs.Select(s => (s.StartMills, s.UnitsPerHour)).Should().Equal((gapEnd - HourMs, 0.5), (gapEnd, 1.0));
+    }
 }

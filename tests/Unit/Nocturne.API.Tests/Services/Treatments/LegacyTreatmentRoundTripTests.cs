@@ -240,6 +240,32 @@ public class LegacyTreatmentRoundTripTests : IDisposable
             .Should().Be((keptRecommended, keptForCorrection, 2.5));
     }
 
+    /// <summary>A bolus and its calculation are one treatment in v1.</summary>
+    [Fact]
+    public async Task ARecommendation_ServedWithItsBolus_SurvivesAPatchOfAnotherField()
+    {
+        var at = DateTime.Parse(At, System.Globalization.CultureInfo.InvariantCulture).ToUniversalTime();
+        var group = Guid.CreateVersion7();
+        await _bolusRepo.CreateAsync(new V4Models.Bolus
+        {
+            LegacyId = "tandem_bolus_7", SyncIdentifier = "tandem_bolus_7", DataSource = "tconnectsync-connector",
+            Timestamp = at, CorrelationId = group, Insulin = 3.14,
+        }, WriteOrigin.Live);
+        await _calculations.CreateAsync(new V4Models.BolusCalculation
+        {
+            LegacyId = "tandem_boluscalc_7", DataSource = "tconnectsync-connector", Timestamp = at, CorrelationId = group,
+            InsulinRecommendation = 3.14, InsulinRecommendationForCarbs = 2.5, InsulinRecommendationForCorrection = 0.64,
+        }, WriteOrigin.Live);
+        var served = (await ReadAsync()).Single(t => t.InsulinRecommendationForCarbs is not null);
+        served.InsulinRecommendationForCorrection.Should().Be(0.64);
+
+        await _service.PatchTreatmentAsync(served.Id!, JsonDocument.Parse("""{"notes":"x"}""").RootElement);
+
+        _context.BolusCalculations.AsNoTracking().Where(c => c.DeletedAt == null).ToList()
+            .Should().ContainSingle().Which.Should().Match<Nocturne.Infrastructure.Data.Entities.V4.BolusCalculationEntity>(c =>
+                c.InsulinRecommendation == 3.14 && c.InsulinRecommendationForCorrection == 0.64 && c.InsulinRecommendationForCarbs == 2.5);
+    }
+
     /// <summary>Left as it was, the field would say the dose the edit replaced.</summary>
     [Theory]
     [InlineData("Correction Bolus", "\"insulin\":1.5", "insulinInjections", "\"[1.5]\"", """{"insulin":2}""")]
@@ -725,11 +751,12 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     }
 
     [Fact]
-    public async Task BolusWizard_StillServesItsBolusAsACorrectionBolus()
+    public async Task BolusWizard_IsServedWithItsBolus()
     {
         await UploadAsync(Upload("Bolus Wizard", insulin: 2.0));
 
-        (await ReadAsync()).Select(t => t.EventType).Should().BeEquivalentTo("Bolus Wizard", "Correction Bolus");
+        var served = (await ReadAsync()).Should().ContainSingle().Subject;
+        (served.EventType, served.Insulin).Should().Be(("Bolus Wizard", 2.0));
     }
 
     #endregion

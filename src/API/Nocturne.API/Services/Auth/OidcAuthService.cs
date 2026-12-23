@@ -1025,7 +1025,7 @@ public class OidcAuthService : IOidcAuthService
 
         if (outcome is null)
             return OidcSetupCallbackResult.Failed(
-                "setup_already_complete", "Another completion has claimed the setup");
+                SetupSignInFailure.SetupAlreadyComplete.ToWireString(), "Another completion has claimed the setup");
 
         if (outcome == OidcLinkOutcome.AlreadyLinkedToOther)
         {

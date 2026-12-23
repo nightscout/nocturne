@@ -214,6 +214,15 @@ public interface ITreatmentPublisher
         int limit,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="ITreatmentService.GetClosedSpansFromSourceAsync"/>
+    Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpanTreatmentsAsync(
+        string source,
+        DateTime from,
+        DateTime before,
+        StoredTreatmentKey? after,
+        int limit,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// The live carb intakes held under one of <paramref name="legacyIds"/>, by legacy id.
     /// </summary>

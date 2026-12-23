@@ -293,11 +293,13 @@ function listFiles(dir: string): string[] {
 
 /**
  * The web image from Dockerfile.web, which bakes in the generated client. E2E_BUILDX_CACHE
- * (e.g. `type=gha,scope=e2e-web`) adds a buildx layer cache, which CI uses.
+ * (e.g. `type=gha,scope=e2e-web`) adds a buildx layer cache, which CI uses, and
+ * E2E_BUILDX_CACHE_READ_ONLY reads it without writing it.
  */
 async function buildWeb(ref: string) {
   const cache = process.env.E2E_BUILDX_CACHE;
-  const cacheArgs = cache ? ["--cache-from", cache, "--cache-to", `${cache},mode=max`] : [];
+  const cacheArgs = cache ? ["--cache-from", cache] : [];
+  if (cache && !process.env.E2E_BUILDX_CACHE_READ_ONLY) cacheArgs.push("--cache-to", `${cache},mode=max`);
   await mustRun("docker", ["buildx", "build", "--load", "-f", "Dockerfile.web", "-t", ref, ...cacheArgs, "."]);
 }
 

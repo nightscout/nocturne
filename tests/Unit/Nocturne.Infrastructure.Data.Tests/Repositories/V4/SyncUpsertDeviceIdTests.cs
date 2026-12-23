@@ -24,6 +24,7 @@ public class SyncUpsertDeviceIdTests : IDisposable
     private static readonly Guid OtherPump = Guid.Parse("00000000-0000-7000-8000-000000000002");
     private const string Source = "aaps";
     private const string Key = "sync-1";
+    private static readonly Guid OnceId = Guid.Parse("00000000-0000-7000-8000-000000000003");
 
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
@@ -58,6 +59,7 @@ public class SyncUpsertDeviceIdTests : IDisposable
         Task CreateAsync(Guid? device);
         Task BulkCreateAsync(params Guid?[] devices);
         Task UpsertByLegacyIdAsync(Guid? device);
+        Task CreateOnceAsync(Guid? device, bool repeat);
         Guid? Stored();
     }
 
@@ -76,6 +78,16 @@ public class SyncUpsertDeviceIdTests : IDisposable
             var model = record(device);
             model.LegacyId = "legacy-1";
             return repository.BulkUpsertAsync([model], WriteOrigin.Live);
+        }
+
+        public Task CreateOnceAsync(Guid? device, bool repeat)
+        {
+            var model = record(device);
+            model.Id = OnceId;
+            typeof(TModel).GetProperty("SyncIdentifier")!.SetValue(model, null);
+            if (repeat)
+                model.Timestamp = T0.AddMinutes(1);
+            return repository.CreateOnceAsync(model, repeat, WriteOrigin.Live);
         }
 
         public Guid? Stored()
@@ -183,6 +195,18 @@ public class SyncUpsertDeviceIdTests : IDisposable
         var writer = Writers[type](this);
 
         await writer.BulkCreateAsync(OtherPump, Pump, null);
+
+        writer.Stored().Should().Be(Pump);
+    }
+
+    [Theory]
+    [MemberData(nameof(Types))]
+    public async Task ARepeatedCreateThatNamesNoDevice_KeepsTheStoredOne(string type)
+    {
+        var writer = Writers[type](this);
+        await writer.CreateOnceAsync(Pump, repeat: false);
+
+        await writer.CreateOnceAsync(null, repeat: true);
 
         writer.Stored().Should().Be(Pump);
     }
