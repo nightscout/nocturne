@@ -318,13 +318,12 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 .ToDictionary(held => held.Key.Key, held => ((StateSpan)held.Value).StartTimestamp));
     }
 
-    public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(StateSpanCategory category, IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)
     {
         lock (_gate)
             return Task.FromResult<IReadOnlyList<StateSpan>>([.. originalIds
                 .Select(id => _stored.GetValueOrDefault((nameof(StateSpan), id)))
-                .OfType<StateSpan>()
-                .Where(span => span.Category == category)]);
+                .OfType<StateSpan>()]);
     }
     public Task<bool> PublishProfileActivationsAsync(IEnumerable<ProfileActivation> activations, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(activations);
     public Task<bool> PublishSystemEventsAsync(IEnumerable<SystemEvent> systemEvents, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(systemEvents);
