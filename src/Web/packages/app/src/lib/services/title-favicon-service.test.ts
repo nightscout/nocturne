@@ -300,6 +300,23 @@ describe("TitleFaviconService", () => {
       service.initialize();
     });
 
+    it("flashes the range alone, not HIGH twice, for a reading past the sensor's range", () => {
+      service.update(
+        401,
+        "Flat",
+        null,
+        make_settings(),
+        "very-high",
+        false,
+        false,
+        "",
+        SensorRangeSide.Above
+      );
+      service.syncAlarmFlash(GlucoseStatus.UrgentHigh, alarmVisual);
+      expect(document.title.match(/HIGH/g)).toHaveLength(1);
+      expect(document.title).not.toContain("401");
+    });
+
     it("keeps flashing while the new reading's status loads, and stops on a loaded non-urgent one", () => {
       service.syncAlarmFlash(GlucoseStatus.UrgentLow, alarmVisual);
       expect(service.isFlashing).toBe(true);

@@ -77,7 +77,7 @@
               {#if
                 entry.delta !== undefined &&
                 !side &&
-                !rangeSideOf(recentEntries[i + 1]?.outsideSensorRange)
+                !rangeSideOf(displayEntries[i + 1]?.outsideSensorRange)
               }
                 {formatGlucoseDelta(entry.delta, units)}
               {:else}

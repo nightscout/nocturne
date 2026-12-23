@@ -57,7 +57,8 @@ internal sealed class AlertAcknowledgementService(
     /// acknowledged, whose stored acknowledgement is then this caller's at this instant, through
     /// <see cref="ISignalRBroadcastService.BroadcastAlertAcknowledgedAsync"/>; none when every one
     /// already was. One event says one time the answer was given, so excursions that keep it and those that
-    /// opened after it (<see cref="AcknowledgementOrigin.CredibleGivenAt"/>) are named in two events. Broadcast failures are swallowed and logged so the acknowledgement is not rolled back.
+    /// opened after it (<see cref="AcknowledgementOrigin.CredibleGivenAt"/>) are named in two events.
+    /// Broadcast failures are swallowed and logged so the acknowledgement is not rolled back.
     /// </remarks>
     public async Task AcknowledgeAllAsync(
         Guid tenantId, string acknowledgedBy, CancellationToken ct, AcknowledgementOrigin? origin = null)

@@ -150,7 +150,12 @@ export function createPointInspection(
       : null
   );
 
-  function gatherContext(time: Date, point: InspectedGlucose, dataSource?: string): void {
+  function gatherContext(
+    time: Date,
+    point: InspectedGlucose,
+    dataSource?: string,
+    readingTime: Date = time
+  ): void {
     timestamp = time;
     glucosePoint = point;
 
@@ -165,7 +170,7 @@ export function createPointInspection(
     const nearbyBol = finders.findNearbyBolus(time);
     const nearbyCarb = finders.findNearbyCarbs(time);
     const nearbyCheck = finders.findNearbyBgCheck(time);
-    const prevPoint = finders.findPreviousGlucose(time);
+    const prevPoint = finders.findPreviousGlucose(readingTime);
     const isStale = finders.isStaleBasalTime(time);
 
     context = {
@@ -232,7 +237,7 @@ export function createPointInspection(
           outsideSensorRange: nearest.outsideSensorRange,
         }
       : { sgv: 0, color: "var(--color-muted)" };
-    gatherContext(time, point, nearest?.dataSource);
+    gatherContext(time, point, nearest?.dataSource, nearest?.time);
   }
 
   function selectDialog(type: "glucose" | "delivery" | "treatment"): void {

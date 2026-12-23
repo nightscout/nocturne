@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
-import type { DashboardChartData } from "@nocturne/api-client";
+import { SensorRangeSide, type DashboardChartData } from "@nocturne/api-client";
 import { transformChartData } from "@nocturne/charts/core";
 import { PUMP_SYNC_STALE_MS } from "@nocturne/charts/core";
 import {
@@ -169,8 +169,24 @@ describe("createStaticChartView", () => {
     expect(finders.findBasalValue([], date(30))).toBeUndefined();
     expect(finders.findSeriesValue(engine.glucoseData, date(4))?.sgv).toBe(105);
     expect(finders.findSeriesValue(engine.glucoseData, date(99))?.sgv).toBe(110);
-    expect(finders.findPreviousGlucose(date(12))?.sgv).toBe(105);
+    expect(finders.findPreviousGlucose(date(12))?.sgv).toBe(110);
     expect(finders.findPreviousGlucose(date(0))).toBeUndefined();
+  });
+
+  it("finds the reading directly before one, given that one's own time", () => {
+    const { finders } = engineFor({
+      glucoseData: [
+        { time: at(0), sgv: 60 },
+        { time: at(5), sgv: 39, outsideSensorRange: SensorRangeSide.Below },
+        { time: at(10), sgv: 50 },
+      ],
+    });
+
+    expect(finders.findPreviousGlucose(date(10))).toMatchObject({
+      sgv: 39,
+      outsideSensorRange: "Below",
+    });
+    expect(finders.findPreviousGlucose(date(5))?.sgv).toBe(60);
   });
 
   it("finds the marker nearest the time, the earlier one on a tie", () => {

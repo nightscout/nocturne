@@ -23,7 +23,7 @@
     /** The person's own cuts, as the server sends them. */
     thresholds?: { veryLow: number; low: number; high: number; veryHigh: number };
     /** The readings in the window; none leaves a plot with nothing for the pointer to find. */
-    glucoseData?: { time: number; sgv: number }[];
+    glucoseData?: { time: number; sgv: number; outsideSensorRange?: string }[];
     plotSnapshot?: string;
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;

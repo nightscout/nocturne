@@ -23,8 +23,7 @@ public interface IBasalInjectionRepository
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
-    /// <inheritdoc cref="IBolusRepository.WithdrawBySyncIdentifierAsync"/>
-    /// <remarks>Basal injections are not deduplicated, so this deletes what <see cref="DeleteBySyncIdentifierAsync"/> does.</remarks>
+    /// <summary>As <see cref="DeleteBySyncIdentifierAsync"/>: basal injections are not deduplicated, so no copy is linked to one.</summary>
     Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>Find a single <see cref="BasalInjection"/> matching the given data source and sync identifier.</summary>

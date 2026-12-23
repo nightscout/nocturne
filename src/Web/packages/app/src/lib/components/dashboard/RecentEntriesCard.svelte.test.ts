@@ -56,6 +56,22 @@ describe("RecentEntriesCard", () => {
     await expect.element(rows.nth(2)).toMatchTextContent("+7");
   });
 
+  it("shows no change on the last row when the reading below the list was past the range", async () => {
+    const entries = Array.from({ length: 6 }, (_, i) => ({
+      _id: `r${i}`,
+      type: "sgv",
+      sgv: 390,
+      delta: 3,
+      mills: Date.now() - i * 300_000,
+      ...(i === 5 ? { outsideSensorRange: "Above" } : {}),
+    }));
+    await render(Harness, { entries });
+
+    const rows = page.getByRole("listitem");
+    await expect.element(rows.nth(3)).toMatchTextContent("+3");
+    await expect.element(rows.nth(4)).toMatchTextContent("—");
+  });
+
   describe("while the readings have a gap", () => {
     const NOTICE = "Could not load all data.";
     const held = (count: number) =>
