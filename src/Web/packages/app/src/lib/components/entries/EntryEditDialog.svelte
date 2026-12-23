@@ -139,7 +139,16 @@
   });
 
   let mills = $state<number>(Date.now());
-  const timestamp = $derived(new Date(mills).toISOString());
+  let openedMills = $state<number | null>(null);
+
+  // The dialog has one time for records that can each have their own, so a stored record moves by what the
+  // person changed.
+  function timestampOf(kind: EntryCategoryId): string {
+    const stored = [entry, ...correlatedRecords].find((r) => r?.kind === kind)?.data.mills;
+    const moved = openedMills === null ? 0 : mills - openedMills;
+    return new Date(stored === undefined ? mills : stored + moved).toISOString();
+  }
+
   const deletion = useToastSubmission("Failed to delete entry");
   let carbsPendingFoods = $state<PendingFood[]>([]);
 
@@ -371,7 +380,9 @@
       }
 
       sections = fresh;
-      mills = entry.data.mills ?? Date.now();
+      const opened = entry.data.mills ?? Date.now();
+      mills = opened;
+      openedMills = opened;
       carbsPendingFoods = [];
     } else {
       // New entry: default to Meal Bolus layout (bolus + carbs)
@@ -384,6 +395,7 @@
         basalInjection: null,
       };
       mills = initialMills ?? Date.now();
+      openedMills = null;
       carbsPendingFoods = [];
     }
   });
@@ -666,7 +678,7 @@
     {#if existingBolus?.id}
       <input {...updateBolusForm.fields.id.as("hidden", existingBolus.id)} />
     {/if}
-    <input {...bolusPayload.timestamp.as("hidden", timestamp)} />
+    <input {...bolusPayload.timestamp.as("hidden", timestampOf("bolus"))} />
     {#if correlationId}
       <input {...bolusPayload.correlationId.as("hidden", correlationId)} />
     {/if}
@@ -721,7 +733,7 @@
     {#if existingCarbs?.id}
       <input {...updateCarbIntakeForm.fields.id.as("hidden", existingCarbs.id)} />
     {/if}
-    <input {...carbsPayload.timestamp.as("hidden", timestamp)} />
+    <input {...carbsPayload.timestamp.as("hidden", timestampOf("carbs"))} />
     {#if correlationId}
       <input {...carbsPayload.correlationId.as("hidden", correlationId)} />
     {/if}
@@ -752,7 +764,7 @@
     {#if existingBGCheck?.id}
       <input {...updateBGCheckForm.fields.id.as("hidden", existingBGCheck.id)} />
     {/if}
-    <input {...bgCheckPayload.timestamp.as("hidden", timestamp)} />
+    <input {...bgCheckPayload.timestamp.as("hidden", timestampOf("bgCheck"))} />
     <input {...bgCheckPayload.glucose.as("hidden", sections.bgCheck?.glucose ?? 0)} />
     <input
       {...bgCheckPayload.glucoseType.as(
@@ -776,7 +788,7 @@
     {#if existingNote?.id}
       <input {...updateNoteForm.fields.id.as("hidden", existingNote.id)} />
     {/if}
-    <input {...notePayload.timestamp.as("hidden", timestamp)} />
+    <input {...notePayload.timestamp.as("hidden", timestampOf("note"))} />
     <input {...notePayload.text.as("hidden", sections.note?.text ?? "")} />
     <input {...notePayload.isAnnouncement.as("hidden", sections.note?.isAnnouncement ?? false)} />
   </form>
@@ -799,7 +811,7 @@
     {#if existingDeviceEvent?.id}
       <input {...updateDeviceEventForm.fields.id.as("hidden", existingDeviceEvent.id)} />
     {/if}
-    <input {...deviceEventPayload.timestamp.as("hidden", timestamp)} />
+    <input {...deviceEventPayload.timestamp.as("hidden", timestampOf("deviceEvent"))} />
     <input
       {...deviceEventPayload.eventType.as(
         "hidden",
@@ -830,7 +842,7 @@
     {#if existingBasalInjection?.id}
       <input {...updateBasalInjectionForm.fields.id.as("hidden", existingBasalInjection.id)} />
     {/if}
-    <input {...basalInjectionPayload.timestamp.as("hidden", timestamp)} />
+    <input {...basalInjectionPayload.timestamp.as("hidden", timestampOf("basalInjection"))} />
     {#if correlationId}
       <input {...basalInjectionPayload.correlationId.as("hidden", correlationId)} />
     {/if}

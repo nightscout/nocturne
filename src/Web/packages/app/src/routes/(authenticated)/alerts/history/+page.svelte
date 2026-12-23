@@ -16,6 +16,7 @@
   import { severity } from "#lib/components/alerts/severity.js";
   import { severityLabel } from "#lib/components/alerts/severityLabel.svelte.js";
   import AlertFallbacks from "#lib/components/alerts/AlertFallbacks.svelte";
+  import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
   import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
 
   let page = $state(1);
@@ -152,6 +153,7 @@
         {/if}
         · {formatElapsedDuration(h.startedAt, h.endedAt, "—")}
       </div>
+      <AlertMetBy points={h.metBy} />
       <AlertTimeline
         timeline={h.timeline}
         startedAt={h.startedAt}
