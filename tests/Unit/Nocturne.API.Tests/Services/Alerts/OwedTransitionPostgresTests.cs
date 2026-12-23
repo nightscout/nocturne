@@ -2879,7 +2879,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         (await tenant.OwedAsync(excursion)).Should().Be((null, null));
     }
 
-    /// <summary>Stores a value no member has in the rule's <paramref name="column"/>, as another image could.</summary>
+    /// <summary>Stores <paramref name="value"/> as raw text, one no member has included, as another image could.</summary>
     private async Task StoreAsync(Tenant tenant, string column, string value, Guid? rule = null)
     {
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
