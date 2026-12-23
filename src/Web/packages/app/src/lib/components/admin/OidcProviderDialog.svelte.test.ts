@@ -143,7 +143,7 @@ describe("OidcProviderDialog", () => {
       OidcProviderDialog,
       default_props({ open: true, editingProvider: make_provider() })
     );
-    const secret = page.getByLabelText("Client secret");
+    const secret = page.getByLabelText("Client secret", { exact: true });
     await expect.element(secret).toHaveAttribute("placeholder", "Leave blank to keep existing");
 
     await rerender({ editingProvider: make_provider({ clientSecretUnreadable: true }) });
