@@ -91,6 +91,7 @@
   const tenantless: boolean = data.tenantless === true;
 
   const realtimeStore = createRealtimeStore(config);
+  realtimeStore.readsLiveData = () => data.canViewRealtimeData;
   // svelte-ignore state_referenced_locally
   if (data.canViewRealtimeData) {
     realtimeStore.firstReading ??= page.data.firstReading ?? null;

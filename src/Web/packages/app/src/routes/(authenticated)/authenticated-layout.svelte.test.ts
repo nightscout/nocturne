@@ -393,6 +393,31 @@ describe("authenticated layout", () => {
     initialize.mockRestore();
   });
 
+  it.each([true, false])(
+    "tells the realtime store whether this reader may see live data: %s",
+    async (canViewRealtimeData) => {
+      const initialize = vi
+        .spyOn(RealtimeStore.prototype, "initialize")
+        .mockImplementation(async () => {});
+      const store = vi.fn();
+      const awaits = vi
+        .spyOn(RealtimeStore.prototype, "stop")
+        .mockImplementation(function (this: RealtimeStore) {
+          store(this.awaitsFirstRead("boluses"));
+        });
+
+      const view = await render(AuthenticatedLayoutHarness, {
+        data: layoutData({ tenantless: false, canViewRealtimeData }),
+      });
+      await expect.element(page.getByText("page content")).toBeVisible();
+      await view.unmount();
+
+      expect(store).toHaveBeenCalledWith(canViewRealtimeData);
+      awaits.mockRestore();
+      initialize.mockRestore();
+    }
+  );
+
   it("gives the realtime store the reader's scopes as they change", async () => {
     const initialize = vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
     const withScopes = (effectivePermissions: string[]) =>

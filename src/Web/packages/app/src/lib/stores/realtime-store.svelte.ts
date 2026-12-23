@@ -3,7 +3,7 @@ import { WebSocketClient } from "#lib/websocket/websocket-client.svelte.js";
 import { entryIdentity, unseenEntries } from "./entry-identity";
 import { markedRead } from "./notification-read";
 import { answerOf } from "./read-answer";
-import type { FirstReading } from "./first-reading";
+import { readingKey, type FirstReading } from "./first-reading";
 import {
   GlucoseList,
   RecordList,
@@ -265,6 +265,12 @@ export class RealtimeStore {
    */
   grantedScopes: () => readonly string[] | undefined = () => undefined;
 
+  /**
+   * Whether the reader may see live data. For any other the layout never starts the store, so it
+   * never becomes ready. The authenticated layout sets it on each mount, on the server too.
+   */
+  readsLiveData: () => boolean = () => false;
+
   private readonly lists = createLists();
 
   /**
@@ -278,6 +284,17 @@ export class RealtimeStore {
     const held: Partial<Record<ReadList, { readonly failed: boolean }>> = this.lists;
     const others: Partial<Record<ReadList, boolean>> = this.failed;
     return lists.some((list) => held[list]?.failed ?? others[list]);
+  }
+
+  /**
+   * True while any of these lists still waits for its first read, so a page must not draw it as
+   * "none". False for a reader the store never starts for.
+   */
+  awaitsFirstRead(...lists: ReadList[]): boolean {
+    if (!this.readsLiveData()) return false;
+    return lists.some((list) =>
+      list === "glucose" || list === "therapyState" ? !this.currentReadingLoaded : !this.isReady
+    );
   }
 
   /**
@@ -569,9 +586,18 @@ export class RealtimeStore {
   /** The summary the server rendered the document with; its values carry the time they hold until. */
   firstSummary = $state.raw<V4SummaryResponse | null>(null);
 
-  currentEntry = $derived<(Entry & Partial<Pick<FirstReading, "served">>) | null>(
-    this.sensorReadingsNewestFirst[0] ?? (this.currentReadingLoaded ? null : this.firstReading)
-  );
+  /**
+   * The newest reading. The store's copy of the document's reading keeps what the server said of
+   * it, since the summary can already describe a later reading the store does not hold yet.
+   */
+  currentEntry = $derived.by((): (Entry & Partial<Pick<FirstReading, "served">>) | null => {
+    const newest = this.sensorReadingsNewestFirst[0];
+    if (!newest) return this.currentReadingLoaded ? null : this.firstReading;
+    const { firstReading } = this;
+    return firstReading && readingKey(newest) === readingKey(firstReading)
+      ? { ...newest, served: firstReading.served }
+      : newest;
+  });
 
   demoMode = $derived(this.entries.some((e) => e.data_source === "demo-service"));
 

@@ -12,6 +12,23 @@ export type FirstReading = Pick<Entry, "type" | "mills" | "sgv" | "direction"> &
   readonly served: ServedReading;
 };
 
+/** What tells one reading from another in the store: a corrected reading keeps its time. */
+export interface ReadingIdentity {
+  readonly mills?: number;
+  readonly sgv?: number | null;
+  readonly mgdl?: number | null;
+  /** What the server said of the reading it rendered the document with. */
+  readonly served?: ServedReading;
+}
+
+/**
+ * The reading's time and value as one key, undefined with no reading. The store's entry and the
+ * summary's `sgv` both carry the stored mg/dL number unrounded, so they compare exactly.
+ */
+export function readingKey(reading: ReadingIdentity | null | undefined): string | undefined {
+  return reading?.mills ? `${reading.mills}:${reading.sgv ?? reading.mgdl ?? 0}` : undefined;
+}
+
 export function firstReadingOf(summary: V4SummaryResponse): FirstReading | null {
   const reading = summary.current;
   if (!reading?.mills || !reading.sgv) return null;
