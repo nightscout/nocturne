@@ -9,7 +9,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Migration;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 
@@ -189,6 +191,48 @@ public class MigrationResumeTests
         status.CollectionProgress["devicestatus"].DocumentsMigrated.Should().BeInRange(
             DeviceStatuses.Length, DeviceStatuses.Length + slices,
             "a resumed pass counts the record at its bound again");
+    }
+
+    /// <summary>One treatment is in the recent part of the range and one in the older, so each is a page of its own.</summary>
+    [Fact]
+    public async Task A_page_of_a_later_slice_has_what_an_earlier_one_noted_of_the_rows()
+    {
+        (DateTimeOffset At, string Id)[] treatments = [(Start.AddDays(-1), "recent"), (Start.AddDays(-30), "older")];
+        var seen = new List<(string Page, string[] Noted)>();
+        await using var provider = MigrationJobHarness.BuildProvider(
+            new MigrationJobHarness.RoutedNightscoutWithQuery(uri =>
+            {
+                if (uri.AbsolutePath != "/api/v1/treatments.json")
+                    return MigrationJobHarness.Json(HttpStatusCode.NotFound);
+
+                return MigrationJobHarness.Json(HttpStatusCode.OK, "[" + string.Join(',', treatments.Select(t =>
+                    $"{{\"_id\":\"{t.Id}\",\"eventType\":\"Note\",\"created_at\":\"{t.At.UtcDateTime:yyyy-MM-dd'T'HH:mm:ss.fff'Z'}\"}}")) + "]");
+            }),
+            treatmentOutcome: page =>
+            {
+                var rows = NightscoutImport.Rows!;
+                seen.Add((page.Single().Id!, [.. rows.Notes.Select(n => n.LegacyId)]));
+                rows.NoteRetyped(typeof(CarbIntake), page.Single().Id!, retyped: true);
+                return new();
+            });
+        var time = new FakeTimeProvider(Start);
+        var sliced = new MigrationJobService(
+            NullLogger<MigrationJobService>.Instance,
+            provider,
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+            provider.GetRequiredService<Nocturne.Infrastructure.Data.Services.INocturneDbContextFactory>(),
+            new MarkingSecrets(),
+            time)
+        {
+            SliceLength = TimeSpan.Zero,
+        };
+        var tenant = MigrationJobHarness.NewTenant();
+        await sliced.StartMigrationAsync(Request() with { Collections = ["treatments"] }, tenant, starter: null);
+
+        await MigrationJobHarness.RunToEndAsync(sliced, tenant);
+
+        seen.First().Should().BeEquivalentTo(("recent", Array.Empty<string>()));
+        seen.Where(s => s.Page == "older").Should().NotBeEmpty().And.OnlyContain(s => s.Noted.Contains("recent"));
     }
 
     /// <summary>
