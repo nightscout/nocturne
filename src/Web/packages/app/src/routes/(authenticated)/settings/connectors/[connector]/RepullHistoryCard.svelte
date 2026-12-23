@@ -5,7 +5,7 @@
     getConnectorCapabilities,
     resetConnectorCursor,
   } from "#lib/api/generated/services.generated.remote.js";
-  import { SyncDataType } from "@nocturne/api-client";
+  import { ConnectorSyncReason, SyncDataType } from "@nocturne/api-client";
   import type { SyncResult } from "@nocturne/api-client";
   import {
     Card,
@@ -30,6 +30,7 @@
   import { plural } from "#lib/utils/plural.js";
   import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import { SkippedRecordsNote } from "#lib/components/shared/index.js";
+  import SyncedTotal from "#lib/components/connectors/SyncedTotal.svelte";
 
   let { connectorId }: { connectorId: string } = $props();
 
@@ -216,6 +217,9 @@
               {/if}
             {:else}
               {syncReasonText(result.reason)}
+              {#if result.reason !== ConnectorSyncReason.PublishFailed}
+                <SyncedTotal items={result.itemsSynced} />
+              {/if}
             {/if}
             <SkippedRecordsNote
               deleted={result.itemsSkipped}

@@ -93,6 +93,7 @@ public static partial class ConnectorErrorCategory
             ConnectorSyncReason.ConnectorUnavailable => Config,
             ConnectorSyncReason.InvalidRange => Config,
             ConnectorSyncReason.ReimportCutShort => Upstream,
+            ConnectorSyncReason.SyncCutShort => Upstream,
             ConnectorSyncReason.GlookoInsulinHeld => Upstream,
             ConnectorSyncReason.GlookoTimeZonesUnreadable => Config,
             ConnectorSyncReason.GlookoTimeZoneUnknown => Config,
