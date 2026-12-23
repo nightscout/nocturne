@@ -9359,6 +9359,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("device");
 
+                    b.PrimitiveCollection<string[]>("EditedFields")
+                        .HasColumnType("text[]")
+                        .HasColumnName("edited_fields");
+
                     b.Property<double>("Glucose")
                         .HasColumnType("double precision")
                         .HasColumnName("glucose");
@@ -10005,6 +10009,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("duration");
 
+                    b.PrimitiveCollection<string[]>("EditedFields")
+                        .HasColumnType("text[]")
+                        .HasColumnName("edited_fields");
+
                     b.Property<double>("Insulin")
                         .HasColumnType("double precision")
                         .HasColumnName("insulin");
@@ -10348,6 +10356,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("device");
 
+                    b.PrimitiveCollection<string[]>("EditedFields")
+                        .HasColumnType("text[]")
+                        .HasColumnName("edited_fields");
+
                     b.Property<double?>("FatGrams")
                         .HasColumnType("double precision")
                         .HasColumnName("fat_grams");
@@ -10690,6 +10702,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<Guid?>("DeviceId")
                         .HasColumnType("uuid")
                         .HasColumnName("device_id");
+
+                    b.PrimitiveCollection<string[]>("EditedFields")
+                        .HasColumnType("text[]")
+                        .HasColumnName("edited_fields");
 
                     b.Property<string>("EventType")
                         .IsRequired()
