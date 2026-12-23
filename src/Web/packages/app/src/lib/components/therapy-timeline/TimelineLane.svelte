@@ -7,14 +7,14 @@
   import { Chart, Svg, Area, Spline } from "layerchart";
   import { scaleLinear } from "d3-scale";
   import { curveLinear, curveStepAfter } from "d3";
+  import { isDrawn } from "@nocturne/charts/core";
+  import type { StepPoint } from "./step-runs.js";
 
-  export interface LanePoint {
-    t: number;
+  export interface LanePoint extends StepPoint {
     v: number;
   }
 
-  export interface LaneBandPoint {
-    t: number;
+  export interface LaneBandPoint extends StepPoint {
     low: number;
     high: number;
   }
@@ -89,6 +89,7 @@
             <Area
               data={band.points}
               x={(d: LaneBandPoint) => d.t}
+              defined={isDrawn}
               y0={(d: LaneBandPoint) => d.low}
               y1={(d: LaneBandPoint) => d.high}
               curve={band.step ? curveStepAfter : curveLinear}
@@ -101,6 +102,7 @@
             <Area
               data={area.points}
               x={(d: LanePoint) => d.t}
+              defined={isDrawn}
               y0={() => yDomain[0]}
               y1={(d: LanePoint) => d.v}
               curve={curveStepAfter}
@@ -113,6 +115,7 @@
             <Spline
               data={line.points}
               x={(d: LanePoint) => d.t}
+              defined={isDrawn}
               y={(d: LanePoint) => d.v}
               curve={line.step ? curveStepAfter : curveLinear}
               class="fill-none {line.class}"
