@@ -233,7 +233,7 @@
       <ActiveProfileActivation />
 
       <!-- Profile Name Tabs (when there is a profile to choose) -->
-      {#if profileNames.length > 1 || selectedProfileName === null}
+      {#if profileNames.length > 1 || therapy === null}
         <Card>
           <CardHeader class="pb-3">
             <CardTitle class="text-lg flex items-center gap-2">
