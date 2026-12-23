@@ -46,6 +46,7 @@ public class ApsLoopCycleReadTests(V4GoldenFixture fixture)
         capped.LimitReason.Should().Be(CappedReason);
 
         var held = cycles[2];
+        held.ClosedLoop.Should().BeFalse();
         held.HasReason.Should().BeTrue();
         held.SuggestedChange.Should().BeFalse("it asked for neither a temp nor a microbolus");
         held.LimitReason.Should().BeNull("its reason names no limit");
@@ -107,7 +108,7 @@ public class ApsLoopCycleReadTests(V4GoldenFixture fixture)
         var plain = await repo.GetLoopCyclesAsync(Start, Start.AddMinutes(20));
 
         statements.All.Should().ContainSingle(s => s.StartsWith("SELECT"))
-            .Which.Should().NotContain("suggested_json", "decoding it for every row is most of the time of the read");
+            .Which.Should().NotContain("suggested_json");
         plain.Should().HaveCount(6).And.BeEquivalentTo(
             await repo.GetSuggestedLoopCyclesAsync(Start, Start.AddMinutes(20)),
             options => options.WithStrictOrdering().ExcludingMissingMembers());
@@ -134,7 +135,7 @@ public class ApsLoopCycleReadTests(V4GoldenFixture fixture)
             },
             new ApsSnapshot
             {
-                Timestamp = Start.AddMinutes(5), AidAlgorithm = AidAlgorithm.AndroidAps, Enacted = false,
+                Timestamp = Start.AddMinutes(5), AidAlgorithm = AidAlgorithm.AndroidAps, Enacted = false, ClosedLoop = false,
                 DataSource = "loop-cycle-test",
                 SuggestedJson = "{\"reason\":\"Eventual BG 110 > 100, temp 2.4 >~ req 2.3U/hr. \",\"bg\":110}",
             },

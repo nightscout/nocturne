@@ -241,7 +241,7 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
             .Concat(snapshots.Where(e => e.Timestamp > to).OrderBy(e => e.Timestamp).Take(1).Select(row))
             .ToListAsync(ct);
 
-        // Sorted here: in SQL the sort of every row's reason over a 90-day union spills to disk.
+        // Sorted here: with the suggestion's reason in each row, the sort of a 90-day union in SQL spills to disk.
         return rows.OrderBy(r => r.Timestamp);
     }
 
