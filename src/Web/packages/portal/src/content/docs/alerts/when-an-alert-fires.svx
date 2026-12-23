@@ -91,6 +91,10 @@ When an alert card appears in the app, it offers:
   **not** end the alert: the alert stays open until its condition stops being
   true. Acknowledging does stop rules that watch for "this alert is still
   unacknowledged", which is how escalation to a second person is stopped.
+  An acknowledgement does not last through a gap in the data. If the data stops
+  for more than 30 minutes and the condition is still true when it comes back,
+  the acknowledgement ends and the alert is sent again. Nobody could see what
+  happened in the gap.
 - **Mute for me** appears instead of Acknowledge for someone who does not have
   permission to manage alerts, such as a family member with view access. It stops
   the alert notifying **them**, and changes nothing for anyone else.

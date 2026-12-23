@@ -1,0 +1,458 @@
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Moq;
+using Nocturne.Alerts.Corpus;
+using Nocturne.API.Services.Alerts;
+using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.BackgroundServices;
+using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
+using Npgsql;
+using Xunit;
+
+namespace Nocturne.API.Tests.Services.Alerts;
+
+/// <summary>
+/// A long gap in the readings ends an acknowledgement (docs/alerts/engine-semantics.md §6.5.8) through
+/// the real engine, orchestrator and repositories: what is stored, what is sent, and what a race or a
+/// death in between leaves. On PostgreSQL under the runtime role and Row Level Security, since the end
+/// is a compare-and-set in the evaluation's transaction and a second acknowledgement rests on a partial
+/// unique index.
+/// </summary>
+[Trait("Category", "Integration")]
+public class LongGapPostgresTests(LongGapPostgresTests.Database database) : IClassFixture<LongGapPostgresTests.Database>
+{
+    private static readonly DateTime T0 = new(2026, 11, 22, 3, 0, 0, DateTimeKind.Utc);
+
+    public sealed class Database() : MigratedDatabase("long_gap");
+
+    private sealed class Patient
+    {
+        public required Guid Id { get; init; }
+        public required AlertRuleSnapshot Rule { get; init; }
+        public required Func<NocturneDbContext> Context { get; init; }
+        public readonly FakeTimeProvider Time = new(T0);
+        public readonly List<SensorGlucose> Readings = [];
+        public readonly List<AlertPayload> Sent = [];
+        public readonly HashSet<DndScope> Dnd = [];
+        public bool DeliveryFails;
+
+        private SuppliedContextFactory Contexts => new(Context);
+
+        public AlertRepository Alerts => new(Contexts);
+
+        public AlertTrackerRepository Trackers => new(Contexts);
+
+        public DateTime Now => Time.GetUtcNow().UtcDateTime;
+
+        public void At(double minutes) => Time.SetUtcNow(T0.AddMinutes(minutes));
+
+        /// <summary>A reading taken <paramref name="late"/> minutes ago and stored now, with no evaluation.</summary>
+        public SensorGlucose Store(double mgdl, double late = 0)
+        {
+            var reading = new SensorGlucose
+            {
+                Id = Guid.CreateVersion7(), Timestamp = Now.AddMinutes(-late), CreatedAt = Now, Mgdl = mgdl,
+            };
+            Readings.Add(reading);
+            return reading;
+        }
+
+        /// <summary>One pass over the newest stored reading, as a glucose write starts it.</summary>
+        public async Task EvaluateAsync()
+        {
+            var canonical = new Mock<ICanonicalGlucoseService>();
+            canonical
+                .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((DateTime since, CancellationToken _) => Readings.Where(r => r.Timestamp >= since).ToList());
+            canonical
+                .Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => Readings.MaxBy(r => r.Timestamp));
+            var enricher = new Mock<ISensorContextEnricher>();
+            enricher
+                .Setup(e => e.EnrichAsync(It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((SensorContext c, IEnumerable<AlertRuleSnapshot> _, CancellationToken _) => c with { ActiveDndScopes = Dnd });
+            var delivery = new Mock<IAlertDeliveryService>();
+            delivery
+                .Setup(d => d.RenotifyAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(), It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()))
+                .Returns((Guid _, IReadOnlyList<AlertRuleChannelSnapshot> _, AlertPayload payload, CancellationToken _) =>
+                {
+                    if (DeliveryFails)
+                        throw new InvalidOperationException("The process died");
+                    Sent.Add(payload);
+                    return Task.CompletedTask;
+                });
+            var tenant = SettableTenantAccessor.Resolved(Id);
+            var opened = new Mock<IExcursionOpenedHandler>();
+            opened
+                .Setup(h => h.HandleOpenedAsync(
+                    It.IsAny<AlertRuleSnapshot>(), It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<SensorContext>(), It.IsAny<Guid>(),
+                    It.IsAny<bool>(), It.IsAny<IReadOnlyList<AlertMetPoint>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Returns(async (AlertRuleSnapshot _, Guid excursion, DateTime owedAt, SensorContext _, Guid _, bool _,
+                    IReadOnlyList<AlertMetPoint> _, bool _, CancellationToken ct) =>
+                {
+                    await Alerts.EnsureInstanceAsync(excursion, owedAt, whileOpen: false, ct);
+                    await Alerts.SettleTransitionAsync(excursion, ExcursionTransitionType.ExcursionOpened, owedAt, ct);
+                });
+            var resolution = Mock.Of<IExcursionResolutionHandler>();
+            var rules = new Mock<IAlertRuleRepository>();
+            rules
+                .Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>());
+            var gate = new AlertRuleEvaluationGate();
+            var log = new ListLogger<AlertOrchestrator>();
+            // A new engine per pass, as after a restart: everything it knows is stored.
+            var orchestrator = new AlertOrchestrator(
+                new RustBackedAlertEngine(
+                    Trackers, gate, new AlertEngineErrors(new TestMeterFactory(), Time), new ConditionVersionLog(),
+                    new NotTrueRecordingFloor(Time), canonical.Object, Time, NullLogger<RustBackedAlertEngine>.Instance),
+                Alerts, gate, new AlertRuleDecisions(Time), tenant, enricher.Object, opened.Object, resolution,
+                Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IClockAnomalyNotice>(), Mock.Of<IAlertSupersessionCheck>(),
+                new AcknowledgementEndedHandler(
+                    Alerts,
+                    new AlertRenotifier(
+                        tenant, Alerts, rules.Object, delivery.Object, enricher.Object, canonical.Object, Time,
+                        NullLogger<AlertRenotifier>.Instance),
+                    resolution, NullLogger<AcknowledgementEndedHandler>.Instance),
+                log);
+
+            var newest = Readings.MaxBy(r => r.Timestamp)!;
+            await orchestrator.EvaluateRulesAsync(
+                [Rule], new HashSet<Guid> { Rule.Id }, CanonicalAlertEvaluator.ContextFor(newest, default), readAt: null,
+                CancellationToken.None);
+            if (!DeliveryFails)
+                log.Entries.Where(e => e.Exception is not null).Should().BeEmpty();
+        }
+
+        public async Task ReadAsync(double minutes, double mgdl = 60)
+        {
+            At(minutes);
+            Store(mgdl);
+            await EvaluateAsync();
+        }
+
+        public AlertAcknowledgementService Acknowledgements(ITenantMemberService? members = null) => new(
+            Contexts, Mock.Of<ISignalRBroadcastService>(), members ?? Mock.Of<ITenantMemberService>(),
+            Mock.Of<IEngineAlarmRelay>(), Lifecycles.Engine(Time), NullLogger<AlertAcknowledgementService>.Instance, Time);
+
+        public async Task AcknowledgeAsync(double minutes, string by = "Sam")
+        {
+            At(minutes);
+            var excursion = await ExcursionAsync();
+            (await Acknowledgements().AcknowledgeExcursionAsync(
+                Id, excursion.Id, by, AlertAcknowledgementAuthority.System, broadcast: false, CancellationToken.None))
+                .Should().Be(AlertAcknowledgementOutcome.Acknowledged);
+        }
+
+        /// <summary>The rule's one excursion with its instances: more than one fails.</summary>
+        public async Task<AlertExcursionEntity> ExcursionAsync()
+        {
+            await using var db = Context();
+            return await db.AlertExcursions.AsNoTracking().Include(e => e.Instances).SingleAsync();
+        }
+
+        public async Task EditAsync(Action<AlertExcursionEntity> edit)
+        {
+            await using var db = Context();
+            edit(await db.AlertExcursions.Include(e => e.Instances).SingleAsync());
+            await db.SaveChangesAsync();
+        }
+
+        public async Task<IReadOnlyList<AlertTimelineEntryKind>> TimelineAsync()
+        {
+            await using var db = Context();
+            var excursion = await db.AlertExcursions.SingleAsync();
+            var timeline = await AlertTimeline.ReadAsync(
+                db, [excursion.Id], Array.Empty<Guid>().ToLookup(id => id, _ => (AlertReceipt)null!), CancellationToken.None);
+            return timeline[excursion.Id].Select(e => e.Kind).ToList();
+        }
+    }
+
+    private async Task<Patient> SeedAsync()
+    {
+        var tenant = Guid.NewGuid();
+        await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
+        {
+            await conn.OpenAsync();
+            await conn.SeedTenantAsync(tenant, $"gap-{tenant:N}", "Gap");
+        }
+
+        NocturneDbContext Context() => TestContexts.Context(database.AppConnectionString, tenant);
+        var row = new AlertRuleEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            Name = "Low",
+            ConditionType = AlertConditionType.Threshold,
+            ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
+            Severity = AlertRuleSeverity.Critical,
+            ScopeClass = RuleScopeClass.Low,
+            IsEnabled = true,
+            CreatedAt = T0,
+            UpdatedAt = T0,
+        };
+        await using (var db = Context())
+        {
+            db.AlertRules.Add(row);
+            await db.SaveChangesAsync();
+        }
+
+        return new Patient
+        {
+            Id = tenant,
+            Context = Context,
+            Rule = new AlertRuleSnapshot(
+                row.Id, tenant, row.Name, row.ConditionType, row.ConditionParams, row.Severity, "{}", 0, false, null)
+            {
+                ScopeClass = RuleScopeClass.Low,
+            },
+        };
+    }
+
+    /// <summary>A low that opened at 0, was acknowledged at 1 and judged low again at 5.</summary>
+    private async Task<Patient> AcknowledgedLowAsync()
+    {
+        var patient = await SeedAsync();
+        await patient.ReadAsync(0);
+        await patient.AcknowledgeAsync(1);
+        await patient.ReadAsync(5);
+        return patient;
+    }
+
+    [NativeFact]
+    public async Task A_low_after_five_hours_without_readings_is_sent_again_once_on_the_same_excursion()
+    {
+        var patient = await AcknowledgedLowAsync();
+
+        await patient.ReadAsync(305);
+
+        var excursion = await patient.ExcursionAsync();
+        excursion.AcknowledgedAt.Should().BeNull();
+        excursion.AcknowledgedBy.Should().BeNull();
+        excursion.WatchedUntil.Should().BeNull();
+        excursion.EndedAt.Should().BeNull();
+        excursion.StartedAt.Should().Be(T0);
+        excursion.OpenedOwedAt.Should().BeNull("the send finished");
+        var instance = excursion.Instances.Should().ContainSingle().Subject;
+        instance.Status.Should().Be("triggered");
+        instance.RenotifiedAt.Should().Be(patient.Now);
+        instance.RenotifyCause.Should().Be(AlertRenotifyCauses.Gap);
+        patient.Sent.Should().ContainSingle();
+
+        await patient.ReadAsync(310);
+        patient.Sent.Should().ContainSingle("the low is sent once for the gap");
+        (await patient.Alerts.GetActiveAlertSnapshotsAsync(CancellationToken.None))[patient.Rule.Id]
+            .UnacknowledgedSince.Should().Be(T0.AddMinutes(305), "an escalation waits from the end of the acknowledgement");
+    }
+
+    [NativeFact]
+    public async Task It_can_be_acknowledged_again_and_the_timeline_keeps_both()
+    {
+        var patient = await AcknowledgedLowAsync();
+        await patient.ReadAsync(305);
+
+        await patient.AcknowledgeAsync(306, "Alex");
+
+        var excursion = await patient.ExcursionAsync();
+        excursion.AcknowledgedAt.Should().Be(patient.Now);
+        excursion.AcknowledgedBy.Should().Be("Alex");
+        (await patient.TimelineAsync()).Should().Equal(
+            AlertTimelineEntryKind.Acknowledged, AlertTimelineEntryKind.AcknowledgementEnded, AlertTimelineEntryKind.Acknowledged);
+        await patient.ReadAsync(310);
+        await patient.ReadAsync(340);
+        patient.Sent.Should().ContainSingle();
+    }
+
+    [NativeFact]
+    public async Task A_gap_of_thirty_minutes_keeps_the_acknowledgement_and_is_measured_from_the_stored_reading()
+    {
+        var patient = await AcknowledgedLowAsync();
+        (await patient.ExcursionAsync()).WatchedUntil.Should().Be(T0.AddMinutes(5));
+
+        await patient.ReadAsync(35);
+
+        var excursion = await patient.ExcursionAsync();
+        excursion.AcknowledgedAt.Should().Be(T0.AddMinutes(1));
+        excursion.WatchedUntil.Should().Be(T0.AddMinutes(35));
+        patient.Sent.Should().BeEmpty();
+    }
+
+    [NativeFact]
+    public async Task A_batch_from_an_uploader_that_was_offline_fills_the_gap()
+    {
+        var patient = await AcknowledgedLowAsync();
+        patient.At(50);
+        foreach (var late in new[] { 40, 30, 20, 10, 0 })
+            patient.Store(60, late);
+
+        await patient.EvaluateAsync();
+
+        (await patient.ExcursionAsync()).AcknowledgedAt.Should().NotBeNull();
+        patient.Sent.Should().BeEmpty();
+    }
+
+    [NativeFact]
+    public async Task A_batch_after_five_hours_does_not_fill_it_nor_do_readings_without_a_value()
+    {
+        var patient = await AcknowledgedLowAsync();
+        patient.At(305);
+        for (var late = 295; late >= 0; late -= 5)
+            patient.Store(60, late);
+        await patient.EvaluateAsync();
+        patient.Sent.Should().ContainSingle();
+
+        await patient.AcknowledgeAsync(306);
+        await patient.ReadAsync(310);
+        patient.At(330);
+        patient.Store(0);
+        await patient.ReadAsync(350);
+        patient.Sent.Should().HaveCount(2);
+    }
+
+    [NativeFact]
+    public async Task An_acknowledgement_stored_before_the_gap_was_measured_is_judged_by_the_readings_since()
+    {
+        var watched = await AcknowledgedLowAsync();
+        await watched.EditAsync(e => e.WatchedUntil = null);
+        await watched.ReadAsync(32);
+        (await watched.ExcursionAsync()).AcknowledgedAt.Should().NotBeNull("the reading at 5 minutes arrived on time");
+        watched.Sent.Should().BeEmpty();
+
+        var unwatched = await SeedAsync();
+        await unwatched.ReadAsync(0);
+        await unwatched.AcknowledgeAsync(1);
+        await unwatched.ReadAsync(32);
+        (await unwatched.ExcursionAsync()).AcknowledgedAt.Should().BeNull();
+        unwatched.Sent.Should().ContainSingle();
+    }
+
+    [NativeFact]
+    public async Task A_send_that_dies_stays_owed_for_the_sweep()
+    {
+        var patient = await AcknowledgedLowAsync();
+        patient.DeliveryFails = true;
+
+        await patient.ReadAsync(305);
+
+        var excursion = await patient.ExcursionAsync();
+        excursion.AcknowledgedAt.Should().BeNull();
+        excursion.OpenedOwedAt.Should().Be(patient.Now);
+        excursion.Instances.Single().RenotifiedAt.Should().Be(patient.Now);
+    }
+
+    [NativeFact]
+    public async Task Do_not_disturb_stops_the_send_and_nothing_stays_owed()
+    {
+        var patient = await AcknowledgedLowAsync();
+        await using (var db = patient.Context())
+        {
+            // A critical alert goes through Do Not Disturb; a warning does not.
+            (await db.AlertRules.SingleAsync()).Severity = AlertRuleSeverity.Warning;
+            await db.SaveChangesAsync();
+        }
+        var warning = new Patient
+        {
+            Id = patient.Id, Context = patient.Context, Rule = patient.Rule with { Severity = AlertRuleSeverity.Warning },
+        };
+        warning.Readings.AddRange(patient.Readings);
+        warning.Dnd.Add(DndScope.All);
+
+        await warning.ReadAsync(305);
+
+        warning.Sent.Should().BeEmpty();
+        var excursion = await warning.ExcursionAsync();
+        excursion.AcknowledgedAt.Should().BeNull();
+        excursion.OpenedOwedAt.Should().BeNull();
+    }
+
+    [NativeFact]
+    public async Task A_snooze_keeps_the_alert_quiet_until_it_lapses()
+    {
+        var patient = await AcknowledgedLowAsync();
+        await patient.EditAsync(e => e.Instances.Single().SnoozedUntil = T0.AddMinutes(400));
+
+        await patient.ReadAsync(305);
+
+        var excursion = await patient.ExcursionAsync();
+        excursion.AcknowledgedAt.Should().BeNull("its lapse must find the alert unanswered");
+        excursion.OpenedOwedAt.Should().BeNull();
+        excursion.Instances.Single().SnoozedUntil.Should().Be(T0.AddMinutes(400));
+        excursion.Instances.Single().RenotifiedAt.Should().BeNull();
+        patient.Sent.Should().BeEmpty();
+    }
+
+    [NativeFact]
+    public async Task An_acknowledgement_that_lands_after_the_evaluation_read_the_old_one_stands()
+    {
+        var patient = await AcknowledgedLowAsync();
+        var read = (await patient.Trackers.GetTrackerStateAsync(patient.Rule.Id))!;
+        await patient.EditAsync(e => e.AcknowledgedAt = T0.AddMinutes(304));
+
+        (await patient.Trackers.EndAcknowledgementAsync(
+            read.ActiveExcursionId!.Value, read.Answer!, T0.AddMinutes(305), renotify: true, renotifyFrom: null))
+            .Should().BeNull();
+        await patient.Trackers.WatchExcursionAsync(read.ActiveExcursionId!.Value, read.Answer!, T0.AddMinutes(305));
+
+        var excursion = await patient.ExcursionAsync();
+        excursion.AcknowledgedAt.Should().Be(T0.AddMinutes(304));
+        excursion.WatchedUntil.Should().Be(T0.AddMinutes(5));
+        excursion.OpenedOwedAt.Should().BeNull();
+    }
+
+    [NativeFact]
+    public async Task A_members_mute_ends_as_an_acknowledgement_does_and_the_escalation_goes_on()
+    {
+        var patient = await SeedAsync();
+        await patient.ReadAsync(0);
+        patient.At(1);
+        await using (var db = patient.Context())
+        {
+            var excursion = await db.AlertExcursions.SingleAsync();
+            var member = new SubjectEntity { Id = Guid.CreateVersion7(), Name = "Member", Username = $"m-{Guid.NewGuid():N}" };
+            db.Subjects.Add(member);
+            db.AlertExcursionMutes.Add(new AlertExcursionMuteEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = patient.Id, SubjectId = member.Id, AlertExcursionId = excursion.Id, CreatedAt = patient.Now,
+            });
+            (await db.AlertInstances.SingleAsync()).RenotifyCount = 2;
+            await db.SaveChangesAsync();
+            await db.AlertExcursionMutes.ExecuteUpdateAsync(u => u.SetProperty(m => m.CreatedAt, patient.Now));
+        }
+        await patient.ReadAsync(5);
+        patient.Sent.Should().BeEmpty();
+
+        await patient.ReadAsync(305);
+
+        patient.Sent.Should().ContainSingle();
+        await using var after = patient.Context();
+        (await after.AlertExcursionMutes.AnyAsync()).Should().BeFalse();
+        (await after.AlertInstances.SingleAsync()).RenotifyCount.Should().Be(2, "nobody acknowledged it for everyone");
+    }
+
+    [NativeFact]
+    public async Task An_info_alert_acknowledged_as_it_was_sent_is_not_sent_again()
+    {
+        var patient = await SeedAsync();
+        await patient.ReadAsync(0);
+        await patient.AcknowledgeAsync(0, AlertExcursion.AutoAcknowledgedBy);
+
+        await patient.ReadAsync(305);
+
+        (await patient.ExcursionAsync()).AcknowledgedAt.Should().NotBeNull();
+        patient.Sent.Should().BeEmpty();
+    }
+}

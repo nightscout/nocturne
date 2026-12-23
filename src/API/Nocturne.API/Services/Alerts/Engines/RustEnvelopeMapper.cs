@@ -108,6 +108,10 @@ internal static class RustEnvelopeMapper
                 AwaitingRearm = state.AwaitingRearm,
                 HeldSince = Utc(state.HeldSince),
                 RenotifyFrom = Utc(state.RenotifyFrom),
+                AcknowledgedAt = Utc(state.Answer?.At),
+                WatchedUntil = Utc(state.Answer?.WatchedUntil),
+                SnoozedUntil = Utc(state.Answer?.SnoozedUntil),
+                SilencedSince = Utc(state.Answer?.SilencedSince),
             };
 
     public static JsonElement ParseJson(string json)
@@ -238,7 +242,8 @@ internal static class RustEnvelopeMapper
                 ? null
                 : ctx.ActiveAlerts
                     .Select(kv => new WireActiveAlert(
-                        kv.Key, kv.Value.State, Utc(kv.Value.TriggeredAt)!.Value, Utc(kv.Value.AcknowledgedAt)))
+                        kv.Key, kv.Value.State, Utc(kv.Value.TriggeredAt)!.Value, Utc(kv.Value.AcknowledgedAt),
+                        Utc(kv.Value.UnacknowledgedSince)))
                     .ToList(),
             LastApsCycleAt = Utc(ctx.LastApsCycleAt),
             LastApsEnactedAt = Utc(ctx.LastApsEnactedAt),
@@ -498,7 +503,8 @@ internal static class RustEnvelopeMapper
         [property: JsonPropertyName("alert_id")] Guid AlertId,
         [property: JsonPropertyName("state")] string State,
         [property: JsonPropertyName("triggered_at")] DateTime TriggeredAt,
-        [property: JsonPropertyName("acknowledged_at")] DateTime? AcknowledgedAt);
+        [property: JsonPropertyName("acknowledged_at")] DateTime? AcknowledgedAt,
+        [property: JsonPropertyName("unacknowledged_since")] DateTime? UnacknowledgedSince);
 
     private sealed record WireTempBasal(
         [property: JsonPropertyName("rate")] decimal Rate,

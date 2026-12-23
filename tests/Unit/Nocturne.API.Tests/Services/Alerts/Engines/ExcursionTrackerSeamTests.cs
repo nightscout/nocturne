@@ -409,6 +409,15 @@ internal sealed class RecordingTrackerRepository(params AlertRule[] rules) : IAl
         return Task.CompletedTask;
     }
 
+    public Task WatchExcursionAsync(
+        Guid excursionId, ExcursionAnswer read, DateTime? watchedUntil, CancellationToken ct = default) =>
+        throw new NotSupportedException("no excursion here is answered");
+
+    public Task<Guid?> EndAcknowledgementAsync(
+        Guid excursionId, ExcursionAnswer read, DateTime endedAt, bool renotify, DateTime? renotifyFrom,
+        CancellationToken ct = default) =>
+        throw new NotSupportedException("no excursion here is answered");
+
     public Task ClearHysteresisAsync(Guid excursionId, DateTime? renotifyFrom, CancellationToken ct = default)
     {
         Write("clear_hysteresis");

@@ -448,5 +448,6 @@ optionally for how long.
   [Example rules](/docs/alerts/recipes#tell-someone-else-if-nobody-responds).
 - **Good to know:** "unacknowledged" means firing and not yet acknowledged.
   Snoozing an alert does not acknowledge it, so a snoozed alert still counts as
-  unacknowledged. If the other rule is switched off or deleted, this rule is not
+  unacknowledged. If a long gap in the data ends an acknowledgement, the time
+  starts again. If the other rule is switched off or deleted, this rule is not
   checked at all until it is back.

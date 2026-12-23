@@ -710,6 +710,7 @@ mod tests {
                         state: "firing".into(),
                         triggered_at: ago(30),
                         acknowledged_at: None,
+                        unacknowledged_since: None,
                     },
                 )])
             } else {

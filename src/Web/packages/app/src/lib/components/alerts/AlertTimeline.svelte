@@ -28,6 +28,7 @@
     [AlertTimelineEntryKind.SnoozeEnded]: BellRing,
     [AlertTimelineEntryKind.Acknowledged]: Check,
     [AlertTimelineEntryKind.Muted]: VolumeX,
+    [AlertTimelineEntryKind.AcknowledgementEnded]: BellRing,
     [AlertTimelineEntryKind.Seen]: Eye,
   };
 </script>

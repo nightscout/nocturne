@@ -345,7 +345,7 @@ as false or true.
 | `reservoir` | `operator`, `value` (units) | `ReservoirUnits`, `ReservoirIsLowerBound`, `ReservoirIsUpperBound`, `ReservoirFloor` | `Compare`; a lower-bound reading `b` ("50+") means the reservoir holds at least `b`, so it decides a comparison only where every amount from `b` up gives the same answer; an upper-bound reading `b` (an estimate that left basal uncounted) means it holds at most `b` and at least the floor `f` the host sends (`ReservoirFloor`, zero when it sends none), so it decides only where every amount from `f` to `b` does (tables below) | null ⇒ **unknown**; a lower-bound or upper-bound reading that does not decide the comparison ⇒ **unknown** |
 | `site_age` | `operator`, `minutes` | `LastSiteChangeAt`, now | `Compare(now − anchor, op, minutes)` | null ⇒ **unknown** |
 | `sensor_age` | `operator`, `minutes` | `LastSensorStartAt`, now | `Compare(now − anchor, op, minutes)` | null ⇒ **unknown** |
-| `alert_state` | `alert_id` (Guid), `state`, `for_minutes?` | `ActiveAlerts[alert_id]`, now | `firing`: snapshot.State == "firing" (ci). `unacknowledged`: State == "firing" **and** AcknowledgedAt null. `acknowledged`: AcknowledgedAt non-null (State irrelevant). Then if `for_minutes` set: elapsed since anchor `>= for_minutes`; anchor = AcknowledgedAt for `acknowledged`, TriggeredAt otherwise | no snapshot for id ⇒ false (the other alert is not firing) |
+| `alert_state` | `alert_id` (Guid), `state`, `for_minutes?` | `ActiveAlerts[alert_id]`, now | `firing`: snapshot.State == "firing" (ci). `unacknowledged`: State == "firing" **and** AcknowledgedAt null. `acknowledged`: AcknowledgedAt non-null (State irrelevant). Then if `for_minutes` set: elapsed since anchor `>= for_minutes`; anchor = AcknowledgedAt for `acknowledged`, UnacknowledgedSince for `unacknowledged` when present (§6.5.8), TriggeredAt otherwise | no snapshot for id ⇒ false (the other alert is not firing) |
 | `loop_stale` | `operator`, `minutes` | `LastApsCycleAt`, `HasEverApsCycled`, now | `Compare(now − cycle, op, minutes)` | `HasEverApsCycled` false ⇒ **unknown**; `LastApsCycleAt` null ⇒ **unknown** (no infinity convention here) |
 | `loop_enaction_stale` | `operator`, `minutes` | `LastApsEnactedAt`, now | same as `loop_stale` against the enacted timestamp | `LastApsEnactedAt` null ⇒ **unknown**; no `HasEverApsCycled` guard, since the enacted timestamp is the last enactment ever, not one within a look-back |
 | `pump_suspended` | `is_active`, `for_minutes?` | `ActivePumpSuspension`, `HasEverPumpSnapshot`, now | `(suspension != null) == is_active`; then if `for_minutes` set **and** `is_active` true: `now − StartedAt >= for_minutes`; `for_minutes` with `is_active:false` is a no-op (true) | `HasEverPumpSnapshot` false ⇒ **unknown**; with it true, as the semantics say |
@@ -1012,9 +1012,10 @@ in §3 plus:
   absence is naturally meaningful
   (`ActiveTempBasal`, `ActiveOverride`, `ActiveDoNotDisturb`, `ActivePumpModes`,
   state spans) have **no** flag.
-- `ActiveAlerts`: `Dictionary<Guid, {State, TriggeredAt, AcknowledgedAt}>` — live state
+- `ActiveAlerts`: `Dictionary<Guid, {State, TriggeredAt, AcknowledgedAt, UnacknowledgedSince}>` — live state
   of *other* rules, for `alert_state`. State strings observed: `"firing"` (open
-  excursion); `AcknowledgedAt` non-null marks acknowledged.
+  excursion); `AcknowledgedAt` non-null marks acknowledged. `UnacknowledgedSince` is when a long
+  gap ended the excursion's last acknowledgement (§6.5.8), absent when none did.
 - Timezone resolution order (where applicable): per-rule condition timezone → tenant
   timezone (`TenantTimeZoneId`, IANA id) → UTC.
 - **Which ids resolve** is itself normative, because it decides whether a rule fires at
@@ -2183,6 +2184,10 @@ excursion had a clock. An **auto-resolve** is not touched by a gap: an unknown e
 breaks nor starts its `sustained` run (§3), and one that closes the excursion on this evaluation wins,
 so nothing is sent for it.
 
+A rule that waits on this one being `unacknowledged` for some minutes (§3, `alert_state`) counts them
+from the end of the acknowledgement, not from the trigger hours before, so a second person is called
+only once the first has had that time to answer. The host sends that instant as `UnacknowledgedSince`.
+
 **Readings that arrive late.** A reading that fills the gap before the rule is judged on a newer one
 ends it by its own time: judged at 12:00, then at 12:33 on a reading of 12:20, the gap is 20 minutes.
 When a batch arrives at once, a host evaluates only its newest. So `evaluate` takes `arrivals`, a list
@@ -2218,7 +2223,8 @@ acknowledgement the evaluation read: an acknowledgement that lands meanwhile sta
 marks its event on the timeline ended, records the re-notification and holds the opening owed as a
 release does (§6.5.6), so a run that dies after the write is finished by the sweep. A member's mute is
 that member's acknowledgement: with no acknowledgement for everyone, the first mute is sent as one,
-and ending it deletes the excursion's mutes. An acknowledgement the host made itself as it sent an
+and ending it deletes the excursion's mutes. Such an alert was never acknowledged for everyone, so the
+host keeps its count and its level, and sends it at that level. An acknowledgement the host made itself as it sent an
 `info` alert is nobody's, and is not sent.
 
 ---

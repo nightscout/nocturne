@@ -394,7 +394,11 @@ public enum TrendBucket
 /// <param name="State">One of "firing", "unacknowledged", "acknowledged".</param>
 /// <param name="TriggeredAt">When the referenced alert first fired.</param>
 /// <param name="AcknowledgedAt">When the referenced alert was acknowledged, or null.</param>
-public record ActiveAlertSnapshot(string State, DateTime TriggeredAt, DateTime? AcknowledgedAt);
+/// <param name="UnacknowledgedSince">
+/// When a long gap ended its last acknowledgement (docs/alerts/engine-semantics.md §6.5.8), or null.
+/// </param>
+public record ActiveAlertSnapshot(
+    string State, DateTime TriggeredAt, DateTime? AcknowledgedAt, DateTime? UnacknowledgedSince = null);
 
 // ----- Condition parameter records (deserialized from JSONB) -----
 
@@ -927,7 +931,25 @@ public class AlertTrackerState
     /// excursion so the engine can move it on a resume from hysteresis; null without one.
     /// </summary>
     public DateTime? RenotifyFrom { get; set; }
+
+    /// <summary>How the active excursion was answered, read from its rows; null while nobody did.</summary>
+    public ExcursionAnswer? Answer { get; set; }
 }
+
+/// <summary>
+/// An open excursion's acknowledgement as an evaluation reads it, to end it after a long gap
+/// (docs/alerts/engine-semantics.md §6.5.8).
+/// </summary>
+/// <param name="At">
+/// When it was acknowledged for everyone, else the first member's mute, which is that member's
+/// acknowledgement.
+/// </param>
+/// <param name="ForEveryone">Whether <paramref name="At"/> is an acknowledgement for everyone.</param>
+/// <param name="WatchedUntil">The engine's start of the gap, as it last returned it; null before it returned one.</param>
+/// <param name="SnoozedUntil">The excursion's snooze, lapsed or not; null without one.</param>
+/// <param name="SilencedSince">Since when a rule that supersedes its rule has silenced it; null while none does.</param>
+public sealed record ExcursionAnswer(
+    DateTime At, bool ForEveryone, DateTime? WatchedUntil, DateTime? SnoozedUntil, DateTime? SilencedSince);
 
 /// <summary>
 /// A composable alert rule with condition tree and hysteresis settings.
@@ -999,6 +1021,11 @@ public class AlertRule
 /// <seealso cref="AlertTrackerState"/>
 public class AlertExcursion
 {
+    /// <summary>
+    /// Who acknowledged an info alert that was acknowledged as it was sent. No person answered it.
+    /// </summary>
+    public const string AutoAcknowledgedBy = "system:auto-ack-on-trigger";
+
     public Guid Id { get; set; }
 
     /// <summary>The <see cref="AlertRule"/> that triggered this excursion.</summary>

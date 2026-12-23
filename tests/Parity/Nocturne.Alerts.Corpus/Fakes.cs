@@ -93,6 +93,8 @@ public sealed class InMemoryTrackerRepository : IAlertTrackerRepository
 
     public Task UpsertTrackerStateAsync(AlertTrackerState state, CancellationToken ct = default)
     {
+        if (_states.TryGetValue(state.AlertRuleId, out var stored) && stored.ActiveExcursionId == state.ActiveExcursionId)
+            state.Answer = stored.Answer;
         _states[state.AlertRuleId] = state;
         return Task.CompletedTask;
     }
@@ -142,6 +144,34 @@ public sealed class InMemoryTrackerRepository : IAlertTrackerRepository
         if (_excursions.TryGetValue(excursionId, out var e)) e.HysteresisStartedAt = null;
         return Task.CompletedTask;
     }
+
+    /// <summary>The instance <see cref="EndAcknowledgementAsync"/> returns for a send.</summary>
+    public static readonly Guid InstanceId = Guid.Parse("00000000-0000-0000-0003-000000000001");
+
+    /// <summary>Answers the rule's open excursion as the stored rows would.</summary>
+    public void Answer(Guid alertRuleId, ExcursionAnswer? answer) => _states[alertRuleId].Answer = answer;
+
+    public Task WatchExcursionAsync(
+        Guid excursionId, ExcursionAnswer read, DateTime? watchedUntil, CancellationToken ct = default)
+    {
+        if (Holding(excursionId, read) is { } state)
+            state.Answer = read with { WatchedUntil = watchedUntil };
+        return Task.CompletedTask;
+    }
+
+    public Task<Guid?> EndAcknowledgementAsync(
+        Guid excursionId, ExcursionAnswer read, DateTime endedAt, bool renotify, DateTime? renotifyFrom,
+        CancellationToken ct = default)
+    {
+        if (Holding(excursionId, read) is not { } state)
+            return Task.FromResult<Guid?>(null);
+        state.Answer = null;
+        state.RenotifyFrom = renotifyFrom;
+        return Task.FromResult<Guid?>(renotify ? InstanceId : null);
+    }
+
+    private AlertTrackerState? Holding(Guid excursionId, ExcursionAnswer read) =>
+        _states.Values.FirstOrDefault(s => s.ActiveExcursionId == excursionId && s.Answer == read);
 
     public int? OrdinalOf(Guid? excursionId) =>
         excursionId is { } id && _excursionOrdinals.TryGetValue(id, out var ordinal) ? ordinal : null;

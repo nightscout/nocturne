@@ -11,7 +11,8 @@ namespace Nocturne.API.Services.Alerts;
 /// Sends an open alert again once the engine decided its quiet is over: a lapsed snooze
 /// (<see cref="IAlertSnoozeService.ResumeAsync"/>), a released silence
 /// (<see cref="AlertSupersessionCheck"/>, docs/alerts/engine-semantics.md §6.5.6) or a repeat
-/// interval that passed (<see cref="AlertRepeatCheck"/>, §6.5.7).
+/// interval that passed (<see cref="AlertRepeatCheck"/>, §6.5.7), or an acknowledgement that a long
+/// gap ended (<see cref="AcknowledgementEndedHandler"/>, §6.5.8), whose evaluation has recorded the send already.
 /// </summary>
 /// <remarks>
 /// The quiet is ended through the caller's write: with null when Do Not Disturb covers the rule,

@@ -3,6 +3,7 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -64,9 +65,24 @@ public class AlertTrackerRepository : IAlertTrackerRepository
             .Select(s => new
             {
                 State = s,
-                RenotifyFrom = db.AlertExcursions
+                Excursion = db.AlertExcursions
                     .Where(e => e.Id == s.ActiveExcursionId)
-                    .Select(e => e.RenotifyFrom)
+                    .Select(e => new
+                    {
+                        e.RenotifyFrom,
+                        e.AcknowledgedAt,
+                        e.AcknowledgedBy,
+                        e.WatchedUntil,
+                        e.SilencedAt,
+                        MutedAt = db.AlertExcursionMutes
+                            .Where(m => m.AlertExcursionId == e.Id)
+                            .Min(m => (DateTime?)m.CreatedAt),
+                        SnoozedUntil = e.Instances
+                            .Where(i => i.ResolvedAt == null && !i.IsTest)
+                            .OrderBy(i => i.TriggeredAt)
+                            .Select(i => i.SnoozedUntil)
+                            .FirstOrDefault(),
+                    })
                     .FirstOrDefault(),
             })
             .FirstOrDefaultAsync(ct);
@@ -74,7 +90,16 @@ public class AlertTrackerRepository : IAlertTrackerRepository
         if (row == null)
             return null;
         var state = MapTrackerState(row.State);
-        state.RenotifyFrom = row.RenotifyFrom;
+        if (row.Excursion is { } excursion)
+        {
+            state.RenotifyFrom = excursion.RenotifyFrom;
+            // An acknowledgement the host made itself as it sent an info alert answers nothing.
+            if (excursion.AcknowledgedBy != AlertExcursion.AutoAcknowledgedBy
+                && (excursion.AcknowledgedAt ?? excursion.MutedAt) is { } answeredAt)
+                state.Answer = new ExcursionAnswer(
+                    answeredAt, excursion.AcknowledgedAt is not null, excursion.WatchedUntil,
+                    excursion.SnoozedUntil, excursion.SilencedAt);
+        }
         return state;
     }
 
@@ -236,6 +261,78 @@ public class AlertTrackerRepository : IAlertTrackerRepository
             excursion.RenotifyFrom = renotifyFrom is { } from ? NocturneDbContext.AtStoredPrecision(from) : null;
             await lease.Context.SaveChangesAsync(ct);
         }
+    }
+
+    /// <summary>The excursion while it is open and holds the acknowledgement for everyone <paramref name="read"/> did, or none.</summary>
+    private static IQueryable<AlertExcursionEntity> Answered(NocturneDbContext db, Guid excursionId, ExcursionAnswer read)
+    {
+        var acknowledgedAt = read.ForEveryone ? read.At : (DateTime?)null;
+        return db.AlertExcursions.OfCondition()
+            .Where(e => e.Id == excursionId && e.EndedAt == null && e.AcknowledgedAt == acknowledgedAt);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task WatchExcursionAsync(
+        Guid excursionId,
+        ExcursionAnswer read,
+        DateTime? watchedUntil,
+        CancellationToken ct = default)
+    {
+        await using var lease = await OpenAsync(ct);
+        var until = watchedUntil is { } at ? NocturneDbContext.AtStoredPrecision(at) : (DateTime?)null;
+        await Answered(lease.Context, excursionId, read)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.WatchedUntil, until), ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<Guid?> EndAcknowledgementAsync(
+        Guid excursionId,
+        ExcursionAnswer read,
+        DateTime endedAt,
+        bool renotify,
+        DateTime? renotifyFrom,
+        CancellationToken ct = default)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        var at = NocturneDbContext.AtStoredPrecision(endedAt);
+        var from = renotifyFrom is { } clock ? NocturneDbContext.AtStoredPrecision(clock) : (DateTime?)null;
+
+        // Clearing the acknowledgement first holds the excursion's row, so no acknowledgement or close
+        // lands between this check and the writes below.
+        if (await Answered(db, excursionId, read)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(e => e.AcknowledgedAt, (DateTime?)null)
+                    .SetProperty(e => e.AcknowledgedBy, (string?)null)
+                    .SetProperty(e => e.WatchedUntil, (DateTime?)null)
+                    .SetProperty(e => e.RenotifyFrom, from), ct) == 0)
+            return null;
+
+        await db.AlertExcursionEvents
+            .Where(e => e.AlertExcursionId == excursionId && e.EndedAt == null
+                        && (e.Kind == AlertExcursionEventKind.Acknowledged || e.Kind == AlertExcursionEventKind.Muted))
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndedAt, at), ct);
+        await db.AlertExcursionMutes.Where(m => m.AlertExcursionId == excursionId).ExecuteDeleteAsync(ct);
+
+        var instances = db.AlertInstances.OfCondition()
+            .Where(i => i.AlertExcursionId == excursionId && i.ResolvedAt == null);
+        // An alert that members only muted was never acknowledged, so its escalation goes on from where it is.
+        if (read.ForEveryone)
+            await instances.ExecuteUpdateAsync(s => s
+                .SetProperty(i => i.Status, "triggered")
+                .SetProperty(i => i.RenotifyCount, 0)
+                .SetProperty(i => i.RenotifyLevel, 0), ct);
+        await lease.WroteAsync(_changes, typeof(AlertExcursion));
+        if (!renotify)
+            return null;
+
+        await instances.ExecuteUpdateAsync(s => s
+            .SetProperty(i => i.RenotifiedAt, at)
+            .SetProperty(i => i.RenotifyCause, AlertRenotifyCauses.Gap)
+            .SetProperty(i => i.SuppressionReason, (string?)null), ct);
+        await db.AlertExcursions.OfCondition().Where(e => e.Id == excursionId && e.OpenedOwedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, at), ct);
+        return await instances.OrderBy(i => i.TriggeredAt).Select(i => (Guid?)i.Id).FirstOrDefaultAsync(ct);
     }
 
     private const int TransitionLockClass = 0x4E41_5254;

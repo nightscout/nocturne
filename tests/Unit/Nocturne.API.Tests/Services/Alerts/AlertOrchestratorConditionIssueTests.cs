@@ -344,6 +344,7 @@ public class AlertOrchestratorConditionIssueTests
                 notice,
                 ClockNotice.Object,
                 Mock.Of<IAlertSupersessionCheck>(),
+                Mock.Of<IAcknowledgementEndedHandler>(),
                 OrchestratorLogger);
         }
 
