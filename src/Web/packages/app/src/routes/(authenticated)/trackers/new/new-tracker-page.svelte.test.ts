@@ -81,6 +81,7 @@ vi.mock("$app/navigation", async (importOriginal) => ({
   goto,
 }));
 
+import { tryToLeave } from "#lib/test-stubs/app-navigation.js";
 import NewTrackerPage from "./+page.svelte";
 
 const next = () => page.getByRole("button", { name: "Next" });
@@ -150,6 +151,22 @@ describe("new tracker wizard", () => {
     await vi.waitFor(() =>
       expect(goto).toHaveBeenLastCalledWith("/trackers", { state: { startTrackerId: "new-id" } })
     );
+  });
+
+  it("asks before it loses a tracker, and lets the person go once the tracker exists", async () => {
+    createDefinition.mockResolvedValueOnce({ id: "new-id" });
+    await show();
+    expect(tryToLeave("/")).toBe(false);
+
+    await page.getByTestId("tracker-type-sensor").click();
+    expect(tryToLeave("/")).toBe(true);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Stay" }).click();
+    expect(tryToLeave("/trackers/new", { shallow: true })).toBe(false);
+
+    await next().click();
+    await create().click();
+    await vi.waitFor(() => expect(goto).toHaveBeenLastCalledWith("/trackers", expect.anything()));
+    expect(tryToLeave("/trackers")).toBe(false);
   });
 
   it("moves the thresholds at the end of the lifespan with it", async () => {

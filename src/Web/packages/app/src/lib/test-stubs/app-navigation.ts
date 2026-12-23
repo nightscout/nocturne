@@ -1,4 +1,6 @@
 /** Stub for $app/navigation in browser test environment. */
+import type { BeforeNavigate } from "$app/navigation";
+import { onDestroy } from "svelte";
 import { page } from "./app-state";
 
 export function goto(_url: string, _opts?: unknown) {
@@ -17,7 +19,32 @@ export function refreshAll() {
   return Promise.resolve();
 }
 
-export function beforeNavigate(_callback: unknown) {}
+const guards = new Set<(navigation: BeforeNavigate) => void>();
+
+/** Holds the callback while its component is mounted; {@link tryToLeave} calls it. */
+export function beforeNavigate(callback: (navigation: BeforeNavigate) => void) {
+  guards.add(callback);
+  onDestroy(() => guards.delete(callback));
+}
+
+/**
+ * Navigates as far as the page's guards let it, and returns whether one of them cancelled. `to` is
+ * null for a reload or a closed tab, which SvelteKit reports as `leave`.
+ */
+export function tryToLeave(to: string | null, { shallow = false } = {}): boolean {
+  let cancelled = false;
+  const navigation = {
+    type: to === null ? "leave" : "link",
+    from: null,
+    to: to === null ? null : { url: new URL(to, window.location.href) },
+    shallow,
+    willUnload: to === null,
+    complete: Promise.resolve(),
+    cancel: () => (cancelled = true),
+  } as unknown as BeforeNavigate;
+  for (const guard of guards) guard(navigation);
+  return cancelled;
+}
 
 export function afterNavigate(_callback: unknown) {}
 
