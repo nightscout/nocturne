@@ -37,6 +37,7 @@
 <script lang="ts">
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import { Badge, type BadgeVariant } from "#lib/components/ui/badge/index.js";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import Lightbulb from "@lucide/svelte/icons/lightbulb";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
@@ -205,12 +206,8 @@
                 {insight.description}
               </p>
               {#if showClinicalNotes && insight.clinicalNote}
-                <details class="group pt-1">
-                  <summary
-                    class="cursor-pointer text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    For healthcare providers
-                  </summary>
+                <details class="pt-1">
+                  <DisclosureSummary class="text-xs">For healthcare providers</DisclosureSummary>
                   <p
                     class="mt-2 rounded-md border bg-background/50 p-2.5 text-xs leading-relaxed text-muted-foreground"
                   >

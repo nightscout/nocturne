@@ -18,6 +18,7 @@
   import { reportGoals } from "#lib/components/reports/report-goals.svelte.js";
   import { STRIP_FACTS } from "#lib/components/reports/goal-note.svelte.js";
   import { Progress } from "#lib/components/ui/progress/index.js";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import Gauge from "@lucide/svelte/icons/gauge";
   import Target from "@lucide/svelte/icons/target";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
@@ -273,9 +274,9 @@
                 This estimates what your lab {a1cLabel()} would be based on your average glucose.
               </p>
               <details class="text-xs">
-                <summary class="cursor-pointer text-primary hover:underline">
+                <DisclosureSummary class="text-xs text-primary hover:text-primary hover:underline">
                   Clinical details
-                </summary>
+                </DisclosureSummary>
                 <p class="mt-2 text-muted-foreground">
                   Uses the ADAG formula (NGSP %). {a1cLabel(true)} = (mean glucose in mmol/L + 2.59)
                   / 1.59. Based on mean glucose of {bgOr(stats?.mean)} {bgLabel()} over

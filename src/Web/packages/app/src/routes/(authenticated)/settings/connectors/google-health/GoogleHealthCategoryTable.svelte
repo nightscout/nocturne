@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { GoogleHealthCategory } from "#lib/api/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import {
     categoryLabel,
     dataTypeLabel,
@@ -34,12 +35,14 @@
     expanded = event.currentTarget.open;
   }}
 >
-  <summary class="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 font-medium">
-    <span>{category.kind ? categoryLabel(category.kind) : ""}</span>
+  <DisclosureSummary
+    class="w-full gap-3 px-4 py-3 text-base font-medium text-foreground focus-visible:ring-inset"
+  >
+    <span class="flex-1">{category.kind ? categoryLabel(category.kind) : ""}</span>
     <span class="tabular-nums text-sm text-muted-foreground">
       {selectedCount}/{types.length} selected
     </span>
-  </summary>
+  </DisclosureSummary>
   <div class="overflow-auto border-t">
     <table class="w-full text-left text-sm">
       <thead>

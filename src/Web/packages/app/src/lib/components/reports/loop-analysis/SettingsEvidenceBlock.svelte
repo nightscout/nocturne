@@ -8,11 +8,11 @@
   } from "#lib/api/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import { formatWeekdayDate, hourLabel, time } from "#lib/utils/formatting.js";
   import { startOfDay } from "#lib/utils/date-range.js";
   import { plural } from "#lib/utils/plural.js";
   import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
-  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Info from "@lucide/svelte/icons/info";
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import ShieldHalf from "@lucide/svelte/icons/shield-half";
@@ -93,14 +93,10 @@
   </Badge>
 {/snippet}
 
-<details class="group border-b last:border-0" bind:open>
-  <summary
-    class="grid cursor-pointer list-none grid-cols-[1.25rem_minmax(5rem,auto)_1fr] items-center gap-x-3 gap-y-1 px-3 py-2 text-sm hover:bg-muted/50 [&::-webkit-details-marker]:hidden @lg:grid-cols-[1.25rem_7rem_1fr_auto]"
+<details class="border-b last:border-0" bind:open>
+  <DisclosureSummary
+    class="grid w-full grid-cols-[1.25rem_minmax(5rem,auto)_1fr] gap-x-3 gap-y-1 px-3 py-2 text-foreground select-text hover:bg-muted/50 focus-visible:ring-inset @lg:grid-cols-[1.25rem_7rem_1fr_auto]"
   >
-    <ChevronRight
-      class="size-4 text-muted-foreground transition-transform group-open:rotate-90"
-      aria-hidden="true"
-    />
     <span class="font-medium tabular-nums">{span}</span>
     <span class="tabular-nums">
       {#if figure.observed != null}
@@ -136,7 +132,7 @@
         {@render badge(figure.confidence)}
       {/if}
     </span>
-  </summary>
+  </DisclosureSummary>
 
   {#if open}
     <div class="space-y-3 px-3 pt-1 pb-4 text-sm @lg:pl-11">
