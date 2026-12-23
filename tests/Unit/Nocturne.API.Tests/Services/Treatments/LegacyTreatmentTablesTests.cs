@@ -65,8 +65,8 @@ public class LegacyTreatmentTablesTests
         var bolus = new Bolus { Id = Guid.CreateVersion7(), CorrelationId = correlation, Insulin = 2 };
         BolusCalculation[] calculations =
         [
-            new() { Id = Guid.CreateVersion7(), CorrelationId = correlation, CarbRatio = 8, CarbInput = 20 },
-            new() { Id = Guid.CreateVersion7(), CorrelationId = correlation, CarbRatio = 9, CarbInput = 20 },
+            new() { Id = new Guid(1, 0, 0, new byte[8]), CorrelationId = correlation, CarbRatio = 8, CarbInput = 20 },
+            new() { Id = new Guid(2, 0, 0, new byte[8]), CorrelationId = correlation, CarbRatio = 9, CarbInput = 20 },
         ];
 
         var served = LegacyTreatmentTables.AssembleWritten([calculations[1], bolus, calculations[0]]).Should().ContainSingle().Subject;
