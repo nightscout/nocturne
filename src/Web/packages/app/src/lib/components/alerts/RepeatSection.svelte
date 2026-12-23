@@ -11,7 +11,7 @@
   import { channelLabel } from "./channelText.svelte";
   import { isNotSending } from "./channelState.svelte";
   import { findChannelMeta } from "./channelMeta";
-  import { highestLevel, wholeWithin, type ChannelDef } from "./types";
+  import { currentChannelState, highestLevel, wholeWithin, type ChannelDef } from "./types";
 
   interface Props {
     /** How often the open alert is sent again, and its escalation steps; null sends it once. */
@@ -73,10 +73,11 @@
     channels.map((c) => ((c.fromLevel ?? 0) <= highest ? (c.fromLevel ?? 0) : 0))
   );
   const firstAlertChannels = $derived(effectiveLevels.filter((l) => l === 0).length);
+  const notSending = $derived(channels.map((c) => isNotSending(currentChannelState(c))));
   const firstAlertFallsBack = $derived(
     firstAlertChannels > 0 &&
-      channels.every((c, i) => effectiveLevels[i] > 0 || isNotSending(c)) &&
-      channels.some((c, i) => effectiveLevels[i] > 0 && !isNotSending(c))
+      effectiveLevels.every((level, i) => level > 0 || notSending[i]) &&
+      effectiveLevels.some((level, i) => level > 0 && !notSending[i])
   );
 
   function afterFloor(i: number): number | undefined {
@@ -160,7 +161,7 @@
 
   /** Whether the channel is at level 0 but the API says it does not send, so it gets no first alert. */
   function missesTheFirstAlert(i: number): boolean {
-    return effectiveLevels[i] === 0 && isNotSending(channels[i]);
+    return effectiveLevels[i] === 0 && notSending[i];
   }
 
   function levelDescription(i: number): string | undefined {

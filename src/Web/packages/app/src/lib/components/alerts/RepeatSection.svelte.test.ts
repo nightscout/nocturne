@@ -18,6 +18,8 @@ const webhook: ChannelDef = {
   destinationLabel: "Pager",
   fromLevel: 2,
 };
+const storedInApp: ChannelDef = { ...inApp, storedDestination: inApp.destination };
+const storedWebhook: ChannelDef = { ...webhook, storedDestination: webhook.destination };
 
 const withSteps: AlertRenotify = {
   intervalMinutes: 10,
@@ -216,8 +218,8 @@ describe("RepeatSection", () => {
     show({
       renotify: withSteps,
       channels: [
-        { ...inApp, state: AlertChannelState.Stopped },
-        { ...webhook, state: AlertChannelState.Active },
+        { ...storedInApp, state: AlertChannelState.Stopped },
+        { ...storedWebhook, state: AlertChannelState.Active },
       ],
     });
 
@@ -233,13 +235,32 @@ describe("RepeatSection", () => {
       );
   });
 
+  it("does not say that a level 0 channel does not send once it has another destination", async () => {
+    show({
+      renotify: withSteps,
+      channels: [
+        {
+          ...storedWebhook,
+          fromLevel: 0,
+          state: AlertChannelState.Stopped,
+          destination: "https://other.example.test",
+        },
+        { ...storedInApp, fromLevel: 1, state: AlertChannelState.Active },
+      ],
+    });
+
+    await expect.element(page.getByLabelText("In-app")).toBeVisible();
+    expect(page.getByText(/This channel does not send/).elements()).toHaveLength(0);
+    expect(page.getByTestId("alert-repeat-first-alert-falls-back").elements()).toHaveLength(0);
+  });
+
   it("does not say the first alert goes higher while another level 0 channel sends", async () => {
     show({
       renotify: withSteps,
       channels: [
-        { ...inApp, state: AlertChannelState.NoRecipient },
+        { ...storedInApp, state: AlertChannelState.NoRecipient },
         { ...webhook, _uid: "c", fromLevel: 0 },
-        { ...webhook, state: AlertChannelState.Active },
+        { ...storedWebhook, state: AlertChannelState.Active },
       ],
     });
 
@@ -255,8 +276,8 @@ describe("RepeatSection", () => {
     show({
       renotify: withSteps,
       channels: [
-        { ...inApp, state: AlertChannelState.Stopped },
-        { ...webhook, state: AlertChannelState.Stopped },
+        { ...storedInApp, state: AlertChannelState.Stopped },
+        { ...storedWebhook, state: AlertChannelState.Stopped },
       ],
     });
 

@@ -41,6 +41,8 @@
     applyChannelDestination,
     channelStateOf,
     conditionBody,
+    currentChannelState,
+    isStoredChannel,
     type ChannelDef,
     type ConditionNode,
   } from "./types";
@@ -68,6 +70,8 @@
      * channel can be kept.
      */
     onKeep?: (channelId: string) => Promise<AlertRuleChannelResponse[] | undefined>;
+    /** Whether the page saves the channels now, so that none can be kept meanwhile. */
+    busy?: boolean;
     /**
      * The rule's conditions. With them, the server says whether the rule may use only channels on
      * Nocturne Relay, and the menu shows that before a channel is picked.
@@ -86,6 +90,7 @@
     kinds,
     ruleId,
     onKeep,
+    busy = false,
     condition = null,
     requirement,
   }: Props = $props();
@@ -166,11 +171,6 @@
     return !opt.platform || !linkedPlatforms || linkedPlatforms.includes(opt.platform);
   }
 
-  /** The API judges only a stored channel, so a new one is checked against the linked platforms. */
-  function isUnjudged(ch: ChannelDef): boolean {
-    return ch.id === undefined && ch.state === undefined;
-  }
-
   /**
    * Email needs a mail service on the server, and no account link or channel state says it is
    * absent.
@@ -236,24 +236,14 @@
   );
 
   /**
-   * The stored recipient the API says cannot receive, while the channel still names it. The API
-   * describes no recipient to a reader who cannot change the rule, only the channel's state.
+   * Whether the API says that the stored recipient cannot receive. It describes no recipient to a
+   * reader who cannot change the rule, only the channel's state.
    */
   function cannotReceive(ch: ChannelDef): boolean {
-    if (!ch.recipient) return ch.state === AlertChannelState.NoRecipient;
-    return ch.recipient.canReceive === false && (ch.recipient.subjectId ?? "") === ch.destination;
-  }
-
-  /** A stored in-app channel states its recipient's state only while it still names that recipient. */
-  function stateLine(ch: ChannelDef) {
-    if (
-      ch.channelType === ChannelType.InApp &&
-      ch.recipient &&
-      (ch.recipient.subjectId ?? "") !== ch.destination
-    ) {
-      return null;
-    }
-    return channelStateLine(ch);
+    if (!isStoredChannel(ch)) return false;
+    return ch.recipient
+      ? ch.recipient.canReceive === false
+      : ch.state === AlertChannelState.NoRecipient;
   }
 
   function canKeep(ch: ChannelDef): boolean {
@@ -261,6 +251,7 @@
       canEdit &&
       (ruleId !== undefined || onKeep !== undefined) &&
       ch.id !== undefined &&
+      isStoredChannel(ch) &&
       ch.state === AlertChannelState.Stopped &&
       ch.typedIn === true
     );
@@ -332,7 +323,7 @@
   {#each channels as ch, i (ch._uid ?? i)}
     {@const opt = findChannelMeta(ch.channelType)}
     {@const Glyph = opt?.icon ?? Bell}
-    {@const line = stateLine(ch)}
+    {@const line = channelStateLine(currentChannelState(ch))}
     <div
       class="flex items-start gap-2 rounded-md border bg-background p-3"
       role="group"
@@ -366,7 +357,7 @@
             {#if opt}
               <div class="text-xs text-muted-foreground">{channelDescription(opt.type)}</div>
             {/if}
-            {#if opt?.platform && isUnjudged(ch) && !isLinked(opt)}
+            {#if opt?.platform && !isStoredChannel(ch) && !isLinked(opt)}
               <div class="text-xs text-status-warning mt-0.5">
                 {platformLabel(opt.platform)} not linked. Nothing is delivered until it is connected.
               </div>
@@ -398,7 +389,7 @@
                 variant="outline"
                 size="xs"
                 class="mt-1.5"
-                disabled={keeping === ch.id}
+                disabled={busy || keeping === ch.id}
                 onclick={() => keep(ch)}
               >
                 Keep this channel
@@ -487,7 +478,7 @@
                 </p>
               {/if}
             </div>
-          {:else if canEdit && opt && channelDestinationHelper(opt.type) && isUnjudged(ch)}
+          {:else if canEdit && opt && channelDestinationHelper(opt.type) && !isStoredChannel(ch)}
             <p class="text-xs text-muted-foreground">{channelDestinationHelper(opt.type)}</p>
           {/if}
           {#if ch.channelType === ChannelType.Webhook}
