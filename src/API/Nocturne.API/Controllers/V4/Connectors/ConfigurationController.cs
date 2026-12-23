@@ -313,9 +313,8 @@ public class ConfigurationController : ControllerBase
                 return RequireInteractiveSessionAttribute.SignInRequired(HttpContext);
             return this.ProblemWithCode(
                 DelegatedChangeRefusedCode,
-                $"Only a member who can change this site's settings, at their own sign-in, can change {string.Join(", ", refused)}. " +
-                "To use another address, delete the connector and set it up again: it then holds no " +
-                "secret until one is saved.",
+                $"Only a member who can change this site's settings, at their own sign-in, can change {string.Join(", ", refused)}." +
+                (refused.Any(addresses.Contains) ? WhyTheAddressIsLocked(connectorName, configuration) : ""),
                 StatusCodes.Status403Forbidden);
         }
 
@@ -339,6 +338,20 @@ public class ConfigurationController : ControllerBase
         result.Configuration = addresses.Shown(result.Configuration);
         result.LockedKeys = lockedKeys;
         return Ok(result);
+    }
+
+    /// <summary>
+    /// What a guarded caller whose address was refused can do instead, or that the server's settings lock
+    /// it. Setting the connector up again helps only when the same save is allowed with nothing stored.
+    /// </summary>
+    private string WhyTheAddressIsLocked(string connectorName, JsonDocument configuration)
+    {
+        if (_guard.IsGuardedByTheInstance(connectorName))
+            return " The settings of this server already hold a secret or send records for this connector.";
+
+        return _guard.GetGuardedRefusals(connectorName, configuration, stored: null).Count == 0
+            ? " To use another address, delete the connector and set it up again: it then holds no secret until one is saved."
+            : "";
     }
 
     /// <summary>

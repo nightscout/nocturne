@@ -16,6 +16,7 @@ vi.mock("#lib/api/generated/oAuths.generated.remote.js", () => ({
 }));
 
 import { getOAuthScopeDescription } from "#lib/constants/oauth-scopes.js";
+import { deviceCodeInvalid } from "#lib/api/sign-in-messages.svelte.js";
 import DeviceCodeApproval from "./DeviceCodeApproval.svelte";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 
@@ -90,9 +91,7 @@ describe("DeviceCodeApproval", () => {
     await page.getByPlaceholder("XXXX-YYYY").fill("ZZZZ-ZZZZ");
     await page.getByRole("button", { name: "Continue" }).click();
 
-    await expect
-      .element(page.getByText("Invalid or expired device code. Check the code and try again."))
-      .toBeVisible();
+    await expect.element(page.getByText(deviceCodeInvalid())).toBeVisible();
     await expect.element(page.getByPlaceholder("XXXX-YYYY")).toBeVisible();
   });
 
