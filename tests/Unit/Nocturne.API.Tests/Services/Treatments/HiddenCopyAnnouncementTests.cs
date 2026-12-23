@@ -1743,6 +1743,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             .. (await db.Boluses.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(BolusMapper.ToDomainModel),
             .. (await db.CarbIntakes.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(CarbIntakeMapper.ToDomainModel),
             .. (await db.TempBasals.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(TempBasalMapper.ToDomainModel),
+            .. (await db.BolusCalculations.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(BolusCalculationMapper.ToDomainModel),
             .. (await db.Notes.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(NoteMapper.ToDomainModel),
             .. (await db.BolusCalculations.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(BolusCalculationMapper.ToDomainModel),
         ];
