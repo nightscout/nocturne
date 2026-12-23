@@ -19,7 +19,7 @@
   import OidcProvidersTabContent from "#lib/components/admin/OidcProvidersTabContent.svelte";
   import JobsTabContent from "#lib/components/admin/JobsTabContent.svelte";
   import OidcProviderDialog from "#lib/components/admin/OidcProviderDialog.svelte";
-  import { withLockoutOverride } from "#lib/components/admin/lockout-override.js";
+  import { withLockoutOverride } from "#lib/components/admin/lockout-override.svelte.js";
   import { runProviderAction } from "#lib/components/admin/provider-action.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import type {
