@@ -3993,6 +3993,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var calculation = Added(c.Writes<V4Models.BolusCalculation>() ? Mapped(() => MapToBolusCalculation(treatment, correlationId)) : null);
         if (calculation is not null && treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs))
             calculation.CarbInput = StoredUnder(stored.Of<V4Models.BolusCalculation>(), id)?.CarbInput;
+        // Kept on one record, the calculation first: a treatment served from several takes it from that one.
+        if (new V4Models.IV4Record?[] { calculation, bolus, carbs, bgCheck, note }.FirstOrDefault(r => r is not null) is { } keeper)
+            keeper.AdditionalProperties = UploadedBolusCalc.AddTo(keeper.AdditionalProperties, treatment);
         var deviceEvent = c.Writes<V4Models.DeviceEvent>()
             ? Added(Attributed(Mapped(() => MapToDeviceEvent(treatment, correlationId, c.ParsedDeviceEventType)), stored.Of<V4Models.DeviceEvent>(), (m, d) => m.DeviceId = d))
             : null;
@@ -4986,8 +4989,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         // delete that left them would leave them served.
         var (total, written) = await db.ExecuteInTransactionAsync(async token =>
         {
-            // A Note written beside another record is served as part of it, so it is not counted apart.
+            // A Note or a calculation served as part of another record is not counted apart.
             long deleted = -await LegacyTreatmentTables.NotesServedWithAnotherRecord(db)
+                    .InWindow(from, to)
+                .LongCountAsync(token)
+                - await LegacyTreatmentTables.CalculationsServedWithDose(db)
                     .InWindow(from, to)
                 .LongCountAsync(token);
             List<Type> lostRows = [];

@@ -453,7 +453,6 @@ public class Treatment : ProcessableDocumentBase
     /// Note: Nightscout V1 API does not include boluscalc when empty.
     /// </summary>
     [JsonPropertyName("boluscalc")]
-    [NocturneOnly]
     public Dictionary<string, object>? BolusCalc { get; set; }
 
     /// <summary>

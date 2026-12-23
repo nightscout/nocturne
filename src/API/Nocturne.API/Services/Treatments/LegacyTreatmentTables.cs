@@ -279,10 +279,10 @@ internal abstract class LegacyKeyedRecords
     internal abstract Task UpdateAsync(LegacyTreatmentRepositories repositories, IV4Record record, CancellationToken ct);
 
     /// <summary>
-    /// This table's half of the Meal Bolus correlated by each of <paramref name="correlationIds"/> that
-    /// has one, in one read; a table outside <see cref="LegacyTreatmentTables.MealTables"/> holds none.
+    /// This table's records correlated by any of <paramref name="correlationIds"/>, in one read; a table outside
+    /// <see cref="LegacyTreatmentTables.CorrelatedTables"/> holds none.
     /// </summary>
-    internal abstract Task<IReadOnlyDictionary<Guid, IV4Record>> MealHalvesAsync(
+    internal abstract Task<IReadOnlyList<IV4Record>> CorrelatedAsync(
         LegacyTreatmentRepositories repositories, IReadOnlyCollection<Guid> correlationIds, CancellationToken ct);
 
     /// <summary>
@@ -331,19 +331,9 @@ internal sealed class LegacyKeyedRecords<TRecord>(
     internal override Task UpdateAsync(LegacyTreatmentRepositories repositories, IV4Record record, CancellationToken ct) =>
         repository(repositories).UpdateAsync(record.Id, (TRecord)record, WriteOrigin.Live, ct);
 
-    internal override async Task<IReadOnlyDictionary<Guid, IV4Record>> MealHalvesAsync(
-        LegacyTreatmentRepositories repositories, IReadOnlyCollection<Guid> correlationIds, CancellationToken ct)
-    {
-        if (correlated is null || correlationIds.Count == 0)
-            return new Dictionary<Guid, IV4Record>();
-
-        return (await correlated(repositories, correlationIds, ct))
-            .Where(r => r.CorrelationId is not null)
-            .GroupBy(r => r.CorrelationId!.Value)
-            .Select(g => (g.Key, Half: LegacyTreatmentTables.MealHalf(g)))
-            .Where(h => h.Half is not null)
-            .ToDictionary(h => h.Key, h => (IV4Record)h.Half!);
-    }
+    internal override async Task<IReadOnlyList<IV4Record>> CorrelatedAsync(
+        LegacyTreatmentRepositories repositories, IReadOnlyCollection<Guid> correlationIds, CancellationToken ct) =>
+        correlated is null || correlationIds.Count == 0 ? [] : [.. await correlated(repositories, correlationIds, ct)];
 
     internal override async Task<IReadOnlyList<IV4Record>> FindServedAsync(
         LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> objectIds, CancellationToken ct) =>
@@ -1324,7 +1314,9 @@ internal static class LegacyTreatmentTables
         new LegacyTreatmentTable<BolusCalculation, BolusCalculationEntity>(
             repositories => repositories.BolusCalculations,
             c => c.BolusCalculations, BolusCalculationMapper.ToDomainModel,
-            (r, _) => ProjectBolusCalculation(r)),
+            (r, _) => ProjectBolusCalculation(r),
+            CountCalculationsServedApartAsync,
+            (repositories, ids, ct) => repositories.BolusCalculations.GetByCorrelationIdsAsync(ids, ct)),
         .. StateSpanTables,
         ProfileActivationTable,
     ];
@@ -1393,6 +1385,31 @@ internal static class LegacyTreatmentTables
 
         return await carbs.LongCountAsync(ct) - await pairedMeals.LongCountAsync(ct);
     }
+
+    private static async Task<long> CountCalculationsServedApartAsync(
+        NocturneDbContext context, DateTime? from, DateTime? to, CancellationToken ct) =>
+        await VisibleInWindow(context.BolusCalculations, from, to).LongCountAsync(ct)
+        - await VisibleInWindow(CalculationsServedWithDose(context), from, to).LongCountAsync(ct);
+
+    /// <summary>
+    /// The bolus calculations served as part of the dose they were made for (<see cref="Assemble"/>): one treatment,
+    /// served once, with the carbs of its carb intake and not those the calculation was given.
+    /// </summary>
+    /// <remarks>
+    /// A dose that is a hidden copy holds its calculation too: the copy reads show in its place is the same dose, and
+    /// the calculation beside it would count its carbs again.
+    /// </remarks>
+    internal static IQueryable<BolusCalculationEntity> CalculationsServedWithDose(NocturneDbContext context)
+    {
+        var doses = CorrelationsOfDoses(context);
+        return context.BolusCalculations.Where(c => c.CorrelationId != null && doses.Contains(c.CorrelationId));
+    }
+
+    /// <summary>The correlation ids the live boluses and carb intakes hold, hidden copies included.</summary>
+    internal static IQueryable<Guid?> CorrelationsOfDoses(NocturneDbContext context) =>
+        context.Boluses.Where(b => b.CorrelationId != null).Select(b => b.CorrelationId)
+            .Concat(context.CarbIntakes.Where(CarbIntakeRepository.ServedToLoops)
+                .Where(c => c.CorrelationId != null).Select(c => c.CorrelationId));
 
     private static IQueryable<TEntity> VisibleInWindow<TEntity>(IQueryable<TEntity> rows, DateTime? from, DateTime? to)
         where TEntity : V4TimeSeriesEntityBase, IDuplicateFlagged =>
@@ -1470,6 +1487,10 @@ internal static class LegacyTreatmentTables
     /// <summary>The tables whose records pair into a Meal Bolus.</summary>
     internal static readonly IReadOnlyList<ILegacyKeyedTreatmentTable> MealTables =
         [KeyedTableOf<Bolus>(), KeyedTableOf<CarbIntake>()];
+
+    /// <summary>The tables whose records of one correlation are served together: a meal's, and the calculation of its dose.</summary>
+    internal static readonly IReadOnlyList<ILegacyKeyedTreatmentTable> CorrelatedTables =
+        [.. MealTables, KeyedTableOf<BolusCalculation>()];
 
     /// <summary>
     /// A read of one type the database provider cannot translate logs and yields
@@ -1559,16 +1580,20 @@ internal static class LegacyTreatmentTables
     /// which its own V4 edits reach, so a Note written beside one before that is not served on it.
     /// <c>sites</c> holds the live <see cref="SitePlacement"/> of a device event, by event id, served
     /// as its <c>location</c> and <c>arrow</c>; an event with none is served neither.
+    /// <c>calculations</c> holds the bolus calculations served as part of a dose
+    /// (<see cref="CalculationsServedWithDose"/>), each on the treatment of the dose <see cref="DoseOf"/> names.
     /// </remarks>
     internal static List<Treatment> Assemble(
         IReadOnlyList<FetchedRecord> rows,
         CarbFoodIndex foods,
         IReadOnlyDictionary<string, string>? notes = null,
         IReadOnlyDictionary<string, string>? deletedNotes = null,
-        IReadOnlyDictionary<Guid, SiteState>? sites = null)
+        IReadOnlyDictionary<Guid, SiteState>? sites = null,
+        IReadOnlyCollection<FetchedRecord>? calculations = null)
     {
         var treatments = new List<Treatment>();
-        var paired = PairMeals(rows, foods, notes, deletedNotes, treatments);
+        var calculated = ByDose(rows, calculations ?? []);
+        var paired = PairMeals(rows, foods, notes, deletedNotes, calculated, treatments);
 
         foreach (var row in rows)
         {
@@ -1576,6 +1601,10 @@ internal static class LegacyTreatmentTables
                 continue;
 
             var treatment = row.Table.Project(row.Record, foods);
+            if (row.Record is IV4Record record)
+                treatment.BolusCalc = UploadedBolusCalc.Of(record.AdditionalProperties);
+            if (row.Record is Bolus or CarbIntake)
+                WithCalculation(treatment, (IV4Record)row.Record, calculated);
             if (row.Record is not DeviceEvent)
                 treatment = WithNotes(treatment, ServedKey(row.Record), row.Deleted, notes, deletedNotes);
             else if (sites is not null && sites.TryGetValue(((DeviceEvent)row.Record).Id, out var site))
@@ -1605,7 +1634,65 @@ internal static class LegacyTreatmentTables
                         record, record.Id, record.CreatedAt, record.ModifiedAt)),
             ],
             CarbFoodIndex.Empty,
-            notes);
+            notes,
+            calculations:
+            [
+                .. written.OfType<BolusCalculation>()
+                    .Select(c => new FetchedRecord(KeyedTableOf<BolusCalculation>(), c, c.Id, c.CreatedAt, c.ModifiedAt)),
+            ]);
+    }
+
+    /// <summary>
+    /// The dose of <paramref name="correlated"/> that <paramref name="calculation"/> is served with, or none: one
+    /// uploaded in the same treatment, else the main dose of its correlation, a bolus before a carb intake.
+    /// </summary>
+    internal static IV4Record? DoseOf(BolusCalculation calculation, IEnumerable<IV4Record> correlated)
+    {
+        if (calculation.CorrelationId is not { } correlationId)
+            return null;
+
+        var doses = correlated.Where(d => d is Bolus or CarbIntake && d.CorrelationId == correlationId).ToList();
+        return MainOf(doses.Where(dose => IsSameUpload(calculation, dose))) ?? MainOf(doses);
+
+        static IV4Record? MainOf(IEnumerable<IV4Record> doses) =>
+            (IV4Record?)MealHalf(doses.OfType<Bolus>()) ?? MealHalf(doses.OfType<CarbIntake>());
+    }
+
+    private static bool IsSameUpload(BolusCalculation calculation, IV4Record dose) =>
+        calculation.LegacyId is { Length: > 0 } id && dose.LegacyId == id;
+
+    /// <summary>The calculation served with each dose of <paramref name="rows"/>, a deleted one with a deleted dose.</summary>
+    private static Dictionary<Guid, BolusCalculation> ByDose(
+        IReadOnlyList<FetchedRecord> rows, IReadOnlyCollection<FetchedRecord> calculations)
+    {
+        if (calculations.Count == 0)
+            return [];
+
+        var doses = rows.Where(r => r.Record is Bolus or CarbIntake)
+            .ToLookup(r => (((IV4Record)r.Record).CorrelationId, r.Deleted), r => (IV4Record)r.Record);
+        return calculations
+            .Select(c => (Record: (BolusCalculation)c.Record, c.Deleted))
+            .OrderBy(c => c.Record.Id)
+            .Select(c => (c.Record, Dose: DoseOf(c.Record, doses[(c.Record.CorrelationId, c.Deleted)])))
+            .Where(c => c.Dose is not null)
+            .GroupBy(c => c.Dose!.Id)
+            .ToDictionary(g => g.Key, g => g.First().Record);
+    }
+
+    /// <summary>
+    /// Serves on <paramref name="treatment"/>, projected from <paramref name="dose"/>, the calculation made for it. One
+    /// uploaded in the same treatment gives it its event type; a pump connector's, stored beside the dose, does not.
+    /// </summary>
+    private static void WithCalculation(
+        Treatment treatment, IV4Record dose, IReadOnlyDictionary<Guid, BolusCalculation> calculated)
+    {
+        if (!calculated.TryGetValue(dose.Id, out var calculation))
+            return;
+
+        if (IsSameUpload(calculation, dose))
+            treatment.EventType = TreatmentTypes.BolusWizard;
+        treatment.BolusCalc = UploadedBolusCalc.Of(calculation.AdditionalProperties) ?? treatment.BolusCalc;
+        ServeCalculation(treatment, calculation);
     }
 
     /// <remarks>A deleted treatment is served with the text of its deleted Note when no live Note holds one.</remarks>
@@ -1654,6 +1741,7 @@ internal static class LegacyTreatmentTables
         CarbFoodIndex foods,
         IReadOnlyDictionary<string, string>? notes,
         IReadOnlyDictionary<string, string>? deletedNotes,
+        IReadOnlyDictionary<Guid, BolusCalculation> calculated,
         List<Treatment> treatments
     )
     {
@@ -1663,12 +1751,18 @@ internal static class LegacyTreatmentTables
             paired.Add(bolus.Record);
             paired.Add(carb.Record);
 
+            var meal = ProjectMealBolus(bolus.Record, carb.Record, foods.For(carb.Record.Id));
+            meal.BolusCalc = UploadedBolusCalc.Of(bolus.Record.AdditionalProperties)
+                ?? UploadedBolusCalc.Of(carb.Record.AdditionalProperties);
+            WithCalculation(meal, carb.Record, calculated);
+            WithCalculation(meal, bolus.Record, calculated);
+
             // The meal carries the newer of the two stamps: stamping the older one leaves the other
             // record above the cursor the consumer derives from this page, which re-serves the same
             // meal on the next request without ever advancing.
             treatments.Add(Stamp(
                 WithNotes(
-                    ProjectMealBolus(bolus.Record, carb.Record, foods.For(carb.Record.Id)),
+                    meal,
                     bolus.Record.LegacyId ?? carb.Record.LegacyId,
                     deleted,
                     notes,
@@ -1919,27 +2013,33 @@ internal static class LegacyTreatmentTables
             RawTimestamp = TreatmentUploadedTimestamp.Of(bc.AdditionalProperties),
             EventType = TreatmentTypes.BolusWizard,
             Mills = bc.Mills,
-            BloodGlucoseInput = bc.BloodGlucoseInput,
-            BloodGlucoseInputSource = bc.BloodGlucoseInputSource,
             Carbs = bc.CarbInput,
-            InsulinOnBoard = bc.InsulinOnBoard,
-            InsulinRecommendationForCorrection = bc.InsulinRecommendation,
-            CR = bc.CarbRatio,
-            CalculationType = bc.CalculationType.HasValue
-                ? (Nocturne.Core.Models.CalculationType)(int)bc.CalculationType.Value
-                : null,
-            InsulinRecommendationForCarbs = bc.InsulinRecommendationForCarbs,
-            InsulinProgrammed = bc.InsulinProgrammed,
-            EnteredInsulin = bc.EnteredInsulin,
-            SplitNow = bc.SplitNow,
-            SplitExt = bc.SplitExt,
-            PreBolus = bc.PreBolus,
             DataSource = bc.DataSource,
             UtcOffset = bc.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, bc.AdditionalProperties, bc.App, bc.Device);
         UploadedPumpFields.RestoreWithPumpId(treatment, bc.AdditionalProperties);
         UploadedSyncIdentifier.Restore(treatment, bc.AdditionalProperties);
+        ServeCalculation(treatment, bc);
         return treatment;
+    }
+
+    /// <summary>The fields only a calculation holds. <see cref="BolusCalculation.CarbInput"/> is not one: a dose serves its own carbs.</summary>
+    private static void ServeCalculation(Treatment treatment, BolusCalculation bc)
+    {
+        treatment.BloodGlucoseInput = bc.BloodGlucoseInput;
+        treatment.BloodGlucoseInputSource = bc.BloodGlucoseInputSource;
+        treatment.InsulinOnBoard = bc.InsulinOnBoard;
+        treatment.InsulinRecommendationForCorrection = bc.InsulinRecommendation;
+        treatment.CR = bc.CarbRatio;
+        treatment.CalculationType = bc.CalculationType.HasValue
+            ? (Nocturne.Core.Models.CalculationType)(int)bc.CalculationType.Value
+            : null;
+        treatment.InsulinRecommendationForCarbs = bc.InsulinRecommendationForCarbs;
+        treatment.InsulinProgrammed = bc.InsulinProgrammed;
+        treatment.EnteredInsulin = bc.EnteredInsulin;
+        treatment.SplitNow = bc.SplitNow;
+        treatment.SplitExt = bc.SplitExt;
+        treatment.PreBolus ??= bc.PreBolus;
     }
 }
