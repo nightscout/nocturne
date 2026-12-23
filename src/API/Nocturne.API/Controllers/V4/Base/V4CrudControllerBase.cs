@@ -345,6 +345,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     {
         var result = await Repository.BulkRestoreAsync(ids, WriteOrigin.Live, ct);
         TenantCacheWriteFootprint.Of(HttpContext)?.AddRange(result.Restored.Select(r => r.Timestamp));
+        foreach (var restored in result.Restored)
+            await OnAfterRestoreAsync(restored, ct);
         await EnrichCommittedAsync([.. result.Restored], ct);
         return Ok(result);
     }

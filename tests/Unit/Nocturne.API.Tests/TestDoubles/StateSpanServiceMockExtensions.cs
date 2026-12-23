@@ -49,6 +49,10 @@ internal static class StateSpanServiceMockExtensions
         mock
             .Setup(s => s.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StateSpan> spans, WriteOrigin _, CancellationToken _) => Update(rows, spans));
+        mock
+            .Setup(s => s.GetDeletedPumpSuspensionsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> keys, CancellationToken _) =>
+                keys.Where(k => deleted?.Contains(k) == true).ToHashSet());
         return rows;
 
         Task<IReadOnlyList<StateSpan>> Around(
