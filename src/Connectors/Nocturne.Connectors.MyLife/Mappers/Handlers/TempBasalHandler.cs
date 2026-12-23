@@ -18,7 +18,10 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
         return ev.EventTypeId == MyLifeEventType.TempBasal;
     }
 
-    public IEnumerable<TempBasal> HandleStateSpan(MyLifeEvent ev, MyLifeContext context)
+    public IEnumerable<TempBasal> HandleStateSpan(MyLifeEvent ev, MyLifeContext context) => [ProgramOf(ev)];
+
+    /// <summary>The record of the program, with no end when the event gives no duration.</summary>
+    internal static TempBasal ProgramOf(MyLifeEvent ev)
     {
         var info = MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice);
 
@@ -64,7 +67,7 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
             tempBasal.EndTimestamp = tempBasal.StartTimestamp.AddMinutes(durationMinutes);
         }
 
-        return [tempBasal];
+        return tempBasal;
     }
 
     /// <summary>Whether the program gives a rate in U/h that can be read. A 0 % program gives none.</summary>

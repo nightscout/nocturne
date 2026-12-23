@@ -112,7 +112,7 @@ internal sealed class MyLifeStateSpanMapper
     ///     the known one stays. Under the id of the program the unknown one would.
     ///     The rate holds until the next record starts, so a joined program ends there when that is before its own
     ///     end. A rate reported inside a program does not say whether the program still runs, so it stays a record
-    ///     of its own.
+    ///     of its own, with the origin that <see cref="ManualProgramRates"/> finds for it.
     ///     No capture shows whether the pump marks the rate of a temp basal that a person set as temporary, so a
     ///     program of unknown rate also takes an unmarked one. A 0 % program is known to deliver 0 U/h, and an
     ///     unmarked rate above 0 can be the start of a schedule segment, so it does not take that.
