@@ -163,9 +163,15 @@
     {:else if item === RailItemId.Loop}
       <LoopPill data={pills.loop} />
     {:else if item === RailItemId.Reservoir && realtimeStore.currentReservoir !== null}
-      <ReservoirPill reservoir={realtimeStore.currentReservoir} />
+      <ReservoirPill
+        reservoir={realtimeStore.currentReservoir}
+        atMills={realtimeStore.pumpValuesMills}
+      />
     {:else if item === RailItemId.LinkBattery && realtimeStore.currentLinkBatteryVoltage !== null}
-      <LinkBatteryPill voltage={realtimeStore.currentLinkBatteryVoltage} />
+      <LinkBatteryPill
+        voltage={realtimeStore.currentLinkBatteryVoltage}
+        atMills={realtimeStore.pumpValuesMills}
+      />
     {:else if item === RailItemId.Trackers}
       <TrackerPillBar
         instances={realtimeStore.trackerInstances}

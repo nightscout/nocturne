@@ -33,10 +33,14 @@ public class CareLinkConnectorServiceTests
     /// failed, and the sync must say so. Reporting success marked the connector healthy while
     /// nothing reached the tenant, which is how a totally broken connector went unnoticed.
     /// </summary>
-    [Fact]
-    public async Task SyncDataAsync_WhenEveryDataEndpointFails_ReportsFailureNotSuccess()
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, ConnectorSyncReason.SourceUnavailable)]
+    [InlineData(HttpStatusCode.TooManyRequests, ConnectorSyncReason.RateLimited)]
+    public async Task SyncDataAsync_WhenEveryDataEndpointFails_ReportsFailureNotSuccess(
+        HttpStatusCode status, ConnectorSyncReason expected)
     {
-        var handler = new CareLinkFakeHandler();
+        var handler = new CareLinkFakeHandler { UnmodelledStatus = status };
         var fixture = new ServiceFixture(handler);
 
         var result = await fixture.Service.SyncDataAsync(
@@ -45,6 +49,24 @@ public class CareLinkConnectorServiceTests
         result.Success.Should().BeFalse(
             "a sync that obtained no data from any endpoint has not succeeded");
         result.Errors.Should().ContainMatch("*No data returned from any CareLink endpoint*");
+        result.Reason.Should().Be(expected);
+    }
+
+    /// <summary>An account's pump lacks some endpoints, whose 404 says nothing about why the others failed.</summary>
+    [Theory]
+    [InlineData(CareLinkConstants.Endpoints.MonitorData)]
+    [InlineData(CareLinkConstants.Endpoints.CountrySettings)]
+    [InlineData(CareLinkConstants.Endpoints.ConnectData)]
+    public async Task SyncDataAsync_WhenOneEndpointNamesACause_AMissingOneDoesNotDisplaceIt(string failingPath)
+    {
+        var service = new FakeHttpHandler()
+            .On(failingPath, _ => FakeHttpHandler.Status(HttpStatusCode.TooManyRequests));
+        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.RateLimited);
     }
 
     /// <summary>
@@ -98,6 +120,55 @@ public class CareLinkConnectorServiceTests
         result.Errors.Should().Contain(refusal);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, ConnectorSyncReason.RateLimited)]
+    [InlineData(null, ConnectorSyncReason.SourceUnreachable)]
+    public async Task SyncDataAsync_WhenTheLinkedPatientsLookupFails_NamesItsCause(
+        HttpStatusCode? status, ConnectorSyncReason expected)
+    {
+        var service = new FakeHttpHandler()
+            .On(CareLinkConstants.Endpoints.UsersMe, _ => FakeHttpHandler.Json(
+                $$"""{"role":"{{CareLinkConstants.CarePartnerRoles.CarePartner}}"}"""))
+            .On(CareLinkConstants.Endpoints.LinkedPatients, _ => status is { } answered
+                ? FakeHttpHandler.Status(answered)
+                : throw new HttpRequestException(HttpRequestError.ConnectionError));
+        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(expected);
+    }
+
+    /// <summary>The connect endpoint is a fallback, so its refusal does not stand in for the outage before it.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenAFallbackFailsForAnotherCause_KeepsTheFirst()
+    {
+        var service = new FakeHttpHandler()
+            .On(CareLinkConstants.Endpoints.CountrySettings, _ => FakeHttpHandler.Status(HttpStatusCode.ServiceUnavailable))
+            .On(CareLinkConstants.Endpoints.ConnectData, _ => FakeHttpHandler.Status(HttpStatusCode.Forbidden));
+        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
+    }
+
+    /// <summary>An empty monitor body is a modern pump's normal answer.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheMonitorBodyIsEmpty_DoesNotCallTheAnswerUnreadable()
+    {
+        var service = new FakeHttpHandler()
+            .On(CareLinkConstants.Endpoints.MonitorData, _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("") });
+        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
+    }
+
     private const string PatientDataPayload = """
         {
           "metadata": { "kind": "Metadata" },
@@ -123,6 +194,7 @@ public class CareLinkConnectorServiceTests
 
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainMatch("*newer data format*");
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
         fixture.PublishedGlucose.Should().BeEmpty();
         fixture.PublishedDeviceStatuses.Should().BeEmpty();
     }

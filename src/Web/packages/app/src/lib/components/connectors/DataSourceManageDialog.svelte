@@ -116,8 +116,8 @@
       message: "This data source has no data left to delete.",
     }}
     onDelete={(allowReimport) => deleteDataSourceDataRemote({ id: key, allowReimport })}
-    onDeleted={async () => {
-      open = false;
+    onDeleted={async (stillShown) => {
+      if (stillShown) open = false;
       await onDeleteComplete?.();
     }}
   />

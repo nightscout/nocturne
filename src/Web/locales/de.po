@@ -516,7 +516,6 @@ msgstr "Verifizierungscode"
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/connectors/ConnectorSelectionGrid.svelte
 #: src/lib/components/connectors/DataSourceManageDialog.svelte
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 #: src/lib/components/food/AddFoodDialog.svelte
@@ -573,7 +572,6 @@ msgstr "Verifizierungscode"
 #: src/lib/components/treatments/TreatmentFoodEntryEditDialog.svelte
 #: src/lib/components/treatments/TreatmentFoodSelectorDialog.svelte
 #: src/lib/components/ui/confirm-dialog/confirm-dialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 #: src/lib/forms/FormActions.svelte
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
@@ -2271,12 +2269,9 @@ msgid "BG checks"
 msgstr "Blutzuckermessungen"
 
 #: src/lib/components/connectors/ConnectorDangerZone.svelte
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 msgid "Failed to delete configuration"
 msgstr "Fehler beim Löschen der Konfiguration"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
@@ -2309,40 +2304,32 @@ msgstr "Alle von diesem Connector synchronisierten Daten endgültig löschen."
 #~ msgid "Delete {0} Configuration"
 #~ msgstr "{0}-Konfiguration löschen"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "You are about to permanently delete all configuration and credentials for this connector. The connector will stop syncing data."
-msgstr "Du bist dabei, die gesamte Konfiguration und alle Zugangsdaten für diesen Connector dauerhaft zu löschen. Der Connector wird keine Daten mehr synchronisieren."
+#~ msgid "You are about to permanently delete all configuration and credentials for this connector. The connector will stop syncing data."
+#~ msgstr "Du bist dabei, die gesamte Konfiguration und alle Zugangsdaten für diesen Connector dauerhaft zu löschen. Der Connector wird keine Daten mehr synchronisieren."
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Configuration deleted successfully"
-msgstr "Konfiguration erfolgreich gelöscht"
+#~ msgid "Configuration deleted successfully"
+#~ msgstr "Konfiguration erfolgreich gelöscht"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Redirecting..."
-msgstr "Weiterleitung..."
+#~ msgid "Redirecting..."
+#~ msgstr "Weiterleitung..."
 
 #~ msgid "Delete {0} Data"
 #~ msgstr "{0}-Daten löschen"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "You are about to permanently delete all data synchronized by this connector."
-msgstr "Du bist dabei, alle von diesem Connector synchronisierten Daten dauerhaft zu löschen."
+#~ msgid "You are about to permanently delete all data synchronized by this connector."
+#~ msgstr "Du bist dabei, alle von diesem Connector synchronisierten Daten dauerhaft zu löschen."
 
 #~ msgid "Delete All Data"
 #~ msgstr "Alle Daten löschen"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Data to be deleted:"
-msgstr "Zu löschende Daten:"
+#~ msgid "Data to be deleted:"
+#~ msgstr "Zu löschende Daten:"
 
-#. 0: formatNumber(dataSummary.total)
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Total: {0} records"
-msgstr "Gesamt: {0} Datensätze"
+#~ msgid "Total: {0} records"
+#~ msgstr "Gesamt: {0} Datensätze"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Data deleted successfully"
-msgstr "Daten erfolgreich gelöscht"
+#~ msgid "Data deleted successfully"
+#~ msgstr "Daten erfolgreich gelöscht"
 
 #~ msgid "Connected Devices"
 #~ msgstr "Verbundene Geräte"
@@ -2572,7 +2559,6 @@ msgstr "<0/> Wird heruntergeladen ..."
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
 #: src/lib/components/wrapped/engine/StoryPlayer.svelte
 msgid "Close"
 msgstr "Schließen"
@@ -2646,9 +2632,8 @@ msgstr "Inaktiv"
 #~ msgid "<0/> Permanently Delete Data"
 #~ msgstr "<0/> Daten dauerhaft löschen"
 
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
-msgid "THIS ACTION CANNOT BE UNDONE"
-msgstr "DIESE AKTION KANN NICHT RÜCKGÄNGIG GEMACHT WERDEN"
+#~ msgid "THIS ACTION CANNOT BE UNDONE"
+#~ msgstr "DIESE AKTION KANN NICHT RÜCKGÄNGIG GEMACHT WERDEN"
 
 #~ msgid "You are about to permanently delete <0>all data</0> from <1/> . This includes:"
 #~ msgstr "Du bist dabei, <0>alle Daten</0> von <1/> dauerhaft zu löschen. Dies umfasst:"
@@ -2673,8 +2658,6 @@ msgstr "Gelöschte Datensätze: {0}"
 #~ msgid "Type DELETE"
 #~ msgstr "DELETE eingeben"
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-#: src/lib/components/connectors/DemoDataSection.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 msgid "<0/> Deleting..."
 msgstr "<0/> Wird gelöscht ..."
@@ -2877,9 +2860,8 @@ msgstr "Löschen der Demo-Daten fehlgeschlagen"
 msgid "Manage the simulated demo data in your Nocturne instance"
 msgstr "Verwalte die simulierten Demo-Daten in deiner Nocturne-Instanz"
 
-#: src/lib/components/connectors/DemoDataSection.svelte
-msgid "Demo data cleared successfully"
-msgstr "Demo-Daten erfolgreich gelöscht"
+#~ msgid "Demo data cleared successfully"
+#~ msgstr "Demo-Daten erfolgreich gelöscht"
 
 #~ msgid "<0>This is demo data</0> — synthetic glucose readings generated for testing and demonstration purposes."
 #~ msgstr "<0>Dies sind Demo-Daten</0> — synthetische Glukosewerte, die zu Test- und Demonstrationszwecken erzeugt wurden."
@@ -4089,6 +4071,7 @@ msgstr "Snack"
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
+#: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/year-overview/YearHeatmap.svelte
@@ -9457,6 +9440,7 @@ msgstr "Fehler:"
 #~ msgstr "Dauer: {0}"
 
 #: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
 #: src/routes/(authenticated)/alerts/new/+page.svelte
 msgid "Delivery"
 msgstr "Abgabe"
@@ -9998,23 +9982,18 @@ msgid "Note text..."
 msgstr "Notiztext..."
 
 #: src/lib/components/ui/confirm-dialog/confirm-dialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
 msgid "Confirm"
 msgstr "Bestätigen"
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
+#: src/lib/components/ui/confirm-dialog/confirm-dialog.svelte
 msgid "Type <0/> to confirm:"
 msgstr "Gib <0/> ein, um zu bestätigen:"
 
-#. 0: confirmationPhrase
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
-msgid "Type {0}"
-msgstr "Gib {0} ein"
+#~ msgid "Type {0}"
+#~ msgstr "Gib {0} ein"
 
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
-msgid "<0/> Processing..."
-msgstr "<0/> Verarbeitung..."
+#~ msgid "<0/> Processing..."
+#~ msgstr "<0/> Verarbeitung..."
 
 #: src/lib/components/ui/duration-input/duration-input.svelte
 msgid "Show supported formats"
@@ -11530,11 +11509,19 @@ msgstr "Suchen"
 msgid "Report generated from {0} records between {1} and {2}"
 msgstr "Bericht erstellt aus {0} Datensätzen zwischen {1} und {2}"
 
+#. 0: deviceName(device)
+#. 0: deviceName(device)
+#. 0: insulinLabel(insulin)
+#. 0: insulinLabel(insulin)
 #. 0: view.name
 #. 0: sound.name
 #. 0: def.name
 #. 0: preset.name
 #. 0: report.name
+#: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/PatientInsulinManager.svelte
+#: src/lib/components/patient/PatientInsulinManager.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
@@ -14958,10 +14945,8 @@ msgstr "Nicht funktionsfähig"
 #~ msgid "Remove this connector's configuration. The connector will need to be set up again to resume syncing."
 #~ msgstr ""
 
-#. 0: formatNumber(deleteDataResult.totalDeleted)
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Total: {0} records deleted"
-msgstr "Insgesamt {0} Datensätze gelöscht"
+#~ msgid "Total: {0} records deleted"
+#~ msgstr "Insgesamt {0} Datensätze gelöscht"
 
 #. 0: value.toFixed(2)
 #. 0: m
@@ -15960,9 +15945,8 @@ msgstr "<0/> Alle als gelesen markieren"
 #~ msgid "Recorded to your weight history when you save — only if it's changed."
 #~ msgstr ""
 
-#: src/lib/components/patient/PatientInsulinManager.svelte
-msgid "Are you sure you want to delete this insulin? This action cannot be undone."
-msgstr "Möchtest du dieses Insulin wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden."
+#~ msgid "Are you sure you want to delete this insulin? This action cannot be undone."
+#~ msgstr "Möchtest du dieses Insulin wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden."
 
 #~ msgid "Diabetes type is required"
 #~ msgstr ""
@@ -16000,9 +15984,8 @@ msgstr "Zuletzt gesehen {0}"
 msgid "Register as device"
 msgstr "Als Gerät registrieren"
 
-#: src/lib/components/patient/PatientDeviceManager.svelte
-msgid "Are you sure you want to delete this device? This action cannot be undone."
-msgstr "Möchtest du dieses Gerät wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden."
+#~ msgid "Are you sure you want to delete this device? This action cannot be undone."
+#~ msgstr "Möchtest du dieses Gerät wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden."
 
 #: src/lib/components/patient/TimezoneCombobox.svelte
 msgid "Select timezone..."
@@ -24282,9 +24265,8 @@ msgstr "Importierte Daten löschen"
 #~ msgid "Measurements imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
 #~ msgstr "Über Google Health importierte Messungen werden aus Nocturne gelöscht. Die von Google gespeicherten Daten bleiben unverändert."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
-msgid "Delete imported Google Health data"
-msgstr "Importierte Google Health-Daten löschen"
+#~ msgid "Delete imported Google Health data"
+#~ msgstr "Importierte Google Health-Daten löschen"
 
 #~ msgid "<0/>Connectors & Apps"
 #~ msgstr "<0/>Connectors & Apps"
@@ -25229,7 +25211,6 @@ msgstr "Füllt nur den Bereich zwischen der Glukosekurve und dem Zielbereich, we
 
 #: src/lib/components/audit/AuditMutationsTable.svelte
 #: src/lib/components/audit/AuditMutationsTable.svelte
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Allow re-import"
 msgstr "Erneuten Import zulassen"
@@ -33017,17 +32998,13 @@ msgstr "<0/> Daten löschen"
 msgid "Delete {0} configuration"
 msgstr "{0}-Konfiguration löschen"
 
-#. 0: displayName
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Delete {0} data"
-msgstr "{0}-Daten löschen"
+#~ msgid "Delete {0} data"
+#~ msgstr "{0}-Daten löschen"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Delete and allow re-import"
 msgstr "Löschen und erneuten Import erlauben"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Delete all data"
 msgstr "Alle Daten löschen"
@@ -33076,9 +33053,8 @@ msgstr "Synchronisierungsfunktionen"
 msgid "<0/> Delete data..."
 msgstr "<0/> Daten löschen..."
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-msgid "<0/> Permanently delete data"
-msgstr "<0/> Daten dauerhaft löschen"
+#~ msgid "<0/> Permanently delete data"
+#~ msgstr "<0/> Daten dauerhaft löschen"
 
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 msgid "CGM apps"
@@ -33124,9 +33100,8 @@ msgstr "<0/> Deduplizierung starten"
 msgid "<0/> Demo data"
 msgstr "<0/> Demo-Daten"
 
-#: src/lib/components/connectors/DemoDataSection.svelte
-msgid "<0/> Clear demo data"
-msgstr "<0/> Demo-Daten löschen"
+#~ msgid "<0/> Clear demo data"
+#~ msgstr "<0/> Demo-Daten löschen"
 
 #~ msgid "<0/> Manual sync results"
 #~ msgstr ""
@@ -33448,6 +33423,7 @@ msgstr "Seriennummer"
 msgid "Delete device"
 msgstr "Gerät löschen"
 
+#: src/lib/components/patient/PatientInsulinManager.svelte
 #: src/lib/components/patient/PatientInsulinManager.svelte
 msgid "Unknown insulin"
 msgstr "Unbekanntes Insulin"
@@ -33882,9 +33858,8 @@ msgstr "<0/> Deduplizierung ausführen"
 msgid "Deduplicate records"
 msgstr "Datensätze deduplizieren"
 
-#: src/lib/components/settings/DataMaintenanceCard.svelte
-msgid "Remove demo data"
-msgstr "Demo-Daten entfernen"
+#~ msgid "Remove demo data"
+#~ msgstr "Demo-Daten entfernen"
 
 #~ msgid "<0/> Remove demo data"
 #~ msgstr ""
@@ -37716,9 +37691,8 @@ msgstr "Schlüssel und Passwörter erstellen"
 msgid "For more details, see our <0>privacy policy</0> ."
 msgstr "Weitere Details findest du in unserer <0>Datenschutzerklärung</0>."
 
-#: src/lib/components/settings/DataMaintenanceCard.svelte
-msgid "<0/>Remove demo data"
-msgstr "<0/>Demodaten entfernen"
+#~ msgid "<0/>Remove demo data"
+#~ msgstr "<0/>Demodaten entfernen"
 
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
 msgid "Scheduled windows are interpreted in your timezone, set on your <0>patient record</0> ."
@@ -40310,13 +40284,11 @@ msgstr "Datensätze der letzten 24 Stunden"
 msgid "Records in the last {0} days:"
 msgstr "Datensätze in den letzten {0} Tagen:"
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-msgid "You cannot undo this action."
-msgstr "Diese Aktion kann nicht rückgängig gemacht werden."
+#~ msgid "You cannot undo this action."
+#~ msgstr "Diese Aktion kann nicht rückgängig gemacht werden."
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-msgid "Nocturne deletes all records from <0/>."
-msgstr "Nocturne löscht alle Datensätze von <0/>."
+#~ msgid "Nocturne deletes all records from <0/>."
+#~ msgstr "Nocturne löscht alle Datensätze von <0/>."
 
 #: src/lib/components/connectors/ManualSyncDialog.svelte
 msgid "Syncing connectors"
@@ -57882,7 +57854,7 @@ msgid_plural "# records"
 msgstr[0] ""
 msgstr[1] ""
 
-#. 0: plural(result.totalDeleted ?? 0, ["# record", "# records"]); 1: name
+#. 0: plural(result.totalDeleted ?? 0, ["# record", "# records"]); 1: deletedName
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Deleted {0} from {1}"
 msgstr ""
@@ -62583,9 +62555,8 @@ msgstr ""
 msgid "A date requests a one-time import of older data shared with Google Health, back to that day. Choose an earlier date and save to request more history. The field clears once the requested history is complete. {0} Automatic sync does not import that period again each time, and an empty field does not remove older records. Each automatic sync reads your meals and drinks from today and yesterday again. Thus, Nocturne gets the changes that you make to them in Google Health. Empty results are not errors. To pause imports, clear all selections and save. Data that was already imported is kept."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
-msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
-msgstr ""
+#~ msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
+#~ msgstr ""
 
 #: src/lib/api/predictions-messages.svelte.ts
 msgid "Predictions are unavailable right now."
@@ -66860,4 +66831,138 @@ msgstr ""
 
 #: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
 msgid "glucose chart <0/>"
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service refused to give the data. Nocturne will try again at the next sync. If this message stays, make sure that this account can see the data."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service got too many requests and refused this one. Nocturne will try again at the next sync."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not answer. Nocturne will try again at the next sync."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service has a problem and did not give the data. Nocturne will try again at the next sync."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service sent an answer that Nocturne cannot read. Nocturne will try again at the next sync."
+msgstr ""
+
+#. 0: formatNumber(hours)
+#: src/lib/components/reports/BasalScheduleNote.svelte
+msgid "Basal schedule missing for {0} h"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Nocturne could not read # record. If Nocturne already has a copy of it, the time of that copy did not change."
+msgid_plural "Nocturne could not read # records. If Nocturne already has a copy of a record, the time of that copy did not change."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+msgid "Basal not known"
+msgstr ""
+
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+msgid "No basal schedule"
+msgstr ""
+
+#: src/lib/components/alerts/SupersedesSection.svelte
+msgid "That alert is more severe than this alert. This alert cannot replace it."
+msgstr ""
+
+#. 0: entry.supersededBy
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "Silenced because \"{0}\" was active"
+msgstr ""
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "Silenced because an alert that replaces this one was active"
+msgstr ""
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "The silence ended. The alert was still active."
+msgstr ""
+
+#. 0: displayName
+#: src/lib/components/connectors/ConnectorDangerZone.svelte
+msgid "Deleted the configuration of {0}"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDangerZone.svelte
+msgid "Nocturne permanently deletes all configuration and credentials for this connector. The connector stops syncing data. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDangerZone.svelte
+msgid "Nocturne deletes all the records that this connector imported from <0/>. You cannot undo this action."
+msgstr ""
+
+#. 0: name
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+msgid "Permanently delete {0} data"
+msgstr ""
+
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+msgid "Nocturne deletes all records from <0/>. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+msgid "Records to delete:"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "Demo data deleted"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "<0/> Delete demo data"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "Permanently delete demo data"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+#: src/lib/components/settings/DataMaintenanceCard.svelte
+msgid "Delete demo data"
+msgstr ""
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "Nocturne deletes all demo data. Your real health data is not affected. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/patient/PatientInsulinManager.svelte
+msgid "Failed to delete the insulin."
+msgstr ""
+
+#. 0: deviceName(deleted)
+#. 0: insulinLabel(deleted)
+#: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/PatientInsulinManager.svelte
+msgid "Failed to delete {0}"
+msgstr ""
+
+#: src/lib/components/patient/PatientInsulinManager.svelte
+msgid "Nocturne deletes <0/> from your insulin list. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/patient/PatientDeviceManager.svelte
+msgid "Failed to delete the device."
+msgstr ""
+
+#: src/lib/components/patient/PatientDeviceManager.svelte
+msgid "Nocturne deletes <0/> from your device list. You cannot undo this action."
+msgstr ""
+
+#: src/lib/components/settings/DataMaintenanceCard.svelte
+msgid "<0/>Delete demo data"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged. You cannot undo this action."
 msgstr ""
