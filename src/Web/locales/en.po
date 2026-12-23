@@ -78,7 +78,6 @@ msgstr "Error"
 msgid "Connection failed"
 msgstr "Connection failed"
 
-#: src/lib/components/ConnectionStatus.svelte
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
@@ -421,6 +420,7 @@ msgstr "Last updated: February 21, 2026"
 #~ msgid "Unnamed {0}"
 #~ msgstr "Unnamed {0}"
 
+#: src/lib/components/ConnectionStatus.svelte
 #: src/lib/components/account/SecurityCredentialCard.svelte
 #: src/lib/components/alerts/AlertBanner.svelte
 #: src/lib/components/alerts/CriticalAlertTakeover.svelte
@@ -1710,7 +1710,7 @@ msgstr "Carbs:"
 
 #. 0: stats.totalCarbs.toFixed(0)
 #. 0: grams
-#. 0: totalCarbs
+#. 0: lacksMeals ? "---" \\: totalCarbs
 #. 0: carbIntake.carbs ?? 0
 #. 0: totalCarbs
 #. 0: foodEntry.protein
@@ -34055,9 +34055,11 @@ msgid "Basal profile value"
 msgstr "Basal profile value"
 
 #: src/lib/components/status-pills/COBPill.svelte
+#: src/lib/components/status-pills/COBPill.svelte
 msgid "Last carbs"
 msgstr "Last carbs"
 
+#: src/lib/components/status-pills/IOBPill.svelte
 #: src/lib/components/status-pills/IOBPill.svelte
 msgid "Last bolus"
 msgstr "Last bolus"
@@ -65139,13 +65141,11 @@ msgstr "Could not load the notifications. Reload the page to try again."
 msgid "Could not load the tracker alerts. Reload the page to try again."
 msgstr "Could not load the tracker alerts. Reload the page to try again."
 
-#: src/lib/components/dashboard/RecentTreatmentsCard.svelte
-msgid "Could not load the recent entries. Reload the page to try again."
-msgstr "Could not load the recent entries. Reload the page to try again."
+#~ msgid "Could not load the recent entries. Reload the page to try again."
+#~ msgstr "Could not load the recent entries. Reload the page to try again."
 
-#: src/lib/components/dashboard/widgets/MealsWidget.svelte
-msgid "Could not load the recent meals. Reload the page to try again."
-msgstr "Could not load the recent meals. Reload the page to try again."
+#~ msgid "Could not load the recent meals. Reload the page to try again."
+#~ msgstr "Could not load the recent meals. Reload the page to try again."
 
 #: src/lib/components/dashboard/widgets/TrackersWidget.svelte
 msgid "Could not load the trackers. Reload the page to try again."
@@ -65157,10 +65157,10 @@ msgid_plural "# records were not added because records from another source have 
 msgstr[0] "# record was not added because a record from another source has the same ID. Nocturne keeps the record from the other source."
 msgstr[1] "# records were not added because records from another source have the same IDs. Nocturne keeps the records from the other source."
 
-#: src/lib/components/dashboard/RecentEntriesCard.svelte
-msgid "Could not load the glucose readings. Reload the page to try again."
-msgstr "Could not load the glucose readings. Reload the page to try again."
+#~ msgid "Could not load the glucose readings. Reload the page to try again."
+#~ msgstr "Could not load the glucose readings. Reload the page to try again."
 
+#: src/lib/components/dashboard/RecentEntriesCard.svelte
 #: src/lib/components/shared/GlucoseUnavailable.svelte
 msgid "Could not load the glucose readings."
 msgstr "Could not load the glucose readings."
@@ -66237,3 +66237,19 @@ msgstr ", no rate for each week"
 #: src/lib/components/reports/loop-analysis/RecurringEventsBody.svelte
 msgid ", {0} each week"
 msgstr ", {0} each week"
+
+#: src/lib/utils/read-gap-text.svelte.ts
+msgid "Could not load all data."
+msgstr "Could not load all data."
+
+#: src/lib/components/dashboard/RecentTreatmentsCard.svelte
+msgid "Could not load the recent entries."
+msgstr "Could not load the recent entries."
+
+#: src/lib/components/dashboard/widgets/MealsWidget.svelte
+msgid "Last: ---"
+msgstr "Last: ---"
+
+#: src/lib/components/dashboard/widgets/MealsWidget.svelte
+msgid "Could not load the recent meals."
+msgstr "Could not load the recent meals."
