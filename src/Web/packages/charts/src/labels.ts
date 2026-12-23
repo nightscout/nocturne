@@ -36,6 +36,8 @@ export interface ChartLabels {
   sleep: string;
   lastPumpSync: string;
   notReportedByPump: string;
+  /** Basal time with no known rate. */
+  noBasalSchedule: string;
   fingerstickBg: string;
   /** A fluid intake record's name. */
   fluid: string;

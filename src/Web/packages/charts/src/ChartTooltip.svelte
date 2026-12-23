@@ -184,7 +184,13 @@
         />
       {/if}
       {#if showBasal && (activeBasal || activeBasalDelivery || activeTempBasal)}
-        {#if activeBasal}
+        {#if activeBasal?.origin === BasalDeliveryOrigin.Unknown}
+          <Tooltip.Item
+            label={labels.basal}
+            value={labels.noBasalSchedule}
+            color="var(--insulin-basal-unknown)"
+          />
+        {:else if activeBasal}
           {@const isAdjusted = isBasalAdjusted(
             activeBasal.origin,
             activeBasal.rate,

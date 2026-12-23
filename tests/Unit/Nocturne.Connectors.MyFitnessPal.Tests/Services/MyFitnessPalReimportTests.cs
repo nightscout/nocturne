@@ -9,6 +9,7 @@ using Nocturne.Connectors.MyFitnessPal.Configurations;
 using Nocturne.Connectors.MyFitnessPal.Mappers;
 using Nocturne.Connectors.MyFitnessPal.Models;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -29,6 +30,7 @@ public class MyFitnessPalReimportTests
     private readonly List<ConnectorFoodEntryImport> _imported = [];
     private readonly Mock<IMetadataPublisher> _store = new();
     private readonly Dictionary<string, string> _stored = [];
+    private readonly Dictionary<string, DateTimeOffset> _storedAt = [];
     private readonly InMemoryConnectorStateStore _state = new();
     private IReadOnlyList<ConnectorFoodEntry>? _publishAnswer = [];
 
@@ -38,8 +40,17 @@ public class MyFitnessPalReimportTests
                 It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback((IEnumerable<ConnectorFoodEntryImport> batch, string _, WriteOrigin _, CancellationToken _) => _imported.AddRange(batch))
             .ReturnsAsync(() => _publishAnswer);
-        _store.Setup(p => p.GetStoredFoodMealNamesAsync(DataSources.MyFitnessPalConnector, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(_stored);
+        _store.Setup(p => p.GetStoredFoodEntriesAsync(DataSources.MyFitnessPalConnector, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _stored.ToDictionary(
+                e => e.Key, e => new StoredFoodEntry(e.Value, _storedAt.GetValueOrDefault(e.Key, Now.AddDays(-2)))));
+        _store.Setup(p => p.FindMissingConnectorFoodEntriesAsync(
+                It.IsAny<IEnumerable<string>>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<string> present, DateTimeOffset _, DateTimeOffset _, string _, CancellationToken _) =>
+                [.. _stored.Keys.Except(present)]);
+        _store.Setup(p => p.ReconcileConnectorFoodEntriesAsync(
+                It.IsAny<IEnumerable<string>>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(),
+                It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
     }
 
     private MyFitnessPalClockTests.Fixture Fixture(FakeHttpHandler source, bool available = true)
@@ -51,11 +62,12 @@ public class MyFitnessPalReimportTests
         return new(new FakeTimeProvider(Now), [], publisher.Object, source);
     }
 
-    private Task<SyncResult> ReimportAsync(FakeHttpHandler source)
+    private Task<SyncResult> ReimportAsync(FakeHttpHandler source, DateTimeOffset? from = null)
     {
         var fixture = Fixture(source);
         return fixture.Service.SyncDataAsync(
-            SyncRequest.Recorrection(MyFitnessPalConstants.DiaryStart, Now.UtcDateTime), fixture.Config, CancellationToken.None);
+            SyncRequest.Recorrection(from?.UtcDateTime ?? MyFitnessPalConstants.DiaryStart, Now.UtcDateTime),
+            fixture.Config, CancellationToken.None);
     }
 
     private Task<SyncResult> ScheduledAsync(FakeHttpHandler source)
@@ -72,7 +84,7 @@ public class MyFitnessPalReimportTests
     }
 
     private void StoredReadsShouldBe(Times times) =>
-        _store.Verify(p => p.GetStoredFoodMealNamesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), times);
+        _store.Verify(p => p.GetStoredFoodEntriesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), times);
 
     private void WithdrawalsShouldBe(Times times) =>
         _store.Verify(p => p.ReconcileConnectorFoodEntriesAsync(
@@ -192,7 +204,7 @@ public class MyFitnessPalReimportTests
     [Fact]
     public async Task Stored_entries_that_cannot_be_read_fail_the_run_before_anything_is_stored()
     {
-        _store.Setup(p => p.GetStoredFoodMealNamesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        _store.Setup(p => p.GetStoredFoodEntriesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException());
 
         await this.Invoking(t => t.ReimportAsync(MyFitnessPalDiary.Of([new("old", "2026-07-10")])))
@@ -275,6 +287,69 @@ public class MyFitnessPalReimportTests
 
         result.Success.Should().BeTrue();
         _imported.Should().BeEmpty();
+        result.ItemsUnreadable.Should().Be(1, "the entry with no usable date keeps its old time");
+    }
+
+    [Fact]
+    public async Task An_entry_with_no_usable_date_is_unreadable_only_when_it_is_stored_in_the_window()
+    {
+        Stored("in", "before");
+        _storedAt["before"] = Now.AddDays(-30);
+        MyFitnessPalDiaryEntry[] page = [new("in", "someday"), new("before", "someday"), new("new", "someday")];
+
+        (await ReimportAsync(MyFitnessPalDiary.Of(page), Now.AddDays(-10))).ItemsUnreadable.Should().Be(1);
+        (await ScheduledAsync(MyFitnessPalDiary.Of(page))).ItemsUnreadable.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(-11, false)]
+    [InlineData(-9, true)]
+    public async Task A_bounded_reimport_is_cut_short_only_by_a_stored_entry_in_its_window(int storedDaysAgo, bool cutShort)
+    {
+        Stored("only", "not-reached");
+        _storedAt["not-reached"] = Now.AddDays(storedDaysAgo);
+
+        var result = await ReimportAsync(MyFitnessPalDiary.WithNoCursor(Entry("only")), Now.AddDays(-10));
+
+        result.Success.Should().Be(!cutShort);
+        result.Reason.Should().Be(cutShort ? ConnectorSyncReason.ReimportCutShort : null);
+    }
+
+    [Fact]
+    public async Task A_reimport_marks_every_entry_it_sends_and_no_other_run_does()
+    {
+        Stored("stored");
+
+        await ReimportAsync(MyFitnessPalDiary.Of(Entry("stored")));
+        await ScheduledAsync(MyFitnessPalDiary.Of(Entry("stored")));
+
+        _imported.Select(e => e.IsRecorrection).Should().Equal(true, false);
+    }
+
+    /// <summary>The stored entry is older than as many days as the budget names, none of which holds a stored entry.</summary>
+    [Fact]
+    public async Task A_reimport_asks_for_the_meal_names_only_of_days_that_hold_a_stored_entry()
+    {
+        Stored("old");
+        var newest = new DateOnly(2026, 7, 18);
+        MyFitnessPalDiaryEntry[] diary =
+        [
+            .. Enumerable.Range(0, MyFitnessPalConstants.MaxDiaryDaysPerSync)
+                .Select(i => new MyFitnessPalDiaryEntry($"new-{i}", newest.AddDays(-i).ToString("yyyy-MM-dd"))),
+            new("old", "2026-01-10"),
+        ];
+        var reimport = MyFitnessPalDiary.Of(diary).NamingMeal("2026-01-10", "Breakfast");
+        var manual = MyFitnessPalDiary.Of(diary).NamingMeal("2026-01-10", "Breakfast");
+
+        await ReimportAsync(reimport);
+        _imported.Select(e => (e.ExternalEntryId, e.MealName, e.ConsumedAt.Hour)).Should().Equal(("old", "Breakfast", 8));
+        reimport.CallsTo("/v2/diary?").Should().Be(1);
+
+        var fixture = Fixture(manual);
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = MyFitnessPalConstants.DiaryStart, To = Now.UtcDateTime }, fixture.Config, CancellationToken.None);
+        manual.CallsTo("/v2/diary?").Should().Be(MyFitnessPalConstants.MaxDiaryDaysPerSync);
+        manual.CallsTo("entry_date=2026-01-10").Should().Be(0);
     }
 
     [Fact]
@@ -304,7 +379,8 @@ public class MyFitnessPalReimportTests
         WithdrawalsShouldBe(Times.Never());
 
         IReadOnlyList<MyFitnessPalDiaryEntry> old = [new("old", "2023-02-01", "12:00:00")];
-        await ScheduledAsync(MyFitnessPalDiary.OfPages([.. Enumerable.Repeat(old, MyFitnessPalConstants.PreWindowPageLookahead + 2)]));
+        IReadOnlyList<MyFitnessPalDiaryEntry>[] walk = [.. Enumerable.Repeat(old, MyFitnessPalConstants.PreWindowPageLookahead + 2)];
+        await ScheduledAsync(MyFitnessPalDiary.OfReads(walk, walk));
 
         WithdrawalsShouldBe(Times.Once());
     }
@@ -351,6 +427,7 @@ public class MyFitnessPalReimportTests
     [Fact]
     public async Task A_scheduled_run_that_stops_past_its_window_withdraws_nothing()
     {
+        Stored("not-in-the-diary");
         await ScheduledAsync(MyFitnessPalDiary.Of([Entry("recent")]));
         WithdrawalsShouldBe(Times.Once());
         var source = MyFitnessPalDiary.WithMoreAfter(Pages(1, new MyFitnessPalDiaryEntry("old", "2023-02-01", "12:00:00")));

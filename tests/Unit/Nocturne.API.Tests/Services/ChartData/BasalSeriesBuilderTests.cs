@@ -96,10 +96,10 @@ public class BasalSeriesBuilderTests
     /// <summary>
     /// Injection (MDI) therapy produces no TempBasal records and often no therapy
     /// profile either. A flat band would draw like pump-confirmed delivery, inventing
-    /// basal the wearer never received. With no schedule there must be no series.
+    /// basal the wearer never received. With no schedule the whole window is one gap.
     /// </summary>
     [Fact]
-    public async Task BuildAsync_WithNoSchedule_ReturnsNoPointsRatherThanAFlatDefault()
+    public async Task BuildAsync_WithNoSchedule_IsOneGapRatherThanAFlatDefault()
     {
         var startTime = TestMills;
         var endTime = TestMills + 6 * 60 * 60 * 1000;
@@ -108,27 +108,67 @@ public class BasalSeriesBuilderTests
 
         var result = await builder.BuildAsync(tempBasals: [], startTime, endTime, [], CancellationToken.None);
 
-        result.Should().BeEmpty();
+        result.Select(Drawn).Should().Equal(Gap(startTime));
+    }
+
+    private static (long, double?, double?, BasalDeliveryOrigin) Drawn(BasalPoint p) => (p.Timestamp, p.Rate, p.ScheduledRate, p.Origin);
+
+    private static (long, double?, double?, BasalDeliveryOrigin) Gap(long at) => (at, null, null, BasalDeliveryOrigin.Unknown);
+
+    [Fact]
+    public async Task BuildAsync_TimeNoScheduleCovers_IsAGapUpToTheNextRate()
+    {
+        var start = TestMills;
+        var schedule = ScheduleOf((start, start + 20 * Minute, 1.0), (start + 50 * Minute, start + 55 * Minute, 1.0));
+
+        var result = await BuildGapAsync(
+            schedule, start, start + 60 * Minute, Temp(start + 30 * Minute, start + 40 * Minute, 2.0));
+
+        result.Select(Drawn).Should().Equal(
+            (start, 1.0, 1.0, BasalDeliveryOrigin.Inferred),
+            Gap(start + 20 * Minute),
+            (start + 30 * Minute, 2.0, null, BasalDeliveryOrigin.Algorithm),
+            Gap(start + 40 * Minute),
+            (start + 50 * Minute, 1.0, 1.0, BasalDeliveryOrigin.Inferred),
+            Gap(start + 55 * Minute));
+        result[1].FillColor.Should().Be(ChartColor.InsulinBasalUnknown);
+        result[1].StrokeColor.Should().Be(ChartColor.InsulinBasalUnknown);
     }
 
     [Fact]
-    public async Task BuildAsync_TimeNoScheduleCovers_GetsNoPointOfItsOwn_SoTheLastPointHoldsAcrossIt()
+    public async Task BuildAsync_AScheduleThatStartsInTheWindow_LeavesAGapBeforeIt()
     {
-        var startTime = TestMills;
-        var endTime = TestMills + 60 * Minute;
-        var tempBasal = new TempBasal
-        {
-            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(startTime + 30 * Minute).UtcDateTime,
-            EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(startTime + 40 * Minute).UtcDateTime,
-            Rate = 2.0,
-            Origin = TempBasalOrigin.Algorithm,
-        };
-        var builder = new BasalSeriesBuilder(
-            ScheduleOf((startTime, startTime + 20 * Minute, 1.0)).Object, NullLogger<BasalSeriesBuilder>.Instance);
+        var start = TestMills;
 
-        var result = await builder.BuildAsync([tempBasal], startTime, endTime, [], CancellationToken.None);
+        var result = await BuildGapAsync(
+            ScheduleOf((start + 20 * Minute, start + 60 * Minute, 1.0)), start, start + 60 * Minute);
 
-        result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((startTime, 1.0), (startTime + 30 * Minute, 2.0));
+        result.Select(Drawn).Should().Equal(
+            Gap(start), (start + 20 * Minute, 1.0, 1.0, BasalDeliveryOrigin.Inferred));
+    }
+
+    [Fact]
+    public async Task BuildAsync_AGapBetweenStretchesOfOneRate_IsStillMarked()
+    {
+        var start = TestMills;
+        var schedule = ScheduleOf((start, start + 20 * Minute, 1.0), (start + 40 * Minute, start + 60 * Minute, 1.0));
+
+        var result = await BuildGapAsync(schedule, start, start + 60 * Minute);
+
+        result.Select(p => (p.Timestamp, p.Rate)).Should().Equal(
+            (start, 1.0), (start + 20 * Minute, null), (start + 40 * Minute, 1.0));
+    }
+
+    [Fact]
+    public async Task BuildAsync_APercentTempOfUnknownRateWithNoSchedule_IsPartOfOneGap()
+    {
+        var start = TestMills;
+
+        var result = await BuildGapAsync(
+            ScheduleOf((start, start + 10 * Minute, 1.0)), start, start + 60 * Minute,
+            Temp(start + 20 * Minute, start + 40 * Minute, rate: null));
+
+        result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((start, 1.0), (start + 10 * Minute, null));
     }
 
     [Fact]
@@ -141,7 +181,8 @@ public class BasalSeriesBuilderTests
         var result = await builder.BuildAsync(
             [Temp(startTime + 20 * Minute, startTime + 30 * Minute, 2.0)], startTime, startTime + 60 * Minute, [], CancellationToken.None);
 
-        result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((startTime, 1.0), (startTime + 20 * Minute, 2.0));
+        result.Select(p => (p.Timestamp, p.Rate)).Should().Equal(
+            (startTime, 1.0), (startTime + 20 * Minute, 2.0), (startTime + 30 * Minute, null));
     }
 
     [Fact]
@@ -221,10 +262,11 @@ public class BasalSeriesBuilderTests
             overrides: [],
             CancellationToken.None);
 
-        result.Should().ContainSingle();
-        result[0].Rate.Should().BeApproximately(0.65, 0.001);
         // No profile means no scheduled rate to compare against, not a placeholder one.
-        result[0].ScheduledRate.Should().BeNull();
+        result.Select(Drawn).Should().Equal(
+            Gap(startTime),
+            (startTime + 10 * Minute, 0.65, null, BasalDeliveryOrigin.Algorithm),
+            Gap(startTime + 40 * Minute));
     }
 
     private const long Midnight = 1700006400000L;

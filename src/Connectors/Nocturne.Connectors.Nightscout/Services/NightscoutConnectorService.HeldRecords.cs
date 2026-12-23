@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services;
@@ -64,7 +65,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                     record, TreatmentTime(record.Read) ?? record.Read.Mills.ToUtcDateTime(), cancellationToken);
             if (!answered)
                 throw new RecordUnansweredException(
-                    FetchFailed("ReadStoredRecord", "Nightscout served no treatments around one it had just served"),
+                    FetchFailed("ReadStoredRecord", "Nightscout served no treatments around one it had just served", ConnectorSyncReason.FetchFailed),
                     sourceResponded: true);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))

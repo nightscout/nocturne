@@ -82,33 +82,21 @@ public class ConnectorErrorCategoryTests
     [InlineData(ConnectorSyncReason.FetchFailed, "upstream")]
     [InlineData(ConnectorSyncReason.ReimportCutShort, "upstream")]
     [InlineData(ConnectorSyncReason.Stalled, "config")]
+    [InlineData(ConnectorSyncReason.AccessRefused, "auth")]
+    [InlineData(ConnectorSyncReason.RateLimited, "rate_limited")]
+    [InlineData(ConnectorSyncReason.SourceUnreachable, "network")]
+    [InlineData(ConnectorSyncReason.SourceUnavailable, "upstream")]
+    [InlineData(ConnectorSyncReason.AnswerUnreadable, "upstream")]
     public void AStoredReasonDecidesTheCategory(ConnectorSyncReason reason, string expected) =>
         ConnectorErrorCategory.Classify(isHealthy: false, reason, null).Should().Be(expected);
-
-    [Theory]
-    [InlineData(ConnectorSyncReason.FetchFailed, "HttpRequestException: Response status code does not indicate success: 401 (Unauthorized).", "auth")]
-    [InlineData(ConnectorSyncReason.Failed, "HTTP 429 Too Many Requests", "rate_limited")]
-    [InlineData(ConnectorSyncReason.Failed, "SocketException: Connection refused", "network")]
-    [InlineData(ConnectorSyncReason.Failed, "Chunk 3/500 failed", "unknown")]
-    public void AReasonThatNamesNoCauseReadsTheMessage(ConnectorSyncReason reason, string message, string expected) =>
-        ConnectorErrorCategory.Classify(isHealthy: false, reason, message).Should().Be(expected);
 
     [Theory]
     [InlineData(ConnectorSyncReason.TimedOut, "HTTP 401 (Unauthorized)", "network")]
     [InlineData(ConnectorSyncReason.SignInFailed, "SocketException: Connection refused", "auth")]
     [InlineData(ConnectorSyncReason.NotSetUp, "HTTP 429 Too Many Requests", "config")]
-    public void ASpecificReasonIgnoresContradictingText(ConnectorSyncReason reason, string message, string expected) =>
-        ConnectorErrorCategory.Classify(isHealthy: false, reason, message).Should().Be(expected);
-
-    [Theory]
-    [InlineData(ConnectorSyncReason.Failed, null, "unknown")]
-    [InlineData(ConnectorSyncReason.Failed, "  ", "unknown")]
-    [InlineData(ConnectorSyncReason.FetchFailed, null, "upstream")]
-    [InlineData(ConnectorSyncReason.FetchFailed, "  ", "upstream")]
-    [InlineData(ConnectorSyncReason.FetchFailed, "The vendor sent a page this build cannot read.", "upstream")]
-    [InlineData(ConnectorSyncReason.Failed, "The vendor sent a page this build cannot read.", "unknown")]
-    public void AReasonThatNamesNoCauseWithNoTextOrUnmatchedTextGivesItsOwnCategory(
-        ConnectorSyncReason reason, string? message, string expected) =>
+    [InlineData(ConnectorSyncReason.Failed, "HTTP 429 Too Many Requests", "unknown")]
+    [InlineData(ConnectorSyncReason.FetchFailed, "HTTP 401 (Unauthorized)", "upstream")]
+    public void AStoredReasonIgnoresTheMessage(ConnectorSyncReason reason, string message, string expected) =>
         ConnectorErrorCategory.Classify(isHealthy: false, reason, message).Should().Be(expected);
 
     [Fact]

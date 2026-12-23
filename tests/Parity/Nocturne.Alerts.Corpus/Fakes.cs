@@ -1,6 +1,7 @@
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.Alerts.Corpus;
 
@@ -76,7 +77,7 @@ public sealed class InMemoryTrackerRepository : IAlertTrackerRepository
     private readonly Dictionary<Guid, AlertTrackerState> _states = new();
     private readonly Dictionary<Guid, AlertExcursion> _excursions = new();
     private readonly Dictionary<Guid, int> _excursionOrdinals = new();
-    private readonly Dictionary<Guid, DateTime> _silencedAt = new();
+    private readonly Dictionary<Guid, ExcursionSilence> _silences = new();
     private int _nextOrdinal = 1;
 
     public InMemoryTrackerRepository(IEnumerable<AlertRule> rules)
@@ -101,7 +102,7 @@ public sealed class InMemoryTrackerRepository : IAlertTrackerRepository
         Task.FromResult(_rules.TryGetValue(alertRuleId, out var r) ? r : null);
 
     public Task<AlertExcursion> CreateExcursionAsync(
-        Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, DateTime? renotifyFrom,
+        Guid alertRuleId, DateTime startedAt, ExcursionSilence? silence, DateTime? renotifyFrom,
         CancellationToken ct = default)
     {
         var ordinal = _nextOrdinal++;
@@ -113,14 +114,17 @@ public sealed class InMemoryTrackerRepository : IAlertTrackerRepository
         };
         _excursions[excursion.Id] = excursion;
         _excursionOrdinals[excursion.Id] = ordinal;
-        if (silencedAt is { } at)
-            _silencedAt[excursion.Id] = at;
+        if (silence is not null)
+            _silences[excursion.Id] = silence;
         return Task.FromResult(excursion);
     }
 
     /// <summary>Since when the excursion has been silent, or null.</summary>
-    public DateTime? SilencedAt(Guid? excursionId) =>
-        excursionId is { } id && _silencedAt.TryGetValue(id, out var at) ? at : null;
+    public DateTime? SilencedAt(Guid? excursionId) => SilenceOf(excursionId)?.At;
+
+    /// <summary>The silence the excursion opened with, or null.</summary>
+    public ExcursionSilence? SilenceOf(Guid? excursionId) =>
+        excursionId is { } id ? _silences.GetValueOrDefault(id) : null;
 
     public Task<AlertExcursion?> GetExcursionAsync(Guid excursionId, CancellationToken ct = default) =>
         Task.FromResult(_excursions.GetValueOrDefault(excursionId));

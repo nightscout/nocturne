@@ -288,6 +288,7 @@
     hasInvalidReadings={view.invalidGlucoseData.length > 0}
     hasExcludedTime={view.displayDataExclusionSpans.length > 0}
     {hasUnreportedBasal}
+    hasBasalGap={legend.basal && view.basalGaps.length > 0}
     hasScheduledBasal={legend.basal && view.hasScheduledBasal}
     onToggleExpandedPumpModes={() => legend.toggle("expandedPumpModes")}
   />
