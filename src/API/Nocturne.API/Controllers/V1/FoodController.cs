@@ -438,8 +438,7 @@ public class FoodController : ControllerBase
         if (!LegacyDocumentId.IsValid(id))
             return LegacyDocumentId.Refusal(id);
 
-        var deleted = await _foodService.DeleteFoodAsync(id, cancellationToken);
-        _logger.LogDebug("Deleted food record with ID {Id}: {Deleted}", id, deleted);
+        await _foodService.DeleteFoodAsync(id, cancellationToken);
 
         return Ok(new { });
     }
