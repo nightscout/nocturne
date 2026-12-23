@@ -125,6 +125,13 @@ public class SensorGlucoseEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevi
     public string? SensorStatus { get; set; }
 
     /// <summary>
+    /// Which end of the sensor's range glucose was past (enum stored as string). Null when not reported.
+    /// </summary>
+    [Column("outside_sensor_range")]
+    [MaxLength(16)]
+    public string? OutsideSensorRange { get; set; }
+
+    /// <summary>
     /// Whether this reading is smoothed or unsmoothed (enum stored as string). Null when unknown.
     /// </summary>
     [Column("glucose_processing")]

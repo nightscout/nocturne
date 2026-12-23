@@ -40,6 +40,7 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 [Tags("Treatments")]
 [Route("api/v4/meal-matching")]
 [Authorize]
+[SendsTreatmentsUpstream]
 public class MealMatchingController : ControllerBase
 {
     private readonly IMealMatchingService _mealMatchingService;

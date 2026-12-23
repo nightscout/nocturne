@@ -4,6 +4,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Caching;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
@@ -34,6 +35,7 @@ namespace Nocturne.API.Controllers.V4.Base;
 /// <seealso cref="IV4Record"/>
 /// <seealso cref="IV4Repository{TModel}"/>
 /// <seealso cref="RequireDeclaredWriteScopeAttribute"/>
+[SendsTreatmentsUpstream]
 public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateRequest, TRepository>(TRepository repository)
     : V4ReadOnlyControllerBase<TModel, TRepository>(repository), IWriteScopedController
     where TModel : class, IV4Record
@@ -53,6 +55,12 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// How <see cref="CreateBulk"/> names this controller's records when it rejects a payload.
     /// </summary>
     protected abstract V4BulkNaming BulkNaming { get; }
+
+    /// <summary>
+    /// Whether a created record that names no group gets a <see cref="IV4Record.CorrelationId"/> of its own, so
+    /// that a later record can join it.
+    /// </summary>
+    protected virtual bool MintsGroup => false;
 
     /// <summary>
     /// Maps a create request DTO to the domain model.
@@ -95,6 +103,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     public virtual async Task<ActionResult<TModel>> Create([FromBody] TCreateRequest request, CancellationToken ct = default)
     {
         var model = MapCreateToModel(request);
+        await MintGroupsAsync([model], ct);
 
         if (await OnBeforeCreateAsync(model, request, ct) is { } result)
             return result;
@@ -146,6 +155,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         var models = new List<TModel>(requests.Count);
         foreach (var request in requests)
             models.Add(MapCreateToModel(request));
+        await MintGroupsAsync(models, ct);
 
         if (await OnBeforeBulkCreateAsync(models, requests, ct) is { } error)
             return error;
@@ -190,6 +200,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         try
         {
             var updated = await Repository.UpdateAsync(id, model, WriteOrigin.Live, ct);
+            if (existing.CorrelationId != updated.CorrelationId)
+                HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.Regrouped(updated, existing.CorrelationId);
             TenantCacheWriteFootprint.Of(HttpContext)?.AddRange([existing.Timestamp, updated.Timestamp]);
             await EnrichCommittedAsync([updated], ct);
             return Ok(updated);
@@ -214,7 +226,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     {
         try
         {
-            await Repository.DeleteAsync(id, WriteOrigin.Live, ct);
+            await DeleteRecordAsync(id, ct);
             return NoContent();
         }
         catch (KeyNotFoundException)
@@ -222,6 +234,13 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
             return NotFound();
         }
     }
+
+    /// <summary>
+    /// Deletes the record. Override where the delete reaches further than the repository.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">No live record has the id.</exception>
+    protected virtual Task DeleteRecordAsync(Guid id, CancellationToken ct) =>
+        Repository.DeleteAsync(id, WriteOrigin.Live, ct);
 
     /// <summary>
     /// Lists soft-deleted records available for restoration, ordered by deletion date (newest
@@ -328,6 +347,23 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// <param name="ct">Cancellation token. A cancellation of the request is not swallowed.</param>
     protected Task EnrichCommittedAsync(IReadOnlyCollection<TModel> records, CancellationToken ct)
         => CommittedWriteEnrichment.RunAsync(this, records, () => OnBeforeReturnAsync(records, ct), ct);
+
+    /// <summary>
+    /// Gives each of <paramref name="models"/> that names no group one of its own (<see cref="MintsGroup"/>). A record
+    /// sent again by its sync key stays without one: it says nothing of its group, so the stored row keeps the one it
+    /// is in, with what a person added to it.
+    /// </summary>
+    private async Task MintGroupsAsync(IReadOnlyCollection<TModel> models, CancellationToken ct)
+    {
+        if (!MintsGroup || models.Where(m => m.CorrelationId is null).ToList() is not { Count: > 0 } unnamed)
+            return;
+
+        var stored = Repository is ISyncKeyedRepository<TModel> keyed
+            ? (await keyed.OfStoredGroupsAsync(unnamed, ct)).ToHashSet(ReferenceEqualityComparer.Instance)
+            : [];
+        foreach (var model in unnamed.Where(m => !stored.Contains(m)))
+            model.CorrelationId = Guid.CreateVersion7();
+    }
 
     /// <summary>
     /// Records in <paramref name="footprint"/> the stored timestamps of the rows a create of

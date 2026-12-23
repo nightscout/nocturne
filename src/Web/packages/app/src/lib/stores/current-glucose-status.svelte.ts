@@ -1,10 +1,11 @@
 import { untrack } from "svelte";
 import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
-import type { GlucoseStatus, V4SummaryResponse } from "@nocturne/api-client";
+import type { GlucoseStatus, SensorRangeSide, V4SummaryResponse } from "@nocturne/api-client";
 import { isReadingStale, staleAfterMs } from "@nocturne/ui/glucose";
 import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
-import type { ServedReading } from "./first-reading";
+import { rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
+import { readingKey, type ReadingIdentity, type ServedReading } from "./first-reading";
 
 /** Longest a superseded reading stays on screen while the summary catches up. */
 export const PAIR_HOLD_MS = 5000;
@@ -18,24 +19,7 @@ export const SUMMARY_MAX_AGE_MS = 5 * 60_000;
 /** After this long a read counts as failed, so one that never answers does not block the next. */
 export const SUMMARY_DEADLINE_MS = 30_000;
 
-/** What tells one reading from another in the store: a corrected reading keeps its time. */
-export interface ReadingIdentity {
-  readonly mills?: number;
-  readonly sgv?: number | null;
-  readonly mgdl?: number | null;
-  /** What the server said of the reading it rendered the document with; see `FirstReading`. */
-  readonly served?: ServedReading;
-}
-
 type Reading = ReadingIdentity | null | undefined;
-
-/**
- * The reading's time and value as one key, undefined with no reading. The store's entry and the
- * summary's `sgv` both carry the stored mg/dL number unrounded, so they compare exactly.
- */
-function readingKey(reading: Reading): string | undefined {
-  return reading?.mills ? `${reading.mills}:${reading.sgv ?? reading.mgdl ?? 0}` : undefined;
-}
 
 /**
  * The query {@link keepSummaryFresh} holds while it runs. Kit drops a query and its answer once
@@ -50,15 +34,21 @@ function summaryQuery(): ReturnType<typeof getSummary> {
 
 /**
  * The summary's reading, when it is `reading` and not an earlier one or an earlier value of it. The
- * query shows whichever answer arrived last, which can be an older one than is held. A server's
- * query holds no `current`, so there the reading speaks for itself.
+ * query shows whichever answer arrived last, which can be an older one than is held.
  */
-function servedReading(reading: Reading) {
+function answeredReading(reading: Reading) {
   const key = readingKey(reading);
   if (!key) return undefined;
   const answers = [summaryQuery().current, held];
-  const answered = answers.map((answer) => answer?.current).find((it) => readingKey(it) === key);
-  return answered ?? reading?.served;
+  return answers.map((answer) => answer?.current).find((it) => readingKey(it) === key);
+}
+
+/**
+ * What the server said of `reading`: the summary, or else the document that brought the reading. A
+ * server's query holds no `current`, so there it is always the document.
+ */
+function servedReading(reading: Reading) {
+  return answeredReading(reading) ?? reading?.served;
 }
 
 /** Newest reading whose summary refresh failed; its predecessor is no longer held. */
@@ -153,6 +143,8 @@ async function readSummary(asked: number): Promise<void> {
 
 interface SummaryTriggers {
   readonly currentEntry: Reading;
+  /** The document's reading, which is the current one until the store has its own. */
+  readonly firstReading: Reading;
   /** Changes when a record the summary is computed from may have changed. */
   readonly statusRevision: number;
 }
@@ -184,6 +176,9 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   // Whether the read that gives the document's summary a date, this page's first load, is open.
   let datingFirst = $state(false);
   let servedKey: string | undefined;
+
+  // Its status came with the document, and the first load, already asked for, is what confirms it.
+  const isDocumentReading = (reading: Reading) => !!reading && reading === source.firstReading;
 
   const read = singleFlightWithRerun(async () => {
     const key = readingKey(source.currentEntry);
@@ -276,7 +271,8 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
       // The first load reads the newest reading when it lands; refreshing it now would be a
       // second request. A later refresh in flight may predate this reading, so it does not count.
       const firstLoadInFlight = dating || (!firstLoadSettled && summary.loading);
-      if (firstLoadInFlight || servedReading(source.currentEntry)) return;
+      const reading = source.currentEntry;
+      if (firstLoadInFlight || isDocumentReading(reading) || answeredReading(reading)) return;
       readNow();
     });
   });
@@ -287,12 +283,11 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   $effect(() => {
     const reading = on ? source.currentEntry : undefined;
     const key = readingKey(reading);
-    // The document's reading brings its own status, so no answer can take it away.
-    if (reading?.served) {
+    if (isDocumentReading(reading)) {
       servedKey = undefined;
       return;
     }
-    if (servedReading(reading)) {
+    if (answeredReading(reading)) {
       servedKey = key;
       return;
     }
@@ -375,6 +370,8 @@ export interface DisplayedGlucose {
    * rather than a reading of 0.
    */
   readonly value: number | null;
+  /** The side of the sensor's range glucose was past, so {@link value} is a stand-in. */
+  readonly outsideSensorRange: SensorRangeSide | undefined;
   readonly bgDelta: number | null;
   readonly direction: string;
   readonly status: GlucoseStatus | undefined;
@@ -455,6 +452,7 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
         key,
         mills: reading.mills,
         currentBG: store!.currentBG,
+        outsideSensorRange: rangeSideOf(reading.outsideSensorRange),
         bgDelta: currentGlucoseChange(reading),
         direction: store!.direction,
         status,
@@ -499,6 +497,10 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
     get value() {
       const mgdl = this.currentBG;
       return mgdl > 0 ? mgdl : null;
+    },
+    get outsideSensorRange() {
+      const pair = held();
+      return pair ? pair.outsideSensorRange : rangeSideOf(store?.currentEntry?.outsideSensorRange);
     },
     get bgDelta() {
       const pair = held();

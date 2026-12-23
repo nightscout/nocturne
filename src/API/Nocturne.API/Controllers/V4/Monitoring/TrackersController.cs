@@ -23,6 +23,7 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 [ApiController]
 [Tags("Monitoring")]
 [Route("api/v4/trackers")]
+[SendsTreatmentsUpstream]
 public class TrackersController : ControllerBase, IWriteScopedController
 {
     /// <summary>

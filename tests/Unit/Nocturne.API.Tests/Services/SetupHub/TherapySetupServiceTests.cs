@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Identity;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Services.SetupHub.Items;
 using Nocturne.API.Services.V4;
@@ -69,6 +70,8 @@ public class TherapySetupServiceTests : IDisposable
             new SensitivityScheduleRepository(_factory, _audit, NullLogger<SensitivityScheduleRepository>.Instance),
             new TargetRangeScheduleRepository(_factory, _audit, NullLogger<TargetRangeScheduleRepository>.Instance),
             Patients,
+            new ProfileOrigins(_factory, TimeProvider.System),
+            HandEnteredProfileTestDeps.Writer(_factory, SettingsRepo, TimeProvider.System),
             TimeProvider.System);
     }
 

@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Multitenancy;
 using FluentAssertions;
 using Moq;
 using Nocturne.API.Models.Requests.V4;
@@ -50,4 +51,22 @@ public class AlertRuleChannelWriterTests
     public async Task A_direct_message_channel_names_the_linked_member_whether_or_not_their_subject_is_active(
         bool subjectIsActive) =>
         await WriteAsync(subjectIsActive);
+
+    [Theory]
+    [InlineData(ChannelType.DiscordDm, "Link Discord in your settings, under Chat accounts, or enter a Discord user ID as the destination.")]
+    [InlineData(ChannelType.TelegramDm, "Send /connect to the Nocturne bot in Telegram, or enter a Telegram user ID as the destination.")]
+    [InlineData(ChannelType.WhatsAppDm, "Send /connect to the Nocturne bot in WhatsApp, or enter a WhatsApp number as the destination.")]
+    public async Task A_direct_message_channel_with_no_linked_account_is_refused_with_the_way_to_link_one(
+        ChannelType channelType, string instruction)
+    {
+        await using var db = TestDbContextFactory.CreateInMemoryContext($"channel_writer_{Guid.NewGuid()}");
+        db.TenantId = Tenant;
+
+        var error = await new AlertRuleChannelWriter(Mock.Of<ISecretEncryptionService>()).ResolveAndValidateAsync(
+            [new CreateAlertRuleChannelRequest { ChannelType = channelType, Destination = "" }],
+            new HashSet<string>(), db, Mock.Of<ITenantMembershipRepository>(), Guid.CreateVersion7(),
+            DateTime.UtcNow, CancellationToken.None);
+
+        error.Should().EndWith(instruction);
+    }
 }

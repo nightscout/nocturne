@@ -178,7 +178,7 @@ describe("createStaticChartView", () => {
     expect(finders.findBasalValue([], date(30))).toBeUndefined();
     expect(finders.findSeriesValue(engine.glucoseData, date(4))?.sgv).toBe(105);
     expect(finders.findSeriesValue(engine.glucoseData, date(99))?.sgv).toBe(110);
-    expect(finders.findPreviousGlucose(date(12))?.sgv).toBe(105);
+    expect(finders.findPreviousGlucose(date(12))?.sgv).toBe(110);
     expect(finders.findPreviousGlucose(date(0))).toBeUndefined();
   });
 

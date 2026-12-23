@@ -20,7 +20,7 @@ export default {
       card: "Typical day",
       heading: "Your typical day",
       beats: [
-        { at: [0.14, 0.75], note: "The blue line is your median glucose at each hour of the day." },
+        { at: [0.14, 0.75], note: "The orange line is your median glucose at each hour of the day." },
         { at: [0.298, 0.6], note: "Your glucose is highest at 7am, with a median of 179 mg/dL." },
       ],
     },

@@ -79,6 +79,7 @@ public class ValidatorColumnCapTests
         ["ConnectorFoodImport.BrandName"] = "Category",
         ["DismissSetupStripRequest.Revision"] = "SetupStripDismissedRevision",
         ["MarkFailedRequest.Error"] = "LastError",
+        ["AcknowledgeRequest.App"] = "AcknowledgedApp",
         ["Food.DataSource"] = "ExternalSource",
     };
 
@@ -146,6 +147,7 @@ public class ValidatorColumnCapTests
         ["RelayDiscordController.AuthorizeRelayDiscord"] = NotStored,
         ["DemoAdminController.SeedExtras"] = NotStored,
         ["GlucoseProcessingSettingsController.SetPreference"] = NotStored,
+        ["ProfileController.EditProfile"] = NotStored,
         ["SetupTherapyController.EnterTherapySettings"] = NotStored,
         ["SystemController.Heartbeat"] = NotStored,
         ["TranslationsController.AcceptRelayedContribution"] = NotStored,
@@ -161,6 +163,7 @@ public class ValidatorColumnCapTests
         ["UISettingsController.SaveAlarmConfiguration"] = StoredWhole,
         ["UISettingsController.SaveUISettings"] = StoredWhole,
         ["UserPreferencesController.UpdatePreferences"] = StoredWhole,
+        ["ProfileController.CopyProfile"] = CappedByTheAction,
         ["CustomReportsController.CreateCustomReport"] = CappedByTheAction,
         ["CustomReportsController.UpdateCustomReport"] = CappedByTheAction,
         ["ExternalNotificationsController.Send"] = CappedByTheAction,

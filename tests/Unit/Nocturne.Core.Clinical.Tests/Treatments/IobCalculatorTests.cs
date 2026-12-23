@@ -1523,6 +1523,68 @@ public class IobCalculatorTests
     }
 
     [Fact]
+    public async Task NoDia_TheLastBolusIsStillNamed()
+    {
+        var result = await CalculatorWithDia(null).CalculateFromTreatmentsAsync(
+            [BolusAt(Now - 60 * Minute, 2.0), BolusAt(Now - 30 * Minute, 3.0)], null, PumpSuspensions.None, Now);
+
+        Assert.Null(result.Iob);
+        Assert.Equal(3.0, result.LastBolus!.Insulin);
+    }
+
+    [Fact]
+    public async Task NetBasalSteps_CoverTheTimeAskedFor_InFiveMinuteStepsFromTheStartOfTheTemp()
+    {
+        var steps = await CalculatorWithDia(3.0).NetBasalStepsAsync(
+            [Temp(Now - 22 * Minute, Now + 30 * Minute, rate: 3)], PumpSuspensions.None, Now, since: Now - 12 * Minute);
+
+        Assert.Equal(
+            [(-12, 5.0, 2.0), (-7, 5.0, 2.0), (-2, 2.0, 2.0)],
+            steps.Select(s => ((int)((s.Start - Now) / Minute), s.Minutes, s.AboveSchedule)));
+    }
+
+    [Fact]
+    public async Task NetBasalSteps_BeforeATempStarts_AreNone()
+    {
+        var calculator = CalculatorWithDia(3.0);
+
+        Assert.Empty(await calculator.NetBasalStepsAsync([], PumpSuspensions.None, Now, Now - 60 * Minute));
+        Assert.Empty(await calculator.NetBasalStepsAsync(
+            [Temp(Now, Now + 30 * Minute, rate: 3)], PumpSuspensions.None, Now, Now - 60 * Minute));
+    }
+
+    [Fact]
+    public async Task ASecondReading_ReadsTheScheduleUnderItsOwnTemps_AndUpToItsOwnTime()
+    {
+        var calculator = CalculatorWithDia(3.0);
+        List<TempBasal> later = [Temp(Now - 30 * Minute, end: null, rate: 3)];
+        List<TempBasal> earlier = [Temp(Now - 90 * Minute, end: null, rate: 3)];
+
+        await calculator.CalculateFromTreatmentsAsync([], later, PumpSuspensions.None, Now - 20 * Minute);
+        var laterTime = await calculator.CalculateFromTreatmentsAsync([], later, PumpSuspensions.None, Now);
+        var earlierTemp = await calculator.CalculateFromTreatmentsAsync([], earlier, PumpSuspensions.None, Now);
+
+        async Task<double?> AloneAsync(List<TempBasal> temps) =>
+            (await CalculatorWithDia(3.0).CalculateFromTreatmentsAsync([], temps, PumpSuspensions.None, Now)).BasalIob;
+        Assert.Equal(await AloneAsync(later), laterTime.BasalIob);
+        Assert.Equal(await AloneAsync(earlier), earlierTemp.BasalIob);
+        Assert.True(earlierTemp.BasalIob > laterTime.BasalIob);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(75)]
+    public void InsulinActivity_IsInProportionToTheUnits(int? peak)
+    {
+        var context = peak is { } own ? new TreatmentInsulinContext { Dia = 5, Peak = own } : null;
+        double Activity(double units) =>
+            _calculator.CalcBolus(BolusAt(Now - 60 * Minute, units, context), MatchingSnapshot(), Now)!.ActivityContrib!.Value;
+
+        Assert.True(Activity(1) > 0);
+        Assert.Equal(4 * Activity(1), Activity(4), 9);
+    }
+
+    [Fact]
     public async Task NoDia_ATempWithItsOwnCurve_IsKnown()
     {
         var temp = Temp(Now - 30 * Minute, Now, rate: 0);
