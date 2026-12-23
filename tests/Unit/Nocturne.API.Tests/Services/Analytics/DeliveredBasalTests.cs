@@ -407,7 +407,7 @@ public class DeliveredBasalTests
     }
 
     [Fact]
-    public async Task ADoseAtTheStartOfTheDay_IsTheBasalOfThatDay_AndOneAtItsEndIsNot()
+    public async Task ADoseAtTheStartOfTheDay_MakesItsBasalExact_AndOneAtItsEndDoesNot()
     {
         var atStart = await DeliverAsync(Records(doses: [Dose(0)]), Flat());
         var atEnd = await DeliverAsync(Records(doses: [Dose(-12), Dose(24)]), Flat());

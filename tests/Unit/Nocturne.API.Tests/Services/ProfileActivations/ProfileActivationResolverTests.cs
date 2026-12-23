@@ -232,10 +232,11 @@ public sealed class ProfileActivationResolverTests : IDisposable
     }
 
     [Fact]
-    public async Task ACustomizedSnapshotThatLacksAScheduleKind_IsNotScaledAgain()
+    public async Task ACustomizedSnapshotThatLacksAScheduleKind_OfAProfileTheStoreDoesNotHold_IsReadAndNotScaledAgain()
     {
         Store(0, "Holiday", ProfileActivationPhase.Effective, percentage: 150, snapshot: Snapshot(1.5, everyKind: false), customized: true);
 
+        (await Resolver().GetAtAsync(T0 + Hour))!.Source.Should().Be(ProfileScheduleSource.CustomizedSnapshot);
         (await BasalRates(Resolver()).GetBasalRateAsync(T0 + Hour)).Should().Be(1.5);
     }
 

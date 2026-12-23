@@ -198,7 +198,7 @@ public class TempBasalControllerTests
     }
 
     [Fact]
-    public async Task CreateBulk_Cancel_EndsTheTempThatDelivers_BesideACopyThatStartedWithIt()
+    public async Task CreateBulk_Cancel_EndsBothTheTempThatDeliversAndACopyThatStartedWithIt()
     {
         TempBasal Stored(string device, TempBasalOriginEvidence? evidence) => new()
         {

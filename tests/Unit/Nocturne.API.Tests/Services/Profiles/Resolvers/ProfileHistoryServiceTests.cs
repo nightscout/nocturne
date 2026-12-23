@@ -215,21 +215,22 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         history.Versions.Select(v => v.CarbRatio.Single().Value).Should().Equal(12.5, 10);
         lanes.Basal.Select(s => (s.EndMills, s.Value, s.High)).Should().Equal((From + 12 * Hour, 0.8, null), (To, 1.0, null));
         lanes.Sensitivity.Select(s => (s.EndMills, s.Value)).Should().Equal((From + 12 * Hour, 50), (To, 40));
+        lanes.CarbRatio.Select(s => (s.EndMills, s.Value)).Should().Equal((From + 12 * Hour, 12.5), (To, 10));
     }
 
     [Fact]
     public async Task EditsOfDifferentSchedules_EachCutAVersion_InOrder()
     {
         Spans(new ProfileSpan("Default", From, To, null));
-        BasalVersions("Default", Basal("Default", From + 5 * Hour, (0, 1.2)), Basal("Default", From - 24 * Hour, (0, 1.0)));
+        BasalVersions("Default", Basal("Default", From + 18 * Hour, (0, 1.2)), Basal("Default", From - 24 * Hour, (0, 1.0)));
         CarbRatio((From + 15 * Hour, 12), (From - 24 * Hour, 10));
-        Targets((From + 18 * Hour, 100, 120), (From - 24 * Hour, 90, 110));
+        Targets((From + 5 * Hour, 100, 120), (From - 24 * Hour, 90, 110));
 
         var versions = (await Service().GetHistoryAsync(From, To)).Versions;
 
         versions.Select(v => (v.StartMills - From) / Hour).Should().Equal(0, 5, 15, 18);
-        versions.Select(v => (v.Basal.Single().Value, v.CarbRatio.Single().Value, v.Targets.Single().Value))
-            .Should().Equal((1.0, 10, 90), (1.2, 10, 90), (1.2, 12, 90), (1.2, 12, 100));
+        versions.Select(v => (v.Basal.Single().Value, v.CarbRatio.Single().Value, v.Targets.Single().Value, v.Targets.Single().High))
+            .Should().Equal((1.0, 10, 90, 110), (1.0, 10, 100, 120), (1.0, 12, 100, 120), (1.2, 12, 100, 120));
     }
 
     [Fact]

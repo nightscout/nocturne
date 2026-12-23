@@ -55,7 +55,7 @@ public class ActiveProfileResolverTests
         var span = (await resolver.GetProfileSpansForRangeAsync(At(0), At(10))).Should().ContainSingle().Which;
 
         span.Schedules.Should().BeSameAs(schedules);
-        span.AppliedAdjustment?.Percentage.Should().Be(applied);
+        (span.AppliedAdjustment?.Percentage).Should().Be(applied);
         span.Adjustment.Should().Be(scaling);
     }
 

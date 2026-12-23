@@ -169,16 +169,23 @@ public class TempBasalRateReresolverTests
     public async Task MoreTempsThanOnePageHolds_AreAllReresolved()
     {
         var temps = Enumerable.Range(1, 1000).Select(i => Derived(VersionStart.AddMinutes(i), 0.4)).ToList();
+        var pages = 0;
+        var written = new List<Guid>();
         _tempBasals
             .Setup(r => r.GetScheduleDerivedAsync(VersionStart, NextVersionStart, It.IsAny<(DateTime, Guid)?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Callback(() => pages++)
             .ReturnsAsync((DateTime? _, DateTime? _, (DateTime Start, Guid)? after, int limit, CancellationToken _) =>
                 temps.Where(t => after is null || t.StartTimestamp > after.Value.Start).Take(limit).ToList());
+        _tempBasals
+            .Setup(r => r.SetScheduleDerivedRateAsync(It.IsAny<Guid>(), -50, 0.4, 0.5, 1.0, It.IsAny<CancellationToken>()))
+            .Callback((Guid id, double _, double? _, double? _, double? _, CancellationToken _) => written.Add(id))
+            .ReturnsAsync(true);
         _basalRates.AnswersBasalRates(_ => 1.0);
 
         await Reresolver().AfterSchedulesWrittenAsync([("Day", VersionStart)], CancellationToken.None);
 
-        _tempBasals.Verify(
-            r => r.SetScheduleDerivedRateAsync(It.IsAny<Guid>(), -50, 0.4, 0.5, 1.0, It.IsAny<CancellationToken>()), Times.Exactly(1000));
+        pages.Should().BeGreaterThan(1);
+        written.Should().Equal(temps.Select(t => t.Id));
     }
 
     [Fact]

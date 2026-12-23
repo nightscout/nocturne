@@ -89,9 +89,8 @@ public class CarbDecayTests
     {
         // Eaten at 14:40, before both schedules change at 15:00. 40 g end 70 minutes from now without
         // the bolus, which acts then at the sensitivity of that time:
-        // 100 * 12 * (2 / 180 - 55 * 2 / 180 / 105) = 6.349. Averaged with 0 for no meal before,
-        // the delay is 10 * 3.175 * 8 / 50 = 5.1 g,
-        // or 10 minutes.
+        // 100 * 12 * (2 / 180 - 55 * 2 / 180 / 105) = 6.349. Averaged with 0 for no meal before, the
+        // delay is 10 * 3.175 * 8 / 50 = 5.1 g, or 10 minutes.
         var snapshot = Snapshot([(0, 50), (ThreePm, 100)], [(0, 10), (ThreePm, 15)]);
 
         var result = await CobAsync(snapshot, [Carbs(30, 40)], [BolusOf(60, 12)]);
