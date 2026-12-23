@@ -9,6 +9,7 @@ using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -192,9 +193,17 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         await SendAsync(PumpEvent("Pump Resume", At(10)));
         await SendAsync(PumpEvent("Pump Suspend", At(60)));
 
+        var broadcasts = Fixture.Services.GetRequiredService<BroadcastLog>();
+        broadcasts.Clear();
+
         await DeleteAsync(suspend, delete);
 
         (await SuspensionsAsync()).Should().Equal([(At(60), (DateTime?)null)]);
+        broadcasts.Sent.Select(sent => JsonNode.Parse(sent)).OfType<JsonObject>()
+            .Where(change => change["Type"]?.GetValue<string>() == nameof(StateSpan))
+            .SelectMany(change => change["Deleted"]!.AsArray())
+            .Select(span => span!["OriginalId"]?.GetValue<string>() ?? span["originalId"]?.GetValue<string>())
+            .Should().Equal([$"pump-suspended-tx:{suspend["_id"]!.GetValue<string>()}"], "an open dashboard reads insulin on board again");
     }
 
     [Theory]

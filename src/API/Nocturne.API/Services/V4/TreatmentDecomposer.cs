@@ -4374,10 +4374,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         removed.PumpEvents = await RemovedPumpEvents.DeleteSuspensionsAsync(
             db, removed.DeletedOf(typeof(V4Models.DeviceEvent)), scope, duplicates, ct);
-        if (removed.PumpEvents.Suspensions.Count > 0)
-            removed.Written.Add(typeof(StateSpan));
     }
 
+    /// <summary>Settles the suspensions around those a delete took, then announces the ones it took.</summary>
     /// <remarks>
     /// Whether or not the request is cancelled, and a failure is logged rather than thrown: the delete stands, the same
     /// one sent again finds no event, and what else follows the delete must still run.
@@ -4393,6 +4392,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             Logger.LogError(ex, "Pump suspensions were not settled after a delete of pump events");
         }
+
+        if (removed.Suspensions.Count > 0 && _changes is not null)
+            await _changes.PublishAsync(
+                new RecordsChanged([new RecordTypeChange(typeof(StateSpan), origin, Created: [], [], removed.Suspensions)]),
+                CancellationToken.None);
     }
 
     /// <inheritdoc />
@@ -4405,8 +4409,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var removed = await db.ExecuteInTransactionAsync(
                 token => RemovedPumpEvents.DeleteSuspensionsAsync(
                     db, ids, "pump_events_deleted", DuplicateDelete.EveryCopy, token), ct: CancellationToken.None);
-            if (removed.Suspensions.Count > 0)
-                await ReportWrittenAsync([typeof(StateSpan)]);
             await SettlePumpEventsAsync(removed, WriteOrigin.Live);
         }
         catch (Exception ex)
@@ -4416,8 +4418,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// After a delete's commit: settles the pump suspensions around the suspends and resumes removed, hands what went to
-    /// <paramref name="announce"/>, settles the profile activations around those removed, and, for a live delete, runs the device-event reaction.
+    /// After a delete's commit: settles the pump suspensions around the suspends and resumes removed, hands what
+    /// went to <paramref name="announce"/>, settles the profile activations around those removed, and, for a live
+    /// delete, runs the device-event reaction.
     /// </summary>
     private async Task SettleAfterDeleteAsync(
         Removals removed, Func<Removals, WriteOrigin, CancellationToken, Task> announce, WriteOrigin origin, CancellationToken ct)
@@ -4927,7 +4930,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             deleted += spansDeleted;
             var removedPumpEvents = await RemovedPumpEvents.DeleteSuspensionsAsync(
                 db, pumpEventIds, scope, DuplicateDelete.EveryCopy, token);
-            if (spansDeleted > 0 || removedPumpEvents.Suspensions.Count > 0)
+            if (spansDeleted > 0)
                 lostRows.Add(typeof(StateSpan));
             return (deleted, lostRows, removedPumpEvents);
         }, ct: ct);

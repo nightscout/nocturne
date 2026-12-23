@@ -9,6 +9,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 
 namespace Nocturne.API.Services.V4;
 
@@ -28,9 +29,9 @@ internal sealed class RemovedPumpEvents(
 {
     /// <summary>What a delete removed that the suspensions still have to follow.</summary>
     /// <param name="Resumes">The deleted resumes.</param>
-    /// <param name="Suspensions">When the deleted suspensions ran.</param>
+    /// <param name="Suspensions">The deleted suspensions.</param>
     internal sealed record Removed(
-        IReadOnlyList<PumpModeSpanClock.Transition> Resumes, IReadOnlyList<(DateTime Start, DateTime? End)> Suspensions)
+        IReadOnlyList<PumpModeSpanClock.Transition> Resumes, IReadOnlyList<StateSpan> Suspensions)
     {
         public static Removed None { get; } = new([], []);
     }
@@ -70,10 +71,10 @@ internal sealed class RemovedPumpEvents(
             return new(resumes, []);
 
         var opened = db.StateSpans.Where(s => s.Category == nameof(StateSpanCategory.PumpMode) && keys.Contains(s.LegacyId!));
-        var ran = await opened.AsNoTracking().Select(s => new { s.StartTimestamp, s.EndTimestamp }).ToListAsync(ct);
-        if (ran.Count > 0)
+        var suspensions = await opened.AsNoTracking().ToListAsync(ct);
+        if (suspensions.Count > 0)
             await db.AuditedSoftDeleteAsync(opened, new SystemAuditContext(), scope, copies, ct);
-        return new(resumes, [.. ran.Select(s => (s.StartTimestamp, s.EndTimestamp))]);
+        return new(resumes, [.. suspensions.Select(StateSpanMapper.ToDomainModel)]);
     }
 
     /// <summary>Settles the suspensions after the commit of the delete that removed <paramref name="removed"/>.</summary>
@@ -94,8 +95,8 @@ internal sealed class RemovedPumpEvents(
                 origin, ct);
         }
 
-        foreach (var (start, end) in removed.Suspensions)
-            await FoldCoveredAsync(start, end, foldAgain, origin, ct);
+        foreach (var suspension in removed.Suspensions)
+            await FoldCoveredAsync(suspension.StartTimestamp, suspension.EndTimestamp, foldAgain, origin, ct);
     }
 
     /// <summary>
