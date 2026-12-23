@@ -80,7 +80,7 @@ public sealed record ApsDeviceLastSeen(string Device, string? DataSource, DateTi
 
 /// <summary>One data type's rows of a source.</summary>
 /// <param name="DataType">A <see cref="SourceDataTypes"/> name.</param>
-/// <param name="Latest">Null when nothing is stored.</param>
+/// <param name="Latest">Null when nothing is stored, or only food planned for later.</param>
 /// <param name="Oldest">Null when the read does not report it, or nothing is stored.</param>
 public sealed record SourceTypeStats(
     string DataType,

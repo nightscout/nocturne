@@ -24,7 +24,7 @@ namespace Nocturne.API.Tests.Controllers.V4.Connectors;
 
 /// <summary>
 /// The connector form shows a value the server's own settings give and leaves it out of the save, so
-/// a required field may be missing exactly when the server gives it a value.
+/// a required field may be missing exactly when the server gives it a value and the tenant stores none.
 /// </summary>
 [Trait("Category", "Unit")]
 public class ConnectorConfigurationRequiredFieldTests : IDisposable

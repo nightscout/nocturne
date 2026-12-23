@@ -219,7 +219,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         keeper.Invocations.Should().BeEmpty("the keeper reads per span, and every status read asks for the stats");
         opens.Opened.Should().Be(1);
         spanStats.Count.Should().Be(counts[SourceDataTypes.StateSpans] + 1, "the stats count the span another status holds too");
-        spanStats.Latest.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(6));
+        spanStats.Oldest.Should().BeCloseTo(now.AddDays(-2), TimeSpan.FromMilliseconds(1));
         await using (var db = Context(tenant))
         {
             await db.StateSpans.Where(s => spans.Contains(s.Id)).ExecuteDeleteAsync();

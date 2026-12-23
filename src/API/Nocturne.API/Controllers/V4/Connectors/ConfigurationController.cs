@@ -571,7 +571,7 @@ public class ConfigurationController : ControllerBase
 
     /// <summary>
     /// Whether <paramref name="effective"/>, a connector's effective configuration, holds a value for
-    /// <paramref name="fieldName"/>. A sync binds the stored settings over it, so a save may leave the field out.
+    /// <paramref name="fieldName"/>, which a sync uses when none is stored.
     /// </summary>
     private static bool GivesValue(Dictionary<string, object?>? effective, string fieldName) =>
         effective?.GetValueOrDefault(fieldName) is { } value
