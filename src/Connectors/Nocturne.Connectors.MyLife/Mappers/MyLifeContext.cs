@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Handlers;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
@@ -27,43 +28,53 @@ public sealed class MyLifeContext
     /// <summary>The basal events that report a temp basal program a person set, with that program (<see cref="Mappers.ManualProgramRates"/>).</summary>
     internal Dictionary<MyLifeEvent, TempBasal> ManualProgramRates { get; }
 
-    /// <summary>The carbs of each bolus, by the key of its event.</summary>
-    internal Dictionary<string, double> BolusCarbMatches { get; } = [];
-
-    /// <summary>The keys of the carb entries whose carbs a bolus stores.</summary>
-    internal HashSet<string> JoinedCarbEntries { get; } = [];
-
     /// <summary>
-    /// By the key of the event that stores carbs, the keys of the events an earlier sync can have stored them under:
-    /// it saw the entry without its bolus, or with a bolus that mylife has deleted since.
+    /// The bolus each carb entry is grouped with, by the key of the entry. The carbs keep the id of the entry, so they are
+    /// one record whichever sync reads the bolus.
     /// </summary>
-    internal Dictionary<string, List<string>> OtherCarbPlaces { get; } = [];
+    internal Dictionary<string, MyLifeEvent> BolusOfEntry { get; } = [];
+
+    /// <summary>The keys of the boluses that <see cref="BolusOfEntry"/> names.</summary>
+    internal HashSet<string> BolusesWithEntry { get; } = [];
+
+    /// <summary>The keys of the carb entries that repeat the carbs a bolus names itself.</summary>
+    internal HashSet<string> RepeatedCarbEntries { get; } = [];
+
+    /// <summary>By the key of an entry, the boluses that can hold its carbs (<see cref="MealBolus"/>).</summary>
+    internal Dictionary<string, List<(string Key, bool NamesCarbs)>> BolusesHoldingEntry { get; } = [];
+
+    /// <summary>The last instant to store a record at, in the ticks of an event. Carbs take the time of a bolus up to it.</summary>
+    internal long LastTicks { get; private init; }
 
     /// <param name="events">The events to map.</param>
     /// <param name="enableMealCarbConsolidation">Whether a carb entry beside a bolus is stored with it.</param>
     /// <param name="earlier">Events from before these.</param>
     /// <param name="later">Events from after these. They decide which bolus a carb entry belongs to, and nothing of the basals.</param>
+    /// <param name="lastTicks"><inheritdoc cref="LastTicks" path="/summary"/></param>
     public static MyLifeContext Create(
         IReadOnlyCollection<MyLifeEvent> events,
         bool enableMealCarbConsolidation,
         IReadOnlyCollection<MyLifeEvent>? earlier = null,
-        IReadOnlyCollection<MyLifeEvent>? later = null
+        IReadOnlyCollection<MyLifeEvent>? later = null,
+        long lastTicks = long.MaxValue
     )
     {
         List<MyLifeEvent> all = [.. earlier ?? [], .. events];
         var amountsUnderARate = ReportedRateCover.AmountsOf(all);
         var context = new MyLifeContext(
             amountsUnderARate,
-            Mappers.ManualProgramRates.Of(all.Where(ev => !amountsUnderARate.Contains(ev))));
+            Mappers.ManualProgramRates.Of(all.Where(ev => !amountsUnderARate.Contains(ev))))
+        {
+            LastTicks = lastTicks,
+        };
 
         context.JoinCarbsToBoluses([.. all, .. later ?? []], enableMealCarbConsolidation);
         return context;
     }
 
     /// <remarks>
-    /// A bolus takes an entry only when it stores the carbs, so not when its amount cannot be read. One of 0 U stores
-    /// no bolus but does store the carbs, under its own id. Carbs that the bolus event names itself are stored
-    /// whatever its amount, and stand for the entries beside it.
+    /// A bolus takes the closest entry, but not when its amount cannot be read. Carbs that the bolus event names itself
+    /// are stored whatever its amount, and stand for all the entries beside it.
     /// </remarks>
     private void JoinCarbsToBoluses(IReadOnlyCollection<MyLifeEvent> events, bool enabled)
     {
@@ -77,8 +88,8 @@ public sealed class MyLifeContext
                 boluses.Add(new BolusEvent(ev, MyLifeMapperHelpers.BuildEventKey(ev), time, NamesCarbs(ev)));
             else if (!ev.Deleted
                 && ev.EventTypeId == MyLifeEventType.CarbCorrection
-                && SourceNumber.TryParse(ev.Value, out var carbs))
-                entries.Add(new CarbEntry(MyLifeMapperHelpers.BuildEventKey(ev), time, carbs));
+                && SourceNumber.TryParse(ev.Value, out _))
+                entries.Add(new CarbEntry(MyLifeMapperHelpers.BuildEventKey(ev), time));
         }
 
         entries = [.. entries.OrderBy(entry => entry.Time).ThenBy(entry => entry.Key, StringComparer.Ordinal)];
@@ -89,57 +100,54 @@ public sealed class MyLifeContext
                 .ThenBy(bolus => bolus.Time).ThenBy(bolus => bolus.Key, StringComparer.Ordinal),
         ];
 
+        var live = boluses.Where(bolus => !bolus.Event.Deleted).ToList();
         var taken = new HashSet<string>();
-        if (enabled)
+        foreach (var bolus in live.Where(bolus => enabled || !bolus.NamesCarbs))
         {
-            foreach (var bolus in boluses.Where(bolus => !bolus.Event.Deleted))
-            {
-                foreach (var entry in Take(bolus))
-                {
-                    if (!bolus.NamesCarbs)
-                        BolusCarbMatches[bolus.Key] = entry.Carbs;
-                    JoinedCarbEntries.Add(entry.Key);
-                    AddOtherPlace(bolus.Key, entry.Key);
-                }
-            }
-        }
-
-        foreach (var bolus in boluses.Where(bolus => bolus.Event.Deleted || !(enabled || bolus.NamesCarbs)))
-        {
-            foreach (var entry in Take(bolus))
-                AddOtherPlace(entry.Key, bolus.Key);
-        }
-
-        List<CarbEntry> Take(BolusEvent bolus)
-        {
-            List<CarbEntry> beside =
-            [
-                .. entries.Where(entry => !taken.Contains(entry.Key)
-                    && Math.Abs(entry.Time - bolus.Time) <= MyLifeTimeConstants.CarbSuppressionWindowMs),
-            ];
+            var beside = Beside(bolus).Where(entry => !taken.Contains(entry.Key));
             if (!bolus.NamesCarbs)
             {
                 beside = BolusHandler.AmountOf(bolus.Event) is null
                     ? []
-                    : [.. beside.OrderBy(entry => Math.Abs(entry.Time - bolus.Time)).Take(1)];
+                    : beside.OrderBy(entry => Math.Abs(entry.Time - bolus.Time)).Take(1);
             }
 
-            taken.UnionWith(beside.Select(entry => entry.Key));
-            return beside;
+            foreach (var entry in beside.ToList())
+            {
+                taken.Add(entry.Key);
+                AddHolder(entry, bolus);
+                if (!enabled)
+                    continue;
+
+                BolusOfEntry[entry.Key] = bolus.Event;
+                BolusesWithEntry.Add(bolus.Key);
+                if (bolus.NamesCarbs)
+                    RepeatedCarbEntries.Add(entry.Key);
+            }
         }
 
-        void AddOtherPlace(string key, string other)
+        var liveKeys = live.Select(bolus => bolus.Key).ToHashSet();
+        foreach (var bolus in boluses.Where(bolus => bolus.Event.Deleted && !liveKeys.Contains(bolus.Key)))
         {
-            if (!OtherCarbPlaces.TryGetValue(key, out var others))
-                OtherCarbPlaces[key] = others = [];
-            others.Add(other);
+            foreach (var entry in Beside(bolus))
+                AddHolder(entry, bolus);
+        }
+
+        IEnumerable<CarbEntry> Beside(BolusEvent bolus) =>
+            entries.Where(entry => Math.Abs(entry.Time - bolus.Time) <= MyLifeTimeConstants.CarbSuppressionWindowMs);
+
+        void AddHolder(CarbEntry entry, BolusEvent bolus)
+        {
+            if (!BolusesHoldingEntry.TryGetValue(entry.Key, out var holders))
+                BolusesHoldingEntry[entry.Key] = holders = [];
+            holders.Add((bolus.Key, bolus.NamesCarbs));
         }
     }
 
     private static bool NamesCarbs(MyLifeEvent bolus) =>
         MyLifeMapperHelpers.ResolveBolusCarbs(MyLifeMapperHelpers.ParseInfo(bolus.InformationFromDevice)) is > 0;
 
-    private sealed record CarbEntry(string Key, long Time, double Carbs);
+    private sealed record CarbEntry(string Key, long Time);
 
     private sealed record BolusEvent(MyLifeEvent Event, string Key, long Time, bool NamesCarbs);
 }

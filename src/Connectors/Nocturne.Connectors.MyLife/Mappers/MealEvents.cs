@@ -5,10 +5,9 @@ using Nocturne.Connectors.MyLife.Models;
 namespace Nocturne.Connectors.MyLife.Mappers;
 
 /// <summary>
-/// The boluses and carb entries whose carbs a sync decides. Which of them stores the carbs of a meal depends on the
-/// events within two minutes, and what those store on the events beside them in turn. So a run of them, each within
-/// two minutes of the next, is decided as a whole when one of them is new or gone, whatever part of it an earlier
-/// sync stored.
+/// The boluses and carb entries whose carbs a sync decides. Whose carbs a bolus and an entry store depends on the
+/// events within two minutes. So a run of them, each within two minutes of the next, is decided again when one of them
+/// is new or gone.
 /// </summary>
 internal static class MealEvents
 {

@@ -28,25 +28,23 @@ public interface ITreatmentPublisher
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Publishes carbs of which an earlier sync can have stored some under the legacy id of another event of the same
-    /// meal, because it read only a part of the meal. Such a row becomes the row of the record, so the carbs are
-    /// stored once and what a person changed on it stays.
+    /// Publishes the carbs of meals that a source gives twice, as an entry and on the bolus, and can give in two reads.
+    /// What an earlier sync stored stands, with what a person did to it, and only what it does not cover is added.
     /// </summary>
     /// <remarks>
-    /// A person's delete of the row, under either id, holds for the record. When rows under both ids are live, the
-    /// carbs were counted twice and only the row of the record stays, unless a person changed one of them: what they
-    /// entered then took both into account, and all stay. A live row of the record takes its amount, for a bolus that
-    /// now has the carbs of another entry.
+    /// The carbs of the bolus are stored when none of the entries is, and the entries when one of them is. A record a
+    /// person deleted counts as stored. When both are live, the carbs were counted twice and the entry goes, unless a
+    /// person changed one of them: what they entered then took both into account.
     /// </remarks>
-    /// <param name="records">The carbs, each under the legacy id it belongs to.</param>
-    /// <param name="otherIds">By the legacy id of a record, the others its carbs may be stored under.</param>
-    /// <param name="source">The source whose rows move.</param>
+    /// <param name="records">The carbs of the boluses and of the entries.</param>
+    /// <param name="bolusesOf">By the legacy id of an entry, the boluses that can hold its carbs.</param>
+    /// <param name="source">The source the rows are compared for.</param>
     /// <param name="origin">How the write is announced.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Whether the store took the write.</returns>
     Task<bool> PublishMealCarbsAsync(
         IEnumerable<CarbIntake> records,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> otherIds,
+        IReadOnlyDictionary<string, IReadOnlyList<MealBolus>> bolusesOf,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
@@ -267,14 +265,6 @@ public interface ITreatmentPublisher
     /// as a system sweep, so the source can publish them again should they reappear.
     /// </summary>
     Task<int> DeleteTreatmentsAsync(
-        string source,
-        IReadOnlySet<string> legacyIds,
-        CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// As <see cref="DeleteTreatmentsAsync"/>, for the carb intakes alone: the bolus stored under the same legacy id stays.
-    /// </summary>
-    Task<int> DeleteCarbIntakesAsync(
         string source,
         IReadOnlySet<string> legacyIds,
         CancellationToken cancellationToken = default);

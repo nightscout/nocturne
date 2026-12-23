@@ -132,7 +132,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// <inheritdoc />
     public async Task<bool> PublishMealCarbsAsync(
         IEnumerable<CarbIntake> records,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> otherIds,
+        IReadOnlyDictionary<string, IReadOnlyList<MealBolus>> bolusesOf,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
     {
@@ -140,7 +140,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         try
         {
             using (PushSystemAudit())
-                await SettleMealCarbsAsync(list, otherIds, source, origin, cancellationToken);
+                list = await UncoveredAsync(list, bolusesOf, source, origin, cancellationToken);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
@@ -152,70 +152,63 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     }
 
     /// <summary>
-    /// Brings the stored rows of <paramref name="records"/> to their own ids, and takes out of
-    /// <paramref name="records"/> those that must not be stored.
+    /// The records of a meal to write, by the rule of <see cref="ITreatmentPublisher.PublishMealCarbsAsync"/>. Deletes the
+    /// entries that were stored beside the carbs of their bolus.
     /// </summary>
-    private async Task SettleMealCarbsAsync(
-        List<CarbIntake> records, IReadOnlyDictionary<string, IReadOnlyList<string>> otherIds, string source,
+    private async Task<List<CarbIntake>> UncoveredAsync(
+        List<CarbIntake> records, IReadOnlyDictionary<string, IReadOnlyList<MealBolus>> bolusesOf, string source,
         WriteOrigin origin, CancellationToken ct)
     {
-        var moving = records.Where(record => otherIds.ContainsKey(record.LegacyId!)).ToList();
-        if (moving.Count == 0)
-            return;
+        var entries = records.Where(record => bolusesOf.ContainsKey(record.LegacyId!)).ToList();
+        if (entries.Count == 0)
+            return records;
 
-        var ids = moving.SelectMany(record => otherIds[record.LegacyId!].Append(record.LegacyId!)).ToHashSet(StringComparer.Ordinal);
+        var ids = entries.SelectMany(entry => bolusesOf[entry.LegacyId!].Select(bolus => bolus.LegacyId).Append(entry.LegacyId!))
+            .ToHashSet(StringComparer.Ordinal);
         var stored = await StoredRedate.ReadAsync(_repositories.CarbIntakes, ids, source, ct);
         var deletedByUser = (await _repositories.CarbIntakes.GetHeldLegacyIdsAsync(ids, ct)).DeletedByUser;
-        var surplus = new List<string>();
-        foreach (var record in moving)
+        var sent = records.Select(record => record.LegacyId!).ToHashSet(StringComparer.Ordinal);
+        bool IsStored(string id) => stored.ContainsKey(id) || deletedByUser.Contains(id);
+
+        var leftOut = new HashSet<string>(StringComparer.Ordinal);
+        var twice = new List<string>();
+        foreach (var entry in entries)
         {
-            var others = otherIds[record.LegacyId!];
-            var elsewhere = others.Select(id => stored.GetValueOrDefault(id)).OfType<CarbIntake>().ToList();
-            if (stored.TryGetValue(record.LegacyId!, out var own))
+            var own = stored.GetValueOrDefault(entry.LegacyId!);
+            foreach (var bolus in bolusesOf[entry.LegacyId!])
             {
-                if (!elsewhere.Append(own).Any(IsEdited))
-                    surplus.AddRange(elsewhere.Select(row => row.LegacyId!));
-                if (own.Carbs != record.Carbs)
-                    await WriteOntoAsync(own, record);
-                continue;
-            }
+                if (stored.TryGetValue(bolus.LegacyId, out var ofBolus))
+                {
+                    // Carbs of another amount on a bolus that names none were added to it by someone else.
+                    if (!bolus.NamesCarbs && !IsEdited(ofBolus) && ofBolus.Carbs != entry.Carbs)
+                        continue;
 
-            // The write skips a record whose own id a person deleted, and counts it.
-            if (deletedByUser.Contains(record.LegacyId!))
-                continue;
-
-            if (others.Any(deletedByUser.Contains))
-            {
-                records.Remove(record);
-                RecordSkippedDeleted(1);
-            }
-            else if (elsewhere.Count > 1 && elsewhere.Any(IsEdited))
-            {
-                records.Remove(record);
-            }
-            else if (elsewhere.Count > 0)
-            {
-                await WriteOntoAsync(elsewhere[0], record);
-                surplus.AddRange(elsewhere.Skip(1).Select(row => row.LegacyId!));
+                    if (own is null)
+                        leftOut.Add(entry.LegacyId!);
+                    else if (!IsEdited(own) && !IsEdited(ofBolus))
+                    {
+                        leftOut.Add(entry.LegacyId!);
+                        twice.Add(entry.LegacyId!);
+                    }
+                }
+                else if (deletedByUser.Contains(bolus.LegacyId))
+                {
+                    if (own is null)
+                        leftOut.Add(entry.LegacyId!);
+                }
+                else if (sent.Contains(bolus.LegacyId))
+                {
+                    var anyEntryStored = entries.Any(other =>
+                        IsStored(other.LegacyId!) && bolusesOf[other.LegacyId!].Any(held => held.LegacyId == bolus.LegacyId));
+                    leftOut.Add(anyEntryStored ? bolus.LegacyId : entry.LegacyId!);
+                }
             }
         }
 
-        await _repositories.CarbIntakes.DeleteFromSourceAsync(source, surplus, origin, ct);
+        await _repositories.CarbIntakes.DeleteFromSourceAsync(source, twice, origin, ct);
+        return [.. records.Where(record => !leftOut.Contains(record.LegacyId!))];
 
         static bool IsEdited(CarbIntake row) => row.EditedFields is { Length: > 0 };
-
-        async Task WriteOntoAsync(CarbIntake row, CarbIntake record)
-        {
-            try
-            {
-                await _repositories.CarbIntakes.UpdateAsync(row.Id, record, origin, ct);
-            }
-            catch (KeyNotFoundException)
-            {
-                // Deleted since it was read. The next sync reads by whom.
-                records.Remove(record);
-            }
-        }
     }
 
     public Task<bool> PublishBGChecksAsync(
@@ -596,14 +589,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     {
         using (PushSystemAudit())
             return await _treatmentService.DeleteFromSourceAsync(source, legacyIds, cancellationToken);
-    }
-
-    /// <inheritdoc />
-    public async Task<int> DeleteCarbIntakesAsync(
-        string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
-    {
-        using (PushSystemAudit())
-            return await _repositories.CarbIntakes.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken);
     }
 
     // ── Patient Insulin resolution helpers ──────────────────────────────

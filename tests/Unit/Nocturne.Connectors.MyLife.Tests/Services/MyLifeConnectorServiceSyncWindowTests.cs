@@ -350,13 +350,15 @@ public class MyLifeConnectorServiceSyncWindowTests
     public async Task SyncDataAsync_CarbsBesideABolusOfTheMonthBefore_AreStoredOnce(string bolus, double grams)
     {
         var monthStart = new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        var store = new StoringConnectorPublisher();
         var fixture = new Fixture(
+            GlucoseWatermark, TreatmentWatermark, null, store,
             EventAt(MyLifeEventType.BolusNormal, monthStart.AddSeconds(-30), info: bolus),
             EventAt(MyLifeEventType.CarbCorrection, monthStart.AddSeconds(30), "30"));
 
         await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. MealTypes] });
 
-        fixture.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(grams);
+        store.Stored.Values.OfType<CarbIntake>().Should().ContainSingle().Which.Carbs.Should().Be(grams);
     }
 
     [Fact]
@@ -697,9 +699,9 @@ public class MyLifeConnectorServiceSyncWindowTests
                 .ReturnsAsync(true);
             treatments
                 .Setup(p => p.PublishMealCarbsAsync(
-                    It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<IReadOnlyDictionary<string, IReadOnlyList<string>>>(),
+                    It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<IReadOnlyDictionary<string, IReadOnlyList<MealBolus>>>(),
                     It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-                .Callback<IEnumerable<CarbIntake>, IReadOnlyDictionary<string, IReadOnlyList<string>>, string, WriteOrigin, CancellationToken>(
+                .Callback<IEnumerable<CarbIntake>, IReadOnlyDictionary<string, IReadOnlyList<MealBolus>>, string, WriteOrigin, CancellationToken>(
                     (records, _, _, _, _) => CarbIntakes.AddRange(records))
                 .ReturnsAsync(true);
             treatments

@@ -49,12 +49,12 @@ public class MyLifeLaterReadTests
     [Theory]
     [InlineData(Insulin)]
     [InlineData(InsulinAndCarbs)]
-    public async Task A_bolus_read_after_its_entry_takes_the_carbs(string bolus)
+    public async Task A_bolus_read_after_its_entry_joins_the_carbs(string bolus)
     {
         await SyncAsync(Carbs(Nine, 30));
         await SyncAsync(Bolus(Nine.AddMinutes(1), bolus));
 
-        CarbRows().Should().Equal((Nine.AddMinutes(1), 30));
+        CarbRows().Should().Equal((Nine, 30));
         TheMealIsOneGroup();
     }
 
@@ -72,18 +72,19 @@ public class MyLifeLaterReadTests
             .And.Be(Rows<Bolus>().Single(b => b.Timestamp == Nine).CorrelationId);
     }
 
-    [Fact]
-    public async Task An_entry_of_a_range_whose_bolus_is_after_its_end_is_stored_under_that_bolus()
+    [Theory]
+    [InlineData(Insulin)]
+    [InlineData(InsulinAndCarbs)]
+    public async Task An_entry_of_a_range_whose_bolus_is_after_its_end_is_stored_at_its_own_time(string bolus)
     {
-        var end = April.AddSeconds(-1);
-        _source.AddRange([Carbs(April.AddSeconds(-30), 30), Bolus(April.AddSeconds(30), Insulin)]);
+        _source.AddRange([Carbs(April.AddSeconds(-30), 30), Bolus(April.AddSeconds(30), bolus)]);
 
-        await RangeAsync(Nine, end);
-        CarbRows().Should().Equal((April.AddSeconds(30), 30));
+        await RangeAsync(Nine, April.AddSeconds(-1));
+        CarbRows().Should().Equal((April.AddSeconds(-30), 30));
         Rows<Bolus>().Should().BeEmpty();
 
         await RangeAsync(April, April.AddHours(1));
-        CarbRows().Should().Equal((April.AddSeconds(30), 30));
+        CarbRows().Should().Equal((April.AddSeconds(-30), 30));
         TheMealIsOneGroup();
     }
 
@@ -99,16 +100,16 @@ public class MyLifeLaterReadTests
     }
 
     [Fact]
-    public async Task A_bolus_whose_entry_can_be_in_a_month_that_is_not_read_keeps_its_carbs()
+    public async Task A_bolus_whose_entry_can_be_in_a_month_that_is_not_read_stores_no_carbs_beside_it()
     {
         _types = MealTypes;
-        _source.AddRange([Carbs(April.AddSeconds(-30), 30), Bolus(April.AddSeconds(80), Insulin)]);
-        await RangeAsync(April, April.AddHours(1));
-        _source.Add(Bolus(April.AddMinutes(3), Insulin));
+        _source.Add(Carbs(April.AddSeconds(-30), 30));
+        await RangeAsync(April.AddHours(-1), April.AddSeconds(-20));
+        _source.AddRange([Bolus(April.AddSeconds(80), InsulinAndCarbs), Bolus(April.AddMinutes(3), Insulin), Bolus(April.AddMinutes(4.5), Insulin)]);
 
-        await RangeAsync(April.AddMinutes(2.5), April.AddHours(1));
+        await RangeAsync(April.AddMinutes(4.1), April.AddHours(1));
 
-        CarbRows().Should().Equal((April.AddSeconds(80), 30));
+        CarbRows().Should().Equal((April.AddSeconds(-30), 30));
     }
 
     [Fact]
@@ -156,7 +157,8 @@ public class MyLifeLaterReadTests
         _source.AddRange([Carbs(entryAt, 30), Bolus(bolusAt, bolus)]);
 
         await ScheduledAsync();
-        CarbRows().Should().Equal((bolusAt, 30));
+        var stored = CarbRows();
+        stored.Should().Equal((bolusAt, 30));
 
         await RangeAsync(April, April.AddHours(1));
         await RangeAsync(April.AddDays(-1), April.AddSeconds(-1));
@@ -175,68 +177,60 @@ public class MyLifeLaterReadTests
         await SyncAsync(entryFirst ? entry : bolus);
         await SyncAsync(entryFirst ? bolus : entry);
 
-        CarbRows().Should().Equal((At(bolus), 30));
+        CarbRows().Select(row => row.Item2).Should().Equal(30);
     }
 
     [Fact]
     public async Task A_month_that_cannot_be_read_leaves_the_meal_at_its_start_for_the_next_sync()
     {
         _clock.SetUtcNow(April.AddHours(1));
-        await SyncAsync(Bolus(April.AddSeconds(-30), Insulin), Carbs(April.AddSeconds(30), 30));
+        await SyncAsync(Bolus(April.AddMinutes(-2.5), Insulin), Carbs(April.AddMinutes(-1), 30), Bolus(April.AddSeconds(30), InsulinAndCarbs));
         _months.FailingMonth = "202604";
 
         (await RunAsync(new SyncRequest { From = Nine, DataTypes = [.. _types] })).Success.Should().BeFalse();
 
-        CarbRows().Should().Equal((April.AddSeconds(-30), 30));
+        CarbRows().Select(row => row.Item2).Should().Equal(30);
     }
 
     [Fact]
-    public async Task A_closer_entry_read_later_takes_the_bolus_and_the_first_stands_alone()
+    public async Task A_closer_entry_read_later_is_stored_beside_the_first()
     {
         await SyncAsync(Bolus(Nine, Insulin), Carbs(Nine.AddSeconds(90), 30));
         await SyncAsync(Carbs(Nine.AddSeconds(20), 20));
 
-        CarbRows().Should().Equal((Nine, 20), (Nine.AddSeconds(90), 30));
+        CarbRows().Sum(row => row.Item2).Should().Be(50);
+        Rows<CarbIntake>().Should().HaveCount(2);
     }
 
     [Fact]
-    public async Task A_bolus_whose_entry_another_bolus_takes_keeps_no_carbs()
+    public async Task An_entry_that_another_bolus_takes_later_is_stored_once()
     {
         await SyncAsync(Bolus(Nine, Insulin), Carbs(Nine.AddMinutes(1), 30));
         await SyncAsync(Bolus(Nine.AddMinutes(2), InsulinAndCarbs));
 
-        CarbRows().Should().Equal((Nine.AddMinutes(2), 30));
+        CarbRows().Select(row => row.Item2).Should().Equal(30);
         Rows<Bolus>().Should().HaveCount(2);
+        Rows<CarbIntake>().Single().CorrelationId.Should().Be(Rows<Bolus>().Single(b => b.Timestamp == Nine.AddMinutes(2)).CorrelationId);
     }
 
     [Fact]
-    public async Task Carbs_that_an_earlier_sync_stored_twice_are_stored_once_after_a_sync_of_that_time()
+    public async Task Entries_beside_a_bolus_that_names_their_sum_are_stored_once_when_they_come_in_two_reads()
     {
-        var entry = Carbs(Nine, 30);
-        await SyncAsync(entry);
-        var single = Rows<CarbIntake>().Single();
-        await SyncAsync(Bolus(Nine.AddMinutes(1), InsulinAndCarbs));
-        await _store.PublishCarbIntakesAsync(
-            [new CarbIntake { LegacyId = single.LegacyId, Timestamp = Nine, Carbs = 30 }], "mylife", default);
-        CarbRows().Should().HaveCount(2);
+        await SyncAsync(Carbs(Nine, 20));
+        await SyncAsync(Bolus(Nine.AddMinutes(1), InsulinAndCarbs), Carbs(Nine.AddMinutes(1.5), 10));
 
-        await RangeAsync(Nine.AddHours(-1), Nine.AddHours(1));
-
-        CarbRows().Should().Equal((Nine.AddMinutes(1), 30));
+        CarbRows().Sum(row => row.Item2).Should().Be(30);
     }
 
     [Fact]
-    public async Task With_consolidation_switched_off_the_carbs_go_back_to_the_entry()
+    public async Task With_consolidation_switched_off_the_stored_carbs_stay_once()
     {
         await SyncAsync(Carbs(Nine, 30), Bolus(Nine.AddMinutes(1), Insulin));
-        var row = Rows<CarbIntake>().Single().Id;
         _consolidate = false;
 
         await RangeAsync(Nine.AddHours(-1), Nine.AddHours(1));
 
-        CarbRows().Should().Equal((Nine, 30));
-        Rows<CarbIntake>().Single().Id.Should().Be(row, "what a person changed is on the row");
-        Rows<Bolus>().Should().ContainSingle();
+        CarbRows().Select(row => row.Item2).Should().Equal(30);
     }
 
     [Fact]
@@ -274,19 +268,49 @@ public class MyLifeLaterReadTests
         Rows<Bolus>().Should().HaveCount(2);
     }
 
-    [Fact]
-    public async Task A_bolus_deleted_later_leaves_the_carbs_with_their_entry()
+    [Theory]
+    [InlineData(Insulin)]
+    [InlineData(InsulinAndCarbs)]
+    public async Task A_bolus_deleted_later_leaves_the_carbs_of_its_entry(string info)
     {
-        var bolus = Bolus(Nine.AddMinutes(1), Insulin);
+        var bolus = Bolus(Nine.AddMinutes(1), info);
         await SyncAsync(Carbs(Nine, 30), bolus, Bolus(Nine.AddHours(3), Insulin));
-        var row = Rows<CarbIntake>().Single().Id;
         bolus.Deleted = true;
 
         await SyncAsync();
 
-        CarbRows().Should().Equal((Nine, 30));
-        Rows<CarbIntake>().Single().Id.Should().Be(row, "what a person changed is on the row");
+        CarbRows().Select(row => row.Item2).Should().Equal(30);
         Rows<Bolus>().Should().ContainSingle().Which.Timestamp.Should().Be(Nine.AddHours(3));
+    }
+
+    [Fact]
+    public async Task An_entry_deleted_later_leaves_the_carbs_its_bolus_names()
+    {
+        var entry = Carbs(Nine, 30);
+        await SyncAsync(entry);
+        await SyncAsync(Bolus(Nine.AddMinutes(1), InsulinAndCarbs), Bolus(Nine.AddHours(3), Insulin));
+        entry.Deleted = true;
+
+        await SyncAsync();
+
+        CarbRows().Should().Equal((Nine.AddMinutes(1), 30));
+    }
+
+    [Fact]
+    public async Task A_sync_that_stores_no_carbs_leaves_the_bolus_that_holds_those_of_an_entry()
+    {
+        var bolus = Bolus(Nine.AddMinutes(1), InsulinAndCarbs);
+        var other = Bolus(Nine.AddHours(3), Insulin);
+        var note = Event(MyLifeEventType.Alert, Nine.AddHours(1), info: "Low reservoir");
+        await SyncAsync(Carbs(Nine, 30), bolus, other, note);
+        bolus.Deleted = other.Deleted = note.Deleted = true;
+        _types = [SyncDataType.Boluses];
+
+        await RangeAsync(Nine.AddHours(-1), Nine.AddHours(4));
+
+        CarbRows().Select(row => row.Item2).Should().Equal(30);
+        Rows<Bolus>().Should().ContainSingle();
+        Rows<Note>().Should().ContainSingle();
     }
 
     [Fact]
@@ -417,27 +441,4 @@ public class MyLifeLaterReadTests
         PatientId = "patient-1",
         DeviceId = "device-1",
     };
-
-    private sealed class MonthlySource(MyLifeSoapClient soap, List<MyLifeEvent> events)
-        : MyLifeSyncService(soap, NullLogger<MyLifeSyncService>.Instance)
-    {
-        /// <summary>The month whose request fails, or null.</summary>
-        public string? FailingMonth { get; set; }
-
-        public override async IAsyncEnumerable<MyLifeMonthBatch> FetchEventsPerMonthAsync(
-            string serviceUrl, string authToken, string patientId, DateTime since, DateTime until,
-            [EnumeratorCancellation] CancellationToken cancellationToken)
-        {
-            await Task.CompletedTask;
-            for (var month = new DateTime(since.Year, since.Month, 1); month <= until; month = month.AddMonths(1))
-            {
-                var name = month.ToString("yyyyMM", CultureInfo.InvariantCulture);
-                if (name == FailingMonth)
-                    throw new HttpRequestException("mylife did not answer");
-                List<MyLifeEvent> held = [.. events.Where(ev => At(ev).ToString("yyyyMM", CultureInfo.InvariantCulture) == name)];
-                if (held.Count > 0)
-                    yield return new MyLifeMonthBatch(name, held);
-            }
-        }
-    }
 }

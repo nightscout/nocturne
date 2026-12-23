@@ -246,7 +246,13 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     public Task<bool> PublishEntriesAsync(IEnumerable<Entry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(entries);
     public Task<int?> PublishRecentEntriesAsync(IEnumerable<Entry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => KeepCounting(entries);
-    public Task<IReadOnlyDictionary<string, DateTime>> GetStoredEntryIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
+    public Task<IReadOnlyDictionary<string, DateTime>> GetStoredEntryIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlyDictionary<string, DateTime>>(_stored.Values.OfType<SensorGlucose>()
+                .Where(reading => reading.LegacyId is not null && reading.Timestamp >= from && reading.Timestamp <= to)
+                .ToDictionary(reading => reading.LegacyId!, reading => reading.Timestamp));
+    }
     public Task<int> DeleteEntriesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(SensorGlucose) && legacyIds.Contains(key.Key));
     public Task<bool> PublishSensorGlucoseAsync(IEnumerable<SensorGlucose> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<DateTime?> GetLatestEntryTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);
@@ -256,30 +262,30 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> PublishBolusesAsync(IEnumerable<Bolus> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
 
-    /// <summary>A row stored under another id of the record moves to the record's id, or goes when that id is held.</summary>
-    public Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyDictionary<string, IReadOnlyList<string>> otherIds, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
+    /// <summary>The rule of the store for rows no person touched.</summary>
+    public Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyDictionary<string, IReadOnlyList<MealBolus>> bolusesOf, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var carbs = records.ToList();
         lock (_gate)
         {
-            foreach (var record in carbs.Where(record => otherIds.ContainsKey(record.LegacyId!)))
+            bool Held(string id) => _stored.ContainsKey((nameof(CarbIntake), id));
+            foreach (var entry in carbs.Where(record => bolusesOf.ContainsKey(record.LegacyId!)).ToList())
             {
-                string[] ids = [record.LegacyId!, .. otherIds[record.LegacyId!]];
-                var held = ids.Select(id => _stored.GetValueOrDefault((nameof(CarbIntake), id))).OfType<CarbIntake>().ToList();
-                if (held.Count == 0)
-                    continue;
-
-                foreach (var id in ids)
-                    _stored.Remove((nameof(CarbIntake), id));
-                record.Id = held[0].Id;
-                _stored[(nameof(CarbIntake), record.LegacyId!)] = record;
+                foreach (var bolus in bolusesOf[entry.LegacyId!].Select(bolus => bolus.LegacyId))
+                {
+                    if (Held(bolus) || (carbs.Any(record => record.LegacyId == bolus) && !bolusesOf.Any(other => Held(other.Key) && other.Value.Any(b => b.LegacyId == bolus))))
+                    {
+                        carbs.Remove(entry);
+                        _stored.Remove((nameof(CarbIntake), entry.LegacyId!));
+                    }
+                    else
+                        carbs.RemoveAll(record => record.LegacyId == bolus);
+                }
             }
         }
 
         return Keep(carbs);
     }
-
-    public Task<int> DeleteCarbIntakesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type == nameof(CarbIntake) && legacyIds.Contains(key.Key));
 
     private Task<int> Remove(Func<(string Type, string Key), bool> gone)
     {
