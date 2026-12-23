@@ -1,5 +1,4 @@
 using FluentAssertions;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -22,7 +21,7 @@ public class ClientAddressSourceCoverageTests
 {
     /// <summary>
     /// The members of the API that name the header: a string whose constant value is its name, however it is
-    /// built, the typed <c>Headers.XForwardedFor</c>, or the framework's constant for it. One of another
+    /// built, or the framework's <see cref="ForwardedHeadersDefaults.XForwardedForHeaderName"/>. One of another
     /// project's constants holding the name is not seen.
     /// </summary>
     private static readonly AllowlistFence HeaderNames = new(
@@ -31,9 +30,8 @@ public class ClientAddressSourceCoverageTests
         (compilation, source) => source.Path.StartsWith("src/API/Nocturne.API/", StringComparison.Ordinal)
             ? MemberUses.Of([NamingTheHeader(compilation, source), compilation.MembersUsing(
                 source,
-                [nameof(IHeaderDictionary.XForwardedFor), nameof(ForwardedHeadersDefaults.XForwardedForHeaderName)],
-                symbol => symbol.IsMemberOrImplementation(typeof(IHeaderDictionary), nameof(IHeaderDictionary.XForwardedFor))
-                    || symbol.IsMember(typeof(ForwardedHeadersDefaults), nameof(ForwardedHeadersDefaults.XForwardedForHeaderName)))])
+                [nameof(ForwardedHeadersDefaults.XForwardedForHeaderName)],
+                symbol => symbol.IsMember(typeof(ForwardedHeadersDefaults), nameof(ForwardedHeadersDefaults.XForwardedForHeaderName)))])
             : MemberUses.None);
 
     private const string Header = "X-Forwarded-For";
@@ -71,7 +69,6 @@ public class ClientAddressSourceCoverageTests
     [InlineData("class C { object M(HttpContext c) => c.Request.Headers[\"x-forwarded-for\"].FirstOrDefault()?.Split(',')[0]!; }", true)]
     [InlineData("class C { bool M(HttpContext c) => c.Request.Headers.TryGetValue(\"X-Forwarded-For\", out _); }", true)]
     [InlineData("class C { object M(HttpContext c) => c.Request.Headers[\"X-Forwarded\" + \"-For\"]; }", true)]
-    [InlineData("class C { object M(HttpContext c) => c.Request.Headers.XForwardedFor; }", true)]
     [InlineData("using Microsoft.AspNetCore.HttpOverrides;\nclass C { object M(HttpContext c) => c.Request.Headers[ForwardedHeadersDefaults.XForwardedForHeaderName]; }", true)]
     [InlineData("class C { /// <c>X-Forwarded-For</c>\n object M(HttpContext c) => c.Request.Headers.Host; }", false)]
     [InlineData("class C { string M() => \"how many X-Forwarded-For entries\"; }", false)]

@@ -19,6 +19,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// use of any pinned member counts as a read there, since the member reads the upgrade request for it.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class HttpContextReaderGuardTests
 {
     private static readonly string[] AccessorConsumers =
@@ -73,6 +74,15 @@ public class HttpContextReaderGuardTests
         ConnectionRequestReaders,
         UpgradeRequestReads);
 
+    private const string HubsNamespace = "Nocturne.API.Hubs.";
+
+    private static readonly IReadOnlyList<(string Type, string Name)> PinnedMembers =
+    [
+        .. ConnectionRequestReaders
+            .Select(entry => entry[(entry.IndexOf(": ", StringComparison.Ordinal) + 2)..].Split('.'))
+            .Select(parts => (HubsNamespace + parts[^2], parts[^1])),
+    ];
+
     /// <summary>What the revalidator may use: no upgrade request, and no pinned member, which reads one on its caller's behalf.</summary>
     private static readonly AllowlistFence RevalidatorReads = new(
         "the sweep runs off the connection's own calls, while the transport may be using the request",
@@ -85,15 +95,6 @@ public class HttpContextReaderGuardTests
                 compilation.MembersUsing(source, PinnedMembers.Select(member => member.Name).ToHashSet(), symbol => PinnedMembers.Any(member => symbol.IsMember(member.Type, member.Name))),
             ]));
 
-    private const string HubsNamespace = "Nocturne.API.Hubs.";
-
-    private static readonly IReadOnlyList<(string Type, string Name)> PinnedMembers =
-    [
-        .. ConnectionRequestReaders
-            .Select(entry => entry[(entry.IndexOf(": ", StringComparison.Ordinal) + 2)..].Split('.'))
-            .Select(parts => (HubsNamespace + parts[^2], parts[^1])),
-    ];
-
     private static MemberUses UpgradeRequestReads(CSharpCompilation compilation, SourceFile source) => MemberUses.Of(
     [
         compilation.MembersUsing(
@@ -104,25 +105,20 @@ public class HttpContextReaderGuardTests
     ]);
 
     [Fact]
-    [Trait("Category", "Guard")]
     public void OnlyThePinnedTypesTakeAnHttpContextAccessor() =>
         Consumers.ShouldAdmitOnlyTheListed("pin it here under the reason it is safe, or pass it what it needs");
 
     [Fact]
-    [Trait("Category", "Guard")]
     public void EveryPinnedAccessorConsumerStillTakesOne() => Consumers.ShouldHaveNoStaleEntry();
 
     [Fact]
-    [Trait("Category", "Guard")]
     public void OnlyThePinnedMembersReadAConnectionsUpgradeRequest() =>
         Readers.ShouldAdmitOnlyTheListed("pin a member here under the reason it is safe");
 
     [Fact]
-    [Trait("Category", "Guard")]
     public void EveryPinnedReaderStillReadsOne() => Readers.ShouldHaveNoStaleEntry();
 
     [Fact]
-    [Trait("Category", "Guard")]
     public void TheRevalidatorReadsNoUpgradeRequest()
     {
         RepoSources.Src.Should().ContainSingle(source => source.Path == RevalidatorPath);

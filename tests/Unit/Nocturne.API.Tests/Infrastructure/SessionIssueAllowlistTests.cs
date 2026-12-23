@@ -23,6 +23,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// overload, so a new overload of a listed member shares its entry.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public partial class SessionIssueAllowlistTests
 {
     private const string Api = "src/API/Nocturne.API/";
@@ -253,14 +254,12 @@ public partial class SessionIssueAllowlistTests
 
     [Theory]
     [MemberData(nameof(FenceNames))]
-    [Trait("Category", "Guard")]
     public void OnlyTheAllowlistDoesIt(string fence) => Fences[fence].ShouldAdmitOnlyTheListed(
         "send a person's sign-in through SignInCompletion, and allowlist any other member with its reason: the proof it "
         + "holds, or why it is not a person's sign-in");
 
     [Theory]
     [MemberData(nameof(FenceNames))]
-    [Trait("Category", "Guard")]
     public void EveryAllowlistEntryStillDoesIt(string fence) => Fences[fence].ShouldHaveNoStaleEntry();
 
     private const string Usings = """

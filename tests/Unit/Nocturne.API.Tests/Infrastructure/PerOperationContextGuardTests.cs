@@ -19,6 +19,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// is decided or carried, never to gate a cache.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class PerOperationContextGuardTests
 {
     private const string Clamp = nameof(ICategoryReadContext.IsHistoryClamped);
@@ -67,23 +68,18 @@ public class PerOperationContextGuardTests
         AllowlistFence.Using(typeof(ICategoryReadContext), Clamp));
 
     [Fact]
-    [Trait("Category", "Guard")]
     public void NoTypeOutsideInfrastructureTakesAContextInItsConstructor() => ConstructorContexts.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    [Trait("Category", "Guard")]
     public void NothingOutsideInfrastructureResolvesAContextFromAScope() => ScopeResolvedContexts.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    [Trait("Category", "Guard")]
     public void NothingOutsideInfrastructureConstructsOrRegistersAContext() => OwnContexts.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    [Trait("Category", "Guard")]
     public void NothingOutsideInfrastructureAndNoRepositoryUsesTheRawContextFactory() => RawFactories.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    [Trait("Category", "Guard")]
     public void OnlyTheAuthorizationSitesReadTheHistoryClamp()
     {
         ClampReads.ShouldAdmitOnlyTheListed();

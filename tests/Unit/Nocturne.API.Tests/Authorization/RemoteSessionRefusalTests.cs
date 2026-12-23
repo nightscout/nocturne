@@ -178,6 +178,7 @@ public class RemoteSessionRefusalTests
     [InlineData("using Gate = Nocturne.API.Authorization.RequireInteractiveSessionAttribute;\nclass Elsewhere { bool M(HttpContext c) => Gate.Refuses(c); }")]
     [InlineData("using static Nocturne.API.Authorization.RequireInteractiveSessionAttribute;\nclass Elsewhere { bool M(HttpContext c) => Refuses(c); }")]
     [InlineData("using Nocturne.API.Authorization;\nclass Elsewhere { Func<HttpContext, bool> M() => RequireInteractiveSessionAttribute.Refuses; }")]
+    [Trait("Category", "Guard")]
     public void ABodyCheckInAnUnlistedMemberIsReported(string source)
     {
         var elsewhere = new SourceFile(Api + "Controllers/V4/Elsewhere.cs", source);
@@ -186,6 +187,7 @@ public class RemoteSessionRefusalTests
     }
 
     [Fact]
+    [Trait("Category", "Guard")]
     public void AnotherGatesRefusalIsNotABodyCheck() =>
         BodyChecks.FoundIn(new SourceFile(
                 "src/X.cs", "using Nocturne.API.Authorization;\nclass C { bool M(HttpContext c) => DenyRemoteSessionAttribute.Refuses(c); }"))
