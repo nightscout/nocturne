@@ -6,6 +6,7 @@ using Nocturne.API.Authorization;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -189,6 +190,9 @@ public class EntriesController : BaseV3Controller<Entry>
             return CreateV3ErrorResponse(400, "Entry data is required");
         }
 
+        if (UnstoredTypeRefusal(entry) is { } unstored)
+            return unstored;
+
         // A create with isValid: false is not a duplicate of the entry its id names: it deletes
         // it, when the write names it (InvalidUploads in Services/V4).
         Entry? existingEntry = null;
@@ -333,6 +337,9 @@ public class EntriesController : BaseV3Controller<Entry>
             return CreateV3ErrorResponse(400, "Entry data is required");
         }
 
+        if (UnstoredTypeRefusal(entry) is { } unstored)
+            return unstored;
+
         var sent = await SentBodyAsync(cancellationToken);
         if (EmptyBodyRefusal(sent) is { } empty)
             return empty;
@@ -452,6 +459,16 @@ public class EntriesController : BaseV3Controller<Entry>
             "Entry not found",
             $"No entry found with ID: {id}",
             cancellationToken);
+
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout stores an entry of any type. Nocturne has a table for each it knows, and a client
+    /// that is told so stops sending the entry again.
+    /// </remarks>
+    private ActionResult? UnstoredTypeRefusal(Entry entry) =>
+        LegacyEntryTypes.All.Contains(entry.Type, StringComparer.OrdinalIgnoreCase)
+            ? null
+            : CreateV3ErrorResponse(
+                400, "Bad or missing type field", $"Entries are stored of the types {string.Join(", ", LegacyEntryTypes.All)}.");
 
     private Task<ActionResult> EntryMissingAsync(string id, CancellationToken ct) =>
         V3MissingAsync(_entryService.GetEntryTombstonesAsync(id, ct), "Entry not found", $"No entry found with ID: {id}");

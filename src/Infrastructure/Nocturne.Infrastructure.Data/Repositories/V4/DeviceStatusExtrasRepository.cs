@@ -115,6 +115,18 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
         return entities.Select(DeviceStatusExtrasMapper.ToDomainModel);
     }
 
+    /// <inheritdoc />
+    public async Task<DeviceStatusExtras?> UpdateAsync(DeviceStatusExtras model, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        if (await ctx.DeviceStatusExtras.FirstOrDefaultAsync(e => e.Id == model.Id, ct) is not { } entity)
+            return null;
+
+        DeviceStatusExtrasMapper.UpdateEntity(entity, model);
+        await ctx.SaveChangesAsync(ct);
+        return DeviceStatusExtrasMapper.ToDomainModel(entity);
+    }
+
     /// <summary>
     /// Deletes device status extras records by correlation ID.
     /// </summary>

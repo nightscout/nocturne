@@ -393,6 +393,10 @@ public class FoodController : BaseV3Controller<Food>
             );
         }
 
+        var single = foodData.ValueKind == JsonValueKind.Object ? foodRecords.Single() : null;
+        if (single is { Id: null or "" })
+            single.Id = DerivedId(foodData, single);
+
         // Process each food record (date parsing, validation, etc.)
         foreach (var food in foodRecords)
         {
@@ -400,6 +404,19 @@ public class FoodController : BaseV3Controller<Food>
             {
                 return refused;
             }
+        }
+
+        if (single is { IsValid: not false }
+            && await _foods.GetFoodByIdAsync(single.Id!, cancellationToken) is { } stored)
+        {
+            if (UnwrittenUpdateAnswer(
+                    V3Collection.Food, foodData, ToV3Document(stored, stored.Id), single.Id!,
+                    replace: true, deduplication: true) is { } unwritten)
+                return unwritten;
+
+            _documentProcessingService.PurifyDocument(single);
+            if (await _foodService.UpdateFoodAsync(single.Id!, single, FoodWriteMode.Legacy, cancellationToken) is { } replaced)
+                return V3Deduplicated(replaced.Id, replaced.SrvModified);
         }
 
         var createdRecords = await _foodService.CreateFoodAsync(
@@ -580,6 +597,14 @@ public class FoodController : BaseV3Controller<Food>
     /// </summary>
     /// <param name="food">Food record to process</param>
     /// <returns>The 400 to answer when the record has no name; null otherwise</returns>
+    /// <summary>The id of a food sent without one, the same for each time it is sent, so a repeat replaces it.</summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout takes foods of one <c>date</c> for the same document. Here they are the same only
+    /// with the same type and name, or a list sent with one date would keep its last food alone.
+    /// </remarks>
+    private static string DerivedId(JsonElement document, Food food) =>
+        MongoObjectId.Derive($"v3/food\0{document.GetProperty("date").GetInt64()}\0{food.Type}\0{food.Name}");
+
     private ActionResult? ProcessFoodForCreation(Food food)
     {
         if (string.IsNullOrEmpty(food.Id))
@@ -602,11 +627,14 @@ public class FoodController : BaseV3Controller<Food>
     /// </summary>
     /// <param name="jsonElement">JsonElement containing food data (single object or array)</param>
     /// <returns>Collection of Food objects</returns>
-    private IEnumerable<Food> ParseCreateRequestFromJsonElement(JsonElement jsonElement)
+    private static Food? ReadFood(JsonElement document) =>
+        NightscoutJsonBody.ReadObject<Food>(document, (food, identifier) => food.Id = identifier);
+
+    private List<Food> ParseCreateRequestFromJsonElement(JsonElement jsonElement)
     {
         try
         {
-            return NightscoutJsonBody.ReadObjects<Food>(jsonElement) ?? [];
+            return NightscoutJsonBody.ReadObjects(jsonElement, ReadFood) ?? [];
         }
         catch (JsonException ex)
         {
