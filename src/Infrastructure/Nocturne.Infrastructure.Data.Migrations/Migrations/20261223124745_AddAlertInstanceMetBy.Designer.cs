@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261223103712_AddAlertInstanceMetBy")]
+    [Migration("20261223124745_AddAlertInstanceMetBy")]
     partial class AddAlertInstanceMetBy
     {
         /// <inheritdoc />
@@ -413,6 +413,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("SnoozedUntil")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("snoozed_until");
+
+                    b.Property<string>("SupersededBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("superseded_by");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
