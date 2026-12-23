@@ -139,7 +139,7 @@ public sealed class EventSeries
         long covered = 0;
         for (var i = SortedSearch.FirstEndingAfter(pieces, start, static p => p.End); i < pieces.Count && pieces[i].Start < end; i++)
         {
-            if (pieces[i].Delivered is not { } rate)
+            if (pieces[i].Basal is not { } rate)
                 continue;
             var ms = Math.Min(end, pieces[i].End) - Math.Max(start, pieces[i].Start);
             basal += rate * ms / LocalSlotBinning.HourMs;
