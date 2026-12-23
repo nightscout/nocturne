@@ -25,6 +25,20 @@ public class StatisticsServiceReportsTests
             from, to, zone ?? TimeZoneInfo.Utc, now ?? Now);
 
     [Fact]
+    public void PunchCard_MarksTheEntryAfterMissingReadings()
+    {
+        var midnight = new DateTime(2026, 1, 5, 0, 0, 0, DateTimeKind.Utc);
+        double[] minutes = [0, 5, 10, 15, 60, 65, 70];
+
+        var card = PunchCard(
+            minutes.Select(m => new SensorGlucose { Timestamp = midnight.AddMinutes(m), Mgdl = 110 }).Reverse(),
+            new DateOnly(2026, 1, 5), new DateOnly(2026, 1, 5));
+
+        card.Months.Single().Days.Single().Entries.Select(e => e.StartsRun)
+            .Should().Equal(false, false, false, false, true, false, false);
+    }
+
+    [Fact]
     public void Buckets_PutARecordInEveryWindowContainingIt()
     {
         PunchCardDayWindow[] windows = [new(0, 99), new(60, 159), new(100, 199)];

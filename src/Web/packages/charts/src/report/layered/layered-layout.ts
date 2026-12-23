@@ -8,6 +8,7 @@ import { scaleLinear } from "d3-scale";
 import { resolveChartColor } from "../../colors.js";
 import { isChartColor, type ChartColor } from "../../enums.js";
 import type { ChartFormat } from "../../format.js";
+import { loneRunPoints } from "../../view/glucose-runs.js";
 import { textureKey, type TextureKey } from "../../print/patterns.js";
 import { cohortBands, type BandColors } from "../percentile-bands.js";
 import {
@@ -541,6 +542,43 @@ export function layerColor(layer: ReportLayer): string {
 type XPixel = (raw: number) => number;
 type YPixel = (value: number) => number;
 
+type RunsOf = Pick<ReportField, "name" | "runField">;
+
+const startsRun = (row: ReportRow, { runField }: Pick<RunsOf, "runField">): boolean =>
+  !!runField && row[runField] === "yes";
+
+/** The rows by x, with an empty one, which no line reaches, before each that starts a run. */
+function runRows(
+  rows: readonly ReportRow[],
+  xName: string,
+  field: Pick<RunsOf, "runField">
+): ReportRow[] {
+  return sortedBy(rows, xName).flatMap((row) => (startsRun(row, field) ? [{}, row] : [row]));
+}
+
+/** Where a line of a field draws a dot: the rows of a field whose run is too short for a line. */
+export function loneRunMarks(
+  rows: readonly ReportRow[],
+  xName: string,
+  field: ReportField,
+  x: XPixel,
+  y: YPixel
+): { key: number; cx: number; cy: number }[] {
+  if (!field.runField) return [];
+  const points = sortedBy(rows, xName).flatMap((row) => {
+    const at = num(row, xName);
+    const value = num(row, field.name);
+    return at === null || value === null
+      ? []
+      : [{ time: new Date(at), value, startsRun: startsRun(row, field) }];
+  });
+  return loneRunPoints(points).map(({ time, value }) => ({
+    key: time.getTime(),
+    cx: x(time.getTime()),
+    cy: y(value),
+  }));
+}
+
 /**
  * The rows of a step field with each run closed where the row after it has no value: a step is
  * drawn only towards a following point of its own run, so without this the last value before a gap
@@ -569,7 +607,7 @@ export function linePath(
   y: YPixel
 ): string {
   const defined = (r: ReportRow) => num(r, xName) !== null && num(r, field.name) !== null;
-  const sorted = sortedBy(rows, xName);
+  const sorted = runRows(rows, xName, field);
   return (
     line<ReportRow>()
       .defined(defined)
@@ -586,7 +624,7 @@ export function areaPath(
   rows: readonly ReportRow[],
   xName: string,
   low: string | number,
-  high: string,
+  { name: high, runField }: RunsOf,
   x: XPixel,
   y: YPixel,
   step = false
@@ -594,7 +632,7 @@ export function areaPath(
   const lowOf = (r: ReportRow) => (typeof low === "number" ? low : num(r, low));
   const defined = (r: ReportRow) =>
     num(r, xName) !== null && lowOf(r) !== null && num(r, high) !== null;
-  const sorted = sortedBy(rows, xName);
+  const sorted = runRows(rows, xName, { runField });
   return (
     area<ReportRow>()
       .defined(defined)

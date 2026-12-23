@@ -18142,7 +18142,6 @@ msgstr "Bolus 4,5 U"
 msgid "Carbs 52g · oatmeal"
 msgstr "KH 52 g · Haferflocken"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Sensor change"
 msgstr "Sensorwechsel"
@@ -19643,7 +19642,6 @@ msgstr "84% nachts im Zielbereich · keine niedrigen Werte"
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/reports/SiteChangeImpactChart.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Site change"
 msgstr "Katheterwechsel"
@@ -33205,7 +33203,6 @@ msgstr "Sensorstopp"
 msgid "Insulin change"
 msgstr "Insulinwechsel"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pump battery change"
 msgstr "Pumpenbatteriewechsel"
@@ -33214,7 +33211,6 @@ msgstr "Pumpenbatteriewechsel"
 msgid "Pod change"
 msgstr "Pod-Wechsel"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Reservoir change"
 msgstr "Reservoirwechsel"
@@ -38979,9 +38975,8 @@ msgstr "{0} U/h abgegeben"
 msgid "Therapy timeline lanes"
 msgstr "Spuren der Therapie-Zeitleiste"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
-msgid "Point at the lanes to read the values at a time."
-msgstr "Zeige auf die Spuren, um die Werte zu einem bestimmten Zeitpunkt anzuzeigen."
+#~ msgid "Point at the lanes to read the values at a time."
+#~ msgstr "Zeige auf die Spuren, um die Werte zu einem bestimmten Zeitpunkt anzuzeigen."
 
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "No profile is recorded for this time."
@@ -48555,6 +48550,7 @@ msgid "Hours:"
 msgstr "Stunden:"
 
 #: src/lib/clock-builder/labels.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Forecast"
 msgstr "Prognose"
@@ -58941,7 +58937,7 @@ msgstr ""
 #~ msgid "Sign in again to connect Nightscout."
 #~ msgstr ""
 
-#: src/lib/components/connectors/ManualSyncDialog.svelte
+#: src/lib/components/connectors/SyncedTotal.svelte
 msgid "# item synced"
 msgid_plural "# items synced"
 msgstr[0] ""
@@ -66987,4 +66983,24 @@ msgstr ""
 
 #: src/lib/components/status-pills/IOBPill.svelte
 msgid "Extended bolus"
+msgstr ""
+
+#: src/lib/components/alerts/alert-labels.svelte.ts
+msgid "Loop suspension"
+msgstr ""
+
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Loop suspended"
+msgstr ""
+
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Loop not suspended"
+msgstr ""
+
+#: src/lib/components/therapy-timeline/TimelineStage.svelte
+msgid "Point at the lanes, or select a time in them, to read the values."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The last sync stopped before it read the full date range. Some entries in the range can be missing. Try a later start date. For scheduled syncs, decrease Lookback days in the connector settings."
 msgstr ""

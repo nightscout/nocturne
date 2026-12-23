@@ -19,6 +19,7 @@
   import { STRIP_FACTS } from "#lib/components/reports/goal-note.svelte.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
+  import { sparklineEntries } from "#lib/components/calendar/sparkline-entry.js";
   import GlucoseSparkline from "#lib/components/calendar/GlucoseSparkline.svelte";
   import { daysGlucoseCeiling } from "#lib/utils/days-glucose-ceiling.js";
   import { formatCalendarDate } from "#lib/components/calendar/calendar-date.js";
@@ -430,10 +431,7 @@
                     >
                       {#if day.entries?.length && consensusThresholds}
                         <GlucoseSparkline
-                          entries={day.entries.map((e) => ({
-                            mills: e.mills ?? 0,
-                            mgdl: e.mgdl ?? 0,
-                          }))}
+                          entries={sparklineEntries(day.entries)}
                           day={{
                             startMills: day.timestamp ?? 0,
                             endMills: day.endTimestamp ?? 0,

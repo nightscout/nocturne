@@ -1,8 +1,10 @@
 using System.Net;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V1;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Notifications;
@@ -161,6 +163,14 @@ public class NotificationsControllerTests
             s => s.GetAdminNotifiesAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()),
             Times.Once
         );
+    }
+
+    [Fact]
+    public void AdminNotifies_WithNoNotifications_SendACountOfZero()
+    {
+        var sent = JsonSerializer.SerializeToElement(new AdminNotifiesResponse(), NightscoutJsonOptions.Create());
+
+        Assert.Equal(0, sent.GetProperty("message").GetProperty("notifyCount").GetInt32());
     }
 
     [Fact]

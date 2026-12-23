@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Nocturne.Core.Models.LoopAnalysis;
 
 namespace Nocturne.Core.Models;
 
@@ -16,6 +17,16 @@ namespace Nocturne.Core.Models;
 /// </remarks>
 public static class StateSpanMetadataExtensions
 {
+    /// <summary>
+    /// The name a person or an app gave the span: the first of the metadata's <c>name</c> (a device status
+    /// override), <c>reason</c> (a treatment) and <c>reasonDisplay</c> that is not a default one
+    /// (<see cref="AdjustmentIdentity.PresetName"/>). Null when none is.
+    /// </summary>
+    public static string? GivenName(this IDictionary<string, object>? metadata) =>
+        ((string[])["name", "reason", "reasonDisplay"])
+            .Select(key => metadata.TryReadString(key))
+            .FirstOrDefault(value => AdjustmentIdentity.PresetName(value) is not null);
+
     /// <summary>
     /// Metadata key naming the Nightscout collection an <see cref="StateSpanCategory.Override"/>
     /// span was decomposed from: <see cref="TreatmentsCollection"/> or <see cref="DeviceStatusCollection"/>.

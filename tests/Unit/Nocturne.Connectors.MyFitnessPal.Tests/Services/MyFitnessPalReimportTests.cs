@@ -21,7 +21,7 @@ namespace Nocturne.Connectors.MyFitnessPal.Tests.Services;
 /// <summary>
 /// A re-import after a time zone change reads the whole diary and sends only the entries already stored. It
 /// takes the hour of an entry with no time from its stored meal name, and does not say it finished when it
-/// stopped before it reached every stored entry.
+/// stopped before it reached every stored entry. Any other run says so when it stopped before it covered its range.
 /// </summary>
 public class MyFitnessPalReimportTests
 {
@@ -97,12 +97,34 @@ public class MyFitnessPalReimportTests
     private static IReadOnlyList<MyFitnessPalDiaryEntry>[] Pages(int count, params MyFitnessPalDiaryEntry[] last) =>
         [.. Enumerable.Range(1, count).Select(i => (IReadOnlyList<MyFitnessPalDiaryEntry>)(i == count && last.Length > 0 ? last : [Entry($"e{i}")]))];
 
+    private static IReadOnlyList<MyFitnessPalDiaryEntry>[] PagesBeforeTheWindow(int count) =>
+        [.. Enumerable.Range(1, count).Select(i => (IReadOnlyList<MyFitnessPalDiaryEntry>)[new($"old{i}", "2023-02-01", "12:00:00")])];
+
+    private void ShouldBeCutShort(SyncResult result, int stored)
+    {
+        (result.Success, result.Reason, result.UnreadBefore).Should().Be((false, ConnectorSyncReason.SyncCutShort, null));
+        result.Errors.Should().Equal("The diary read stopped before it covered the requested range");
+        ShouldHaveStoredAndWithdrawnNothing(result, stored);
+    }
+
+    private void ShouldBeCovered(SyncResult result, int stored)
+    {
+        (result.Success, result.Reason).Should().Be((true, null));
+        ShouldHaveStoredAndWithdrawnNothing(result, stored);
+    }
+
+    private void ShouldHaveStoredAndWithdrawnNothing(SyncResult result, int stored)
+    {
+        _imported.Should().HaveCount(stored);
+        result.ItemsSynced[SyncDataType.Food].Should().Be(stored);
+        WithdrawalsShouldBe(Times.Never());
+    }
+
     [Fact]
     public void Its_times_are_read_in_the_tenants_zone_from_the_start_of_the_diary_only_with_no_offset_of_its_own()
     {
         new MyFitnessPalConnectorConfiguration().TimelineReadFrom(Now.UtcDateTime).Should().Be(MyFitnessPalConstants.DiaryStart);
         new MyFitnessPalConnectorConfiguration { TimezoneOffset = 10 }.TimelineReadFrom(Now.UtcDateTime).Should().BeNull();
-        new MyFitnessPalConnectorConfiguration { SyncFood = false }.TimelineReadFrom(Now.UtcDateTime).Should().BeNull();
     }
 
     [Fact]
@@ -398,29 +420,124 @@ public class MyFitnessPalReimportTests
         WithdrawalsShouldBe(Times.Never());
     }
 
-    [Fact]
-    public async Task A_scheduled_run_that_stops_at_the_page_limit_succeeds_and_withdraws_nothing()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_scheduled_run_that_stops_at_the_page_limit_inside_its_window_stores_what_it_read_and_says_so(bool walkDue)
     {
-        Stored("not-reached");
+        if (!walkDue)
+            _state.Resume[MyFitnessPalConstants.FullWalkStamp] = Now.UtcDateTime;
         var source = MyFitnessPalDiary.WithMoreAfter(Pages(MyFitnessPalConstants.MaxPagesPerSync, Entry("last", "2025-03-04T05:06:00Z")));
 
         var result = await ScheduledAsync(source);
 
         MyFitnessPalDiary.PagesRead(source).Should().Be(MyFitnessPalConstants.MaxPagesPerSync);
-        result.Success.Should().BeTrue();
-        result.Reason.Should().BeNull();
-        result.UnreadBefore.Should().BeNull();
+        ShouldBeCutShort(result, stored: MyFitnessPalConstants.MaxPagesPerSync);
+        _state.Resume.ContainsKey(MyFitnessPalConstants.FullWalkStamp).Should().Be(!walkDue);
+    }
+
+    [Fact]
+    public async Task A_manual_sync_that_stops_at_the_page_limit_inside_its_range_says_so()
+    {
+        var fixture = Fixture(MyFitnessPalDiary.WithMoreAfter(Pages(MyFitnessPalConstants.MaxPagesPerSync)));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = MyFitnessPalConstants.DiaryStart, To = Now.UtcDateTime }, fixture.Config, CancellationToken.None);
+
+        ShouldBeCutShort(result, stored: MyFitnessPalConstants.MaxPagesPerSync);
+        fixture.Logger.Messages.Should().ContainSingle(m => m.Contains("Stopped after 200 pages"))
+            .Which.Should().Contain("window from 1970-01-01 covered: False");
+    }
+
+    [Fact]
+    public async Task A_scheduled_run_that_is_given_no_way_to_the_page_before_stores_what_it_read_and_says_so() =>
+        ShouldBeCutShort(await ScheduledAsync(MyFitnessPalDiary.WithNoCursor(Entry("only"))), stored: 1);
+
+    [Fact]
+    public async Task A_run_given_no_way_back_covered_its_window_only_after_the_lookahead_past_it()
+    {
+        var covered = await ScheduledAsync(MyFitnessPalDiary.WithNoCursorAfter(
+            [[Entry("recent")], .. PagesBeforeTheWindow(MyFitnessPalConstants.PreWindowPageLookahead)]));
+
+        ShouldBeCovered(covered, stored: 1);
+        _imported.Clear();
+
+        var notCovered = await ScheduledAsync(MyFitnessPalDiary.WithNoCursorAfter(
+            [[Entry("recent")], .. PagesBeforeTheWindow(MyFitnessPalConstants.PreWindowPageLookahead - 1)]));
+
+        ShouldBeCutShort(notCovered, stored: 1);
+    }
+
+    /// <summary>
+    /// The window counts as covered where a run with no walk due would have stopped, whatever the walk read after it.
+    /// </summary>
+    [Fact]
+    public async Task A_full_walk_cut_short_after_it_covered_the_window_succeeds_and_stays_due()
+    {
+        var before = MyFitnessPalConstants.PreWindowPageLookahead + 1;
+        var after = MyFitnessPalConstants.MaxPagesPerSync - before;
+        var source = MyFitnessPalDiary.WithMoreAfter(
+            [.. PagesBeforeTheWindow(before), .. Pages(after)]);
+
+        var result = await ScheduledAsync(source);
+
+        MyFitnessPalDiary.PagesRead(source).Should().Be(MyFitnessPalConstants.MaxPagesPerSync);
+        ShouldBeCovered(result, stored: after);
+        _state.Resume.Should().NotContainKey(MyFitnessPalConstants.FullWalkStamp);
+    }
+
+    [Fact]
+    public async Task A_reimport_from_a_later_start_that_covered_its_range_and_missed_a_stored_entry_is_cut_short()
+    {
+        Stored("e1", "not-reached");
+        var before = MyFitnessPalConstants.PreWindowPageLookahead;
+        var source = MyFitnessPalDiary.WithMoreAfter(
+            [.. PagesBeforeTheWindow(before), .. Pages(MyFitnessPalConstants.MaxPagesPerSync - before, Entry("last", "2025-03-04T05:06:00Z"))]);
+
+        var result = await ReimportAsync(source, from: Now.UtcDateTime.AddDays(-7));
+
+        MyFitnessPalDiary.PagesRead(source).Should().Be(MyFitnessPalConstants.MaxPagesPerSync);
+        (result.Success, result.Reason, result.UnreadBefore).Should().Be(
+            (false, ConnectorSyncReason.ReimportCutShort, new DateTimeOffset(2025, 3, 4, 5, 6, 0, TimeSpan.Zero)));
+        _imported.Select(e => e.ExternalEntryId).Should().Equal("e1");
         WithdrawalsShouldBe(Times.Never());
     }
 
     [Fact]
-    public async Task A_scheduled_run_that_is_given_no_way_to_the_page_before_withdraws_nothing()
+    public async Task A_run_that_covers_its_window_on_the_last_page_allowed_succeeds()
     {
+        _state.Resume[MyFitnessPalConstants.FullWalkStamp] = Now.UtcDateTime;
+        var inside = MyFitnessPalConstants.MaxPagesPerSync - MyFitnessPalConstants.PreWindowPageLookahead;
+        var source = MyFitnessPalDiary.WithMoreAfter(
+            [.. Pages(inside), .. PagesBeforeTheWindow(MyFitnessPalConstants.PreWindowPageLookahead)]);
+
+        var result = await ScheduledAsync(source);
+
+        MyFitnessPalDiary.PagesRead(source).Should().Be(MyFitnessPalConstants.MaxPagesPerSync);
+        ShouldBeCovered(result, stored: inside);
+    }
+
+    [Fact]
+    public async Task A_page_of_deletions_neither_counts_towards_the_lookahead_nor_restarts_it()
+    {
+        _state.Resume[MyFitnessPalConstants.FullWalkStamp] = Now.UtcDateTime;
+        var source = MyFitnessPalDiary.WithMoreAfter(
+            [.. PagesBeforeTheWindow(MyFitnessPalConstants.PreWindowPageLookahead - 1), [Entry("gone", deleted: true)], .. PagesBeforeTheWindow(1)]);
+
+        var result = await ScheduledAsync(source);
+
+        MyFitnessPalDiary.PagesRead(source).Should().Be(MyFitnessPalConstants.PreWindowPageLookahead + 1);
+        ShouldBeCovered(result, stored: 0);
+    }
+
+    [Fact]
+    public async Task A_run_cut_short_that_could_not_store_what_it_read_does_not_say_that_it_stored_it()
+    {
+        _publishAnswer = null;
+
         var result = await ScheduledAsync(MyFitnessPalDiary.WithNoCursor(Entry("only")));
 
-        result.Success.Should().BeTrue();
-        _imported.Should().ContainSingle();
-        WithdrawalsShouldBe(Times.Never());
+        (result.Success, result.Reason).Should().Be((false, ConnectorSyncReason.PublishFailed));
     }
 
     /// <summary>The first run walks the whole diary, so the second is free to stop past the window.</summary>
