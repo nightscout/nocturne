@@ -43,9 +43,10 @@ public sealed class HomeAssistantBaselineReleaseTests : IDisposable
             printf '%s\n' "$sql" >> "{{_root}}/sql"
             case "$sql" in
               *to_regclass*) [[ -e "{{_root}}/last" ]] && echo t || echo f ;;
-              *) id=$(sed "s/.*< '\([^']*\)'.*/\1/" <<< "$sql"); last=$(cat "{{_root}}/last")
+              *) id=$(sed "s/.*= *'\([^']*\)'.*/\1/; s/.*< '\([^']*\)'.*/\1/" <<< "$sql"); last=$(cat "{{_root}}/last")
                  [[ -n "$last" ]] || exit 0
-                 [[ "$last" < "$id" ]] && echo t || echo f ;;
+                 older=f; [[ ! "$last" < "$id" ]] || older=t
+                 case "$sql" in *">="*) [[ $older == t ]] && echo f || echo t ;; *) echo $older ;; esac ;;
             esac
             """);
         Script("usr/share/dotnet/dotnet", $"echo \"$PWD $* $SETTING\" >> '{_root}/calls'; exit \"$(cat '{_root}/exit' 2>/dev/null || echo 0)\"");
@@ -144,6 +145,18 @@ public sealed class HomeAssistantBaselineReleaseTests : IDisposable
     }
 
     [LinuxFact]
+    public void AMigrateThatFailedWithPostgresGoneRunsAgain()
+    {
+        Write("last", Baseline);
+        Write("exit", "1");
+        Script("bin/psql", "exit 2");
+
+        Run("migrate").Should().Be(1);
+
+        File.Exists(Unfinished).Should().BeTrue();
+    }
+
+    [LinuxFact]
     public void AMigrateThatOnlyLeftPassesUndoneDoesNotKeepThisVersionFromStarting()
     {
         Write("last", Baseline);
@@ -159,7 +172,7 @@ public sealed class HomeAssistantBaselineReleaseTests : IDisposable
     {
         Write("last", Baseline);
         // The script's own process is the one s6 signals.
-        Script("usr/share/dotnet/dotnet", $"trap 'sleep 0.3; kill -0 \"$PPID\" && echo stopped >> \"{_root}/calls\"; exit 143' TERM\nkill -TERM \"$PPID\"\nfor _ in $(seq 100); do sleep 0.1; done");
+        Script("usr/share/dotnet/dotnet", $"trap 'sleep 0.3; kill -0 \"$PPID\" && echo stopped >> \"{_root}/calls\"; exit 143' TERM\nsleep 0.5\nkill -TERM \"$PPID\"\nfor _ in $(seq 100); do sleep 0.1; done");
 
         Run("migrate").Should().Be(143);
 
