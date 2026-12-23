@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -31,7 +32,7 @@ public class ConnectorHealthWriteBackPauseTests
 
         statuses.Single(s => s.Id == "nightscout").WriteBackPause.Should().Be(pause);
         statuses.Where(s => s.Id != "nightscout").Should().OnlyContain(s => s.WriteBackPause == null);
-        statuses.Single(s => s.Id == "nightscout").State.Should().Be("Configured");
+        statuses.Single(s => s.Id == "nightscout").Status.Should().Be(ConnectionStatus.Quiet);
     }
 
     [Fact]

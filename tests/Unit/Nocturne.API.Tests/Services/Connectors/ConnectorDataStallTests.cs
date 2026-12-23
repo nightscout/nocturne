@@ -19,7 +19,7 @@ namespace Nocturne.API.Tests.Services.Connectors;
 /// <summary>
 /// A CGM connector whose fetches succeed but bring no readings has stopped delivering glucose. Dexcom Share answers
 /// an account that shares nothing with an empty list, which the sync records as a success, so the connector stayed
-/// "Healthy" for a month while no reading arrived. Share serves only the last day, so a stall has to show while the
+/// active for a month while no reading arrived. Share serves only the last day, so a stall has to show while the
 /// missing readings can still be fetched once the person fixes it.
 /// </summary>
 public class ConnectorDataStallTests
@@ -34,8 +34,7 @@ public class ConnectorDataStallTests
     {
         var status = await StatusOf("dexcom", lastReading: Now.AddDays(-32));
 
-        status.IsHealthy.Should().BeFalse();
-        status.State.Should().Be("Stalled");
+        status.Status.Should().Be(ConnectionStatus.Stopped);
     }
 
     [Fact]
@@ -43,27 +42,24 @@ public class ConnectorDataStallTests
     {
         var status = await StatusOf("dexcom", lastReading: Now.AddHours(-13));
 
-        status.IsHealthy.Should().BeFalse();
-        status.State.Should().Be("Stalled");
+        status.Status.Should().Be(ConnectionStatus.Stopped);
     }
 
     /// <summary>A sensor warm-up or a phone out of range overnight is not a stall.</summary>
     [Fact]
-    public async Task ACgmConnectorWhoseLastReadingIsAFewHoursOld_IsStillHealthy()
+    public async Task ACgmConnectorWhoseLastReadingIsAFewHoursOld_IsStillActive()
     {
         var status = await StatusOf("dexcom", lastReading: Now.AddHours(-3));
 
-        status.IsHealthy.Should().BeTrue();
-        status.State.Should().Be("Running");
+        status.Status.Should().Be(ConnectionStatus.Active);
     }
 
     [Fact]
-    public async Task ANewlyAddedConnectorWithNoReadingYet_IsHealthyWhileItIsInsideTheThreshold()
+    public async Task ANewlyAddedConnectorWithNoReadingYet_IsQuietWhileItIsInsideTheThreshold()
     {
         var status = await StatusOf("dexcom", lastReading: null, configuredAt: new DateTimeOffset(Now.AddHours(-2), TimeSpan.Zero));
 
-        status.IsHealthy.Should().BeTrue();
-        status.State.Should().Be("Running");
+        status.Status.Should().Be(ConnectionStatus.Quiet);
     }
 
     [Fact]
@@ -71,17 +67,24 @@ public class ConnectorDataStallTests
     {
         var status = await StatusOf("dexcom", lastReading: null, configuredAt: new DateTimeOffset(Now.AddDays(-1), TimeSpan.Zero));
 
-        status.IsHealthy.Should().BeFalse();
-        status.State.Should().Be("Stalled");
+        status.Status.Should().Be(ConnectionStatus.Stopped);
     }
 
     [Fact]
-    public async Task ANewlyAddedConnectorThatHasNotSyncedYet_IsConfiguredNotStalled()
+    public async Task AConnectorWithNoSensorCadenceThatStoredARecordToday_IsActive()
+    {
+        var status = await StatusOf("glooko", lastReading: Now.AddHours(-23));
+
+        status.Status.Should().Be(ConnectionStatus.Active);
+    }
+
+    [Fact]
+    public async Task ANewlyAddedConnectorThatHasNotSyncedYet_IsQuietNotStopped()
     {
         var status = await StatusOf(
             "dexcom", lastReading: null, configuredAt: new DateTimeOffset(Now.AddDays(-1), TimeSpan.Zero), hasSynced: false);
 
-        status.State.Should().Be("Configured");
+        status.Status.Should().Be(ConnectionStatus.Quiet);
     }
 
     /// <summary>New credentials or turning the connector back on give it the whole threshold to bring a reading.</summary>
@@ -90,8 +93,7 @@ public class ConnectorDataStallTests
     {
         var status = await StatusOf("dexcom", lastReading: Now.AddDays(-32), configuredAt: new DateTimeOffset(Now.AddHours(-1), TimeSpan.Zero));
 
-        status.IsHealthy.Should().BeTrue();
-        status.State.Should().Be("Running");
+        status.Status.Should().Be(ConnectionStatus.Quiet);
     }
 
     /// <summary>A sync that fails names its reason, which is worth more than the stall it causes.</summary>
@@ -108,7 +110,7 @@ public class ConnectorDataStallTests
                 c.LastErrorReason = ConnectorSyncReason.SignInFailed;
             });
 
-        status.State.Should().Be("Error");
+        status.Status.Should().Be(ConnectionStatus.Error);
         status.StateReason.Should().Be(ConnectorSyncReason.SignInFailed);
     }
 
@@ -129,17 +131,15 @@ public class ConnectorDataStallTests
                 c.LastErrorMessage = "The sync works, but Dexcom has sent no new readings";
             });
 
-        status.IsHealthy.Should().BeTrue();
-        status.State.Should().Be("Running");
+        status.Status.Should().Be(ConnectionStatus.Active);
     }
 
     [Fact]
-    public async Task AConnectorWithNoSensorCadence_IsNeverStalled()
+    public async Task AConnectorWithNoSensorCadenceAndNoRecentRecord_IsQuietNotStopped()
     {
         var status = await StatusOf("glooko", lastReading: Now.AddDays(-32));
 
-        status.IsHealthy.Should().BeTrue();
-        status.State.Should().Be("Running");
+        status.Status.Should().Be(ConnectionStatus.Quiet);
     }
 
     [ConnectorRegistration("ShortReach", "short-reach", "SHORTREACH", "ShortReach", "short-reach-source",
@@ -192,7 +192,8 @@ public class ConnectorDataStallTests
         dataSources
             .Setup(s => s.GetDataSourceStatsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string dataSource, CancellationToken _) => new DataSourceStats(
-                dataSource, lastReading is null ? 0 : 57_000, 0, lastReading, lastReading?.AddDays(-200),
+                dataSource, lastReading is null ? 0 : 57_000, lastReading > Now.AddHours(-24) ? 40 : 0,
+                lastReading, lastReading?.AddDays(-200),
                 0, 0, null, null, 0, 0, null, null, [], []));
 
         var connectorConfig = new Mock<IConnectorConfigurationService>();

@@ -317,6 +317,13 @@
             in the app for your sensor.
           </p>
         {:else if
+          connection.direction === ConnectionDirection.Fetches &&
+          connection.status === ConnectionStatus.Quiet
+        }
+          <p class="text-sm text-muted-foreground">
+            This connector brought no record in the last 24 hours.
+          </p>
+        {:else if
           connection.direction === ConnectionDirection.Sends &&
           connection.status === ConnectionStatus.Quiet
         }

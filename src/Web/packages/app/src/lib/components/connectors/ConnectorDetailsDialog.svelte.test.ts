@@ -3,7 +3,12 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { page as pageState } from "$app/state";
-import { ConnectorWriteBackPause, HistoryReachUnit, SyncDataType } from "@nocturne/api-client";
+import {
+  ConnectionStatus,
+  ConnectorWriteBackPause,
+  HistoryReachUnit,
+  SyncDataType,
+} from "@nocturne/api-client";
 import { SyncRequestSchema } from "@nocturne/api-client/schemas";
 
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
@@ -35,9 +40,7 @@ async function renderDialog(
       selectedConnector: {
         id: props.id ?? "nightscout",
         name: "Nightscout",
-        status: "Active",
-        state: "Configured",
-        isHealthy: true,
+        status: ConnectionStatus.Active,
       },
       selectedConnectorCapabilities: {
         supportsManualSync: true,
@@ -62,9 +65,7 @@ describe("ConnectorDetailsDialog", () => {
         selectedConnector: {
           id: "nightscout",
           name: "Nightscout",
-          status: "Active",
-          state: "Configured",
-          isHealthy: true,
+          status: ConnectionStatus.Active,
         },
         selectedConnectorCapabilities: {
           supportsManualSync: true,
@@ -84,9 +85,7 @@ describe("ConnectorDetailsDialog", () => {
         selectedConnector: {
           id: "nightscout",
           name: "Nightscout",
-          status: "Active",
-          state: "Configured",
-          isHealthy: true,
+          status: ConnectionStatus.Active,
         },
         selectedConnectorCapabilities: {
           supportsManualSync: true,
@@ -98,6 +97,28 @@ describe("ConnectorDetailsDialog", () => {
     await expect.element(page.getByRole("button", { name: "Sync a date range" })).toBeVisible();
   });
 
+  it.each([
+    [ConnectionStatus.Active, "Active", true],
+    [ConnectionStatus.Quiet, "Quiet", true],
+    [ConnectionStatus.Stopped, "Stopped", true],
+    [ConnectionStatus.Error, "Error", false],
+    [ConnectionStatus.Disabled, "Off", false],
+  ])("labels a connector %s as the connections list does", async (status, label, offersSync) => {
+    await renderIn({
+      props: {
+        open: true,
+        selectedConnector: { id: "glooko", name: "Glooko", status, entriesLast24Hours: 0 },
+        selectedConnectorCapabilities: { supportsManualSync: true, supportsHistoricalSync: true },
+      },
+    });
+
+    await expect.element(page.getByText(label, { exact: true })).toBeVisible();
+    expect(page.getByText("Healthy").elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Sync a date range" }).elements()).toHaveLength(
+      offersSync ? 1 : 0
+    );
+  });
+
   it("says a stalled connector brings no new readings, and still offers a sync", async () => {
     await renderIn({
       props: {
@@ -105,9 +126,7 @@ describe("ConnectorDetailsDialog", () => {
         selectedConnector: {
           id: "dexcom",
           name: "Dexcom",
-          status: "Stalled",
-          state: "Stalled",
-          isHealthy: false,
+          status: ConnectionStatus.Stopped,
           stateReason: ConnectorSyncReason.Stalled,
         },
         selectedConnectorCapabilities: {
@@ -140,9 +159,7 @@ describe("ConnectorDetailsDialog", () => {
         selectedConnector: {
           id: "nightscout",
           name: "Nightscout",
-          status: "Active",
-          state: "Configured",
-          isHealthy: true,
+          status: ConnectionStatus.Active,
         },
         selectedConnectorCapabilities: {
           supportsManualSync: true,
@@ -163,9 +180,7 @@ describe("ConnectorDetailsDialog", () => {
         selectedConnector: {
           id: "nightscout",
           name: "Nightscout",
-          status: "Active",
-          state: "Configured",
-          isHealthy: true,
+          status: ConnectionStatus.Active,
         },
         selectedConnectorCapabilities: {
           supportsManualSync: true,
@@ -261,9 +276,7 @@ describe("ConnectorDetailsDialog", () => {
       const connector = {
         id: "nightscout",
         name: "Nightscout",
-        status: "Active",
-        state: "Configured",
-        isHealthy: true,
+        status: ConnectionStatus.Active,
       };
       const propsFor = (supportsHistoricalSync: boolean) => ({
         component: ConnectorDetailsDialog,
@@ -389,9 +402,7 @@ describe("ConnectorDetailsDialog", () => {
           selectedConnector: {
             id: "dexcom",
             name: "Dexcom",
-            status: "Active",
-            state: "Configured",
-            isHealthy: true,
+            status: ConnectionStatus.Active,
           },
           selectedConnectorCapabilities: {
             supportsManualSync: true,
@@ -439,10 +450,7 @@ describe("ConnectorDetailsDialog", () => {
   describe("a paused write-back", () => {
     async function renderPaused(
       writeBackPause: ConnectorWriteBackPause | undefined,
-      health: { state: string; isHealthy: boolean } = {
-        state: "Running",
-        isHealthy: true,
-      }
+      status = ConnectionStatus.Active
     ) {
       await renderIn({
         props: {
@@ -450,9 +458,7 @@ describe("ConnectorDetailsDialog", () => {
           selectedConnector: {
             id: "nightscout",
             name: "Nightscout",
-            status: health.state,
-            state: health.state,
-            isHealthy: health.isHealthy,
+            status,
             writeBackPause,
           },
           selectedConnectorCapabilities: {
@@ -477,14 +483,11 @@ describe("ConnectorDetailsDialog", () => {
           })
         )
         .toBeVisible();
-      await expect.element(page.getByText("Healthy")).toBeVisible();
+      await expect.element(page.getByText("Active", { exact: true })).toBeVisible();
     });
 
     it("does not say reading works when the connector is in error", async () => {
-      await renderPaused(ConnectorWriteBackPause.NeedsApiSecret, {
-        state: "Error",
-        isHealthy: false,
-      });
+      await renderPaused(ConnectorWriteBackPause.NeedsApiSecret, ConnectionStatus.Error);
 
       await expect.element(page.getByText("Write-back is paused", { exact: true })).toBeVisible();
       expect(
@@ -510,7 +513,7 @@ describe("ConnectorDetailsDialog", () => {
     it("says nothing when write-back is not paused", async () => {
       await renderPaused(undefined);
 
-      await expect.element(page.getByText("Healthy")).toBeVisible();
+      await expect.element(page.getByText("Active", { exact: true })).toBeVisible();
       expect(page.getByText("Write-back is paused", { exact: true }).elements()).toHaveLength(0);
     });
   });

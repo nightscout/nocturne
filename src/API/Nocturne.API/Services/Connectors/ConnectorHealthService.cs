@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Services;
 
 namespace Nocturne.API.Services.Connectors;
 
@@ -60,19 +61,15 @@ public class ConnectorHealthService(
         {
             configStatusByName.TryGetValue(connector.Id, out var configStatus);
             var status = await GetConnectorStatusWithDbStatsAsync(connector, configStatus, cancellationToken);
-            results.Add(status);
+            if (status is not null)
+                results.Add(status);
         }
 
-        // Filter out connectors that are not configured and have no data (truly unused)
-        return results
-            .Where(r =>
-                r.State != "Not Configured"
-                || r.TotalEntries > 0
-            )
-            .ToList();
+        return results;
     }
 
-    private async Task<ConnectorStatusDto> GetConnectorStatusWithDbStatsAsync(
+    /// <returns>Null for a connector that was never set up and has no data.</returns>
+    private async Task<ConnectorStatusDto?> GetConnectorStatusWithDbStatsAsync(
         ConnectorDefinition connector,
         ConnectorStatusInfo? configStatus,
         CancellationToken cancellationToken
@@ -122,38 +119,14 @@ public class ConnectorHealthService(
             dbStats.TotalStateSpans
         );
 
+        if (enabledConfig is null && dbStats.TotalItems == 0)
+            return null;
+
         // Use per-type breakdown dictionaries from database stats
         var totalBreakdown = dbStats.TypeBreakdown;
         var last24HBreakdown = dbStats.TypeBreakdownLast24Hours;
 
-        // If explicitly disabled, return disabled status without checking health
-        if (enabledConfig == false)
-        {
-            // Connector is explicitly disabled - return database-only stats
-            // Use TotalItems which combines entries + treatments + state spans
-            return new ConnectorStatusDto
-            {
-                Id = connector.Id,
-                Name = connector.Id,
-                Status = "Disabled",
-                TotalEntries = dbStats.TotalItems,
-                LastEntryTime = dbStats.LastItemTime,
-                EntriesLast24Hours = dbStats.ItemsLast24Hours,
-                State = "Disabled",
-                IsEnabled = false,
-                HasDatabaseConfig = hasDatabaseConfig,
-                HasSecrets = hasSecrets,
-                IsHealthy = false,
-                StateReason = healthState?.LastErrorReason,
-                LastSyncAttempt = healthState?.LastSyncAttempt,
-                LastSuccessfulSync = healthState?.LastSuccessfulSync,
-                LastErrorAt = healthState?.LastErrorAt,
-                TotalItemsBreakdown = totalBreakdown.Count > 0 ? totalBreakdown : null,
-                ItemsLast24HoursBreakdown = last24HBreakdown.Count > 0 ? last24HBreakdown : null,
-            };
-        }
-
-        // Derive state from actual health and sync history, not just enabled flag
+        // Derive the status from actual health and sync history, not just enabled flag
         var isEnabled = enabledConfig == true;
         // Consider a connector as having synced if it has a recorded successful sync
         // OR if it has data in the database (legacy connectors that synced before health tracking)
@@ -169,48 +142,28 @@ public class ConnectorHealthService(
                 dbConfig.LastModified,
                 timeProvider.GetUtcNow().UtcDateTime);
 
-        string state;
-        bool healthy;
-
+        ConnectionStatus status;
         if (!isEnabled)
-        {
-            state = "Not Configured";
-            healthy = false;
-        }
+            status = ConnectionStatus.Disabled;
         else if (lastSyncFailed)
-        {
-            state = "Error";
-            healthy = false;
-        }
-        else if (!hasEverSynced)
-        {
-            // Enabled but never successfully synced — waiting for first sync
-            state = "Configured";
-            healthy = false;
-        }
-        else if (isStalled)
-        {
-            state = "Stalled";
-            healthy = false;
-        }
+            status = ConnectionStatus.Error;
+        else if (hasEverSynced && isStalled)
+            status = ConnectionStatus.Stopped;
+        else if (dbStats.ItemsLast24Hours == 0)
+            status = ConnectionStatus.Quiet;
         else
-        {
-            state = "Running";
-            healthy = true;
-        }
+            status = ConnectionStatus.Active;
 
-        var liveStatus = new ConnectorStatusDto
+        return new ConnectorStatusDto
         {
             Id = connector.Id,
             Name = connector.Id,
-            Status = state,
+            Status = status,
             IsEnabled = isEnabled,
             HasDatabaseConfig = hasDatabaseConfig,
             HasSecrets = hasSecrets,
-            IsHealthy = healthy,
-            State = state,
             StateReason = healthState?.LastErrorReason,
-            WriteBackPause = writeBackPauses.Get(connector.Id, tenantAccessor.TenantId),
+            WriteBackPause = isEnabled ? writeBackPauses.Get(connector.Id, tenantAccessor.TenantId) : null,
             LastSyncAttempt = healthState?.LastSyncAttempt,
             LastSuccessfulSync = healthState?.LastSuccessfulSync,
             LastErrorAt = healthState?.LastErrorAt,
@@ -222,7 +175,5 @@ public class ConnectorHealthService(
             TotalItemsBreakdown = totalBreakdown.Count > 0 ? totalBreakdown : null,
             ItemsLast24HoursBreakdown = last24HBreakdown.Count > 0 ? last24HBreakdown : null,
         };
-
-        return liveStatus;
     }
 }

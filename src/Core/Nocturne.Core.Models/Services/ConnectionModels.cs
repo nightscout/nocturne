@@ -42,7 +42,10 @@ public enum ConnectionStatus
 {
     [EnumMember(Value = "active"), JsonStringEnumMemberName("active")] Active,
 
-    /// <summary>Nothing recent, and nothing wrong.</summary>
+    /// <summary>
+    /// Nothing recent, and nothing wrong. For a connector: turned on, its last sync did not fail, and it
+    /// stored no record in the last 24 hours, or has not synced yet.
+    /// </summary>
     [EnumMember(Value = "quiet"), JsonStringEnumMemberName("quiet")] Quiet,
 
     /// <summary>
