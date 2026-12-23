@@ -1618,6 +1618,163 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         (await StoredCarbsAsync()).Should().Equal(("old", 45));
     }
 
+    /// <summary>The <c>_id</c> a Nightscout gives a document it stores <paramref name="seconds"/> after the dose.</summary>
+    private static string StoredAfter(int seconds) => $"{At / 1000 + seconds:x8}aabbccddee000001";
+
+    private static readonly string Older = StoredAfter(10);
+    private static readonly string Newer = StoredAfter(20);
+
+    private static Treatment Version(string id, double grams) => Carbs(id, DataSources.NightscoutConnector, "sync-1", grams);
+
+    /// <summary>The documents of one dose, 30 g and then 45 g, however the reads split and order them.</summary>
+    [Theory]
+    [CombinatorialData]
+    public async Task Of_two_documents_of_one_dose_the_newest_counts_whichever_is_read_last(
+        bool import, bool newerFirst, bool apart)
+    {
+        Treatment[] Documents() => newerFirst ? [Version(Newer, 45), Version(Older, 30)] : [Version(Older, 30), Version(Newer, 45)];
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            Treatment[][] calls = apart ? [.. Documents().Select(d => new[] { d })] : [Documents()];
+            foreach (var call in calls)
+                await ReadAsync(import, call);
+            (await StoredCarbsAsync()).Should().Equal((Newer, 45));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_older_document_read_alone_leaves_the_dose_and_is_reported(bool import)
+    {
+        await ReadAsync(import, Version(Newer, 45));
+
+        var result = await ReadAsync(import, Version(Older, 30));
+
+        HeldByAnother(result).Should().Equal(Older);
+        result.StoredRecords.Should().BeEmpty();
+        (await StoredCarbsAsync()).Should().Equal((Newer, 45));
+    }
+
+    [Fact]
+    public async Task The_dose_keeps_its_row_when_a_newer_document_counts()
+    {
+        await ReadAsync(import: false, Version(Older, 30));
+        var row = await _context.CarbIntakes.AsNoTracking().Select(c => c.Id).SingleAsync();
+
+        var result = await ReadAsync(import: false, Version(Older, 30), Version(Newer, 45));
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).Id.Should().Be(row);
+        result.UpdatedRecords.OfType<Nocturne.Core.Models.V4.CarbIntake>().Should().OnlyContain(c => c.LegacyId == Newer && c.Carbs == 45);
+        (await DeletedRowsAsync()).Should().Be(0);
+    }
+
+    /// <summary>An upload says itself what counts: the client that sends it last corrected the dose.</summary>
+    [Fact]
+    public async Task An_upload_under_an_older_id_is_still_written_onto_the_dose()
+    {
+        await DecomposeAsync(Carbs(Newer, "loop", "sync-1", grams: 45));
+
+        await DecomposeAsync(Carbs(Older, "loop", "sync-1", grams: 30));
+
+        (await StoredCarbsAsync()).Should().Equal((Newer, 30));
+    }
+
+    /// <summary>The ids Nocturne makes have the shape of an ObjectId and say nothing of when a document was stored.</summary>
+    [Fact]
+    public async Task Documents_whose_ids_do_not_say_when_they_were_stored_are_taken_in_the_order_they_are_read()
+    {
+        var made = MongoObjectId.NewObjectId();
+        await ReadAsync(import: false, Version(Newer, 45));
+
+        await ReadAsync(import: false, Version(made, 30));
+
+        (await StoredCarbsAsync()).Should().Equal((Newer, 30));
+    }
+
+    [Theory]
+    [CombinatorialData]
+    public async Task The_newest_document_counts_for_the_carbs_of_a_meal_whose_other_document_holds_carbs_alone(
+        bool import, bool mealNewer, bool mealLast)
+    {
+        var (mealId, carbsId) = mealNewer ? (Newer, Older) : (Older, Newer);
+        Treatment Meal()
+        {
+            var meal = Dose(mealId, DataSources.NightscoutConnector, insulin: 3);
+            (meal.EventType, meal.Carbs, meal.SyncIdentifier) = ("Meal Bolus", 30, "sync-1");
+            return meal;
+        }
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            Treatment[] order = mealLast ? [Version(carbsId, 45), Meal()] : [Meal(), Version(carbsId, 45)];
+            foreach (var document in order)
+                await ReadAsync(import, document);
+
+            (await StoredCarbsAsync()).Should().Equal((Newer, mealNewer ? 30 : 45));
+            (await _context.Boluses.AsNoTracking().Select(b => new { b.LegacyId, b.Insulin }).ToListAsync())
+                .Should().Equal(new { LegacyId = (string?)mealId, Insulin = 3.0 });
+        }
+    }
+
+    [Theory]
+    [CombinatorialData]
+    public async Task An_older_document_takes_the_dose_of_a_newer_one_that_was_retyped(bool import, bool retypedFirst)
+    {
+        await ReadAsync(import, Version(Newer, 45));
+        var retyped = RetypedNote(Newer);
+        retyped.DataSource = DataSources.NightscoutConnector;
+
+        await ReadAsync(import, retypedFirst ? [retyped, Version(Older, 30)] : [Version(Older, 30), retyped]);
+
+        (await StoredCarbsAsync()).Should().Equal((Older, 30));
+        (await StoredNotesAsync()).Select(n => n.LegacyId).Should().Equal(Newer);
+    }
+
+    /// <summary>The echo of a send is known by the id the dose was sent under.</summary>
+    [Fact]
+    public async Task A_dose_write_back_sent_keeps_its_id_when_a_newer_document_counts()
+    {
+        await ReadAsync(import: false, Version(Older, 30));
+        await _context.CarbIntakes.ExecuteUpdateAsync(c => c.SetProperty(x => x.WriteBackSentFingerprint, "sent"));
+
+        await ReadAsync(import: false, Version(Newer, 45));
+
+        (await StoredCarbsAsync()).Should().Equal((Older, 45));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dose_keeps_its_id_when_another_row_holds_the_newer_one(bool deletedByUser)
+    {
+        await ReadAsync(import: false, Version(Older, 30));
+        var holder = new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = Newer, DataSource = "aaps", Carbs = 45,
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
+            DeletedAt = deletedByUser ? DateTime.UtcNow : null,
+        };
+        _context.CarbIntakes.Add(holder);
+        _context.Entry(holder).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = deletedByUser;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        using (NightscoutPull.Begin())
+            await new CarbIntakeRepository(_factory, _dedup, _audit, NullLogger<CarbIntakeRepository>.Instance).BulkCreateAsync(
+            [
+                new Nocturne.Core.Models.V4.CarbIntake
+                {
+                    LegacyId = Newer, DataSource = DataSources.NightscoutConnector, SyncIdentifier = "sync-1", Carbs = 45,
+                    Timestamp = holder.Timestamp,
+                },
+            ], WriteOrigin.Live);
+
+        (await StoredCarbsAsync()).Should().Contain((Older, 45));
+    }
+
     /// <summary>A resend that names its record by the sync key alone is a version of it, not another record.</summary>
     [Fact]
     public async Task A_version_with_no_id_of_its_own_still_updates_the_row_another_of_the_batch_is_stored_under()

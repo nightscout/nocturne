@@ -1536,10 +1536,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// table: the carbs of a meal whose split-off half the record is (<see cref="Treatment.PreBolusMealId"/>), or
     /// a row holding the record's sync key. Left live, such a row is what the record's upsert would match, and the
     /// drop would then delete the record with it. So the record's own write drops it, in one transaction
-    /// (<see cref="IBulkUpsertRepository{TRecord}.BulkUpsertReplacingAsync"/>).
+    /// (<see cref="IBulkUpsertRepository{TRecord}.BulkUpsertReplacingAsync"/>). A write that
+    /// <see cref="DecomposerBase.RemovesNothing"/> names the rows it would have dropped, which <paramref name="stay"/>.
     /// </summary>
     private sealed class TakenOverRows(
-        Drop drop, StoredRows stored, TreatmentDecomposition result,
+        Drop drop, bool stay, StoredRows stored, TreatmentDecomposition result,
         Func<V4Models.IV4Record, int?> treatmentOf, IReadOnlyDictionary<int, Treatment> treatments)
     {
         public IReadOnlyList<ReplacedRecords> By<TRecord>(IReadOnlyList<TRecord> records) where TRecord : V4Models.IV4Record
@@ -1590,7 +1591,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var kept = KeptRows(typeof(TRecord), taken, losingUnkeyed: [], stored, result);
             return [.. taken.GroupBy(id => (Cause: drop.CauseOf(mealOf.GetValueOrDefault(id, id)), AsWriter: asWriter.Contains(id))).Select(rows => new ReplacedRecords(
                 [.. rows], AuditReason(rows.Key.Cause), WithCopies: DuplicatesOf(rows.Key.Cause) == DuplicateDelete.EveryCopy,
-                rows.Key.AsWriter, kept))];
+                rows.Key.AsWriter, kept) { Stay = stay })];
         }
     }
 
@@ -2360,7 +2361,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         await SettleInvalidAsync(invalid, links, stored, storedCorrelations, OutliveMealAsync, result, origin, ct);
-        var takenOver = new TakenOverRows(planned, stored, result, TreatmentOf, written);
+        var takenOver = new TakenOverRows(
+            RemovesNothing ? AbsentFrom(models.Classified, stored, models, new HashSet<string>()) : planned, RemovesNothing,
+            stored, result, TreatmentOf, written);
 
         // Device events, temp basals and spans are written after the first drop, so a tracker, a temp basal's
         // insulin and the spans' ends are settled without what the batch re-typed.
@@ -2471,7 +2474,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// </summary>
     /// <remarks>
     /// Notes that different calls of a pull read are not told apart, and the last one written stands. Which of two
-    /// documents of one dose counts is not decided here: the upsert writes the later one onto the row.
+    /// documents of one dose counts is the upsert's to decide.
     /// </remarks>
     private async Task LeaveNotesToServedAsync(
         List<V4Models.Note> notes, StoredRows stored, TreatmentDecomposition result, CancellationToken ct)
@@ -4314,7 +4317,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 TakeAddedKey(carbs, batched.Start);
             if (id is not null && (models.CarbsTakenBack.Contains(id) || (leftCarbs.TryGetValue(id, out var left) && IsOneOf(left.MayBeSent, carbs))))
                 carbs = null;
-            else if (isStored && StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is null && mealCarbs.GetValueOrDefault(id!) is { Record: var meal } paired)
+            else if (isStored && StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is null && mealCarbs.GetValueOrDefault(id!) is { Record: var meal } paired
+                && !AreOfAnotherDocument(meal, carbs))
             {
                 // Without a bolus the treatment is these carbs alone, which its id then names.
                 var staysUnkeyed = string.IsNullOrEmpty(meal.LegacyId) && !paired.OfBolusWriter && bolus is not null && Uploaded;
@@ -4338,6 +4342,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                         SetKey(carbs, (meal.DataSource, meal.SyncIdentifier));
                 }
             }
+        }
+
+        // The upsert ranks the two documents by their ids, so neither takes the other's.
+        bool AreOfAnotherDocument(V4Models.CarbIntake meal, V4Models.CarbIntake sent)
+        {
+            var now = _time.GetUtcNow();
+            return ReadFromNightscout && !string.IsNullOrEmpty(sent.SyncIdentifier) && KeyHeldBy(meal) == KeyHeldBy(sent)
+                && (MongoObjectId.IsOlder(meal.LegacyId, id, now) || MongoObjectId.IsOlder(id, meal.LegacyId, now));
         }
 
         [return: NotNullIfNotNull(nameof(model))]

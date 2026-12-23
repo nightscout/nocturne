@@ -52,7 +52,8 @@ public class SensorStateReportRepository
     /// does; it only decides what to insert, and returns no row.
     /// </summary>
     protected override async Task<UpsertSplit> SplitUpsertsAsync(
-        NocturneDbContext ctx, List<SensorStateReportEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
+        NocturneDbContext ctx, List<SensorStateReportEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, IReadOnlySet<string> vacated,
+        CancellationToken ct)
     {
         var seen = new HashSet<Guid>();
         var first = entities.Where(e => e.CorrelationId is not { } id || seen.Add(id)).ToList();

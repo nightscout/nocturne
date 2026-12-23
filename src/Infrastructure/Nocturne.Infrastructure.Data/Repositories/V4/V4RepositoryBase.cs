@@ -1039,7 +1039,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// with the history clamp lifted. The unique legacy-id index spans the tenant, so a row the clamp hides
     /// holds its id against an insert as any other row does, and the insert would fail with 23505.
     /// </summary>
-    private static Task<RecreationBlocks<string>> BlockingLegacyIdsAsync(
+    protected static Task<RecreationBlocks<string>> BlockingLegacyIdsAsync(
         NocturneDbContext ctx, IEnumerable<TEntity> incoming, CancellationToken ct) =>
         ctx.WriteWithHistoryClampLiftedAsync(token => ctx.GetBlockingLegacyIdsAsync(incoming, token), ct);
 
@@ -1615,9 +1615,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <param name="ctx">The write's context.</param>
     /// <param name="entities">The records no live row was matched to by its legacy id.</param>
     /// <param name="matchedByLegacyId">The rows the batch's other records were matched to by theirs.</param>
+    /// <param name="vacated">The legacy ids of the rows <see cref="ReplacedRecords.Stay"/> names.</param>
     /// <param name="ct">Cancels the write.</param>
     protected virtual Task<UpsertSplit> SplitUpsertsAsync(
-        NocturneDbContext ctx, List<TEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
+        NocturneDbContext ctx, List<TEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, IReadOnlySet<string> vacated,
+        CancellationToken ct)
         => Task.FromResult(UpsertSplit.Empty(entities));
 
     /// <summary>
@@ -1780,7 +1782,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             async token =>
             {
                 List<AuditedSoftDeleteResult<Guid>> deleted = [];
-                foreach (var rows in replaced)
+                foreach (var rows in replaced.Where(r => !r.Stay))
                 {
                     var forms = LegacyKeyCase.LookupForms<TEntity>(rows.LegacyIds);
                     var deletes = await ctx.SparingAsync(
@@ -1870,7 +1872,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     : UpsertSplit.Empty(records.Select(ToEntity).ToList());
 
                 var split = await SplitUpsertsAsync(
-                    ctx, legacy.ToInsert, legacy.UpdatedInPlace.Concat(legacy.Unchanged).Select(e => e.Id).ToHashSet(), token);
+                    ctx, legacy.ToInsert, legacy.UpdatedInPlace.Concat(legacy.Unchanged).Select(e => e.Id).ToHashSet(),
+                    replaced.Where(r => r.Stay).SelectMany(r => r.LegacyIds).ToHashSet(StringComparer.Ordinal), token);
                 split.ToInsert.ForEach(entity => SettleDeviceLink(entity));
 
                 // The entity overload, not the key set: each legacy id's first candidate is both the one
