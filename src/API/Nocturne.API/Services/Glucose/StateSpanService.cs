@@ -226,9 +226,9 @@ public class StateSpanService : IStateSpanService
 
     /// <inheritdoc />
     public Task<bool> IsPumpSuspensionCorrectedAsync(
-        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince,
+        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
         CancellationToken cancellationToken = default)
-        => _repository.IsPumpSuspensionCorrectedAsync(statusKeys, from, through, openSince, cancellationToken);
+        => _repository.IsPumpSuspensionCorrectedAsync(statusKeys, from, through, openSince, since, cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlySet<string>> GetTakenKeysAsync(

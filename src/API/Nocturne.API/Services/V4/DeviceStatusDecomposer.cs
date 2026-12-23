@@ -1878,7 +1878,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
         /// <remarks>
         /// A suspension keeps the key of its first status, or of the treatment that opened it before one, and a resume
-        /// names the last status before it, so every status between is asked.
+        /// names the last status before it, so every status between is asked. A last status that arrived after the correction
+        /// is a new report, which the correction did not know of.
         /// </remarks>
         public async Task<IReadOnlySet<PumpTransition.Resume>> WithCorrectedPriorAsync(
             IReadOnlyCollection<PumpTransition.Resume> resumes, CancellationToken ct)
@@ -1892,7 +1893,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 var from = run.Min(p => p.At);
                 if (await corrections.IsPumpSuspensionCorrectedAsync(
                     [.. run.Select(p => PumpSuspensionSpanKeys.OfStatus(p.Id))], from, run.Max(p => p.At),
-                    from - PumpSuspensionFold.Expiry, ct))
+                    from - PumpSuspensionFold.Expiry, resume.Prior!.ArrivedAt ?? DateTime.MinValue, ct))
                     corrected.Add(resume);
             }
 

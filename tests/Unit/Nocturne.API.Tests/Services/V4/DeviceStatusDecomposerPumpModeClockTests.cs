@@ -1964,6 +1964,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         await FoldAsync(T.AddMinutes(127), Sent("d", 91, true, 120), Sent("e", 0, false, 30));
         await FoldAsync(T.AddMinutes(129), Sent("f", 30, true, 30));
         var before = await SpansAsync(PumpModeState.Suspended);
+        before.Should().Equal([(T.AddMinutes(120), (DateTime?)T.AddMinutes(122))]);
 
         await FoldAsync(T.AddMinutes(130), Sent("g", 30, false, 60), Sent("h", 20, false, 20));
 

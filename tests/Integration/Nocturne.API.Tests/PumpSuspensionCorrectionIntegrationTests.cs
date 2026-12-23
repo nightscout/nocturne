@@ -60,6 +60,19 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task A_status_that_reports_a_suspension_after_it_was_deleted_opens_one_from_there()
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(Status(At(0), suspended: true));
+        await DeleteOnlySuspensionAsync();
+
+        await SendAsync(Status(At(5), suspended: true));
+        await SendAsync(Status(At(10), suspended: false));
+
+        (await SuspensionsAsync()).Should().Equal([(At(5), (DateTime?)At(10))]);
+    }
+
+    [Fact]
     public async Task A_suspension_a_late_upload_opened_stays_deleted_when_another_status_of_that_upload_is_sent_again()
     {
         var second = Status(At(5), suspended: true);
@@ -376,7 +389,7 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
 
         await DeleteAsync(resume, Delete.V1);
 
-        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(12))]);
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(5)), (At(5), (DateTime?)At(12))]);
     }
 
     [Theory]
@@ -395,7 +408,9 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
 
         await DeleteAsync(suspend, Delete.V1);
 
-        (await SuspensionsAsync()).Should().Equal([(At(2), (DateTime?)At(10))]);
+        // The delivering status had already opened the suspension of the suspended one before it.
+        (await SuspensionsAsync()).Should().Equal(
+            delivering ? [(At(2), (DateTime?)At(7)), (At(7), (DateTime?)At(12))] : [(At(2), (DateTime?)At(10))]);
     }
 
     [Fact]

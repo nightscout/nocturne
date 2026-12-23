@@ -1801,17 +1801,17 @@ public class StateSpanRepository : IStateSpanRepository
 
     /// <inheritdoc />
     public async Task<bool> IsPumpSuspensionCorrectedAsync(
-        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince,
+        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
         CancellationToken cancellationToken = default)
     {
         const string category = nameof(StateSpanCategory.PumpMode);
         string[] keys = [.. statusKeys];
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        if ((await UserDeletedKeysAsync(db, keys, cancellationToken)).Count > 0)
+        if ((await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, keys, cancellationToken)).Count > 0)
             return true;
 
         var name = MutationAuditInterceptor.EntityName(typeof(StateSpanEntity));
-        var edits = db.MutationAuditLog.Where(a => a.EntityType == name).Where(IsEditByAPerson);
+        var edits = db.MutationAuditLog.Where(a => a.EntityType == name && a.CreatedAt >= since).Where(IsEditByAPerson);
         return await db.WriteWithHistoryClampLiftedAsync(
             lifted => db.ReadPlannedForAsync(keys.Length, token => db.StateSpans.IncludingDeleted().AsNoTracking()
                 .Where(s => s.Category == category)
@@ -1819,8 +1819,8 @@ public class StateSpanRepository : IStateSpanRepository
                     || (s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix) && s.StartTimestamp <= through
                         && (s.EndTimestamp == null ? s.StartTimestamp >= openSince : s.EndTimestamp > from)))
                 .WhereBlocksSpanRecreation()
-                .AnyAsync(s => s.DeletedAt != null
-                    || (s.EndTimestamp != null && edits.Any(a => a.EntityId == s.Id)), token), lifted),
+                .AnyAsync(s => s.DeletedAt >= since
+                    || (s.DeletedAt == null && s.EndTimestamp != null && edits.Any(a => a.EntityId == s.Id)), token), lifted),
             cancellationToken);
     }
 

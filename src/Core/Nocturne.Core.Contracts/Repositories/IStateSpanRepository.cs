@@ -249,8 +249,8 @@ public interface IStateSpanRepository
         IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Whether a person corrected the pump suspension that statuses from <paramref name="from"/> through
-    /// <paramref name="through"/> repeat: deleted it, or edited it and it has ended. It is keyed to one of
+    /// Whether a person corrected, at <paramref name="since"/> or later, the pump suspension that statuses from
+    /// <paramref name="from"/> through <paramref name="through"/> repeat: deleted it, or edited it and it has ended. It is keyed to one of
     /// <paramref name="statusKeys"/>, or a treatment opened it and it ran during them. One deleted while it was open
     /// ran during them when it started no earlier than <paramref name="openSince"/>.
     /// </summary>
@@ -260,7 +260,7 @@ public interface IStateSpanRepository
     /// <see cref="GetDeletedPumpSuspensionsAsync"/> does.
     /// </remarks>
     Task<bool> IsPumpSuspensionCorrectedAsync(
-        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince,
+        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
         CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -157,7 +157,7 @@ public interface IStateSpanService
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.IsPumpSuspensionCorrectedAsync"/>
     Task<bool> IsPumpSuspensionCorrectedAsync(
-        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince,
+        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetTakenKeysAsync"/>
