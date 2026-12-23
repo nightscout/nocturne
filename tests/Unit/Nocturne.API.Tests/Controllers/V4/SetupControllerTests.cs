@@ -1414,7 +1414,7 @@ public class SetupControllerTests : IDisposable
         SetOidcStateCookieOnRequest("expected-state");
         _oidcAuthService
             .Setup(s => s.HandleSetupCallbackAsync("auth-code", "expected-state", "expected-state", It.IsAny<Guid>()))
-            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(subjectId, Guid.CreateVersion7(), "sid"));
+            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(subjectId, Guid.CreateVersion7(), Guid.CreateVersion7(), "sid"));
 
         await _controller.OidcCallback(
             code: "auth-code", state: "expected-state", error: null, error_description: null,
@@ -1536,7 +1536,7 @@ public class SetupControllerTests : IDisposable
         SetOidcStateCookieOnRequest("expected-state");
         _oidcAuthService
             .Setup(s => s.HandleSetupCallbackAsync("auth-code", "expected-state", "expected-state", tenantId))
-            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(subjectId, Guid.CreateVersion7(), "sid"));
+            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(subjectId, Guid.CreateVersion7(), Guid.CreateVersion7(), "sid"));
 
         var result = await CallBackAsync(_controller);
 
@@ -1600,7 +1600,7 @@ public class SetupControllerTests : IDisposable
         SetOidcStateCookieOnRequest("expected-state");
         _oidcAuthService
             .Setup(s => s.HandleSetupCallbackAsync("auth-code", "expected-state", "expected-state", It.IsAny<Guid>()))
-            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(bystanderId, Guid.CreateVersion7(), "sid"));
+            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(bystanderId, Guid.CreateVersion7(), Guid.CreateVersion7(), "sid"));
 
         await _controller.OidcCallback(
             code: "auth-code", state: "expected-state", error: null, error_description: null,
@@ -1755,7 +1755,7 @@ public class SetupControllerTests : IDisposable
         StubStoredPasskey(subjectId);
         _totpService.Setup(t => t.GetSecondFactorRequirementAsync(subjectId, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(t => t.CreateStepUpTokenAsync(subjectId, tenantId, false)).ReturnsAsync("step-up");
+        _totpService.Setup(t => t.CreateStepUpTokenAsync(subjectId, tenantId, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up");
 
         var result = await CompleteOwnerSetupAsync();
 
@@ -1984,7 +1984,7 @@ public class SetupControllerTests : IDisposable
         var providerId = StubSetupCallback(_controller, subjectId);
         _totpService.Setup(t => t.GetSecondFactorRequirementAsync(subjectId, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(t => t.CreateStepUpTokenAsync(subjectId, tenantId, false)).ReturnsAsync("step-up");
+        _totpService.Setup(t => t.CreateStepUpTokenAsync(subjectId, tenantId, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up");
 
         var result = await CallBackAsync(_controller);
 
@@ -2095,7 +2095,7 @@ public class SetupControllerTests : IDisposable
                 using var db = FreshContext();
                 EndSetupOwnerRecord(db, subjectId);
                 db.SaveChanges();
-                return OidcSetupCallbackResult.Succeeded(subjectId, providerId, "sid");
+                return OidcSetupCallbackResult.Succeeded(subjectId, providerId, Guid.CreateVersion7(), "sid");
             });
         return providerId;
     }

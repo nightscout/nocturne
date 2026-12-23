@@ -98,11 +98,16 @@ export function createServerHttpClient(
 
       if (options?.responseCookies) {
         const rawSink = options.rawSetCookies;
-        propagateAuthCookies(
-          response.headers.getSetCookie(),
-          options.responseCookies,
-          rawSink && ((header) => rawSink.push(header))
-        );
+        try {
+          propagateAuthCookies(
+            response.headers.getSetCookie(),
+            options.responseCookies,
+            rawSink && ((header) => rawSink.push(header))
+          );
+        } catch (error) {
+          // SvelteKit refuses a cookie once the response is made. The read itself was answered.
+          console.error("An auth cookie of a late API read did not reach the browser:", error);
+        }
       }
 
       return response;

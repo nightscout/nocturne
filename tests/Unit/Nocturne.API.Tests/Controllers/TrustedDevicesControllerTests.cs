@@ -174,14 +174,14 @@ public class TrustedDevicesControllerTests
         refreshTokens
             .Setup(r => r.FindOwnerAsync("refresh"))
             .ReturnsAsync(new RefreshTokenSession(_subjectId, "session-1"));
-        _trustedDevices
-            .Setup(t => t.RevokeOthersAsync(_subjectId, CurrentToken, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(1);
+        refreshTokens
+            .Setup(r => r.EndOthersForSubjectAsync(_subjectId, "session-1", CurrentToken, It.IsAny<string>()))
+            .ReturnsAsync(new EndedElsewhere(Tokens: 2, TrustedDevices: 1));
         var httpContext = SignedInContext();
         httpContext.Request.Headers.Cookie =
             $"{options.Cookie.RefreshTokenName}=refresh; {SessionCookieExtensions.TrustedDeviceCookieName}={CurrentToken}";
         var controller = new SessionsController(
-            refreshTokens.Object, _trustedDevices.Object, _auditService.Object,
+            refreshTokens.Object, _auditService.Object,
             Options.Create(options), NullLogger<SessionsController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
@@ -189,9 +189,8 @@ public class TrustedDevicesControllerTests
 
         var result = await controller.RevokeOthers(CancellationToken.None);
 
-        result.Result.Should().BeOfType<OkObjectResult>();
-        _trustedDevices.Verify(
-            t => t.RevokeOthersAsync(_subjectId, CurrentToken, It.IsAny<CancellationToken>()), Times.Once);
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<RevokeOthersResultDto>().Which.RevokedTokenCount.Should().Be(2);
         VerifyRevocationAudited(Times.Once());
     }
 }

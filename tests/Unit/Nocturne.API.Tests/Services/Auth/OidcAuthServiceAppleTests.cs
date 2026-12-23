@@ -75,6 +75,7 @@ public class OidcAuthServiceAppleTests
                 It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>(),
             It.IsAny<OidcAccountName?>(), It.IsAny<string?>()))
             .ReturnsAsync(subject);
+        _subjects.Setup(s => s.FindOidcIdentityIdAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(Guid.CreateVersion7());
         _subjects.Setup(s => s.GetSubjectByIdAsync(subject.Id)).ReturnsAsync(subject);
         _subjects.Setup(s => s.GetSubjectPermissionsAsync(It.IsAny<Guid>())).ReturnsAsync([]);
         _subjects.Setup(s => s.GetSubjectRolesAsync(It.IsAny<Guid>())).ReturnsAsync([]);
@@ -274,7 +275,7 @@ public class OidcAuthServiceAppleTests
             .Setup(t => t.GetSecondFactorRequirementAsync(It.IsAny<Guid>(), It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
         _totp
-            .Setup(t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>()))
+            .Setup(t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInFactor>()))
             .ReturnsAsync("step-up");
         var request = await _service.GenerateAuthorizationUrlAsync(ProviderId);
         _tokenEndpoint.Respond(IdToken(request.Nonce!), refreshToken: "apple-refresh");

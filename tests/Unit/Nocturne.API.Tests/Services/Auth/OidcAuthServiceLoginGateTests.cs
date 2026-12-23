@@ -110,8 +110,12 @@ public class OidcAuthServiceLoginGateTests
         return subject;
     }
 
+    private readonly Guid _identityId = Guid.CreateVersion7();
+
     private void SetupSessionIssuance()
     {
+        _subjectService.Setup(s => s.FindOidcIdentityIdAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(_identityId);
         _subjectService.Setup(s => s.UpdateLastLoginAsync(It.IsAny<Guid>())).Returns(Task.CompletedTask);
         _subjectService.Setup(s => s.GetSubjectPermissionsAsync(It.IsAny<Guid>())).ReturnsAsync(new List<string>());
         _subjectService.Setup(s => s.GetSubjectRolesAsync(It.IsAny<Guid>())).ReturnsAsync(new List<string>());
@@ -409,7 +413,7 @@ public class OidcAuthServiceLoginGateTests
         _totpService
             .Setup(t => t.GetSecondFactorRequirementAsync(subject.Id, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(t => t.CreateStepUpTokenAsync(subject.Id, tenantId, false)).ReturnsAsync("step-up-token");
+        _totpService.Setup(t => t.CreateStepUpTokenAsync(subject.Id, tenantId, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up-token");
         SetupSessionIssuance();
 
         var result = await _service.CompleteLoginAsync(
@@ -450,7 +454,7 @@ public class OidcAuthServiceLoginGateTests
         result.UsedTrustedDevice.Should().BeTrue();
         result.StepUpToken.Should().BeNull();
         _totpService.Verify(
-            t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>()), Times.Never);
+            t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInFactor>()), Times.Never);
     }
 
     [Fact]
@@ -495,7 +499,7 @@ public class OidcAuthServiceLoginGateTests
         result.IsAccessDenied.Should().BeTrue();
         result.StepUpToken.Should().BeNull();
         _totpService.Verify(
-            t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>()), Times.Never);
+            t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInFactor>()), Times.Never);
     }
 
     [Fact]
@@ -513,7 +517,7 @@ public class OidcAuthServiceLoginGateTests
         _totpService
             .Setup(t => t.GetSecondFactorRequirementAsync(subject.Id, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(t => t.CreateStepUpTokenAsync(subject.Id, tenantId, true)).ReturnsAsync("step-up-token");
+        _totpService.Setup(t => t.CreateStepUpTokenAsync(subject.Id, tenantId, true, It.IsAny<SignInFactor>())).ReturnsAsync("step-up-token");
 
         var result = await _service.CompleteLoginAsync(
             LoginState(returnUrl: "/join?token=invite-token"),
@@ -533,7 +537,7 @@ public class OidcAuthServiceLoginGateTests
         _totpService
             .Setup(t => t.GetSecondFactorRequirementAsync(subject.Id, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(t => t.CreateStepUpTokenAsync(subject.Id, null, false)).ReturnsAsync("step-up-token");
+        _totpService.Setup(t => t.CreateStepUpTokenAsync(subject.Id, null, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up-token");
 
         var result = await _service.CompleteLoginAsync(
             LoginState(tenantSlug: null!), Provider(), Claims(), currentTenantId: null, ipAddress: null, userAgent: null);
@@ -655,7 +659,7 @@ public class OidcAuthServiceLoginGateTests
         result.Error.Should().Be("callback_failed");
         result.StepUpToken.Should().BeNull();
         _totpService.Verify(
-            t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>()), Times.Never);
+            t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInFactor>()), Times.Never);
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Never);
