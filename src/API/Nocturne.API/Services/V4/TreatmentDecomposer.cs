@@ -4480,8 +4480,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var bgCheck = Added(c.Writes<V4Models.BGCheck>() ? Mapped(() => MapToBGCheck(treatment, correlationId)) : null);
         var note = Added(c.Writes<V4Models.Note>() ? Mapped(() => MapToNote(treatment, correlationId, c.IsAnnouncement)) : null);
         var calculation = Added(c.Writes<V4Models.BolusCalculation>() ? Mapped(() => MapToBolusCalculation(treatment, correlationId)) : null);
-        if (calculation is not null && treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs))
-            calculation.CarbInput = StoredUnder(stored.Of<V4Models.BolusCalculation>(), id)?.CarbInput;
+        if (calculation is not null)
+        {
+            var carbsAreUnread = treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs);
+            var held = StoredUnder(stored.Of<V4Models.BolusCalculation>(), id);
+            if (carbsAreUnread || (treatment.CarbsAreTakenAway && treatment.Carbs is null))
+                calculation.CarbInput = held?.CarbInput;
+            if (carbs is null && (treatment.Carbs is > 0 || (carbsAreUnread && held is not null && CalculationCarbs.AreItsOwn(held))))
+                CalculationCarbs.Mark(calculation);
+        }
         // It holds insulin and carbs, so only a record of the treatments category keeps it, one per treatment.
         if (new V4Models.IV4Record?[] { calculation, bolus, carbs }.FirstOrDefault(r => r is not null) is { } keeper)
             keeper.AdditionalProperties = UploadedBolusCalc.AddTo(keeper.AdditionalProperties, treatment);

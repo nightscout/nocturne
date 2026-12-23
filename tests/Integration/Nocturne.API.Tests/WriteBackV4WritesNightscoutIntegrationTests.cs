@@ -270,7 +270,9 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await DeleteAsync($"/api/v4/{Boluses}/{bolus["id"]}");
         await DeleteAsync($"/api/v4/{Carbs}/{carbs["id"]}");
         await SetRatioAsync(await OneV4Async("insulin/calculations"), 12);
-        ((string?)(await TreatmentUpstreamAsync())["eventType"]).Should().Be("Bolus Wizard");
+        var apart = await TreatmentUpstreamAsync();
+        ((string?)apart["eventType"]).Should().Be("Bolus Wizard");
+        (Number(apart, "carbs") ?? 0).Should().Be(0);
 
         await V4Async(HttpMethod.Post, $"{Carbs}/{carbs["id"]}/restore", new JsonObject());
         await V4Async(HttpMethod.Post, $"{Boluses}/{bolus["id"]}/restore", new JsonObject());

@@ -985,6 +985,13 @@ public class Treatment : ProcessableDocumentBase
     public bool KeepsUploadedRest { get; set; }
 
     /// <summary>
+    /// True when <see cref="Carbs"/> is left out because a person deleted the carbs, while the calculation this is read
+    /// from still holds the amount it was given, so an edit that states none does not erase it there.
+    /// </summary>
+    [JsonIgnore]
+    public bool CarbsAreTakenAway { get; set; }
+
+    /// <summary>
     /// Snapshot of insulin pharmacokinetic properties at treatment delivery time.
     /// Captures DIA, peak, curve, and concentration so IOB calculations use the correct values
     /// regardless of future changes to the patient's insulin configuration.
