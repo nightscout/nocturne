@@ -17,6 +17,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 /// replacement carries a secret over, and that a repository over a unit stages its writes for the
 /// unit's owner to save.
 /// </summary>
+[Trait("Category", "Unit")]
 public class AlertRuleRepositoryTests
 {
     private static readonly Guid Tenant = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");

@@ -11,10 +11,8 @@ using Xunit;
 namespace Nocturne.API.Tests.Services.Alerts;
 
 /// <summary>
-/// A direct-message channel is stamped with the member its linked account belongs to. The stamp only
-/// names the member for the channel's "no recipient" state and never delivers, so it is written
-/// whether or not the member's subject is active, and a rule saved again while the member is
-/// deactivated does not lose it.
+/// A direct-message channel is stamped with the member its linked account belongs to, whether or not the
+/// member's subject is active, so a rule saved again while the member is deactivated does not lose it.
 /// </summary>
 [Trait("Category", "Unit")]
 public class AlertRuleChannelWriterTests
