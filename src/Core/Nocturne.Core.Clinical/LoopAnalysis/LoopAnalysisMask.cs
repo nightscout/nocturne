@@ -59,7 +59,7 @@ public sealed record LoopAnalysisMask(IntervalSet Analysed, IntervalSet Glucose)
     }
 
     /// <summary>
-    /// Time not in closed loop: a pump mode of manual or off, the time an APS snapshot says the loop
+    /// Time not in closed loop: a pump mode of manual or off, a suspension of the loop, the time an APS snapshot says the loop
     /// was open, and the time a pump registered with no AID algorithm was in use, except where AID
     /// evidence exists. A registered pump's window is a span of calendar dates and often outlives the
     /// pump's use, so an AID pump's window or a snapshot with the loop closed wins over it.
@@ -68,8 +68,13 @@ public sealed record LoopAnalysisMask(IntervalSet Analysed, IntervalSet Glucose)
     /// A snapshot's state holds until the next snapshot, for at most
     /// <see cref="DeviceReportedValues.RecencyThresholdMs"/>. So a snapshot with the loop open is open
     /// loop even on an AID pump, until a snapshot with it closed. Of snapshots at one instant the
-    /// closed one holds.
+    /// closed one holds. A suspension holds over any snapshot, as a pump mode does: a loop app that is not running may
+    /// send none, and one whose mode is not known reads as closed.
     /// </remarks>
+    /// <param name="manualPumpModes">The pump modes of manual or off, and the loop suspensions.</param>
+    /// <param name="nonAidPumps">When a pump registered with no AID algorithm was in use.</param>
+    /// <param name="aidPumps">When a pump registered with one was in use.</param>
+    /// <param name="apsSnapshots">The snapshots that say whether the loop was closed.</param>
     public static IntervalSet OpenLoop(
         IEnumerable<MillsInterval> manualPumpModes,
         IEnumerable<MillsInterval> nonAidPumps,

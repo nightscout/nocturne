@@ -41,6 +41,7 @@ public class LoopAnalysisServiceReadTests
     private readonly List<ScaleFactorInterval> _seriesOverrides = [];
     private readonly List<StateSpan> _overrideSpans = [];
     private readonly List<StateSpan> _pumpModeSpans = [];
+    private readonly List<StateSpan> _loopSuspensions = [];
     private readonly List<long> _timelineStarts = [];
     private readonly Mock<ISleepSessionRepository> _sleep = new();
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
@@ -84,11 +85,13 @@ public class LoopAnalysisServiceReadTests
         _spans
             .Setup(r => r.GetByCategories(
                 It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new Dictionary<StateSpanCategory, List<StateSpan>>
-            {
-                [StateSpanCategory.Override] = [.. _overrideSpans],
-                [StateSpanCategory.PumpMode] = [.. _pumpModeSpans],
-            });
+            .ReturnsAsync((IEnumerable<StateSpanCategory> asked, DateTime _, DateTime _, CancellationToken _) =>
+                new Dictionary<StateSpanCategory, List<StateSpan>>
+                {
+                    [StateSpanCategory.Override] = [.. _overrideSpans],
+                    [StateSpanCategory.PumpMode] = [.. _pumpModeSpans],
+                    [StateSpanCategory.LoopSuspension] = [.. _loopSuspensions],
+                }.Where(spans => asked.Contains(spans.Key)).ToDictionary());
         var glucose = new Mock<ISensorGlucoseRepository>();
         glucose
             .Setup(r => r.GetForAnalyticsAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
@@ -421,6 +424,74 @@ public class LoopAnalysisServiceReadTests
 
         report.Primary.Predictions.Should().Be(counted,
             "a pump mode of Manual or Off is open loop, and any other is not, whatever case it is stored in");
+    }
+
+    /// <summary>
+    /// The prediction is 10 hours into the window, on a pump registered with AAPS's loop, with no snapshot near it that
+    /// says how the loop ran.
+    /// </summary>
+    [Theory]
+    [InlineData("Suspended", 9, 11, true, 0)]
+    [InlineData("suspended", 9, 11, true, 0)]
+    [InlineData("Suspended", 9, null, true, 0)]
+    [InlineData("Suspended", 7, 9, true, 1)]
+    [InlineData("Running", 9, 11, true, 1)]
+    [InlineData("Suspended", 9, 11, false, 1)]
+    public async Task Predictions_AreOpenLoop_WhileTheLoopWasSuspended_ForACallerWhoMaySeeIt(
+        string state, int fromHour, int? toHour, bool readable, int counted)
+    {
+        var start = From.AddHours(10);
+        _loopSuspensions.Add(new StateSpan
+        {
+            Category = StateSpanCategory.LoopSuspension,
+            State = state,
+            StartTimestamp = From.AddHours(fromHour),
+            EndTimestamp = toHour is { } end ? From.AddHours(end) : null,
+        });
+        _devices
+            .Setup(r => r.GetByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new PatientDevice
+            {
+                Id = Guid.NewGuid(),
+                DeviceCategory = DeviceCategory.InsulinPump,
+                AidAlgorithm = AidAlgorithm.AndroidAps,
+                StartDate = DateOnly.FromDateTime(From),
+                EndDate = DateOnly.FromDateTime(From),
+            }]);
+        _snapshots
+            .Setup(r => r.GetPredictionsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ApsPredictionPoint(start, "openaps://phone", true, AidAlgorithm.AndroidAps, "[120,120,120,120,120,120,120]", null, null, null, null)]);
+
+        var report = await Service().GetPredictionAccuracyAsync(
+            new LoopAnalysisFilter { From = From, To = To, Now = To.AddDays(1), ReadLoopSuspensions = readable }, Utc);
+
+        report.Primary.Predictions.Should().Be(counted);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EveryPage_ReadsTheLoopSuspensions_OnlyForACallerWhoMaySeeThem(bool readable)
+    {
+        _snapshots
+            .Setup(r => r.GetSuggestedLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var filter = new LoopAnalysisFilter { From = From, To = To, Now = To.AddDays(1), ReadLoopSuspensions = readable };
+
+        foreach (var read in new Func<Task>[]
+                 {
+                     () => Service().GetDailyProfileAsync(filter, Utc),
+                     () => Service().GetLoopHealthAsync(filter, Utc),
+                     () => Service().GetPredictionAccuracyAsync(filter, Utc),
+                 })
+        {
+            _spans.Invocations.Clear();
+            await read();
+            _spans.Invocations
+                .Where(call => call.Method.Name == nameof(IStateSpanRepository.GetByCategories))
+                .SelectMany(call => (IEnumerable<StateSpanCategory>)call.Arguments[0])
+                .Contains(StateSpanCategory.LoopSuspension).Should().Be(readable);
+        }
     }
 
     [Theory]

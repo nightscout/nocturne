@@ -719,7 +719,8 @@ internal static class AidSystemMetricsReadScopeGuard
 /// by any override, the target range overlays temporary targets), so they need treatments too.
 /// The masks follow the categories of the spans they are drawn from, as
 /// <see cref="ChartDataReadScopeGuard"/> serves them: overrides, temporary targets, exercise and
-/// illness are treatments, pump mode and the registered pumps are devices.
+/// illness are treatments, pump mode and the registered pumps are devices. A loop suspension is masked with the pump
+/// modes and is a treatment, so its part of that mask needs both (<see cref="ReadsLoopSuspensions"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -743,6 +744,10 @@ internal static class AidSystemMetricsReadScopeGuard
 internal static partial class LoopAnalysisReadScopeGuard
 {
     public const string AdmissionScope = Scope.ReportsRead;
+
+    /// <inheritdoc cref="LoopAnalysisFilter.ReadLoopSuspensions"/>
+    public static bool ReadsLoopSuspensions(IReadOnlySet<string> grantedScopes) =>
+        AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead);
 
     /// <summary>
     /// Drops from <paramref name="masks"/> every part the caller could not otherwise see: a profile

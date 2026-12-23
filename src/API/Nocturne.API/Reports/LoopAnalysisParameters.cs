@@ -35,7 +35,7 @@ internal abstract record LoopAnalysisDatasetParameters : ReportDatasetParameters
     [ReportNeedsScope(Scope.TreatmentsRead)]
     public bool ExcludeIllness { get; init; } = true;
 
-    [Description("Leave out time the pump was in manual mode or had no AID algorithm.")]
+    [Description("Leave out time the pump was in manual mode or had no AID algorithm, or the loop was suspended.")]
     [ReportNeedsScope(Scope.DevicesRead)]
     [DisplayName("Exclude manual mode")]
     public bool ExcludeOpenLoop { get; init; } = true;
