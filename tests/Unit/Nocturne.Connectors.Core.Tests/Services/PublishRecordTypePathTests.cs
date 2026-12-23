@@ -198,20 +198,29 @@ public class PublishRecordTypePathTests
     }
 
     [Fact]
-    public async Task FailedPublish_StillCountsTheBatch()
+    public async Task FailedPublish_CountsNothingButKeepsTheTypeAndItsEarlierCount()
     {
-        // Arrange: ItemsSynced reports what the sync handed to the publisher, whatever the
-        // publisher then did with it.
-        var active = new HashSet<SyncDataType> { SyncDataType.Glucose };
+        // Arrange: a person reads the count as saved, and a missing key as "not checked".
+        var active = new HashSet<SyncDataType> { SyncDataType.Glucose, SyncDataType.Boluses };
 
         // Act
-        var result = await RunAsync((service, syncResult) =>
-            service.PublishAsync(syncResult, SyncDataType.Glucose, active,
-                [new PublishedRecord()], publishSucceeds: false));
+        var result = await RunAsync(async (service, syncResult) =>
+        {
+            await service.PublishAsync(syncResult, SyncDataType.Glucose, active,
+                [new PublishedRecord(), new PublishedRecord()]);
+            await service.PublishAsync(syncResult, SyncDataType.Glucose, active,
+                [new PublishedRecord()], publishSucceeds: false);
+            await service.PublishAsync(syncResult, SyncDataType.Boluses, active,
+                [new PublishedRecord()], publishSucceeds: false);
+        });
 
         // Assert
         result.Success.Should().BeFalse();
-        result.ItemsSynced[SyncDataType.Glucose].Should().Be(1);
+        result.ItemsSynced.Should().BeEquivalentTo(new Dictionary<SyncDataType, int>
+        {
+            [SyncDataType.Glucose] = 2,
+            [SyncDataType.Boluses] = 0,
+        });
     }
 
     [Fact]
@@ -249,7 +258,7 @@ public class PublishRecordTypePathTests
             [new PublishedRecord(), new PublishedRecord()], publishSucceeds: false);
 
         // Assert
-        result.ItemsSynced[SyncDataType.Boluses].Should().Be(2, "the batch still reached the publisher");
+        result.ItemsSynced[SyncDataType.Boluses].Should().Be(0);
         logger.Messages.Should().NotContain(m => m.Contains("Synced"));
     }
 
@@ -257,7 +266,7 @@ public class PublishRecordTypePathTests
     public async Task ThrowingPublish_RecordsNoCount()
     {
         // Arrange: the count is recorded once the publish has returned, so a batch whose publish
-        // threw is not reported as handed over — unlike one the publisher rejected, which is.
+        // threw leaves its type unchecked, unlike one the publisher rejected, which counts as 0.
         // Connectors catch the throw and report it as a sync error instead.
         var active = new HashSet<SyncDataType> { SyncDataType.Glucose };
         var result = new SyncResult { Success = true };

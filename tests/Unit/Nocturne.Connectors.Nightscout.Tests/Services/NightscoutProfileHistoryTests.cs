@@ -8,6 +8,7 @@ using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -115,12 +116,51 @@ public class NightscoutProfileHistoryTests
                 ? new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden)
                 : site.Answer(uri),
         };
-        await NewService(refusesProfiles, publisher).SyncDataAsync(CatchUp, Config, CancellationToken.None);
+        var refused = await NewService(refusesProfiles, publisher).SyncDataAsync(CatchUp, Config, CancellationToken.None);
+        refused.Success.Should().BeFalse("a read the site refused is not an answer of no profiles");
+        refused.Reason.Should().Be(ConnectorSyncReason.AccessRefused);
+        refused.ItemsSynced.Should().BeEmpty();
         publisher.Offered.Should().NotContainKey("Profile");
 
         await SyncAsync(site, publisher, CatchUp);
 
         publisher.Offered["Profile"].Should().Be(40, "a read that served nothing does not count as the history read");
+    }
+
+    /// <summary>
+    /// A site can lack a route. It then answers 404, which is no failure. Every other failed read of a
+    /// collection fails the run, after the history of a site was read as well as before.
+    /// </summary>
+    [Theory]
+    [InlineData(SyncDataType.Profiles, false, System.Net.HttpStatusCode.NotFound, true)]
+    [InlineData(SyncDataType.Profiles, true, System.Net.HttpStatusCode.NotFound, true)]
+    [InlineData(SyncDataType.Food, false, System.Net.HttpStatusCode.NotFound, true)]
+    [InlineData(SyncDataType.Profiles, false, System.Net.HttpStatusCode.BadRequest, false)]
+    [InlineData(SyncDataType.Profiles, true, System.Net.HttpStatusCode.BadRequest, false)]
+    [InlineData(SyncDataType.Food, false, System.Net.HttpStatusCode.BadRequest, false)]
+    public async Task A_collection_read_whole_fails_the_run_unless_the_site_lacks_its_route(
+        SyncDataType type, bool historyRead, System.Net.HttpStatusCode status, bool succeeds)
+    {
+        var state = new InMemoryConnectorStateStore();
+        var publisher = new StoringConnectorPublisher(state);
+        var request = new SyncRequest { DataTypes = [type] };
+        if (historyRead)
+            await SyncAsync(new LegacyNightscoutProfiles(LegacyNightscoutProfiles.History(2, HistoryStart)), publisher, request);
+        var handler = new RecordingHttpMessageHandler
+        {
+            Respond = uri => uri.AbsolutePath.Contains("/api/v1/profile", StringComparison.Ordinal)
+                             || uri.AbsolutePath.Contains("/api/v1/food", StringComparison.Ordinal)
+                ? new HttpResponseMessage(status)
+                : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("[]") },
+        };
+
+        var result = await NewService(handler, publisher).SyncDataAsync(request, Config, CancellationToken.None);
+
+        result.Success.Should().Be(succeeds, string.Join("; ", result.Errors));
+        if (succeeds)
+            result.ItemsSynced.Should().Contain(type, 0);
+        else
+            result.ItemsSynced.Should().BeEmpty();
     }
 
     [Fact]

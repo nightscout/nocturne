@@ -21,7 +21,7 @@ namespace Nocturne.API.Services.Alerts;
 /// <seealso cref="RuleScopeClassifier"/>
 internal sealed class RuleScopeClassBackfillJob(ILogger<RuleScopeClassBackfillJob> logger) : IScheduledJob
 {
-    internal const string JobName = "alert-rule-scope-class-backfill-v2";
+    internal const string JobName = "alert-rule-scope-class-backfill-v3";
 
     public string Name => JobName;
 
