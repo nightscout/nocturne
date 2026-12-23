@@ -140,8 +140,13 @@
           <Card.Header class="text-center pb-3">
             <Card.Title class="text-sm">Scan to connect</Card.Title>
             <Card.Description>
-              Scan this QR code with your phone's camera to open {app ? app.name : ""} and start the
-              connection.
+              {#if app?.id === "rockit"}
+                In Rockit, open Uploads and select Add an upload. Select Scan a QR code instead,
+                then scan this code.
+              {:else}
+                Scan this QR code with your phone's camera to open {app ? app.name : ""} and start
+                the connection.
+              {/if}
             </Card.Description>
           </Card.Header>
           <Card.Content class="flex flex-col items-center gap-4">

@@ -11,7 +11,7 @@ export default {
           at: [0.5, 1.05],
           note: "Each day's estimate uses the average glucose of the 90 days before it. The most recent 30 days count for about half.",
         },
-        { element: ".text-3xl", at: [0.5, 1.3], note: "Your latest estimate is 6.5%, from Saturday, October 24." },
+        { element: ".text-3xl", at: [0.5, 1.3], note: "Your latest estimate is 6.5%, from Wednesday, December 23." },
       ],
     },
     {
@@ -19,7 +19,7 @@ export default {
       focus: [0],
       heading: "Your estimate over time",
       beats: [
-        { path: [[0.25, 0.4], [0.55, 0.38], [0.85, 0.38]], note: "From mid-August it stays between 6.4% and 6.6%." },
+        { path: [[0.25, 0.4], [0.55, 0.38], [0.85, 0.38]], note: "From late September it stays between 6.5% and 6.7%." },
       ],
     },
     {

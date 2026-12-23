@@ -29,7 +29,6 @@ public class MemberInviteServiceTests : IDisposable
     private readonly Mock<IJwtService> _jwtService;
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 10, 29, 12, 0, 0, TimeSpan.Zero));
     private readonly Mock<Nocturne.Core.Contracts.Identity.ITeamRepository> _teams = new();
-    private readonly Mock<ILogger<MemberInviteService>> _logger = new();
     private readonly MemberInviteService _service;
 
     private readonly Guid _tenantId = Guid.CreateVersion7();
@@ -62,7 +61,6 @@ public class MemberInviteServiceTests : IDisposable
             _jwtService.Object,
             new TenantRoleService(new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), _time, Moq.Mock.Of<Nocturne.Core.Contracts.Identity.IMemberInviteRepository>(), new Nocturne.Infrastructure.Data.Repositories.TeamRepository(_dbContext.AsFactory()), _dbContext.AsFactory(), new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))),
             _time,
-            _logger.Object,
             TestDirectMembership.Build(_dbContext.AsFactory(), _time, announcer: InertTeamStaff.Announcer(_teams)));
 
         // Seed tenant and subjects
@@ -207,7 +205,7 @@ public class MemberInviteServiceTests : IDisposable
             .Should().Be(new MemberInviteOutcome(null, MemberInviteCreationRefusal.MakerNotInForce));
 
         (await _service.GetInvitesForTenantAsync(_tenantId)).Should().BeEmpty();
-        _logger.VerifyNoOtherCalls();
+        (await _dbContext.AuthAuditLog.AnyAsync(a => a.EventType == AuthAuditEventType.MemberInviteCreated)).Should().BeFalse();
     }
 
     [Fact]

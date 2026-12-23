@@ -11,6 +11,7 @@ using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
@@ -286,10 +287,15 @@ public class ServicesController : ControllerBase
             BaseUrl = baseUrl,
         };
 
-        // Apps that support OAuth device authorization get a deep-link URL for QR code scanning
+        // Apps that support OAuth device authorization get a URL for QR code scanning
         if (appId.Equals("xdrip", StringComparison.OrdinalIgnoreCase))
         {
             response.ConnectUrl = $"xdrip://connect/nocturne?url={Uri.EscapeDataString(baseUrl)}";
+        }
+        else if (appId.Equals(DataSources.Rockit, StringComparison.OrdinalIgnoreCase))
+        {
+            // Rockit reads the code with its own scanner and registers no link that starts a sign-in.
+            response.ConnectUrl = $"{baseUrl}/connect/rockit";
         }
 
         return Ok(response);
@@ -704,8 +710,9 @@ public class UploaderSetupResponse
     public string BaseUrl { get; set; } = string.Empty;
 
     /// <summary>
-    /// Deep-link URL for apps that support OAuth device authorization via QR code
-    /// (e.g. xdrip://connect/nocturne?url=https://your-instance.com).
+    /// URL for apps that support OAuth device authorization via QR code: a deep link
+    /// (e.g. xdrip://connect/nocturne?url=https://your-instance.com), or a page on this instance
+    /// whose address the app's own scanner reads (https://your-instance.com/connect/rockit).
     /// When present, the frontend shows a QR code and inline device-code input.
     /// </summary>
     public string? ConnectUrl { get; set; }
