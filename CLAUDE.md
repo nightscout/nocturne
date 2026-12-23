@@ -516,12 +516,16 @@ see only the categories the tenant's Public subject was granted. On top of the
 **RESTRICTIVE FOR SELECT** policy (`share_category_read`) gating reads by category
 and by history window:
 
-    USING ( ( current_setting('app.is_share', true) IS DISTINCT FROM 'true'
-              OR '<governing_scope>' = ANY(string_to_array(current_setting('app.visible_categories', true), ',')) )
-        AND ( "<recency_column>" >= now() - interval '24 hours'
-              OR NOT ( ( current_setting('app.is_share', true) IS NOT DISTINCT FROM 'true'
-                         AND current_setting('app.share_full_history', true) IS DISTINCT FROM 'true' )
-                       OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true' ) ) )
+    USING ( once( current_setting('app.is_share', true) IS DISTINCT FROM 'true'
+                  OR '<governing_scope>' = ANY(string_to_array(current_setting('app.visible_categories', true), ',')) )
+        AND ( once( NOT ( ( current_setting('app.is_share', true) IS NOT DISTINCT FROM 'true'
+                            AND current_setting('app.share_full_history', true) IS DISTINCT FROM 'true' )
+                          OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true' ) )
+              OR "<recency_column>" >= now() - interval '24 hours' ) )
+
+`once(test)` stands for `(SELECT CASE WHEN test THEN true END) IS NOT NULL`, which PostgreSQL evaluates
+once per query. A bare `current_setting` in a policy runs again for every row, which made a year's read
+three times slower (`ShareRlsPolicy.OncePerQuery`).
 
 (The recency conjunct appears only on tables with a recency column in
 `ShareDataCategories.RecencyColumns`; catalog tables with no per-row time, e.g.
