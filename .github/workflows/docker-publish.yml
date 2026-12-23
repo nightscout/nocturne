@@ -301,7 +301,7 @@ jobs:
           tool: wasm-bindgen-cli@0.2.128
 
       - name: Install binaryen (wasm-opt)
-        run: npm install -g binaryen
+        run: npm install -g binaryen@132.0.0
 
       - name: Build watercolour wasm
         working-directory: src/Web
