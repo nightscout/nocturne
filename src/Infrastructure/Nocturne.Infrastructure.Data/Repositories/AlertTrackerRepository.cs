@@ -170,6 +170,13 @@ public class AlertTrackerRepository : IAlertTrackerRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<bool> IsDisabledAsync(Guid alertRuleId, CancellationToken ct = default)
+    {
+        await using var lease = await OpenAsync(ct);
+        return await lease.Context.AlertRules.AnyAsync(r => r.Id == alertRuleId && !r.IsEnabled, ct);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<AlertExcursion?> GetExcursionAsync(Guid excursionId, CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);

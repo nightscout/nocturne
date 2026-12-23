@@ -91,6 +91,12 @@ public static class DelegatedConfigurationGuard
             .ToList();
     }
 
+    /// <summary>
+    ///     Whether <paramref name="config"/> on its own, with nothing stored, has the connector carry
+    ///     something to its destination.
+    /// </summary>
+    public static bool Carries(object config) => Carries(Properties(config), config, holdsStoredSecret: false);
+
     private static List<PropertyInfo> Properties(object baseline) =>
         baseline.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.CanWrite)

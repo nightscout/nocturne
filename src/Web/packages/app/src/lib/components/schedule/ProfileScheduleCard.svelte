@@ -112,7 +112,7 @@
           title: "Target range",
           description: "Desired blood glucose range",
           icon: Target,
-          iconClass: "text-glucose-in-range",
+          iconClass: "text-glucose-in-range-text",
           empty: "No target range set",
           add: "Set the target range",
           saveError: "We could not save the target range.",

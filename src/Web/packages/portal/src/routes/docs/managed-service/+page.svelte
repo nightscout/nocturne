@@ -95,7 +95,7 @@
       </p>
       <ul class="list-disc list-inside space-y-1">
         <li>Server's physical location</li>
-        <li>AGPL code repository link (if not commercially licensed)</li>
+        <li>Code repository link (if not commercially licensed)</li>
         <li>Link to homepage</li>
         <li>Blurb (50 words max)</li>
         <li>Email address of a core maintainer</li>

@@ -176,6 +176,16 @@ alone is sent again, since it names other parts. Fixing one of two broken trees 
 broken tree, or a tree that newly cannot be evaluated, sends it again. It is resolved as the
 body's notice is. A rule whose body cannot be evaluated either is sent only the body's notice.
 
+A rule body can also name, in an `alert_state` leaf, a rule that is gone. The engine reads one tree at a
+time and cannot see it, so the host finds it (`RuleReferenceResolver.MissingTargets`) and reports it as
+an issue of the body with the reason `not_found` on `alert_id`. The host leaves such a rule out of
+evaluation (§7), and it can only be made to fire by an edit, so it is treated as a body that cannot be
+evaluated: its recipients are sent the `unevaluable` notice for that version of the body, the rule's
+stored problems list it, and it does not count as covering lows. A save that leaves the rule on, and the
+switch or setup save that turns it on, are refused with a 400; a save that leaves it off is not. A delete
+takes the lock those writes check under, so it cannot land between the check and the save. A rule that reads one
+that is only turned off is left out of evaluation too, and is not reported.
+
 An auto-resolve or snooze tree can also name, in an `alert_state` leaf, a rule that is deleted. The leaf
 would read as not firing (§3), so `not(alert_state X firing)` would resolve each alert as it opens. The
 engine reads one tree at a time and cannot see that the rule is gone, so the host treats such a tree as
@@ -1703,6 +1713,14 @@ reset sets `AwaitingRearm` exactly when the reason is `auto` and the state was `
 (§6.3). `GetActiveExcursionIdAsync` returns the
 id only in `active`/`hysteresis` states.
 
+A host closes the excursion of a rule after it saved the rule as off, so a failure between the two
+leaves the excursion open, and an evaluation reads only rules that are on. The backend sweep
+(`CloseDisabledRulesAsync`, every 30 s) closes each excursion that a rule that is off still holds,
+with the same reason (`rule_disabled`), and then releases what it silenced (§6.5.6). The close of a rule that
+was turned off (`CloseDisabledAsync`) is written only while the rule, read under its transition
+lock, is still off: a rule turned on again before it keeps its excursion. The tracker rule sync
+(`TrackerAlertRuleSyncService`) does not make that check yet.
+
 ### 6.3 Re-arm after auto-resolve
 
 An auto-resolve can close an excursion whose condition still holds: the resolve tree is
@@ -2102,7 +2120,9 @@ pass that closed an excursion or resumed one from hysteresis, after a rule is re
 sweep after every pass that can close or resume an excursion, so a check a run did not finish, a
 relation an edit changed and a channel that stopped or works again are acted on. `silenced`
 and `silence_ended` are written only while the excursion still holds the silence the decision read,
-so of two runs one acts. A release's `renotify` is owed work as a lapse's is (§6.5.5): the write that
+so of two runs one acts. A release that sends is written only while the excursion is open and
+not acknowledged, and its alert not snoozed, as the decision read them: one that an acknowledgement or a snooze
+overtook sends nothing and leaves the silence for the next check to end quietly. A release's `renotify` is owed work as a lapse's is (§6.5.5): the write that
 clears `silenced_since` records the re-notification and holds the opening owed, and the same gates
 stop the send. A lapse's `renotify` likewise ends the snooze only while the excursion still holds the
 `silenced_since` the lapse read, absent included: a lapse that a silence overtook sends nothing and
@@ -2240,8 +2260,9 @@ duplicate channel that a rule save dropped. Otherwise it is `Level n became reac
 level n it sends at, which covers the row of a channel above that level and a row whose place
 another row of the same type and destination already answered. The pending row of a channel that is
 no longer among the rule's channels is settled with the reason `The channel was removed from the
-rule`. A rule save replaces every channel with a new id, so a channel is known across saves by its
-type and destination: the row of a replaced channel is a row of every channel that now holds its
+rule`. A rule save writes a channel over the stored one of its type and destination, which keeps its id,
+and deletes a channel it does not name. One added again later has a new id, so a channel is also known by
+its type and destination: the row of a deleted channel is a row of every channel that now holds its
 type and destination. A delivered or failed one means none of them is owed in the rerun, and a
 pending one is reused by the first of them in sort order while the others are not owed, since
 channels of one type and destination reach the same place. A row that matches no channel of the rule
