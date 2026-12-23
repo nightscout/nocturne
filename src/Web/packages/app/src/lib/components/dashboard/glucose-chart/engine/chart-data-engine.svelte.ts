@@ -399,7 +399,9 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
         refreshedAt = Date.now();
         heldFingerprint = readState;
         const current = untrack(() => serverChartData);
-        serverChartData = current ? replaceWindow(current, recent, startTime) : recent;
+        // Over its own read the refresh spans everything held, so older rows go with their peaks.
+        serverChartData =
+          current && options.initialChartData ? replaceWindow(current, recent, startTime) : recent;
       })
       .catch((err) => {
         if (seq === refreshSeq) console.error("Failed to refresh recent chart data:", err);

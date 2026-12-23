@@ -1252,6 +1252,30 @@ describe("chart data engine: refresh of a live window", () => {
       expect(engine.chartDataError).toBeNull();
     });
 
+    it("drops what has left the window, and the peak it set", async () => {
+      const peak = pageData(1);
+      peak.basalSeries = [
+        { timestamp: Date.now() - 170 * MINUTE, rate: 5, scheduledRate: 1 },
+      ] as never;
+      peak.maxBasalRate = 5;
+      const { engine, store } = await mountOwn(
+        own(),
+        remoteQuery(() => peak)
+      );
+      expect(engine.maxBasalRate).toBe(5);
+      const later = pageData(2);
+      later.maxBasalRate = 1;
+      vi.mocked(getChartData).mockImplementation((() => remoteQuery(() => later)) as never);
+
+      vi.setSystemTime(Date.now() + 7 * HOUR);
+      store.now = Date.now();
+      store.boluses = [{ id: "new" }];
+      await pass(store, 3 * SECOND);
+
+      expect(engine.serverChartData?.basalSeries).toEqual([]);
+      expect(engine.maxBasalRate).toBe(1);
+    });
+
     describe.each([
       ["shorter than its window", 23],
       ["longer than its window", 30],
@@ -1277,7 +1301,7 @@ describe("chart data engine: refresh of a live window", () => {
 
         expect(calls()).toBe(2);
         expect(spanHours(1)).toBeGreaterThanOrEqual(24);
-        expect(insulin(engine)?.slice(-2)).toEqual([23, 1]);
+        expect(insulin(engine)).toEqual([23, 1]);
       });
 
       it("keeps the chart when that refresh fails", async () => {
