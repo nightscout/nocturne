@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -14,16 +15,29 @@ public sealed class ProfileHistoryGlucoseReader(
     /// [<paramref name="fromMs"/>, <paramref name="toMs"/>) in <paramref name="buckets"/> equal buckets,
     /// oldest first. A bucket without readings is left out.
     /// </summary>
+    /// <remarks>
+    /// A bucket starts a run where <see cref="GlucoseGaps.Mark"/> finds a gap before its first reading and
+    /// the gap is at least as long as a bucket. A shorter gap is not marked, so in a long window an hour
+    /// without readings is no break where the buckets are longer than an hour. The length decides, not
+    /// whether a bucket edge happens to fall in the gap. The readings before the window are not looked at,
+    /// so the first bucket never starts a run, for a history-clamped reader either.
+    /// </remarks>
     public async Task<List<GlucoseTracePoint>> GetTraceAsync(long fromMs, long toMs, int buckets, CancellationToken ct)
     {
         if (toMs <= fromMs || buckets <= 0)
             return [];
 
         var width = Math.Max(1, (toMs - fromMs) / buckets);
+        var readings = await ReadAsync(fromMs, toMs, ct);
+        var starts = GlucoseGaps.Mark(readings).Starts;
         return
         [
-            .. (await ReadAsync(fromMs, toMs, ct))
-                .GroupBy(g => Math.Min((g.Mills - fromMs) / width, buckets - 1))
+            .. readings
+                .Select((r, i) => (
+                    r.Mills,
+                    r.Mgdl,
+                    AfterGap: starts[i] && r.Mills - readings[i - 1].Mills >= width))
+                .GroupBy(r => Math.Min((r.Mills - fromMs) / width, buckets - 1))
                 .OrderBy(g => g.Key)
                 .Select(g => new GlucoseTracePoint
                 {
@@ -31,6 +45,7 @@ public sealed class ProfileHistoryGlucoseReader(
                     Average = ScaledRounding.Round(g.Average(r => r.Mgdl), 1),
                     Min = g.Min(r => r.Mgdl),
                     Max = g.Max(r => r.Mgdl),
+                    StartsRun = g.First().AfterGap,
                 }),
         ];
     }

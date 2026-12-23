@@ -4,11 +4,12 @@
    * lane's value range. Every lane uses the same column widths, so plots line up without a shared
    * chart.
    */
-  import { Chart, Svg, Area, Spline } from "layerchart";
+  import { Chart, Svg, Area, Circle, Spline } from "layerchart";
   import { scaleLinear } from "d3-scale";
   import { curveLinear, curveStepAfter } from "d3";
   import { isDrawn } from "@nocturne/charts/core";
   import type { StepPoint } from "./step-runs.js";
+  import { DOT_RADIUS } from "./trace-runs.js";
 
   export interface LanePoint extends StepPoint {
     v: number;
@@ -40,6 +41,8 @@
     /** Whether the line holds its value until the next point. */
     step?: boolean;
     dash?: string;
+    /** The points no line reaches, each drawn as a dot. */
+    dots?: { points: LanePoint[]; class: string };
   }
 
   interface Props {
@@ -120,6 +123,16 @@
               curve={line.step ? curveStepAfter : curveLinear}
               class="fill-none {line.class}"
               stroke-dasharray={line.dash}
+            />
+          {/if}
+          {#if line.dots && line.dots.points.length > 0}
+            <Circle
+              data={line.dots.points}
+              key={(d: LanePoint) => d.t}
+              cx={(d: LanePoint) => d.t}
+              cy={(d: LanePoint) => d.v}
+              r={DOT_RADIUS}
+              class={line.dots.class}
             />
           {/if}
         {/each}

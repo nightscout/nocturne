@@ -236,7 +236,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "America/New_York", Source = ConnectorTimeZoneSource.TenantZone,
+                Id = "America/New_York",
+                Source = ConnectorTimeZoneSource.TenantZone,
             });
     }
 
@@ -255,7 +256,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "UTC-04:00", Source = ConnectorTimeZoneSource.ConnectorOffset,
+                Id = "UTC-04:00",
+                Source = ConnectorTimeZoneSource.ConnectorOffset,
             });
     }
 
@@ -315,7 +317,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "America/Los_Angeles", Source = ConnectorTimeZoneSource.TenantTimeline,
+                Id = "America/Los_Angeles",
+                Source = ConnectorTimeZoneSource.TenantTimeline,
             });
     }
 
@@ -386,7 +389,8 @@ public partial class TandemE2eSyncTests
         fixture.State.Vendor[ConnectorTimeZone.VendorStateKey] =
             JsonSerializer.SerializeToNode(new ConnectorTimeZone
             {
-                Id = "America/Chicago", Source = ConnectorTimeZoneSource.TenantZone,
+                Id = "America/Chicago",
+                Source = ConnectorTimeZoneSource.TenantZone,
             })!;
 
         await fixture.RunAsync();
@@ -415,7 +419,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "America/New_York", Source = ConnectorTimeZoneSource.TenantZone,
+                Id = "America/New_York",
+                Source = ConnectorTimeZoneSource.TenantZone,
             });
     }
 
@@ -2167,6 +2172,9 @@ public partial class TandemE2eSyncTests
             TempBasalBatches.Add([.. records]);
             return Record(TempBasals, TempBasalBatches[^1]);
         }
+        public Task<bool> CompleteTempBasalsAsync(
+            IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
+            Task.FromResult(true);
         public List<bool> TempBasalsReconciled { get; } = [];
         public List<Func<string, SourcePosition?>?> TempBasalsPositionOf { get; } = [];
         public List<DateTime?> TempBasalsKeepLengthAt { get; } = [];

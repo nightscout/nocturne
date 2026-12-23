@@ -30,7 +30,11 @@
   import { dataCategoryDescription, dataCategoryName } from "./data-category-labels.svelte";
   import { accessEndDate } from "./access-end";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import {
+    describeSubmitError,
+    errorCode,
+    type ProblemCodeMessages,
+  } from "#lib/forms/submit-error.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { FormError } from "#lib/forms/index.js";
@@ -217,6 +221,27 @@
     plainVisible = (await loadUrl()) != null;
   }
 
+  const changeProblemMessages: ProblemCodeMessages = {
+    share_link_off: "Public access is off, so your change was not saved.",
+  };
+
+  /**
+   * Says why a change to what the link shares was refused. A link that was turned off elsewhere is
+   * read again, so the card shows it as off.
+   */
+  async function showChangeRefusal(err: unknown, fallback: string) {
+    confirmIdentity.askAfterRefusal(err);
+    errorMessage = describeSubmitError(err, fallback, changeProblemMessages);
+    if (errorCode(err) !== "share_link_off") return;
+
+    revealedUrl = null;
+    plainVisible = false;
+    revealSucceeded = null;
+    confirmingRotate = false;
+    pendingFullHistory = null;
+    await shareQuery?.refresh().catch(() => {});
+  }
+
   async function toggleScope(scope: string) {
     const list = [...toggled(new Set(scopes), scope)];
     pendingScopes = list;
@@ -225,8 +250,7 @@
     try {
       await setShareLinkScopes({ scopes: list });
     } catch (err) {
-      confirmIdentity.askAfterRefusal(err);
-      errorMessage = describeSubmitError(err, "Could not update what is shared. Try again.");
+      await showChangeRefusal(err, "Could not update what is shared. Try again.");
     } finally {
       // Hold the optimistic value until every concurrent toggle settles, then fall back to
       // server truth — the generated command already refreshed getShareLink.
@@ -241,8 +265,7 @@
     try {
       await setShareLinkFullHistory({ fullHistory: fh });
     } catch (err) {
-      confirmIdentity.askAfterRefusal(err);
-      errorMessage = describeSubmitError(err, "Could not update the time window. Try again.");
+      await showChangeRefusal(err, "Could not update the time window. Try again.");
     } finally {
       pendingFullHistory = null;
     }

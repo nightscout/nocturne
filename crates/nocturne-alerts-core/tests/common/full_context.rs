@@ -340,6 +340,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
         any::<bool>(),
         any::<bool>(),
         any::<bool>(),
+        any::<bool>(),
     );
     (
         readings,
@@ -362,7 +363,14 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                 (site, sensor, cycle, enacted, pump_battery, uploader_battery, sensitivity),
                 (voltage_a, voltage_b, resistance, days),
                 (suspension, override_, dnd, pump_modes, state_spans, alerts, trackers),
-                (aps_cycled, pump_snapshot, uploader_snapshot, aps_sensitivity, asleep),
+                (
+                    aps_cycled,
+                    pump_snapshot,
+                    uploader_snapshot,
+                    aps_sensitivity,
+                    asleep,
+                    temp_unknown,
+                ),
                 zone,
                 sensor_state,
                 curves,
@@ -394,6 +402,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                     ("last_aps_enacted_at", enacted),
                     ("pump_battery_percent", pump_battery),
                     ("active_temp_basal", temp),
+                    ("active_temp_basal_unknown", Some(temp_unknown.into())),
                     ("uploader_battery_percent", uploader_battery),
                     ("transmitter_voltage_a", voltage_a),
                     ("transmitter_voltage_b", voltage_b),

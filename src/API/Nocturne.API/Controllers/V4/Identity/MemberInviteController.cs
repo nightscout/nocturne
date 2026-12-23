@@ -679,7 +679,8 @@ public class MemberInviteController : ControllerBase
         var change = ChangeFrom(direct, request);
         var judge = new ChangeJudge<MemberChangeBasis>(basis => ChangeRefusal(basis, request, change, ceiling));
         var addedPermissions = await _members.ListRolePermissionsAsync(tenantId, change.AddedRoleIds, ct);
-        if (!judge.Allows(new MemberChangeBasis(member, addedPermissions, at ?? DateTime.UtcNow)))
+        var judged = await _members.WithLimitOfLinkAsync(member, ct);
+        if (!judge.Allows(new MemberChangeBasis(judged, addedPermissions, at ?? DateTime.UtcNow)))
             return judge.Refusal!;
 
         OwnerGuardedChange changed;
@@ -923,7 +924,8 @@ public class MemberInviteController : ControllerBase
     /// <summary>
     /// The 403 for a change to the roles or direct permissions of a member who reads full history by a
     /// caller who can give only the last 24 hours, or null when the caller may go on: what the member gains
-    /// or loses reads history the caller could not give. It covers the Public member too.
+    /// or loses reads history the caller could not give. It covers the Public member too, with the limit of its link
+    /// (<see cref="TenantMemberRecord.WithLimitOfLink"/>).
     /// </summary>
     private ObjectResult? HistoryAboveCallerRefusal(TenantMemberRecord member, GrantCeiling ceiling) =>
         ceiling.HistoryClamped && member.HeldAccess.ReadsFullHistory

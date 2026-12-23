@@ -7,6 +7,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
@@ -308,8 +309,9 @@ public partial class SensorContextEnricherTests
         _treatmentService.Setup(s => s.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { new Treatment { Mills = halfHourAgo.ToMills(), Carbs = 20, Insulin = 2 } });
         FluidRecordsAre((30, 250m));
-        _tempBasalRepository.Setup(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TempBasal { StartTimestamp = halfHourAgo, EndTimestamp = Now.AddMinutes(30), Rate = 2, ScheduledRate = 1 });
+        PumpDeliveryStores.HoldTempBasals(
+            _tempBasalRepository,
+            new TempBasal { StartTimestamp = halfHourAgo, EndTimestamp = Now.AddMinutes(30), Rate = 2, ScheduledRate = 1 });
 
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse

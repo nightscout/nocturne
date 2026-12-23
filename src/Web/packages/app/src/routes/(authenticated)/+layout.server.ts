@@ -1,6 +1,7 @@
 import { redirect } from "@sveltejs/kit";
 import type { LayoutServerLoad } from "./$types";
 import { checkOnboarding } from "#lib/server/onboarding-check.js";
+import { startPageOpening } from "#lib/server/page-opening.js";
 import { getRequestStatus } from "#lib/server/request-status.js";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
@@ -92,6 +93,8 @@ export const load: LayoutServerLoad = async ({
   untrack,
   parent,
   depends,
+  route,
+  isDataRequest,
 }) => {
   depends(SHELL_DATA_KEY);
 
@@ -103,6 +106,12 @@ export const load: LayoutServerLoad = async ({
     search: url.search,
     origin: url.origin,
   }));
+
+  const opening = startPageOpening(
+    locals,
+    untrack(() => route.id),
+    isDataRequest
+  );
 
   // Resolved by the root layout from the request host and the API's answer for the apex. Read
   // first because it qualifies the setup redirect below.
@@ -227,6 +236,7 @@ export const load: LayoutServerLoad = async ({
     !tenantless && !isDemo && !showBackupSignInPrompt && recoveryEmail.show;
 
   return {
+    opening,
     user: locals.user ?? null,
     isGuestSession: locals.isGuestSession ?? false,
     guestExpiresAt: locals.guestExpiresAt ?? null,

@@ -729,6 +729,29 @@ fn time_since_last_carb_missing_anchor_is_positive_infinity() {
 }
 
 #[test]
+fn a_missing_temp_basal_is_false_and_an_unknown_one_is_unknown() {
+    let unknown_temp: SensorContext =
+        serde_json::from_value(json!({ "active_temp_basal_unknown": true })).unwrap();
+    for metric in ["rate", "percent_of_scheduled"] {
+        for operator in ["<=", ">"] {
+            let payload = json!({"metric": metric, "operator": operator, "value": 0});
+            assert_eq!(
+                Truth::False,
+                eval_payload(
+                    ConditionKind::TempBasal,
+                    &payload,
+                    &SensorContext::default()
+                )
+            );
+            assert_eq!(
+                Unknown,
+                eval_payload(ConditionKind::TempBasal, &payload, &unknown_temp)
+            );
+        }
+    }
+}
+
+#[test]
 fn temp_basal_percent_with_zero_scheduled_rate_is_unknown() {
     let ctx = SensorContext {
         active_temp_basal: Some(nocturne_alerts_core::context::TempBasalSnapshot {

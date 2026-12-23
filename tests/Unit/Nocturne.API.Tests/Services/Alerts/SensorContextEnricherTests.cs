@@ -973,7 +973,7 @@ public partial class SensorContextEnricherTests
             Name = r.Name,
             ConditionType = r.ConditionType,
             ConditionParams = r.ConditionParams,
-            OnUnknown = AlertRuleOnUnknown.Hold,
+            OnUnknown = r.OnUnknown,
         });
         return EngineTestHarness.BuildRustEngine(time, new InMemoryTrackerRepository(stored));
     }
@@ -1822,14 +1822,13 @@ public partial class SensorContextEnricherTests
     {
         var enricher = BuildEnricher();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        _tempBasalRepository.Setup(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TempBasal
-            {
-                StartTimestamp = now.AddMinutes(-10),
-                EndTimestamp = now.AddMinutes(20),
-                Rate = 1.2,
-                ScheduledRate = 0.8,
-            });
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, new TempBasal
+        {
+            StartTimestamp = now.AddMinutes(-10),
+            EndTimestamp = now.AddMinutes(20),
+            Rate = 1.2,
+            ScheduledRate = 0.8,
+        });
         var rule = MakeRule(AlertConditionType.TempBasal,
             """{"schema_version":2,"metric":"rate","operator":">","value":1.0}""");
 
@@ -1848,8 +1847,8 @@ public partial class SensorContextEnricherTests
         TempBasalOrigin origin, bool fires)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        _tempBasalRepository.Setup(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TempBasal { StartTimestamp = now.AddMinutes(-10), Rate = null, Origin = origin });
+        PumpDeliveryStores.HoldTempBasals(
+            _tempBasalRepository, new TempBasal { StartTimestamp = now.AddMinutes(-10), Rate = null, Origin = origin });
         var rule = MakeRule(AlertConditionType.TempBasal,
             """{"schema_version":2,"metric":"rate","operator":"<=","value":0}""");
 
@@ -1857,7 +1856,9 @@ public partial class SensorContextEnricherTests
 
         decimal? expected = fires ? 0m : null;
         enriched.TempBasalRate.Should().Be(expected);
-        (await EvaluatedAsync(rule, enriched)).ConditionMet.Should().Be(fires);
+        var evaluation = await EvaluatedAsync(rule, enriched);
+        evaluation.ConditionMet.Should().Be(fires);
+        evaluation.ConditionUnknown.Should().Be(!fires);
     }
 
     [Fact]
@@ -1885,7 +1886,8 @@ public partial class SensorContextEnricherTests
                 NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object, _cobCalculator.Object, _treatmentService.Object,
             _deviceEventRepository.Object, _pumpSnapshotRepository.Object,
-            apsRepo2.Object, _tempBasalRepository.Object, _uploaderSnapshotRepository.Object,
+            apsRepo2.Object, CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(_tempBasalRepository.Object), apsRepo2.Object),
+            _uploaderSnapshotRepository.Object,
             _stateSpanService.Object, _alertRepository.Object,
             DoNotDisturbNows.Over(_alertSettings.Object, _dndWindows.Object, _therapySettingsResolver.Object),
             TargetRanges(),
@@ -1950,7 +1952,7 @@ public partial class SensorContextEnricherTests
         _apsSnapshotRepository.Verify(r => r.GetLatestEnactedTimestampAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         _apsSnapshotRepository.Verify(r => r.GetLatestSensitivityRatioAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         _pumpSnapshotRepository.Verify(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
-        _tempBasalRepository.Verify(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        _tempBasalRepository.VerifyNoOtherCalls();
         _uploaderSnapshotRepository.Verify(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         _stateSpanService.Verify(s => s.GetActiveAtAsync(
             It.IsAny<StateSpanCategory>(), It.IsAny<string?>(),
@@ -2010,14 +2012,13 @@ public partial class SensorContextEnricherTests
     {
         var enricher = BuildEnricher();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        _tempBasalRepository.Setup(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TempBasal
-            {
-                StartTimestamp = now.AddMinutes(-5),
-                EndTimestamp = now.AddMinutes(25),
-                Rate = 1.0,
-                ScheduledRate = null,
-            });
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, new TempBasal
+        {
+            StartTimestamp = now.AddMinutes(-5),
+            EndTimestamp = now.AddMinutes(25),
+            Rate = 1.0,
+            ScheduledRate = null,
+        });
         var rule = MakeRule(AlertConditionType.TempBasal,
             """{"schema_version":2,"metric":"rate","operator":">","value":0.5}""");
 
@@ -2942,6 +2943,12 @@ public partial class SensorContextEnricherTests
         _fluid.VerifyNoOtherCalls();
     }
 
+    private CurrentBasalReader CurrentBasalOverTheStores() =>
+        CurrentBasalReaders.Over(
+            InsulinDeliveryReaders.Over(
+                _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object),
+            _apsSnapshotRepository.Object);
+
     private ITargetRangeResolver TargetRanges() =>
         new TargetRangeResolver(
             _targetRangeScheduleRepository.Object, _therapySettingsRepository.Object, _patientRecords.Object,
@@ -2972,7 +2979,7 @@ public partial class SensorContextEnricherTests
             _deviceEventRepository.Object,
             _pumpSnapshotRepository.Object,
             _apsSnapshotRepository.Object,
-            _tempBasalRepository.Object,
+            CurrentBasalOverTheStores(),
             _uploaderSnapshotRepository.Object,
             _stateSpanService.Object,
             _alertRepository.Object,

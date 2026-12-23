@@ -41,7 +41,7 @@ vi.mock(
   async () => import("#lib/test-stubs/EmptyYearPanel.test-stub.svelte")
 );
 
-import YearOverviewPage from "./+page.svelte";
+import YearOverviewPage from "./YearOverview.test-harness.svelte";
 
 const storageKey = () => "nocturne-year-overview-colors";
 const stored = () => JSON.parse(window.localStorage.getItem(storageKey())!);

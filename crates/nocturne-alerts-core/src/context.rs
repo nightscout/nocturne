@@ -126,6 +126,9 @@ pub struct SensorContext {
     pub last_aps_enacted_at: Option<DateTime<Utc>>,
     pub pump_battery_percent: Option<Decimal>,
     pub active_temp_basal: Option<TempBasalSnapshot>,
+    /// With no `active_temp_basal`: the host does not know what runs, so its
+    /// absence is no answer.
+    pub active_temp_basal_unknown: bool,
     pub uploader_battery_percent: Option<Decimal>,
     /// The CGM transmitter's latest reported readings, unscaled; each `None`
     /// until an uploader reports it.
@@ -310,6 +313,8 @@ struct WireContext {
     pump_battery_percent: Option<Number>,
     #[serde(default)]
     active_temp_basal: Option<WireTempBasal>,
+    #[serde(default)]
+    active_temp_basal_unknown: Option<bool>,
     #[serde(default)]
     uploader_battery_percent: Option<Number>,
     #[serde(default)]
@@ -655,6 +660,7 @@ impl SensorContext {
                     })
                 })
                 .transpose()?,
+            active_temp_basal_unknown: w.active_temp_basal_unknown.unwrap_or(false),
             uploader_battery_percent: opt_dec(
                 w.uploader_battery_percent.as_ref(),
                 "uploader_battery_percent",

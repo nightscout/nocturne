@@ -51,12 +51,12 @@ public class NightscoutTreatmentReconcileTests
         result.Success.Should().BeTrue();
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([TrioGone]);
         harness.Lookups.Should().Contain($"find[id]={TrioGone}");
-        harness.Lookups.Should().NotContain(l => l.StartsWith("find[_id]"),
-            "a UUID is not an ObjectId, and asking for one by _id fails on older Nightscout");
+        harness.Lookups.Should().NotContain(l => l.StartsWith("find[_id]="),
+            "a UUID is not an ObjectId, and asking for one by a plain find of _id fails on older Nightscout");
         harness.LookupUrls.Should().Contain(u => u.EndsWith($"find[id]={TrioGone}")
             && u.Contains($"find[created_at][$gte]={StoredAt.AddHours(-15):o}")
             && u.Contains($"find[created_at][$lte]={StoredAt.AddHours(15):yyyy-MM-dd'T'HH:mm:ss'Z'}"),
-            "neither id field is indexed, so the lookup is bounded to where the treatment can sit");
+            "the field is not indexed, so the first lookup is bounded to where the treatment can sit");
     }
 
     [Fact]

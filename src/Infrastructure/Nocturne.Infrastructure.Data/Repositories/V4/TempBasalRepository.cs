@@ -232,6 +232,46 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     }
 
     /// <inheritdoc />
+    public async Task<int> CompleteAsync(
+        IReadOnlyCollection<TempBasal> completed, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (completed.Count == 0)
+            return 0;
+
+        var suspended = nameof(TempBasalOrigin.Suspended);
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var stamp = DateTime.UtcNow;
+        var written = await ctx.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                List<Guid> ids = [];
+                foreach (var row in completed)
+                {
+                    var updated = await ctx.TempBasals
+                        .Where(t => t.Id == row.Id && t.DeletedAt == null && t.Origin != suspended
+                            && t.Rate == null && t.ScheduledRate == null && t.Percent == null)
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(t => t.Rate, row.Rate)
+                            .SetProperty(t => t.ScheduledRate, row.ScheduledRate)
+                            .SetProperty(t => t.SysUpdatedAt, stamp), token);
+                    if (updated > 0)
+                        ids.Add(row.Id);
+                }
+
+                return ids.Count == 0
+                    ? []
+                    : await ctx.TempBasals.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync(token);
+            },
+            standsWithoutCheck: rows => rows.Count == 0,
+            ct: ct);
+        if (written.Count == 0)
+            return 0;
+
+        await RaiseBroadcastAsync([], [.. written.Select(ToDomain)], [], origin, ct, hidden: HiddenCopies(written));
+        return written.Count;
+    }
+
+    /// <inheritdoc />
     public async Task<int> StampScheduledRatesAsync(
         string source, Func<DateTime, double> scheduledRateAt, CancellationToken ct = default)
     {
@@ -248,19 +288,6 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         await ctx.SaveChangesAsync(ct);
         await ReportWrittenAsync();
         return temps.Count;
-    }
-
-    /// <inheritdoc />
-    public async Task<TempBasal?> GetActiveAtAsync(DateTime at, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entity = await ctx.TempBasals
-            .AsNoTracking()
-            .ActiveAt(t => t.Timestamp, t => t.EndTimestamp, at)
-            .ExcludeDuplicates()
-            .OrderByDescending(t => t.Timestamp)
-            .FirstOrDefaultAsync(ct);
-        return entity is null ? null : TempBasalMapper.ToDomainModel(entity);
     }
 
     /// <inheritdoc />

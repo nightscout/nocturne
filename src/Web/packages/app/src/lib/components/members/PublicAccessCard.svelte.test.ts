@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page as browser } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { tick } from "svelte";
+import { error } from "@sveltejs/kit";
 import { page } from "$app/state";
 import {
   createQueryResource,
@@ -85,8 +86,20 @@ function registerShareQuery() {
   });
   if (readState === "loading") return createQueryResource(() => new Promise<ShareState>(() => {}));
   if (readState === "failed") return remoteQueryError<ShareState>(new Error("unreachable"));
-  return remoteQuery(() => share);
+  return remoteQuery(() => share, {
+    refresh: () => {
+      if (turnedOffElsewhere) share = disabledShare;
+    },
+  });
 }
+
+/** The link was turned off in another tab, which this card learns when it reads the link again. */
+let turnedOffElsewhere = false;
+const refuseWhenOff = async () => {
+  if (turnedOffElsewhere) error(409, "Refused.", { code: "share_link_off" });
+};
+const setShareLinkFullHistory = vi.fn(refuseWhenOff);
+const setShareLinkScopes = vi.fn(refuseWhenOff);
 
 let disableCall: Promise<unknown> | null = null;
 
@@ -108,8 +121,8 @@ vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
   disableShareLink: () => disableShareLink(),
   revealShareLink: () => revealShareLink(),
   rotateShareLink: vi.fn(),
-  setShareLinkFullHistory: vi.fn(),
-  setShareLinkScopes: vi.fn(),
+  setShareLinkFullHistory: () => setShareLinkFullHistory(),
+  setShareLinkScopes: () => setShareLinkScopes(),
 }));
 
 import PublicAccessCard from "./PublicAccessCard.svelte";
@@ -119,6 +132,7 @@ describe("PublicAccessCard", () => {
     vi.clearAllMocks();
     registered = 0;
     disableCall = null;
+    turnedOffElsewhere = false;
     share = enabledShare;
     readState = "answered";
     revealResult = { ...enabledShare, url: PLAIN_URL, canReveal: true };
@@ -151,6 +165,59 @@ describe("PublicAccessCard", () => {
         "A new link shares data from the last 24 hours: Blood glucose and Heart rate."
       );
     await expect.element(browser.getByTestId("public-access-toggle")).toBeEnabled();
+  });
+
+  it("offers no category and no time window while the link is off", async () => {
+    share = disabledShare;
+    render(PublicAccessCard);
+
+    await expect.element(browser.getByTestId("public-access-new-link")).toBeVisible();
+    expect(browser.getByRole("switch").elements()).toHaveLength(1);
+    expect(browser.getByRole("radio").elements()).toHaveLength(0);
+  });
+
+  it.each([
+    ["a category", "switch", "Treatments", setShareLinkScopes],
+    ["the time window", "radio", "All history", setShareLinkFullHistory],
+  ] as const)(
+    "says that a change to %s was not saved when the link is off, and shows it as off",
+    async (_name, role, name, command) => {
+      turnedOffElsewhere = true;
+      render(PublicAccessCard);
+
+      await browser.getByRole(role, { name }).click();
+
+      await expect
+        .element(browser.getByText("Public access is off, so your change was not saved."))
+        .toBeVisible();
+      await expect.element(browser.getByTestId("public-access-new-link")).toBeVisible();
+      await expect.element(browser.getByTestId("public-access-toggle")).not.toBeChecked();
+      expect(document.querySelector('[data-testid="public-access-window"]')).toBeNull();
+      expect(command).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("describes a new link with 24 hours while a change to the time window still runs", async () => {
+    turnedOffElsewhere = true;
+    let refuseCategory!: () => void;
+    setShareLinkScopes.mockImplementationOnce(() =>
+      new Promise<void>((resolve) => (refuseCategory = resolve)).then(refuseWhenOff)
+    );
+    let refuseWindow!: () => void;
+    setShareLinkFullHistory.mockImplementationOnce(() =>
+      new Promise<void>((resolve) => (refuseWindow = resolve)).then(refuseWhenOff)
+    );
+    render(PublicAccessCard);
+
+    await browser.getByRole("switch", { name: "Treatments" }).click();
+    await browser.getByRole("radio", { name: "All history" }).click();
+    await expect.poll(() => setShareLinkFullHistory.mock.calls.length).toBe(1);
+    refuseCategory();
+
+    await expect
+      .element(browser.getByTestId("public-access-new-link"))
+      .toHaveTextContent("A new link shares data from the last 24 hours");
+    refuseWindow();
   });
 
   it("does not describe a new link while one is on", async () => {

@@ -66,4 +66,10 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
 
         return [tempBasal];
     }
+
+    /// <summary>Whether the program gives a rate in U/h that can be read. A 0 % program gives none.</summary>
+    internal static bool NamesARate(MyLifeEvent ev) =>
+        MyLifeMapperHelpers.TryGetInfoDouble(
+            MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice), MyLifeJsonKeys.ValueInUperH, out var rate)
+        && ReportedBasalRate.Known(rate) is not null;
 }

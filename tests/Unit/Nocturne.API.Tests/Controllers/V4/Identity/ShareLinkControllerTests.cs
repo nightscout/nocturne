@@ -178,6 +178,35 @@ public sealed class ShareLinkControllerTests
             result.Should().BeOfType<OkObjectResult>();
     }
 
+    internal static void ShouldSayTheLinkIsOff(IActionResult? result)
+    {
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        problem.Value.Should().BeOfType<ProblemDetails>()
+            .Which.Extensions[ProblemCodeExtensions.CodeExtension].Should().Be(ShareLinkProblemCodes.LinkOff);
+    }
+
+    /// <summary>Null changes the categories.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public async Task What_a_link_shares_cannot_be_changed_while_it_is_off(bool? fullHistory)
+    {
+        ServiceAnswersEveryWrite();
+        LinkIs(new ShareLinkDto { Enabled = false });
+        var controller = BuildController(Scope.SharingManage, Scope.GlucoseRead);
+
+        var result = fullHistory is { } full
+            ? await controller.SetShareLinkFullHistory(new SetShareFullHistoryRequest(full), CancellationToken.None)
+            : await controller.SetShareLinkScopes(new SetShareScopesRequest([Scope.GlucoseRead]), CancellationToken.None);
+
+        ShouldSayTheLinkIsOff(result.Result);
+        _service.Verify(s => s.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
+        _service.VerifyNoOtherCalls();
+        _audit.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task A_link_that_gained_a_category_before_it_was_revealed_is_not_handed_over()
     {

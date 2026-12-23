@@ -170,7 +170,8 @@ public sealed class DirectMembership(
 
                 if (allows is not null
                     && !allows(new MemberChangeBasis(
-                        member, await writers.Members.ListRolePermissionsAsync(tenantId, change.AddedRoleIds, token), now)))
+                        await writers.Members.WithLimitOfLinkAsync(member, token),
+                        await writers.Members.ListRolePermissionsAsync(tenantId, change.AddedRoleIds, token), now)))
                     throw new RefusedCommitException<OwnerGuardedChange>(OwnerGuardedChange.NotAllowed);
 
                 // Already as asked is the caller's desired end state, not a refusal.

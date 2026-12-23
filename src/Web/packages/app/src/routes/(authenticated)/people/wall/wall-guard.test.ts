@@ -37,6 +37,8 @@ function eventFor(signedIn: boolean, address: string) {
     },
     cookies: { get: () => undefined, set: () => {}, delete: () => {} } as unknown as Cookies,
     url: new URL(address),
+    route: { id: "/(authenticated)/people/wall" },
+    isDataRequest: false,
     untrack: <T>(fn: () => T) => fn(),
     depends: () => {},
     parent: async () => ({ tenantless: false }),
