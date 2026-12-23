@@ -10,9 +10,10 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// A provider that is disabled, de-configured or whose stored client secret cannot be decrypted cannot
 /// sign in, so an identity pointing at one is not a credential. Nor is a Nocturne Relay identity issued
 /// to another client id than the relay row holds now: the relay's subjects are pairwise per instance
-/// id, and connecting as a new instance changes every one of them. Every check that asks whether a subject or tenant can sign in now must agree with
-/// this, or a locked-out account goes unnoticed (<see cref="OrphanedSubjectFilter"/>). Whether a
-/// tenant is past first-run setup is a different question (<see cref="SetupCredentialFilter"/>).
+/// id, and connecting as a new instance changes every one of them. Every check that asks whether a
+/// subject or tenant can sign in now must agree with this, or a locked-out account goes unnoticed (<see
+/// cref="OrphanedSubjectFilter"/>). Whether a tenant is past first-run setup is a different question
+/// (<see cref="SetupCredentialFilter"/>).
 /// </remarks>
 public static class WorkingOidcIdentityFilter
 {
