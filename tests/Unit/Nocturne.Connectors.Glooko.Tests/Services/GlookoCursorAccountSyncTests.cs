@@ -119,8 +119,26 @@ public class GlookoCursorAccountSyncTests
         });
         var food = account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which;
         food.ConsumedAt.UtcDateTime.Should().Be(Utc("12:00", offset));
-        (food.Carbs, food.Protein, food.Fat).Should().Be((60m, 20m, 5m));
+        (food.Carbs, food.Protein, food.Fat, food.Servings).Should().Be((60m, 20m, 5m, 1m));
         food.Food.Should().BeEquivalentTo(new { Name = "Rice", Carbs = 60m, Protein = 20m, Fat = 5m, Portion = 150m, Unit = "g" });
+    }
+
+    [Theory]
+    [InlineData("2", 2)]
+    [InlineData("0.5", 0.5)]
+    [InlineData("0", 1)]
+    [InlineData("null", 1)]
+    public async Task The_portions_of_a_food_are_its_servings_and_not_their_grams(string sent, double portions)
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers["/api/v2/foods"] = account.Answers["/api/v2/foods"]
+            .Replace("\"numberOfServings\":1", $"\"numberOfServings\":{sent}");
+
+        await account.SyncAsync();
+
+        var food = account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which;
+        food.Servings.Should().Be((decimal)portions);
+        food.Food!.Portion.Should().Be(150);
     }
 
     [Theory]
@@ -173,6 +191,36 @@ public class GlookoCursorAccountSyncTests
         (await account.SyncAsync()).Success.Should().BeTrue();
 
         account.Published.Should().Contain(p => p.Record.GetType() == refused);
+    }
+
+    /// <summary>These feeds have no count of their own, so only the failure shows that their records are missing.</summary>
+    [Theory]
+    [InlineData("/api/v2/weights", typeof(BodyWeight), "Activity")]
+    [InlineData("/api/v2/validic/routines", typeof(StepCount), "Activity")]
+    [InlineData("/api/v2/validic/biometric_measurements", typeof(HeartRate), "Activity")]
+    [InlineData("/api/v2/cgm_devices", typeof(PatientDevice), "DeviceEvents")]
+    public async Task An_uncounted_record_the_store_refuses_fails_the_run_and_one_it_takes_is_not_counted(
+        string feed, Type refused, string type)
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers["/api/v2/cgm_devices"] = Page("cgmDevices", """{"guid":"d1","brand":"Dexcom","model":"G7"}""");
+        foreach (var other in account.Answers.Keys.Where(path => path != feed).ToList())
+            account.Answers.Remove(other);
+        account.Refuses = records => records[0].GetType() == refused;
+
+        var result = await account.SyncAsync();
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Equal($"{type} publish failed");
+        result.Reason.Should().Be(ConnectorSyncReason.PublishFailed);
+        account.State.Vendor.Should().NotContainKey(feed);
+
+        account.Refuses = _ => false;
+        result = await account.SyncAsync();
+
+        result.Success.Should().BeTrue();
+        result.ItemsSynced.Values.Should().OnlyContain(count => count == 0);
+        account.Published.Should().ContainSingle(p => p.Record.GetType() == refused);
     }
 
     [Fact]

@@ -110,7 +110,7 @@ public class GlookoSsv2SyncTests
     }
 
     [Fact]
-    public async Task Ssv2_WhenCursorDoesNotAdvance_StopsInsteadOfLooping()
+    public async Task Ssv2_WhenCursorDoesNotAdvance_StopsInsteadOfLoopingAndSaysThatRecordsAreMissing()
     {
         var cursorStore = new InMemoryConnectorStateStore();
         // Always returns a full, non-last page whose cursor equals the request cursor → must not loop.
@@ -122,7 +122,9 @@ public class GlookoSsv2SyncTests
         var service = BuildService(handler, cursorStore, CapturePublisher(new List<SensorGlucose>()));
         var result = await service.SyncDataAsync(GlucoseRequest(), Config(), CancellationToken.None);
 
-        result.Success.Should().BeTrue();
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Equal("Glooko sent only a part of Glucose");
+        result.ItemsSynced[SyncDataType.Glucose].Should().Be(1);
         handler.EgvsCursors.Should().ContainSingle("the loop guard must stop after one non-advancing page");
         cursorStore.Vendor.Should().NotContainKey("/api/v2/cgm/egvs", "a cursor that never moved must not be persisted");
     }
