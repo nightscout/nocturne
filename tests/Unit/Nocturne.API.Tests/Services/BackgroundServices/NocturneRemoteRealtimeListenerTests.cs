@@ -756,6 +756,43 @@ public class NocturneRemoteRealtimeListenerTests
         }
     }
 
+    [Fact]
+    public async Task StartRealtimeListenersAsync_ALostListenerWhoseTokenIsRefused_IsStopped()
+    {
+        var remote = await StartRemoteAsync(new ConcurrentQueue<SeenRequest>());
+        var tenant = Guid.NewGuid();
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(tenant, "test-tenant");
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = remote.Urls.Single(),
+            AccessToken = "test-token",
+        };
+        var holds = new StoredSignInHolds();
+        var sut = NewService(
+            BuildServiceProvider(db, config, new ConcurrentQueue<string>(), holds: holds),
+            new ListLogger<NocturneRemoteConnectorBackgroundService>());
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        var listener = HubConnections(sut)[tenant];
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        listener.Reconnecting += _ =>
+        {
+            lost.TrySetResult();
+            return Task.CompletedTask;
+        };
+        await remote.DisposeAsync();
+        await lost.Task.WaitAsync(Eventually.DefaultPatience);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        HubConnections(sut).Should().ContainKey(tenant, "a lost listener whose token is good reconnects by itself");
+
+        await holds.Open().StartIfRefusedAsync(config, ConnectorSyncReason.SignInSecretRefused, earlier: null);
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        HubConnections(sut).Should().BeEmpty();
+        listener.State.Should().Be(HubConnectionState.Disconnected);
+    }
+
     /// <summary>
     /// A negotiate response may name another address with an access token for it. The SignalR client
     /// sends that token in place of the configured one, on the WebSocket as on its requests.

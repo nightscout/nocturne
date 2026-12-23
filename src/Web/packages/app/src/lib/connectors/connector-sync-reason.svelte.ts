@@ -17,7 +17,7 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.SignInFailed]:
     "Sign-in to the connector failed. Check the connector settings.",
   [ConnectorSyncReason.SignInCredentialsRefused]:
-    "The service did not accept the sign-in. Nocturne will not sign in again until you act, because more failed sign-ins can lock the account. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account. Then start a sync.",
+    "The service did not accept the sign-in. Nocturne stopped the syncs and waits for you, because more failed sign-ins can lock the account. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account. Then start a sync.",
   [ConnectorSyncReason.SignInSecretRefused]:
     "The service did not accept the API secret or token. Nocturne will not connect again until you act. Enter the correct value in the connector settings, or start a sync.",
   [ConnectorSyncReason.SignInAccountLocked]:

@@ -38,4 +38,17 @@ public class ConnectorSignInKeysTests
             .Select(s => $"{s.Type.Name}.{s.Setting!.GetKeyName()}")
             .Should().BeEmpty("a setting the source judges belongs in ConnectorSignInHold.SignInKeys");
     }
+
+    /// <summary>
+    /// Tidepool answers a fault of its identity server as it answers a wrong password, and no wrong-password
+    /// answer of Tandem or MyLife is on record. A vendor leaves this list when its refusal is.
+    /// </summary>
+    [Fact]
+    public void OnlyTheseConnectorsCannotProveARefusal() =>
+        ConnectorAssemblies.Load()
+            .SelectMany(assembly => assembly.LoadableTypes())
+            .Select(type => type.GetCustomAttribute<ConnectorRegistrationAttribute>(inherit: false))
+            .Where(registration => registration is { RefusalIsUnproven: true })
+            .Select(registration => registration!.ConnectorName)
+            .Should().BeEquivalentTo(["Tidepool", "Tandem", "MyLife"]);
 }

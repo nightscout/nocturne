@@ -100,20 +100,30 @@ public abstract class TokenConnectorService<TConfig, TTokenProvider> : BaseConne
         if (token is null)
             return null;
 
+        // A run asks for several things, some at once, and each one whose session is refused signs in again.
+        // Refused credentials are not sent a second time.
+        var renewing = new SemaphoreSlim(1, 1);
         ConnectorSyncReason? refusal = null;
         var session = new TokenSession(token, async () =>
         {
-            // A run asks for several things, and each one whose session is refused comes back here.
-            if (refusal is { } refused)
+            await renewing.WaitAsync(cancellationToken);
+            try
             {
-                TrackFailedAuthentication(refused);
-                return null;
-            }
+                if (refusal is { } refused)
+                {
+                    TrackFailedAuthentication(refused);
+                    return null;
+                }
 
-            var renewed = await SignInAgainAsync(config, cancellationToken);
-            if (string.IsNullOrEmpty(renewed) && ConnectorSignInHold.Refuses(TokenProvider.SignInFailureReason))
-                refusal = TokenProvider.SignInFailureReason;
-            return renewed;
+                var renewed = await SignInAgainAsync(config, cancellationToken);
+                if (string.IsNullOrEmpty(renewed) && ConnectorSignInHold.Refuses(TokenProvider.SignInFailureReason))
+                    refusal = TokenProvider.SignInFailureReason;
+                return renewed;
+            }
+            finally
+            {
+                renewing.Release();
+            }
         });
         if (!await CompleteSignInAsync(config, session, cancellationToken))
             return null;

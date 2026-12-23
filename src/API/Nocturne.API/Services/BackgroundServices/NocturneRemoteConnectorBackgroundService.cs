@@ -64,10 +64,13 @@ public class NocturneRemoteConnectorBackgroundService
         {
             try
             {
-                // Reconnection is infinite, so anything short of Disconnected is still a live listener.
-                if (!await ListenerNeedsStartAsync(
-                        _hubConnections, tenant.Id, tenant.Slug,
-                        c => c.State != HubConnectionState.Disconnected, StopAndDisposeAsync))
+                // Reconnection is infinite, so anything short of Disconnected is still a live listener. One
+                // that is not connected keeps sending its token, so it goes on only while that is not refused.
+                var needsStart = await ListenerNeedsStartAsync(
+                    _hubConnections, tenant.Id, tenant.Slug,
+                    c => c.State != HubConnectionState.Disconnected, StopAndDisposeAsync);
+                if (!needsStart && _hubConnections.TryGetValue(tenant.Id, out var live)
+                    && live.State == HubConnectionState.Connected)
                     continue;
 
                 await using var tenantScope = TenantJobScope.Open(
@@ -92,8 +95,17 @@ public class NocturneRemoteConnectorBackgroundService
                     continue;
                 }
 
-                if (!config.Enabled || string.IsNullOrWhiteSpace(config.Url)
-                    || await IsHeldAsync(tenantScope.ServiceProvider, config, cancellationToken))
+                if (!config.Enabled || string.IsNullOrWhiteSpace(config.Url))
+                    continue;
+
+                if (await IsHeldAsync(tenantScope.ServiceProvider, config, cancellationToken))
+                {
+                    if (_hubConnections.TryRemove(tenant.Id, out var refused))
+                        await StopAndDisposeAsync(refused);
+                    continue;
+                }
+
+                if (!needsStart)
                     continue;
 
                 if (ResolveListenerBaseUrl(config.Url, tenant.Slug) is not { } baseUrl)

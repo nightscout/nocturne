@@ -20,14 +20,17 @@ namespace Nocturne.Connectors.Core.Services;
 ///     <para>
 ///     The hold is stored on the scope tenant's configuration row
 ///     (<see cref="ConnectorVendorStateKeys.SignInHold"/>), so every instance keeps it. It ends when a
-///     person saves the connector's settings, also with the same values, when a manual sync starts, and
-///     when the values the connector signs in with (<see cref="SignInKeys"/>) are no longer the refused
-///     ones, which also covers a setting of the instance and a save made while the refused run was going.
+///     person saves any of the connector's settings, also with the same values, when a manual sync starts,
+///     and when the values the connector signs in with (<see cref="SignInKeys"/>) are no longer the refused
+///     ones. The last covers a setting of the instance, and new values saved while the refused run was
+///     going; the same values saved in that moment stay held. With no instance key nothing tells the
+///     refused values from others, so only a save or a manual sync ends the hold.
 ///     </para>
 ///     <para>
-///     A locked account is not proof that the stored password is wrong: the person can have locked it
-///     themselves. So a lock holds for <see cref="LockWait"/>, and only a second lock right after that
-///     holds until the person acts.
+///     Two answers do not prove that the stored password is wrong: a locked account, which the person can
+///     have locked themselves, and a refusal of a source that also gives it for a fault
+///     (<see cref="ConnectorRegistrationAttribute.RefusalIsUnproven"/>). Those hold for
+///     <see cref="Wait"/>, and only a second refusal right after that holds until the person acts.
 ///     </para>
 /// </remarks>
 public sealed class ConnectorSignInHold(
@@ -39,7 +42,7 @@ public sealed class ConnectorSignInHold(
     /// <summary>
     ///     A little more than the longest lock a vendor is known to use, the 30 minutes of Eversense.
     /// </summary>
-    public static readonly TimeSpan LockWait = TimeSpan.FromMinutes(35);
+    public static readonly TimeSpan Wait = TimeSpan.FromMinutes(35);
 
     /// <summary>
     ///     The settings a sign-in is made of. Refresh tokens are left out: a connector replaces and clears
@@ -90,7 +93,7 @@ public sealed class ConnectorSignInHold(
             return null;
         }
 
-        if (stored is null || !IsOf(stored, config))
+        if (stored is null || !Refuses(stored.Reason) || !IsOf(stored, config))
             return null;
 
         return new SignInHold(stored.Reason, stored.Until is not { } until || timeProvider.GetUtcNow() < until);
@@ -111,21 +114,23 @@ public sealed class ConnectorSignInHold(
         if (reason is not { } refusal || !Refuses(refusal))
             return false;
 
-        var waits = refusal == ConnectorSyncReason.SignInAccountLocked
-                    && earlier?.Reason != ConnectorSyncReason.SignInAccountLocked;
+        var waits = earlier is null
+                    && (refusal == ConnectorSyncReason.SignInAccountLocked
+                        || ConnectorRegistrationAttribute.DeclaredOn(config.GetType()).RefusalIsUnproven);
         var hold = new StoredHold(
             refusal,
             encryption.IsConfigured ? encryption.Encrypt(Fingerprint(config)) : null,
-            waits ? timeProvider.GetUtcNow() + LockWait : null);
+            waits ? timeProvider.GetUtcNow() + Wait : null);
 
         try
         {
             // Not the run's token: a caller who goes away does not take back the refusal.
-            await configurations.SetVendorStateAsync(
+            var written = await configurations.SetVendorStateAsync(
                 NameOf(config), ConnectorVendorStateKeys.SignInHold, JsonSerializer.SerializeToNode(hold)!, CancellationToken.None);
-            logger.LogWarning(
-                "{ConnectorName} does not sign in on its schedule {Until}: {Reason}",
-                NameOf(config), waits ? $"for {LockWait}" : "until its settings are saved or a person syncs it", refusal);
+            if (written)
+                logger.LogWarning(
+                    "{ConnectorName} does not sign in on its schedule {Until}: {Reason}",
+                    NameOf(config), waits ? $"for {Wait}" : "until its settings are saved or a person syncs it", refusal);
         }
         catch (Exception ex)
         {

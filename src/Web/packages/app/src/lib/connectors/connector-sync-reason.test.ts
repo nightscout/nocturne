@@ -38,7 +38,7 @@ describe("connector sync reasons", () => {
   );
 
   it.each([
-    [ConnectorSyncReason.SignInCredentialsRefused, "will not sign in again until you act"],
+    [ConnectorSyncReason.SignInCredentialsRefused, "waits for you"],
     [ConnectorSyncReason.SignInSecretRefused, "will not connect again until you act"],
     [ConnectorSyncReason.SignInWrongServer, "will not sign in again until you act"],
     [ConnectorSyncReason.SignInAccountLocked, "then waits for you"],

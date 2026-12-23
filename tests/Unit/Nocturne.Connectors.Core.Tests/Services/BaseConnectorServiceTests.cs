@@ -813,9 +813,7 @@ public class BaseConnectorServiceTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden)]
-    [InlineData(HttpStatusCode.Forbidden, HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.Forbidden, HttpStatusCode.Forbidden)]
     public async Task ExecuteWithRetryAsync_ARefusalOfTheNewSession_ThrowsAccessRefusedWithoutAnotherSignIn(
         HttpStatusCode first, HttpStatusCode second)
@@ -840,6 +838,33 @@ public class BaseConnectorServiceTests
         attempts.Should().Be(2);
         signIns.Should().Be(1, "a refusal of the session just signed in for is not about the session");
         delays.DelayedAttempts.Should().BeEmpty("a new session replaces the wait");
+    }
+
+    /// <summary>A caller that goes on without the fetch, as Eversense does without its history, gets no exception.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task ExecuteWithRetryAsync_ANewSessionAnsweredWith401_EndsAsRefusedAccessWithoutAnotherSignIn(
+        HttpStatusCode first)
+    {
+        var service = new ForbiddenRefusesSessionService(new RecordingRetryDelayStrategy());
+        var attempts = 0;
+        var signIns = 0;
+
+        var result = await service.InvokeExecuteWithRetryAsync(
+            () => throw new HttpRequestException(
+                "refused", null, ++attempts == 1 ? first : HttpStatusCode.Unauthorized),
+            maxRetries: 5,
+            () =>
+            {
+                signIns++;
+                return Task.FromResult(true);
+            });
+
+        result.Should().BeNull();
+        service.Failure.Should().Be(ConnectorSyncReason.AccessRefused);
+        attempts.Should().Be(2);
+        signIns.Should().Be(1);
     }
 
     [Fact]
@@ -871,6 +896,8 @@ public class BaseConnectorServiceTests
     public sealed class ForbiddenRefusesSessionService(IRetryDelayStrategy delays)
         : TestConnectorService(new HttpClient(), NullLogger<TestConnectorService>.Instance, retryDelayStrategy: delays)
     {
+        public ConnectorSyncReason Failure => RequestFailure;
+
         protected override bool RefusesSession(HttpRequestException ex) => ex.StatusCode == HttpStatusCode.Forbidden;
     }
 

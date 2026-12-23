@@ -141,6 +141,23 @@ public class TokenConnectorServiceTests
     }
 
     [Fact]
+    public async Task Reauthenticate_FromTwoRequestsAtOnce_SendsRefusedCredentialsOnce()
+    {
+        var answer = new TaskCompletionSource();
+        var provider = new ScriptedTokenProvider(
+            refuse: true, tokens: ["old-token", null, null], ConnectorSyncReason.SignInCredentialsRefused);
+        var service = new ProbeService(provider);
+        await service.RunAsync();
+        provider.Answers = answer.Task;
+
+        var both = Task.WhenAll(service.Session!.ReauthenticateAsync(), service.Session!.ReauthenticateAsync());
+        answer.SetResult();
+
+        (await both).Should().Equal(false, false);
+        provider.Acquired.Should().Be(2);
+    }
+
+    [Fact]
     public async Task Reauthenticate_AfterASignInTheSourceDidNotJudge_SignsInAgain()
     {
         var provider = new ScriptedTokenProvider(refuse: false, tokens: ["old-token", null, "new-token"]);
@@ -262,15 +279,18 @@ public class TokenConnectorServiceTests
 
         protected override string ConnectorName => "Scripted";
 
-        protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
+        /// <summary>When the source answers; at once unless a test holds it.</summary>
+        public Task Answers { get; set; } = Task.CompletedTask;
+
+        protected override async Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
             TestConnectorConfig config, CancellationToken cancellationToken)
         {
             var token = tokens[Acquired++];
+            await Answers;
             if (token is null && refuse)
                 RecordSignInRefused(refusal);
 
-            return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
-                (token, DateTime.UtcNow.AddHours(1), null));
+            return (token, DateTime.UtcNow.AddHours(1), null);
         }
 
     }

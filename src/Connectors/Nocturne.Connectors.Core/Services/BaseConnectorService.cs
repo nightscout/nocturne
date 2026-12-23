@@ -1489,9 +1489,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// <param name="maxRetries">Total attempts, not retries on top of a first try; clamped to a floor of one.</param>
     /// <param name="operationName">Names the operation in log messages; "operation" when null.</param>
     /// <param name="cancellationToken">Cancels the attempts and the delays between them.</param>
-    /// <returns><c>default</c> when the operation failed.</returns>
+    /// <returns><c>default</c> when the operation failed, also when a new session was answered with 401.</returns>
     /// <exception cref="SourceRefusedAccessException">
-    ///     The session the operation had just signed in for was refused as well, with a 401 or a refusal
+    ///     The session the operation had just signed in for was refused as well, in a way
     ///     <see cref="RefusesSession"/> recognises.
     /// </exception>
     protected async Task<T?> ExecuteWithRetryAsync<T>(
@@ -1542,6 +1542,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
                             opName,
                             ex.StatusCode);
                         TrackFailedRequest($"HTTP {ex.StatusCode} on a new session", ConnectorFaults.ReasonOf(ex));
+                        if (!RefusesSession(ex))
+                            return RetryStep<T>.Complete(default);
                         throw new SourceRefusedAccessException(AccessRefusedMessage, ex);
                     }
 

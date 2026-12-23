@@ -405,8 +405,10 @@ public class EversenseConnectorServiceTests
             u.Query.Contains("endDate="));
     }
 
-    [Fact]
-    public async Task SyncDataAsync_HistoryUnavailable_StillPublishesLatestReading()
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    public async Task SyncDataAsync_HistoryUnavailable_StillPublishesLatestReading(HttpStatusCode answer)
     {
         // Arrange
         var patients = new List<EversensePatientDatum>
@@ -421,7 +423,7 @@ public class EversenseConnectorServiceTests
             {
                 [EversenseConstants.Endpoints.GetFollowingPatientList] = CreateJsonResponse(patients),
                 [EversenseConstants.Endpoints.GetFollowingUserSensorGlucose] =
-                    new HttpResponseMessage(HttpStatusCode.NotFound)
+                    new HttpResponseMessage(answer)
             },
             publisher: publisherMock.Object);
 

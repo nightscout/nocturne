@@ -115,7 +115,7 @@ public class ConnectorSignInHoldTests
         var config = new HeldConfiguration();
         await stored.Open().StartIfRefusedAsync(config, ConnectorSyncReason.SignInAccountLocked, earlier: null);
 
-        _clock.Advance(ConnectorSignInHold.LockWait - TimeSpan.FromSeconds(1));
+        _clock.Advance(ConnectorSignInHold.Wait - TimeSpan.FromSeconds(1));
         (await stored.Open().FindAsync(config, default))!.InForce.Should().BeTrue();
 
         _clock.Advance(TimeSpan.FromSeconds(1));
@@ -123,6 +123,26 @@ public class ConnectorSignInHoldTests
         over.Should().Be(new SignInHold(ConnectorSyncReason.SignInAccountLocked, InForce: false));
 
         await stored.Open().StartIfRefusedAsync(config, ConnectorSyncReason.SignInAccountLocked, over);
+        _clock.Advance(TimeSpan.FromDays(400));
+        (await stored.Open().FindAsync(config, default))!.InForce.Should().BeTrue();
+    }
+
+    [ConnectorRegistration("Doubtful", "doubtful-connector", "DOUBTFUL", "ConnectSource.Nightscout", Manufacturer = null, Relay = false, RefusalIsUnproven = true)]
+    private sealed class DoubtfulConfiguration : BaseConnectorConfiguration;
+
+    [Fact]
+    public async Task ARefusalTheSourceAlsoGivesForAFault_IsAskedOnceMore_ThenHoldsForGood()
+    {
+        var stored = new StoredSignInHolds(_clock);
+        var config = new DoubtfulConfiguration();
+        await stored.Open().StartIfRefusedAsync(config, ConnectorSyncReason.SignInCredentialsRefused, earlier: null);
+        (await stored.Open().FindAsync(config, default))!.InForce.Should().BeTrue();
+
+        _clock.Advance(ConnectorSignInHold.Wait);
+        var over = await stored.Open().FindAsync(config, default);
+        over!.InForce.Should().BeFalse();
+
+        await stored.Open().StartIfRefusedAsync(config, ConnectorSyncReason.SignInCredentialsRefused, over);
         _clock.Advance(TimeSpan.FromDays(400));
         (await stored.Open().FindAsync(config, default))!.InForce.Should().BeTrue();
     }
@@ -167,6 +187,7 @@ public class ConnectorSignInHoldTests
     [Theory]
     [InlineData("\"text\"")]
     [InlineData("""{"reason":"NotAReason"}""")]
+    [InlineData("{}")]
     public async Task AHoldThatDoesNotRead_IsNone(string json)
     {
         var stored = new StoredSignInHolds(_clock);
