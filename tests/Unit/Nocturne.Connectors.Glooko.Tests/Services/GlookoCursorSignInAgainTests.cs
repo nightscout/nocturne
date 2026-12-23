@@ -118,7 +118,7 @@ public class GlookoCursorSignInAgainTests
     public async Task A_batch_the_store_refused_before_the_session_ended_is_read_again_and_counted_once()
     {
         var account = Account();
-        account.SessionEndsAt = PenBoluses;
+        account.SessionEndsAt = Notes;
         var refused = 0;
         account.Refuses = records => records[0] is Bolus && refused++ == 0;
 

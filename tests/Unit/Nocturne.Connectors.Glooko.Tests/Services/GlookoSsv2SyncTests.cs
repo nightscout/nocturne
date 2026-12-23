@@ -129,6 +129,26 @@ public class GlookoSsv2SyncTests
         cursorStore.Vendor.Should().NotContainKey("/api/v2/cgm/egvs", "a cursor that never moved must not be persisted");
     }
 
+    /// <summary>The next incremental run reads on from the stored cursor. A range read stores none, so its rest is lost.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Ssv2_AReadThatStopsAtThePageCap_IsReportedOnlyForARange(bool range, bool success)
+    {
+        var page = 0;
+        var handler = new RoutingHandler(path => path.Contains("/api/v2/cgm/egvs")
+            ? EgvPage(["e1"], $"c{page++}", "g", lastPage: false)
+            : Json("{\"lastPage\":true}"));
+        var request = new SyncRequest { DataTypes = [SyncDataType.Glucose], To = range ? DateTime.UtcNow : null };
+
+        var result = await BuildService(handler, new InMemoryConnectorStateStore(), CapturePublisher([]))
+            .SyncDataAsync(request, Config(), CancellationToken.None);
+
+        page.Should().Be(GlookoConstants.Ssv2MaxPages);
+        result.Success.Should().Be(success);
+        result.Errors.Should().Equal(success ? [] : ["Glooko sent only a part of Glucose"]);
+    }
+
     [Fact]
     public async Task Ssv2_OneResourceFailing_DoesNotAbortTheRest()
     {

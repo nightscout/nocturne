@@ -29,8 +29,9 @@ namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 [Trait("Category", "Unit")]
 public sealed class GlookoPatientDeviceResyncTests : IDisposable
 {
-    private readonly SqliteTestDatabase _db =
-        TestDbContextFactory.CreateSqliteWithTenant(Guid.Parse("00000000-0000-0000-0000-000000000001"));
+    private static readonly Guid Tenant = Guid.Parse("00000000-0000-0000-0000-000000000001");
+
+    private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(Tenant);
     private readonly NocturneDbContext _context;
     private readonly PatientDeviceRepository _devices;
     private readonly PublishSkipTally _skips = new();
@@ -138,7 +139,10 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
         await _context.PatientDevices.IgnoreQueryFilters().ExecuteDeleteAsync();
         _context.RecreationBlocks.Add(new RecreationBlockEntity
         {
-            RecordTable = "patient_devices", KeyKind = RecreationBlockKind.Id, Key = stored.Id.ToString(),
+            TenantId = Tenant,
+            RecordTable = "patient_devices",
+            KeyKind = RecreationBlockKind.Id,
+            Key = stored.Id.ToString(),
         });
         await _context.SaveChangesAsync();
 
