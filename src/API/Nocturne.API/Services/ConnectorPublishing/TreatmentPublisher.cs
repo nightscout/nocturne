@@ -60,7 +60,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// (<see cref="UpstreamFingerprintScope"/>), which <see cref="PublishRecentTreatmentsAsync"/>
     /// compares against. The fingerprints are keyed by the id each treatment will be stored under
     /// (<see cref="ITreatmentService.ResolveStoredIdentitiesAsync"/>), and write-back echoes are
-    /// dropped there, their ids kept for the write (<see cref="EchoedTreatments"/>). Rows stored under a
+    /// dropped there, but named to the write (<see cref="LeftOutTreatments"/>). Rows stored under a
     /// treatment's client id are moved onto its id first
     /// (<see cref="ITreatmentService.RekeyClientIdRecordsAsync"/>), so the write lands on them.
     /// </remarks>
@@ -83,7 +83,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 await _treatmentService.RekeyClientIdRecordsAsync(source, list, cancellationToken);
 
             using var scope = UpstreamFingerprintScope.Open(fingerprints);
-            using var echoed = EchoedTreatments.Open(echoes.Select(e => e.Id));
+            using var leftOut = LeftOutTreatments.Open(echoes, unchanged: [], unwritten: []);
             var written = await _treatmentService.CreateTreatmentsAsync(list, origin, cancellationToken);
             RecordSkippedDeleted(written.SkippedDeleted);
             RecordRefused(written.Rejected.Count);
@@ -421,7 +421,10 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         => FingerprintsOf(treatments, source, t => t.DataSource, TreatmentDecomposer.UpstreamFingerprint);
 
     /// <inheritdoc />
-    /// <remarks>The conflict rule is <see cref="TreatmentDecomposer.SelectForRepublishAsync"/>'s.</remarks>
+    /// <remarks>
+    /// The conflict rule is <see cref="TreatmentDecomposer.SelectForRepublishAsync"/>'s. The echoes are published with
+    /// what is decomposed again, which drops them, but first gives a record with no legacy id the id its echo names.
+    /// </remarks>
     public async Task<int?> PublishRecentTreatmentsAsync(
         IEnumerable<Treatment> treatments,
         string source,
@@ -443,9 +446,10 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             return 0;
 
         var spansWritten = await RepublishSpansAsync(selected.Spans, source, origin, cancellationToken);
-        using var echoed = EchoedTreatments.Open(selected.Echoes.Select(e => e.Id));
+        using var leftOut = LeftOutTreatments.Open(echoes: [], selected.Unchanged, selected.Unwritten);
         var decomposed = selected.Decompose.Count == 0
-                         || await PublishTreatmentsAsync(selected.Decompose, source, origin, cancellationToken);
+                         || await PublishTreatmentsAsync(
+                             [.. selected.Decompose, .. selected.Echoes], source, origin, cancellationToken);
         return spansWritten && decomposed ? selected.Count : null;
     }
 

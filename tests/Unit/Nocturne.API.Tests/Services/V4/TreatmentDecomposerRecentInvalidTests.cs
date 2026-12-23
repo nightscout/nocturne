@@ -164,7 +164,10 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
         await PullAsync(Document(eventType, isValid: false));
 
         (await LiveRowsAsync()).Should().Be(0);
-        (await SelectAsync(Document(eventType, isValid: false))).Count.Should().Be(0, "it is already deleted");
+        var again = await SelectAsync(Document(eventType, isValid: false));
+        again.Count.Should().Be(0, "it is already deleted");
+        again.Unchanged.Should().BeEmpty("it names no record that must stay");
+        again.Unwritten.Should().ContainSingle();
 
         (await SelectAsync(Document(eventType))).Decompose.Should().ContainSingle();
         await PullAsync(Document(eventType));
@@ -470,13 +473,17 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
         await ShouldHoldOnlyAsync(carbs);
     }
 
-    [Fact]
-    public async Task An_invalid_bolus_leaves_carbs_whose_echo_the_pull_left_out()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_invalid_bolus_leaves_carbs_whose_echo_or_unchanged_document_the_pull_left_out(bool echo)
     {
         var carbs = await SeedMealAsync();
+        var own = Document("Carb Correction");
+        own.Id = own.UpstreamIdentifier = CarbsKey;
 
         using (AsksNothing())
-        using (EchoedTreatments.Open([CarbsKey]))
+        using (LeftOutTreatments.Open(echo ? [own] : [], echo ? [] : [own], []))
             await PullAsync(Document("Correction Bolus", isValid: false));
 
         await ShouldHoldOnlyAsync(carbs);
