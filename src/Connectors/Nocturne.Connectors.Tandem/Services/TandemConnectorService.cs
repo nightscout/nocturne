@@ -297,6 +297,9 @@ public partial class TandemConnectorService
             MapEvents(pump, allEvents, clock, fetchedThrough, config), pump, allEvents, heldBoluses,
             heldBoluses is null ? clock : TandemPumpClock.Of(
                 time, [.. heldBoluses.Events, .. heldBoluses.Anchors, .. allEvents], clockChanges), now);
+        // The store never writes over a calculation it holds, so one whose first message may still be read waits for it.
+        if (!fetched.Answered && records.Boluses is { } decomposed)
+            decomposed.BolusCalculations.RemoveAll(decomposed.CalculationsInPart.Contains);
         var (exercise, running) = ExercisesOf(
             pump, records.ExerciseSpans, allEvents, clockChanges, held, position?.Running, time, now,
             readToNewest: fetchedThrough is not null && answered);

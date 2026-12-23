@@ -21,6 +21,11 @@ public sealed class TandemBolusResult
     /// The boluses of <see cref="Boluses"/> put together from some of their events alone, by legacy id, with what they lack.
     /// </summary>
     public Dictionary<string, BolusPart> InPart { get; } = [];
+
+    /// <summary>
+    /// The calculations of <see cref="BolusCalculations"/> whose first message was not read, which holds what went into them.
+    /// </summary>
+    public HashSet<BolusCalculation> CalculationsInPart { get; } = new(ReferenceEqualityComparer.Instance);
 }
 
 /// <summary>What the events a bolus was put together from did not say.</summary>
@@ -166,12 +171,11 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
                     Carbs = carbAmount,
                 });
 
-            // The store never writes over a calculation it holds, so one put together without its first message would stay so.
-            if (msg1 != null)
+            if (msg1 != null || msg3 != null)
             {
-                var bg = msg1.Num("BG") ?? 0;
+                var bg = msg1?.Num("BG") ?? 0;
                 var (forCarbs, forCorrection) = Recommended(msg2, msg3, calculated: carbAmount > 0 || bg > 0);
-                result.BolusCalculations.Add(new BolusCalculation
+                var calculation = new BolusCalculation
                 {
                     Timestamp = timestamp,
                     UtcOffset = utcOffset,
@@ -180,13 +184,16 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
                     LegacyId = LegacyIds.Of("boluscalc", bolusKey),
                     CarbInput = carbAmount > 0 ? carbAmount : null,
                     BloodGlucoseInput = bg > 0 ? bg : null,
-                    InsulinOnBoard = msg1.Num("IOB"),
-                    CarbRatio = msg1.Num("CarbRatio") is { } ratio and > 0 ? ratio : null,
+                    InsulinOnBoard = msg1?.Num("IOB"),
+                    CarbRatio = msg1?.Num("CarbRatio") is { } ratio and > 0 ? ratio : null,
                     InsulinRecommendation = Rounded(forCarbs + forCorrection) is { } recommended ? Math.Max(0, recommended) : null,
                     InsulinRecommendationForCarbs = forCarbs,
                     InsulinRecommendationForCorrection = forCorrection,
                     InsulinProgrammed = Rounded(requested ?? Amount(msg3, "TotalBolusSize")),
-                });
+                };
+                result.BolusCalculations.Add(calculation);
+                if (msg1 is null)
+                    result.CalculationsInPart.Add(calculation);
             }
         }
 

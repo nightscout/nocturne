@@ -182,6 +182,36 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
+    public async Task A_calculation_whose_messages_lie_on_both_sides_of_midnight_waits_for_the_first_of_them()
+    {
+        var store = new StoringConnectorPublisher { Watermark = Utc(2026, 5, 16, 0, 5, 0) };
+        string[] log =
+        [
+            AutomaticRequest[0], .. AutomaticRequest[1..].Select(message => message.Replace("2026-05-15T23:58:00", "2026-05-16T00:00:00")),
+            Completed(20, 1300, "2026-05-16T00:08:00", 4.5),
+        ];
+
+        await RunAtAsync(store, "2026-05-16T00:20:00", log, leavesUnanswered: "startDate=2026-05-15");
+        StoredAs<BolusCalculation>(store, "tandem_boluscalc_7").Should().BeNull();
+        await RunAtAsync(store, "2026-05-16T00:30:00", log);
+
+        ShouldBeTheAutomaticBolus(store);
+    }
+
+    /// <summary>The pump's log starts between the messages, so no later read holds the first.</summary>
+    [Fact]
+    public async Task A_calculation_whose_first_message_the_pump_no_longer_holds_is_stored_as_it_is()
+    {
+        var store = new StoringConnectorPublisher { Watermark = Utc(2026, 5, 16, 0, 5, 0) };
+
+        await RunAtAsync(
+            store, "2026-05-16T00:20:00", [AutomaticRequest[2].Replace("2026-05-15T23:58:00", "2026-05-16T00:00:00"), Completed(20, 1300, "2026-05-16T00:08:00", 4.5)],
+            first: "2026-05-16T00:00:00");
+
+        StoredAs<BolusCalculation>(store, "tandem_boluscalc_7")!.InsulinRecommendationForCarbs.Should().Be(4);
+    }
+
+    [Fact]
     public async Task A_day_before_that_is_never_answered_is_given_up_and_not_asked_for_again()
     {
         var store = new StoringConnectorPublisher();

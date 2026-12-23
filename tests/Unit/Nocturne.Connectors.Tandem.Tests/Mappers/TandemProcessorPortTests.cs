@@ -236,12 +236,6 @@ public static class TandemProcessorPortTests
         }
 
         [Fact]
-        public void A_calculation_read_without_its_first_message_is_left_for_the_read_that_holds_it()
-        {
-            Map(Regular.Where(e => e.Id != 64).ToArray()).BolusCalculations.Should().BeEmpty();
-        }
-
-        [Fact]
         public void The_calculation_of_a_running_extended_bolus_says_what_was_programmed()
         {
             // A stored calculation is never written again, so the first read has to say it.
