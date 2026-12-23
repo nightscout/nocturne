@@ -443,6 +443,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? asOf, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        await ctx.HoldConnectionOpenAsync(ct);
         var eventTypeStrings = eventTypes.Select(t => t.ToString()).ToList();
         var query = ctx.DeviceEvents.Where(e => eventTypeStrings.Contains(e.EventType));
         if (asOf is { } cutoff)
@@ -469,6 +470,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        await ctx.HoldConnectionOpenAsync(ct);
         var eventTypeStrings = eventTypes.Select(t => t.ToString()).ToList();
         var query = ctx.DeviceEvents.Where(e => eventTypeStrings.Contains(e.EventType));
 

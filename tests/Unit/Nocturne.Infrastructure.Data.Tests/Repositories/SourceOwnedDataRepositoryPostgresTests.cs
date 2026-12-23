@@ -137,11 +137,13 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         }
     }
 
-    public static TheoryData<string, Func<INocturneDbContextFactory, Task>> ReadsOfEveryTable()
+    public static TheoryData<string, Func<INocturneDbContextFactory, Task>> ReadsOfSeveralQueries()
     {
         var now = DateTime.UtcNow;
         SourceOwnedDataRepository Sources(INocturneDbContextFactory contexts) =>
             new(contexts, User(), Mock.Of<IStatusOverrideKeeper>());
+        DeviceEventRepository Events(INocturneDbContextFactory contexts) =>
+            new(contexts, Mock.Of<IDuplicateLinker>(), User(), NullLogger<DeviceEventRepository>.Instance);
         return new()
         {
             { "buckets", c => Sources(c).BucketsAsync(now.AddDays(-1), now, default) },
@@ -153,12 +155,14 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             { "demo data", c => new DemoDataPurgeRepository(
                 c, TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()).HoldsDataAsync(default) },
             { "last modified", c => new CollectionLastModifiedReader(c).LastModifiedAsync("treatments", default) },
+            { "latest event by type", c => Events(c).GetLatestByEventTypesAsync([DeviceEventType.SiteChange]) },
+            { "latest event as of a time", c => Events(c).GetLatestOfAnyTypeAsync([DeviceEventType.SiteChange], now) },
         };
     }
 
     [Theory]
-    [MemberData(nameof(ReadsOfEveryTable))]
-    public async Task AReadOfManyTablesOpensOneConnection(string read, Func<INocturneDbContextFactory, Task> run)
+    [MemberData(nameof(ReadsOfSeveralQueries))]
+    public async Task AReadOfSeveralQueriesOpensOneConnection(string read, Func<INocturneDbContextFactory, Task> run)
     {
         var tenant = await SeedTenantAsync();
         var opens = new OpenCount();
@@ -166,7 +170,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
 
         await run(new SuppliedContextFactory(() => Context(tenant, opens, queries)));
 
-        queries.Queries.Should().HaveCountGreaterThan(1, "{0} reads several tables", read);
+        queries.Queries.Should().HaveCountGreaterThan(1, "{0} is several queries", read);
         opens.Opened.Should().Be(1);
     }
 
