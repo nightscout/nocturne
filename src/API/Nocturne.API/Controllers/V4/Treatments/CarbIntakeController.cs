@@ -54,6 +54,9 @@ public class CarbIntakeController(
     protected override V4BulkNaming BulkNaming => new("Carb intake", "intakes");
 
     /// <inheritdoc/>
+    protected override bool MintsGroup => true;
+
+    /// <inheritdoc/>
     /// <remarks>
     /// Overridden, as are <see cref="Update"/> and <see cref="Delete"/>, only to name the queries its
     /// generated remote function refreshes, which the base actions leave undeclared.
@@ -105,9 +108,7 @@ public class CarbIntakeController(
         AbsorptionTime = request.AbsorptionTime,
         FatGrams = request.FatGrams,
         ProteinGrams = request.ProteinGrams,
-        // Records split from one source share a correlation_id; it is a free-standing
-        // grouping value (no batch row to persist), so honour a client-supplied id or mint one.
-        CorrelationId = request.CorrelationId ?? Guid.CreateVersion7(),
+        CorrelationId = request.CorrelationId,
     }.WithHeaderFrom(request);
 
     protected override CarbIntake MapUpdateToModel(Guid id, UpdateCarbIntakeRequest request, CarbIntake existing) => new CarbIntake
@@ -143,5 +144,33 @@ public class CarbIntakeController(
 
         var deleted = await Repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
         return deleted > 0 ? NoContent() : NotFound();
+    }
+
+    /// <summary>
+    /// Withdraw your own copy of a carb intake, found by its external sync identifier (dataSource + syncIdentifier pair).
+    /// </summary>
+    /// <remarks>
+    /// Use this when another source also reported the same carb intake, for example the pump. Only the record with this
+    /// `dataSource` and `syncIdentifier` is deleted. A copy from another source stays, is listed, and counts.
+    /// `DELETE by-sync-id` deletes every copy.
+    ///
+    /// A withdrawn record does not come back: a create with the same key returns `409`.
+    /// </remarks>
+    [HttpDelete("by-sync-id/own")]
+    [RequireDeclaredWriteScope]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult> WithdrawBySyncIdentifier(
+        [FromQuery] string dataSource,
+        [FromQuery] string syncIdentifier,
+        CancellationToken ct = default)
+    {
+        if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
+            return refusal;
+
+        var withdrawn = await Repository.WithdrawBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
+        return withdrawn > 0 ? NoContent() : NotFound();
     }
 }

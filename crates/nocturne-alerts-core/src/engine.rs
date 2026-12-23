@@ -24,7 +24,7 @@ use crate::model::{ConditionKind, Node, ParseResult, parse_payload};
 use crate::next_change::next_change_at;
 use crate::paths::AUTO_RESOLVE_ROOT;
 use crate::renotify::Renotify;
-use crate::supersession::Supersession;
+use crate::supersession::{Severity, Supersession};
 use crate::sustained::{TimerOp, TimerStore};
 use crate::truth::Truth;
 use crate::unknown::UnknownFacts;
@@ -70,6 +70,9 @@ pub struct Rule {
     /// The rules this one silences while it is open (engine-semantics.md
     /// §6.5.6).
     pub supersedes: Vec<Uuid>,
+    /// What `supersedes` compares in a replay; an evaluation reads the
+    /// severities of its supersession.
+    pub severity: Option<Severity>,
     /// How often an open alert is sent again, and how it escalates
     /// (engine-semantics.md §6.5.7); none repeats nothing.
     pub renotify: Option<Renotify>,
@@ -123,6 +126,8 @@ pub struct WireRule {
     pub enabled_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub supersedes: Vec<Uuid>,
+    #[serde(default)]
+    pub severity: Option<Severity>,
     /// `{interval_minutes, steps?}`; absent or `null` repeats nothing.
     #[serde(default)]
     pub renotify: Option<Value>,
@@ -173,6 +178,7 @@ impl TryFrom<WireRule> for Rule {
             glucose_freshness,
             enabled_at,
             supersedes: w.supersedes,
+            severity: w.severity,
             renotify,
         })
     }
@@ -259,6 +265,14 @@ impl TimerOp {
     }
 }
 
+/// [`Evaluation::met_by`] as it crosses the wire.
+pub(crate) fn met_by_json(met_by: &[(usize, ConditionKind, MetPoint)]) -> Value {
+    met_by
+        .iter()
+        .map(|&(leaf_id, kind, point)| point.to_json(leaf_id, kind))
+        .collect()
+}
+
 impl RuleOutcome {
     /// The corpus result shape (`ExpectedRuleResult`).
     #[must_use]
@@ -288,13 +302,7 @@ impl RuleOutcome {
             );
         }
         if !e.met_by.is_empty() {
-            o.insert(
-                "met_by".into(),
-                e.met_by
-                    .iter()
-                    .map(|&(leaf_id, kind, point)| point.to_json(leaf_id, kind))
-                    .collect(),
-            );
+            o.insert("met_by".into(), met_by_json(&e.met_by));
         }
         o.insert("transition".into(), e.transition.kind.wire().into());
         if let Some(reason) = e.transition.close_reason {

@@ -17,8 +17,8 @@ public static class DeduplicationModules
 
     public static DuplicateReconciler Reconciler(
         INocturneDbContextFactory contexts, ILogger<DuplicateReconciler>? logger = null,
-        IRecordChangePublisher? changes = null) =>
-        new(contexts, logger ?? NullLogger<DuplicateReconciler>.Instance, changes);
+        IRecordChangePublisher? changes = null, IDeviceEventReactor? reactor = null) =>
+        new(contexts, logger ?? NullLogger<DuplicateReconciler>.Instance, changes, reactor);
 
     /// <summary>The admin surface for <paramref name="tenantId"/>, as an unclamped caller.</summary>
     public static DeduplicationAdmin Admin(

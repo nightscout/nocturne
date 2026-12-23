@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -66,12 +67,12 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
         var snapshots = ctx.PumpSnapshots.AsNoTracking();
         if (storedBy is { } by)
             snapshots = snapshots.Where(e => e.SysCreatedAt <= by);
-        var entities = await snapshots
+        var timeline = snapshots
             .Where(e => e.Timestamp == snapshots.Where(p => p.Timestamp < from).Max(p => (DateTime?)p.Timestamp))
             .Concat(snapshots.Where(e => e.Timestamp >= from && e.Timestamp <= through))
             .Concat(snapshots
-                .Where(e => e.Timestamp == snapshots.Where(p => p.Timestamp > through).Min(p => (DateTime?)p.Timestamp)))
-            .ToListAsync(ct);
+                .Where(e => e.Timestamp == snapshots.Where(p => p.Timestamp > through).Min(p => (DateTime?)p.Timestamp)));
+        var entities = await ctx.WriteWithHistoryClampLiftedAsync(token => timeline.ToListAsync(token), ct);
         return [.. entities.Select(PumpSnapshotMapper.ToDomainModel)];
     }
 
@@ -103,7 +104,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
         }
 
         var tenant = ctx.TenantId;
-        var entities = await ctx.ExecuteInTransactionAsync(async token =>
+        var entities = await ctx.WriteWithHistoryClampLiftedAsync(lifted => ctx.ExecuteInTransactionAsync(async token =>
         {
             await ctx.PlanForEachArrayAsync(Math.Max(times.Length, excluded.Length), token);
             return await ctx.PumpSnapshots.FromSql(LiveRows.Apply(tenant, $"""
@@ -119,7 +120,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
                 """,
                 // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
                 "p")).AsNoTracking().ToListAsync(token);
-        }, ct: ct);
+        }, ct: lifted), ct);
         return [.. entities.Select(PumpSnapshotMapper.ToDomainModel)];
     }
 
@@ -129,20 +130,25 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var reporting = StoredBy(ctx, storedBy).Where(e => e.Suspended != null);
-        var entities = new List<PumpSnapshotEntity>();
-        if (before is { } until)
+        var entities = await ctx.WriteWithHistoryClampLiftedAsync(async token =>
         {
-            entities.AddRange(await reporting
-                .Where(e => e.Timestamp == reporting.Where(p => p.Timestamp < until).Max(p => (DateTime?)p.Timestamp))
-                .ToListAsync(ct));
-        }
+            var nearest = new List<PumpSnapshotEntity>();
+            if (before is { } until)
+            {
+                nearest.AddRange(await reporting
+                    .Where(e => e.Timestamp == reporting.Where(p => p.Timestamp < until).Max(p => (DateTime?)p.Timestamp))
+                    .ToListAsync(token));
+            }
 
-        if (after is { } since)
-        {
-            entities.AddRange(await reporting
-                .Where(e => e.Timestamp == reporting.Where(p => p.Timestamp > since).Min(p => (DateTime?)p.Timestamp))
-                .ToListAsync(ct));
-        }
+            if (after is { } since)
+            {
+                nearest.AddRange(await reporting
+                    .Where(e => e.Timestamp == reporting.Where(p => p.Timestamp > since).Min(p => (DateTime?)p.Timestamp))
+                    .ToListAsync(token));
+            }
+
+            return nearest;
+        }, ct);
 
         return [.. entities.Select(PumpSnapshotMapper.ToDomainModel)];
     }
@@ -153,16 +159,27 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var snapshots = StoredBy(ctx, storedBy);
-        var expired = await snapshots
-            .Where(e => e.Timestamp > expiresAt && e.SysCreatedAt > expiresAt)
-            .MinAsync(e => (DateTime?)e.Timestamp, ct);
-        if (expired is not { } through
-            || await snapshots.AnyAsync(e => e.Timestamp > reportedAt && e.Timestamp <= through && e.Suspended != null, ct))
-            return null;
+        var first = await ctx.WriteWithHistoryClampLiftedAsync(async token =>
+        {
+            var expired = await snapshots
+                .Where(e => e.Timestamp > expiresAt && e.SysCreatedAt > expiresAt)
+                .MinAsync(e => (DateTime?)e.Timestamp, token);
+            if (expired is not { } through
+                || await snapshots.AnyAsync(e => e.Timestamp > reportedAt && e.Timestamp <= through && e.Suspended != null, token))
+                return null;
 
-        var first = await snapshots.Where(e => e.Timestamp > reportedAt)
-            .OrderBy(e => e.Timestamp).ThenBy(e => e.Id).FirstOrDefaultAsync(ct);
+            return await snapshots.Where(e => e.Timestamp > reportedAt)
+                .OrderBy(e => e.Timestamp).ThenBy(e => e.Id).FirstOrDefaultAsync(token);
+        }, ct);
         return first is null ? null : PumpSnapshotMapper.ToDomainModel(first);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PumpSnapshot>> GetByIdsPastClampAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.WriteWithHistoryClampLiftedAsync(token => LoadAsync(ctx, ids, token), ct);
     }
 
     private static IQueryable<PumpSnapshotEntity> StoredBy(NocturneDbContext ctx, DateTime? storedBy)
@@ -181,7 +198,8 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
             .Where(e => e.Timestamp >= at && e.Timestamp <= through && (e.Timestamp > at || e.Id > id));
         if (storedBy is { } by)
             snapshots = snapshots.Where(e => e.SysCreatedAt <= by);
-        var entities = await snapshots.OrderBy(e => e.Timestamp).ThenBy(e => e.Id).Take(count).ToListAsync(ct);
+        var page = snapshots.OrderBy(e => e.Timestamp).ThenBy(e => e.Id).Take(count);
+        var entities = await ctx.WriteWithHistoryClampLiftedAsync(token => page.ToListAsync(token), ct);
         return [.. entities.Select(PumpSnapshotMapper.ToDomainModel)];
     }
 
@@ -364,7 +382,21 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     public async Task<PumpSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var query = ctx.PumpSnapshots.AsNoTracking();
+        return await LatestOfAsync(ctx.PumpSnapshots.AsNoTracking(), asOf, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<PumpSnapshot?> GetLatestFromPumpAsync(DateTime? asOf, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await LatestOfAsync(
+            ctx.PumpSnapshots.AsNoTracking().Where(e => e.DataSource == null || e.DataSource != DataSources.ManualEntry),
+            asOf, ct);
+    }
+
+    private static async Task<PumpSnapshot?> LatestOfAsync(
+        IQueryable<PumpSnapshotEntity> query, DateTime? asOf, CancellationToken ct)
+    {
         if (asOf.HasValue) query = query.Where(e => e.Timestamp <= asOf.Value);
         var entity = await query
             .OrderByDescending(e => e.Timestamp)

@@ -405,7 +405,8 @@ public partial class SetupController : ControllerBase
         await GrantFirstOwnerPlatformAdminAsync(ownerSubjectId);
 
         var outcome = await SignInOwnerAsync(
-            ownerSubjectId, tenant!, result.OidcSessionId, result.ProviderId);
+            ownerSubjectId, tenant!, new SignInFactor.OidcIdentity(result.IdentityId!.Value), result.OidcSessionId,
+            result.ProviderId);
 
         return outcome switch
         {
@@ -595,11 +596,12 @@ public partial class SetupController : ControllerBase
     /// </para>
     /// </remarks>
     private async Task<SignInOutcome> SignInOwnerAsync(
-        Guid subjectId, TenantRecord tenant, string? oidcSessionId, Guid? providerId)
+        Guid subjectId, TenantRecord tenant, SignInFactor factor, string? oidcSessionId, Guid? providerId)
     {
         var outcome = await _signIn.CompleteAsync(new SignInAttempt(
             subjectId,
             SignInMethod.Oidc,
+            factor,
             new SignInAdmission.Member(tenant.Id),
             new SecondFactorProof.Primary(Request.Cookies[SessionCookieExtensions.TrustedDeviceCookieName]),
             new SessionContext(

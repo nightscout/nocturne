@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Realtime;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
@@ -14,11 +15,12 @@ namespace Nocturne.API.Services.Health;
 public class HeartRateService(
     IHeartRateRepository repository,
     IDocumentProcessingService documentProcessingService,
-    ISignalRBroadcastService signalRBroadcastService
+    ISignalRBroadcastService signalRBroadcastService,
+    IUpstreamDeletion<Activity>? upstreamDeletion = null
 ) : IHeartRateService
 {
     private readonly HealthSeriesWriter<HeartRate> _series =
-        new(repository, documentProcessingService, signalRBroadcastService, "heartrate");
+        new(repository, documentProcessingService, signalRBroadcastService, "heartrate", upstreamDeletion);
 
     public async Task<IEnumerable<HeartRate>> GetHeartRatesAsync(
         int count = 10,

@@ -414,7 +414,7 @@ public class InstallScriptsTests
             "mkdir opt\n" +
             (staleEarlierCopy ? "printf 'STALE=1\\n' > opt/install.env.earlier\n" : "") +
             (hadEarlierFile ? $"printf '{EarlierSettings}' > opt/install.env\n" : "") +
-            "INSTALL_DIR=$PWD/opt INSTALL_ENV=$PWD/opt/install.env SELF_PATH=$PWD/nocturne-up\n" +
+            "INSTALL_DIR=$PWD/opt INSTALL_ENV=$PWD/opt/install.env SELF_PATH=$PWD/nocturne-up DUCKDNS_ADDRESS=$PWD/opt/duckdns.address\n" +
             "cat > nocturne-up <<'CONVERGE_EOF'\n#!/usr/bin/env bash\ncd \"$(dirname \"$0\")\"\n" +
             "echo 'converge sees:'; cat opt/install.env 2>&1\n" +
             "status=$(cat converge.status)\n[[ $status == 4 ]] || exit $status\n" +
@@ -722,11 +722,211 @@ public class InstallScriptsTests
             PROXY_PORT=8080
             echo "$BASE_DOMAIN $PUBLIC_IP $NOCTURNE_VERSION $EDGE $PROXY_BIND $PROXY_PORT"
             install_env() {
-              printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\n{{remembered}}' a b c d e{{port}}
+              printf 'BASE_DOMAIN=%s\nPUBLIC_IP=%s\nNOCTURNE_VERSION=%s\nEDGE=%s\nPROXY_BIND=%s\nDUCKDNS_TOKEN=%s\n{{remembered}}' a b c d e f{{port}}
             }
             RELEASE_EOF
             printf 'unknown=[%s]\n' "$(settings_unknown_to release.sh)"
             """;
+    }
+
+    private const string Token = "01234567-89ab-cdef-0123-456789abcdef";
+
+    /// <summary>
+    /// A server at 203.0.113.9 whose curl logs its arguments and what it reads on stdin, and answers
+    /// for DuckDNS with the given reply; an empty one means it could not be reached.
+    /// </summary>
+    private static string DuckDnsServer(string reply = "OK")
+        => "INSTALL_DIR=$PWD INSTALL_ENV=$PWD/install.env DUCKDNS_ADDRESS=$PWD/address NOCTURNE_NO_PROMPT=1\n" +
+           "DUCKDNS_UNIT_PATH=$PWD/ddns.service DUCKDNS_TIMER_PATH=$PWD/ddns.timer SELF_PATH=/usr/local/sbin/nocturne-up\n" +
+           "BASE_DOMAIN=site.yourname.duckdns.org NOCTURNE_VERSION=v1.0.0 EDGE=caddy PROXY_BIND=127.0.0.1 PROXY_PORT=8080\n" +
+           $"PUBLIC_IP=203.0.113.1 DUCKDNS_TOKEN={Token}\n" +
+           "detect_public_ip() { printf 203.0.113.9; }\nsystemctl() { echo \"systemctl $*\" >> calls; }\n" +
+           "curl() { echo \"args: $*\" >> curl.log; sed 's/^/stdin: /' >> curl.log; " +
+           (reply.Length == 0 ? "return 6; }\n" : $"echo {reply}; }}\n");
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AChangedAddressMovesTheDuckDnsRecordOnceWithoutClearingIt()
+    {
+        var output = ShippedInstaller(
+            DuckDnsServer() + "echo 203.0.113.1 > address\nsave_install_env\nduckdns_run\nduckdns_run\ncat curl.log address");
+
+        output.Split("args: ").Should().HaveCount(2, "the second run finds the address it already sent");
+        output.Should().Contain("domains=yourname --data-urlencode ip=203.0.113.9\n").And.NotContain("clear=true");
+        output.Should().Contain($"stdin: data-urlencode = \"token={Token}\"").And.EndWith("203.0.113.9\nstatus=0\n");
+        output.Split('\n').Where(line => line.StartsWith("args:", StringComparison.Ordinal))
+            .Should().AllSatisfy(line => line.Should().NotContain(Token, "an argument shows in ps"));
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("KO")]
+    [InlineData("")]
+    public void ADuckDnsUpdateThatFailedIsTriedAgain(string reply)
+    {
+        var output = ShippedInstaller(
+            DuckDnsServer(reply) + "echo 203.0.113.1 > address\nsave_install_env\nduckdns_run; echo \"first=$?\"\nduckdns_run\ncat address curl.log");
+
+        output.Should().Contain(reply == "KO" ? "first=1\n" : "first=0\n", "an outage is not a failed unit").And.Contain("\n203.0.113.1\n");
+        output.Split("args: ").Should().HaveCount(3);
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("DUCKDNS_TOKEN=")]
+    [InlineData("EDGE=proxy")]
+    [InlineData("BASE_DOMAIN=nocturne.example.com")]
+    public void AServerWithNoRecordToKeepAsksNobody(string setting)
+    {
+        ShippedInstaller(
+                DuckDnsServer() + setting + "\ndetect_public_ip() { echo detected >> curl.log; }\nrefresh_duckdns; echo \"refresh=$?\"; ls")
+            .Should().Contain("refresh=0\n").And.NotContain("curl.log");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("OK", "", "", true)]
+    [InlineData("", "", "", true)]
+    [InlineData("'<html>502</html>'", "", "", true)]
+    [InlineData("KO", "", "", false)]
+    [InlineData("OK", "203.0.113.1", "", false)]
+    [InlineData("OK", "", "DUCKDNS_TOKEN=not-a-token", false)]
+    [InlineData("OK", "", "BASE_DOMAIN=nocturne.example.com", false)]
+    public void OnlyATokenThatIsNeededAndWasNotRefusedIsRemembered(string reply, string requestedIp, string setting, bool remembered)
+    {
+        var output = ShippedInstaller(
+            DuckDnsServer(reply) + setting + $"\nsettle_duckdns_token '{requestedIp}'\nsave_install_env\ncat install.env\nstat -c 'mode=%a' install.env");
+
+        output.Should().Contain(remembered ? $"\nDUCKDNS_TOKEN={Token}\n" : "\nDUCKDNS_TOKEN=\n").And.Contain("mode=600\n");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("KO", "")]
+    [InlineData("", Token)]
+    public void AnUnattendedRunForgetsATokenDuckDnsRefusedAndNotOneItCouldNotAskAbout(string reply, string left)
+    {
+        ShippedInstaller(DuckDnsServer(reply) + "dns_ready() { false; }\nsetup_dns\necho \"left=[$DUCKDNS_TOKEN]\"")
+            .Should().Contain($"left=[{left}]\n");
+    }
+
+    /// <summary>setup_dns with a terminal whose lines are the given answers.</summary>
+    private static string AskedForDns(string reply, string before, string answers)
+        => ShippedInstaller(
+            DuckDnsServer(reply) + $"printf '{answers}' > answers\nexec 8< answers\nask_source() {{ printf /dev/fd/8; }}\n" + before +
+            "\nsetup_dns keeps\necho \"left=[$DUCKDNS_TOKEN]\"");
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AServerWhoseRecordIsRightIsStillAskedForTheTokenOnce()
+    {
+        AskedForDns("OK", "dns_ready() { :; }\nDUCKDNS_TOKEN=", Token + "\\n").Should().Contain($"left=[{Token}]\n");
+        AskedForDns("OK", "dns_ready() { :; }", "other\\n").Should().Contain($"left=[{Token}]\n").And.NotContain("character token");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AnOutageAtATerminalKeepsTheRememberedToken()
+    {
+        AskedForDns("", "dns_ready() { false; }", "\\n").Should().Contain($"left=[{Token}]\n");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("", Token)]
+    [InlineData("203.0.113.1", "")]
+    public void AnInstallRunSavesTheTokenUnlessTheAddressIsFixed(string publicIp, string saved)
+    {
+        var output = RunInstall(hadEarlierFile: true, convergeStatus: 0, stubs:
+            $"export DUCKDNS_TOKEN={Token}\nBASE_DOMAIN=yourname.duckdns.org EDGE=caddy PUBLIC_IP={publicIp}\necho 203.0.113.9 > opt/duckdns.address\n" +
+            "detect_public_ip() { printf 203.0.113.9; }\ndns_ready() { :; }\ncurl() { echo OK; }\ninstall_self() { env | grep DUCKDNS_TOKEN || true; }");
+
+        output.Should().Contain($"\nDUCKDNS_TOKEN={saved}\n");
+        output[..output.IndexOf("converge sees:", StringComparison.Ordinal)].Should().NotContain(Token, "no child process needs it");
+        output[output.IndexOf("left:", StringComparison.Ordinal)..].Should().NotContain("duckdns.address", "the next refresh sets the record again");
+    }
+
+    [Theory]
+    [Trait("Category", "Guard")]
+    [InlineData("", "asked about=[The server keeps")]
+    [InlineData("203.0.113.1", "asked about=[]")]
+    public void AnInstallRunSaysThatItKeepsTheTokenWhenItDoes(string publicIp, string asked)
+    {
+        RunInstall(hadEarlierFile: true, convergeStatus: 0, stubs:
+                $"BASE_DOMAIN=yourname.duckdns.org EDGE=caddy PUBLIC_IP={publicIp}\n" +
+                "detect_public_ip() { printf 203.0.113.9; }\nsetup_dns() { echo \"asked about=[${1:-}]\"; }")
+            .Should().Contain(asked);
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheTimersModeIsKnownToTheScript()
+    {
+        ShippedInstaller($"sed \"s#^INSTALL_DIR=.*#INSTALL_DIR=$PWD#\" '{Installer}' > up\nbash up --duckdns; echo \"mode=$?\"\nbash up --other")
+            .Should().Contain("mode=0\n").And.EndWith("status=1\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AWaitForDnsNoticesAnAddressThatChangesDuringIt()
+    {
+        ShippedInstaller(DuckDnsServer() +
+                "detect_public_ip() { cat now; }\necho 203.0.113.1 > now\nsleep() { echo 203.0.113.9 > now; }\n" +
+                "dns_ready() { [[ $PUBLIC_IP == 203.0.113.9 ]]; }\nNOCTURNE_DNS_TIMEOUT=2\nwait_for_dns; echo \"wait=$?\"")
+            .Should().Contain("wait=0\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheWaitForDnsFollowsTheAddressAfterABoot()
+    {
+        ShippedInstaller(DuckDnsServer() + "dns_ready() { [[ $PUBLIC_IP == 203.0.113.9 ]]; }\nNOCTURNE_DNS_TIMEOUT=0\nwait_for_dns; echo \"wait=$?\"")
+            .Should().Contain("wait=0\n", "the record follows the new address, so waiting for the old one never ends");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void TheDuckDnsTimerExistsOnlyWhileATokenIsRemembered()
+    {
+        var output = ShippedInstaller(
+            DuckDnsServer() + "ensure_duckdns_timer\ncat ddns.service ddns.timer calls\necho ---\nrm calls\nDUCKDNS_TOKEN=\nensure_duckdns_timer\ncat calls\necho \"files=$(ls ddns.*)\"");
+        var parts = output.Split("---\n");
+
+        parts[0].Should().Contain("systemctl enable --now nocturne-duckdns.timer")
+            .And.Contain("ExecStart=/usr/local/sbin/nocturne-up --duckdns\n").And.Contain("PartOf=nocturne.service\n")
+            .And.Contain("WantedBy=nocturne.service\n", "a server whose unit is disabled leaves the record alone")
+            .And.Contain("OnCalendar=*:0/5\n");
+        parts[1].Should().Contain("systemctl disable --now nocturne-duckdns.timer").And.Contain("files=\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void ARefusedBundleLeavesTheDuckDnsTimerAsItWas()
+    {
+        Converge("caddy", "wait_for_dns() { :; }\nensure_duckdns_timer() { echo timer; }\nensure_bundle() { exit 4; }\n")
+            .Should().Contain("converge=4\n").And.NotContain("timer");
+        Converge("caddy", "wait_for_dns() { :; }\nensure_duckdns_timer() { echo timer; }\nensure_bundle() { :; }\n")
+            .Should().Contain("timer\n");
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void AProxyEdgeForgetsTheDuckDnsToken()
+    {
+        RunInstall(hadEarlierFile: true, convergeStatus: 0, stubs: $"BASE_DOMAIN=yourname.duckdns.org DUCKDNS_TOKEN={Token}")
+            .Should().Contain("\nDUCKDNS_TOKEN=\n").And.NotContain(Token);
+    }
+
+    [Fact]
+    [Trait("Category", "Guard")]
+    public void OracleKeepsTheTokenOutOfTheInstance()
+    {
+        var oracle = File.ReadAllText(Path.Combine(RepoTree.Root, "deploy", "oracle-cloud", "oracle-cloud-install.sh"))
+            .ReplaceLineEndings("\n");
+        var forgets = oracle.IndexOf("\nDUCKDNS_TOKEN=\n", StringComparison.Ordinal);
+
+        forgets.Should().BeGreaterThan(oracle.IndexOf("\nsetup_dns\n", StringComparison.Ordinal))
+            .And.BeLessThan(oracle.IndexOf("oracle_install_env | sed", StringComparison.Ordinal));
     }
 
     private static readonly string Installer = Path.Combine(RepoTree.Root, "deploy", "install", "install.sh").Replace('\\', '/');

@@ -29,6 +29,8 @@
     [AlertTimelineEntryKind.Acknowledged]: Check,
     [AlertTimelineEntryKind.Muted]: VolumeX,
     [AlertTimelineEntryKind.AcknowledgementEnded]: BellRing,
+    [AlertTimelineEntryKind.Superseded]: BellOff,
+    [AlertTimelineEntryKind.SupersessionEnded]: BellRing,
     [AlertTimelineEntryKind.Seen]: Eye,
   };
 </script>

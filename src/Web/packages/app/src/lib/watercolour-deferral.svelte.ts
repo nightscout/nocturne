@@ -20,9 +20,9 @@ export interface DeferredWatercolour {
  * from navigation start, then the next idle period. The engine boot stalls frame presentation for
  * most of a second (measured at 800 ms on a desktop GPU), and the first idle after hydration is
  * when the viewer starts to interact. The engine warm-up waits for this, and so does artwork with
- * no still to draw while the engine is cold (a scene wash, a bloom), which would boot it on mount.
- * The window is counted from navigation start, so every caller on a page comes due together, and
- * one created after it is due at once, as on a soft navigation.
+ * no still to draw while the engine is cold (a scene wash, a bloom, an `AvatarWash`), which would
+ * boot it on mount. The window is counted from navigation start, so every caller on a page comes
+ * due together, and one created after it is due at once, as on a soft navigation.
  *
  * Without it, at the next idle period: the library draws an artwork's baked still until the engine
  * is ready, so it boots nothing and only its mount is worth keeping off the hydration path.
@@ -111,8 +111,8 @@ export function deferredArtwork<C extends AnyComponent>(
 /**
  * A decorative watercolour component that boots no engine while it is cold, imported at the next
  * idle period once `wanted` holds; see {@link deferredWatercolour}. For artwork the server cannot
- * paint (an `AvatarWash`, the glucose tile's wash, whose markup waits on a reading); artwork it can
- * is {@link incidentalWatercolour}'s.
+ * paint (the glucose tile's wash, whose markup waits on a reading); artwork it can is
+ * {@link incidentalWatercolour}'s.
  *
  * Call during component initialisation.
  */

@@ -57,8 +57,15 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
 
     private NocturneDbContext NewContext() => _db.CreateContext(TenantId);
 
-    private DataSourceService CreateService(NocturneDbContext context, params IConnectorDataPurge[] dataPurges) => new(
-        new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>()),
+    private DataSourceService CreateService(NocturneDbContext context, params IConnectorDataPurge[] dataPurges) =>
+        CreateService(
+            context,
+            new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>()),
+            dataPurges);
+
+    private DataSourceService CreateService(
+        NocturneDbContext context, ISourceOwnedDataReader reader, params IConnectorDataPurge[] dataPurges) => new(
+        reader,
         new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>()),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
         new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
@@ -242,5 +249,23 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
         var summary = await CreateService(ctx).GetConnectorDataSummaryAsync("Glooko");
 
         summary.RecordCounts.Should().BeEquivalentTo(new Dictionary<string, long> { ["TempBasals"] = 1 });
+    }
+
+    /// <summary><c>SourcesSinceTests</c> covers what the reader finds on PostgreSQL.</summary>
+    [Fact]
+    public async Task AConnectorHasARecentRecord_WhenATableOrItsOwnReaderHoldsOne()
+    {
+        var since = DateTime.UtcNow.AddHours(-24);
+        var reader = new Mock<ISourceOwnedDataReader>();
+        reader.Setup(r => r.SourcesSinceAsync(since, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string> { GlookoDataSourceId, "openaps://rig" });
+
+        await using var ctx = NewContext();
+        var withSleep = await CreateService(ctx, reader.Object, GoogleHealthSleep(since.AddHours(16)).Object)
+            .ConnectorsWithRecordsSinceAsync(since);
+        var withoutSleep = await CreateService(ctx, reader.Object).ConnectorsWithRecordsSinceAsync(since);
+
+        withSleep.Should().BeEquivalentTo([GlookoDataSourceId, GoogleHealthDataSourceId]);
+        withoutSleep.Should().BeEquivalentTo([GlookoDataSourceId]);
     }
 }

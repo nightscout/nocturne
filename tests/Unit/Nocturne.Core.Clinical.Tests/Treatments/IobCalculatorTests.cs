@@ -184,7 +184,7 @@ public class IobCalculatorTests
         };
 
         var viaAsync = _calculator.FromBoluses(boluses, now);
-        var viaSnapshot = _calculator.FromBoluses(boluses, MatchingSnapshot(), now);
+        var viaSnapshot = _calculator.FromBoluses(boluses, MatchingSnapshot(), now, now);
 
         Assert.Equal(viaAsync.Iob!.Value, viaSnapshot.Iob!.Value, 9);
         Assert.Equal(viaAsync.Activity!.Value, viaSnapshot.Activity!.Value, 9);
@@ -843,13 +843,13 @@ public class IobCalculatorTests
 
     private static TempBasal Temp(long start, long? end, double rate, double? scheduledRate = null,
         TempBasalOrigin origin = TempBasalOrigin.Algorithm) => new()
-    {
-        StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(start).UtcDateTime,
-        EndTimestamp = end is { } e ? DateTimeOffset.FromUnixTimeMilliseconds(e).UtcDateTime : null,
-        Rate = rate,
-        ScheduledRate = scheduledRate,
-        Origin = origin,
-    };
+        {
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(start).UtcDateTime,
+            EndTimestamp = end is { } e ? DateTimeOffset.FromUnixTimeMilliseconds(e).UtcDateTime : null,
+            Rate = rate,
+            ScheduledRate = scheduledRate,
+            Origin = origin,
+        };
 
     private static PumpSuspensions Suspended(long start, long end) => PumpSuspensions.Of(
     [
@@ -1289,7 +1289,7 @@ public class IobCalculatorTests
         };
 
         var basal = NetBasal([temp]);
-        var asBoluses = _calculator.FromBoluses(chunks, MatchingSnapshot(), Now);
+        var asBoluses = _calculator.FromBoluses(chunks, MatchingSnapshot(), Now, Now);
 
         Assert.True(basal.BasalIob > 0);
         Assert.Equal(asBoluses.Iob, basal.BasalIob!.Value);
@@ -1380,8 +1380,8 @@ public class IobCalculatorTests
         var noSensitivity = new TherapySnapshot(
             DefaultDIA, 30.0, null, null, 0, sensitivityEntries: null, carbRatioEntries: null);
 
-        var known = _calculator.FromBoluses(boluses, MatchingSnapshot(), Now);
-        var bolus = _calculator.FromBoluses(boluses, noSensitivity, Now);
+        var known = _calculator.FromBoluses(boluses, MatchingSnapshot(), Now, Now);
+        var bolus = _calculator.FromBoluses(boluses, noSensitivity, Now, Now);
         var basal = _calculator.FromTempBasals(temps, noSensitivity, (_, _) => DefaultBasalRate, Now, Now);
 
         Assert.NotNull(known.Activity);
@@ -1523,6 +1523,68 @@ public class IobCalculatorTests
     }
 
     [Fact]
+    public async Task NoDia_TheLastBolusIsStillNamed()
+    {
+        var result = await CalculatorWithDia(null).CalculateFromTreatmentsAsync(
+            [BolusAt(Now - 60 * Minute, 2.0), BolusAt(Now - 30 * Minute, 3.0)], null, PumpSuspensions.None, Now);
+
+        Assert.Null(result.Iob);
+        Assert.Equal(3.0, result.LastBolus!.Insulin);
+    }
+
+    [Fact]
+    public async Task NetBasalSteps_CoverTheTimeAskedFor_InFiveMinuteStepsFromTheStartOfTheTemp()
+    {
+        var steps = await CalculatorWithDia(3.0).NetBasalStepsAsync(
+            [Temp(Now - 22 * Minute, Now + 30 * Minute, rate: 3)], PumpSuspensions.None, Now, since: Now - 12 * Minute);
+
+        Assert.Equal(
+            [(-12, 5.0, 2.0), (-7, 5.0, 2.0), (-2, 2.0, 2.0)],
+            steps.Select(s => ((int)((s.Start - Now) / Minute), s.Minutes, s.AboveSchedule)));
+    }
+
+    [Fact]
+    public async Task NetBasalSteps_BeforeATempStarts_AreNone()
+    {
+        var calculator = CalculatorWithDia(3.0);
+
+        Assert.Empty(await calculator.NetBasalStepsAsync([], PumpSuspensions.None, Now, Now - 60 * Minute));
+        Assert.Empty(await calculator.NetBasalStepsAsync(
+            [Temp(Now, Now + 30 * Minute, rate: 3)], PumpSuspensions.None, Now, Now - 60 * Minute));
+    }
+
+    [Fact]
+    public async Task ASecondReading_ReadsTheScheduleUnderItsOwnTemps_AndUpToItsOwnTime()
+    {
+        var calculator = CalculatorWithDia(3.0);
+        List<TempBasal> later = [Temp(Now - 30 * Minute, end: null, rate: 3)];
+        List<TempBasal> earlier = [Temp(Now - 90 * Minute, end: null, rate: 3)];
+
+        await calculator.CalculateFromTreatmentsAsync([], later, PumpSuspensions.None, Now - 20 * Minute);
+        var laterTime = await calculator.CalculateFromTreatmentsAsync([], later, PumpSuspensions.None, Now);
+        var earlierTemp = await calculator.CalculateFromTreatmentsAsync([], earlier, PumpSuspensions.None, Now);
+
+        async Task<double?> AloneAsync(List<TempBasal> temps) =>
+            (await CalculatorWithDia(3.0).CalculateFromTreatmentsAsync([], temps, PumpSuspensions.None, Now)).BasalIob;
+        Assert.Equal(await AloneAsync(later), laterTime.BasalIob);
+        Assert.Equal(await AloneAsync(earlier), earlierTemp.BasalIob);
+        Assert.True(earlierTemp.BasalIob > laterTime.BasalIob);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(75)]
+    public void InsulinActivity_IsInProportionToTheUnits(int? peak)
+    {
+        var context = peak is { } own ? new TreatmentInsulinContext { Dia = 5, Peak = own } : null;
+        double Activity(double units) =>
+            _calculator.CalcBolus(BolusAt(Now - 60 * Minute, units, context), MatchingSnapshot(), Now)!.ActivityContrib!.Value;
+
+        Assert.True(Activity(1) > 0);
+        Assert.Equal(4 * Activity(1), Activity(4), 9);
+    }
+
+    [Fact]
     public async Task NoDia_ATempWithItsOwnCurve_IsKnown()
     {
         var temp = Temp(Now - 30 * Minute, Now, rate: 0);
@@ -1541,7 +1603,7 @@ public class IobCalculatorTests
         var scheduled = new ScheduledBasal([new BasalSegment(Now - 24 * 60 * Minute, Now + 1, 1.0, 1.0, "Default")], []);
 
         Assert.Null(_calculator.CalcBolus(bolus, SnapshotWithoutDia(), Now));
-        Assert.Null(_calculator.FromBoluses([bolus], SnapshotWithoutDia(), Now).Iob);
+        Assert.Null(_calculator.FromBoluses([bolus], SnapshotWithoutDia(), Now, Now).Iob);
         Assert.Null(_calculator.FromTempBasals(
             [Temp(Now - 30 * Minute, Now, rate: 0)], SnapshotWithoutDia(), scheduled.Under, Now, Now).Iob);
     }
@@ -1551,8 +1613,8 @@ public class IobCalculatorTests
     {
         var bolus = BolusAt(Now - 60 * Minute, 1.0, FiveHourContext);
 
-        var withoutDia = _calculator.FromBoluses([bolus], SnapshotWithoutDia(), Now);
-        var withDia = _calculator.FromBoluses([bolus], MatchingSnapshot(), Now);
+        var withoutDia = _calculator.FromBoluses([bolus], SnapshotWithoutDia(), Now, Now);
+        var withDia = _calculator.FromBoluses([bolus], MatchingSnapshot(), Now, Now);
 
         Assert.NotNull(withoutDia.Iob);
         Assert.Equal(withDia.Iob, withoutDia.Iob);

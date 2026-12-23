@@ -265,10 +265,13 @@ public partial class StatisticsService
         var totals = treatment?.Totals;
         var (totalBasal, totalBolus) = dailyInsulin.GetValueOrDefault(dateStr);
 
-        var entries = dayEntries
+        var plausible = dayEntries
             .Where(e => GlucoseStatistics.IsPlausibleReading(e.Mgdl))
             .OrderBy(e => e.Mills)
-            .Select(e => new PunchCardEntry { Mills = e.Mills, Mgdl = e.Mgdl })
+            .ToList();
+        var starts = GlucoseGaps.Mark(plausible).Starts;
+        var entries = plausible
+            .Select((e, i) => new PunchCardEntry { Mills = e.Mills, Mgdl = e.Mgdl, StartsRun = starts[i] })
             .ToList();
 
         var totalReadings = entries.Count;

@@ -1,9 +1,11 @@
 import { render } from "vitest-browser-svelte";
 import { describe, it, expect, vi } from "vitest";
-import type { Component } from "svelte";
+import { tick, type Component } from "svelte";
+import { formatMediumDateTime } from "#lib/utils/formatting.js";
 import {
   LegacyConsumableKind,
   ProfileAttribute,
+  StateSpanCategory,
   type GlucoseTrace,
   type ProfileChange,
   type ProfileVersion,
@@ -121,7 +123,7 @@ function stageProps(overrides: Record<string, unknown> = {}) {
     pumpModes: [
       {
         id: "pm",
-        label: "Automatic",
+        state: "Automatic",
         startMills: from,
         endMills: to,
         color: "var(--pump-mode-automatic)",
@@ -132,7 +134,7 @@ function stageProps(overrides: Record<string, unknown> = {}) {
     sleep: [
       {
         id: "s",
-        label: "",
+        state: "",
         startMills: from,
         endMills: from + 6 * hour,
         color: "var(--pump-mode-sleep)",
@@ -224,6 +226,32 @@ describe("therapy timeline stage", () => {
     expect(await shapeOf(SiteChangeIcon)).not.toBe(await shapeOf(SensorIcon));
   });
 
+  it("words each span as the chart does, and an activity that only repeats its category as the category", async () => {
+    const span = (id: string, state: string, category?: StateSpanCategory) => ({
+      id,
+      state,
+      category,
+      startMills: from,
+      endMills: to,
+      color: "",
+    });
+    const screen = await render(
+      TimelineStage,
+      stageProps({
+        pumpModes: [span("p", "EaseOff")],
+        overrides: [span("o", "Running")],
+        activities: [
+          span("a", "exercise", StateSpanCategory.Exercise),
+          span("b", "Swim", StateSpanCategory.Exercise),
+          span("c", "", StateSpanCategory.Travel),
+        ],
+      })
+    );
+
+    for (const label of ["Ease off", "Running", "Exercise", "Swim", "Travel"])
+      await expect.element(screen.getByTitle(new RegExp(`^${label}, `))).toBeInTheDocument();
+  });
+
   it("draws a lane for each schedule, the glucose and the context data, and a mark for the change", async () => {
     const onSelectChange = vi.fn();
     const screen = await render(TimelineStage, stageProps({ onSelectChange }));
@@ -287,8 +315,138 @@ describe("therapy timeline stage", () => {
 
     stage.dispatchEvent(new PointerEvent("pointerleave"));
     await expect
-      .element(screen.getByText("Point at the lanes to read the values at a time."))
+      .element(
+        screen.getByText("Point at the lanes, or select a time in them, to read the values.")
+      )
       .toBeInTheDocument();
+  });
+
+  describe("by touch", () => {
+    const loneGlucose = () => ({
+      points: [
+        { mills: from + hour, average: 123, min: 100, max: 140 },
+        { mills: from + 2 * hour, average: 150, min: 130, max: 170 },
+        { mills: from + 10 * hour, average: 200, min: 190, max: 210, startsRun: true },
+      ],
+    });
+    const HINT = "Point at the lanes, or select a time in them, to read the values.";
+
+    async function stage(overrides = {}) {
+      const screen = await render(
+        TimelineStage,
+        stageProps({ glucose: loneGlucose(), ...overrides })
+      );
+      await expect.element(screen.getByText(HINT)).toBeInTheDocument();
+      const box = screen.container
+        .querySelector(".pointer-events-none.absolute")!
+        .getBoundingClientRect();
+      const lane = (name: string) => screen.container.querySelector(`[data-lane="${name}"] svg`)!;
+      const fire = (type: string, target: Element, clientX: number, pointerType = "touch") =>
+        target.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType, clientX }));
+      return {
+        screen,
+        lane,
+        fire,
+        /** What a browser sends for a tap, the leave as the finger lifts included. */
+        tap(target: Element, hours: number, offsetPx = 0) {
+          const x = box.left + (box.width * hours) / 24 + offsetPx;
+          for (const type of ["pointerdown", "pointermove", "pointerup"]) fire(type, target, x);
+          screen.container
+            .querySelector('[role="group"]')!
+            .dispatchEvent(new PointerEvent("pointerleave", { pointerType: "touch" }));
+        },
+        readout: () => screen.getByTestId("timeline-readout").element().textContent!,
+        timeOf: (hours: number) => formatMediumDateTime(new Date(from + hours * hour)),
+      };
+    }
+
+    it("shows the values at a tap, and keeps them after the finger lifts until the next tap", async () => {
+      const { tap, lane, readout, timeOf } = await stage();
+
+      tap(lane("glucose"), 1.1);
+      await expect.poll(readout).toMatch(/123 mg\/dL|6\.8 mmol\/L/);
+      expect(readout()).not.toContain(HINT);
+
+      tap(lane("glucose"), 5);
+      await expect.poll(readout).toContain(timeOf(5));
+      expect(readout()).not.toMatch(/123 mg\/dL|6\.8 mmol\/L/);
+    });
+
+    it("takes a dot within a finger's width, and shows the time of the dot", async () => {
+      const { tap, lane, readout, timeOf } = await stage();
+
+      for (const side of [-20, 20]) {
+        tap(lane("glucose"), 5);
+        await expect.poll(readout).toContain(timeOf(5));
+        tap(lane("glucose"), 10, side);
+        await expect.poll(readout).toContain(timeOf(10));
+        expect(readout()).toMatch(/200 mg\/dL|11\.1 mmol\/L/);
+      }
+
+      tap(lane("glucose"), 10, 30);
+      await expect.poll(readout).not.toContain(timeOf(10));
+      expect(readout()).not.toMatch(/200 mg\/dL|11\.1 mmol\/L/);
+    });
+
+    it("keeps the tapped time on a lane that does not hold the dot", async () => {
+      const { tap, lane, readout, timeOf } = await stage();
+
+      tap(lane("sensitivity"), 10, 20);
+
+      await expect.poll(readout).not.toContain(HINT);
+      expect(readout()).not.toContain(timeOf(10));
+    });
+
+    it.each([
+      ["that scrolls the page", "pointercancel"],
+      ["at the end of the page, which scrolls nothing", "pointerup"],
+    ])("shows nothing for a swipe %s", async (_, end) => {
+      const { fire, lane, readout } = await stage();
+
+      fire("pointerdown", lane("glucose"), 300);
+      for (const type of ["pointermove", end, "pointerleave"]) fire(type, lane("glucose"), 340);
+
+      await tick();
+      expect(readout()).toContain(HINT);
+    });
+
+    it("keeps the time when a finger taps the readout itself", async () => {
+      const { screen, tap, lane, readout, timeOf } = await stage();
+      tap(lane("glucose"), 5);
+      await expect.poll(readout).toContain(timeOf(5));
+
+      tap(screen.getByTestId("timeline-readout").element(), 9);
+
+      await tick();
+      expect(readout()).toContain(timeOf(5));
+    });
+
+    it("shows the values under a pen that hovers", async () => {
+      const { screen, readout, timeOf } = await stage();
+      const plot = screen.container.querySelector(".pointer-events-none.absolute")!;
+      const { left, width } = plot.getBoundingClientRect();
+
+      screen.container.querySelector('[role="group"]')!.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerType: "pen",
+          buttons: 0,
+          clientX: left + (width * 6) / 24,
+        })
+      );
+
+      await expect.poll(readout).toContain(timeOf(6));
+    });
+
+    it("drops the time when the window moves away from it", async () => {
+      const { screen, tap, lane, readout } = await stage();
+      tap(lane("glucose"), 1);
+      await expect.poll(readout).not.toContain(HINT);
+
+      await screen.rerender({ window: [from + 5 * hour, to] });
+
+      await expect.poll(readout).toContain(HINT);
+    });
   });
 
   it("keeps each value in its slot and the readout one height as the pointer moves", async () => {

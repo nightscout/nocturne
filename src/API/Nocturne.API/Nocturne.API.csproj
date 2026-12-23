@@ -148,6 +148,8 @@
   <!-- Skipped on subsequent `dotnet watch` rebuilds (DOTNET_WATCH_ITERATION is set from -->
   <!-- rebuild #1 onwards) so backend hot-loop iteration doesn't trigger TS regeneration. -->
   <!-- Force regen: dotnet build -p:GenerateNSwagClient=true -->
+  <!-- The output is not tracked, so a fresh clone needs one API build before a frontend type check. -->
+  <!-- A build that finds a .dll in use needs the dotnet process that holds it stopped. -->
   <PropertyGroup>
     <_GenerateNSwagClientExplicit>$(GenerateNSwagClient)</_GenerateNSwagClientExplicit>
     <GenerateNSwagClient Condition="'$(GenerateNSwagClient)' == ''">true</GenerateNSwagClient>

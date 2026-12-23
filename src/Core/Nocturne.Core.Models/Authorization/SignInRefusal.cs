@@ -20,6 +20,10 @@ public enum SignInRefusal
     /// <summary>No subject row has the id the method proved.</summary>
     [EnumMember(Value = "subject_not_found"), JsonStringEnumMemberName("subject_not_found")]
     SubjectNotFound,
+
+    /// <summary>A factor the subject was proved with was removed before the session was stored.</summary>
+    [EnumMember(Value = "factor_removed"), JsonStringEnumMemberName("factor_removed")]
+    FactorRemoved,
 }
 
 public static class SignInRefusalExtensions

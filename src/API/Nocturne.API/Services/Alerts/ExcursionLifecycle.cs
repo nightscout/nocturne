@@ -99,15 +99,20 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
 
     /// <summary>
     /// Writes an acknowledgement the engine recorded. The engine keeps the first instant, so an
-    /// excursion already acknowledged keeps its <c>acknowledged_by</c> with it.
+    /// excursion already acknowledged keeps its <c>acknowledged_by</c> and origin with it.
     /// </summary>
-    public static void Store(RustTrackerActResponse response, AlertExcursionEntity excursion, string acknowledgedBy)
+    public static void Store(
+        RustTrackerActResponse response, AlertExcursionEntity excursion, string acknowledgedBy, AcknowledgementOrigin? origin)
     {
         var post = response.Tracker!;
         if (post.AcknowledgedAt == Utc(excursion.AcknowledgedAt))
             return;
         excursion.AcknowledgedAt = post.AcknowledgedAt;
         excursion.AcknowledgedBy = acknowledgedBy;
+        excursion.AcknowledgedApp = string.IsNullOrWhiteSpace(origin?.App) ? null : origin.App.Trim();
+        excursion.AcknowledgementGivenAt = post.AcknowledgedAt is { } arrivedAt
+            ? origin?.CredibleGivenAt(excursion.StartedAt, arrivedAt)
+            : null;
     }
 
     private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);

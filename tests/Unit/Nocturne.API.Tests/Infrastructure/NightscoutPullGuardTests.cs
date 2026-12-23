@@ -47,6 +47,7 @@ public class NightscoutPullGuardTests
         // These record what was sent, and announce nothing.
         typeof(IWriteBackSends),
         typeof(IWriteBackSentRecords),
+        typeof(IWriteBackSentKeys),
         typeof(IDecomposedEntryKeys),
         typeof(IDecomposedActivityKeys),
     ];

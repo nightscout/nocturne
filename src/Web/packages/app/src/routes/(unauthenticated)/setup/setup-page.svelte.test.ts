@@ -695,6 +695,7 @@ describe("setup after a refused provider sign-in", () => {
   it.each([
     ["sign_in_failed", tryAgain],
     ["remote_account", tryAgain],
+    ["factor_removed", tryAgain],
     ["Call this number", tryAgain],
     ["not_a_member", "This account is not a member."],
     ["setup_already_complete", tryAgain],

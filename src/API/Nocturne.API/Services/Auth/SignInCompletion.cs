@@ -10,13 +10,19 @@ namespace Nocturne.API.Services.Auth;
 /// Finishes a sign-in once a method has proved who the subject is: admission, the second-factor
 /// gate, the session, last-login and the <see cref="AuthAuditEventType.Login"/> row, in that order.
 /// It answers with a <see cref="SignInOutcome"/> and writes no cookie; the caller hands the outcome
-/// to <c>SignInOutcomeExtensions.ApplySignInAsync</c>.
+/// to <c>SignInOutcomeExtensions.ApplySignInAsync</c>. Every sign-in a person makes ends here, one
+/// that enrols a first passkey too (<see cref="PasskeyEnrolment"/>).
 /// </summary>
 /// <remarks>
 /// Admission runs before the gate so a non-member is never minted a step-up token, and is answered
 /// as a non-member whatever factors they hold. A remote account (<see cref="SubjectKind.Remote"/>)
 /// is refused before either: it signs in on its home server, and no method here is one of its own. So is
 /// a subject whose row is not found.
+/// <para>
+/// An attempt names the factor its method proved. The session is stored only while the subject still holds
+/// that factor and the authenticator or trusted device beside it (<see cref="SignInProof"/>). A removed factor
+/// refuses the sign-in; a removed device alone sends it through the gate again.
+/// </para>
 /// <para>
 /// Every step after the session can fail and nothing here catches it: the caller gets no outcome,
 /// so no cookie is written, and the refresh token the session stored is never delivered.
@@ -55,12 +61,27 @@ public sealed class SignInCompletion(
             details["secondFactorPending"] = true;
             await WriteAuditAsync(AuthAuditEventType.Login, attempt, success: false, details);
             var (tenantId, admittedByInvite) = StepUpBinding(attempt.Admission);
-            var stepUpToken = await totp.CreateStepUpTokenAsync(attempt.SubjectId, tenantId, admittedByInvite);
+            var stepUpToken = await totp.CreateStepUpTokenAsync(
+                attempt.SubjectId, tenantId, admittedByInvite, attempt.Factor);
             return new SignInOutcome.SecondFactorRequired(
                 attempt.SubjectId, stepUpToken, attempt.Method, attempt.ProviderId);
         }
 
-        var session = await sessions.IssueSessionAsync(attempt.SubjectId, attempt.Session, ct);
+        SessionTokenPair session;
+        try
+        {
+            session = await sessions.IssueSessionAsync(
+                attempt.SubjectId, attempt.Session with { Proof = ProofOf(attempt, gate) }, ct);
+        }
+        catch (SignInProofEndedException ex) when (ex.OnlyTrustedDevice)
+        {
+            // The device the gate accepted is gone, so the gate decides again without it.
+            return await CompleteAsync(attempt with { SecondFactor = new SecondFactorProof.Primary(null) }, ct);
+        }
+        catch (SignInProofEndedException)
+        {
+            return await RefuseAsync(attempt, SignInRefusal.FactorRemoved, details);
+        }
 
         await subjects.UpdateLastLoginAsync(attempt.SubjectId);
 
@@ -71,6 +92,17 @@ public sealed class SignInCompletion(
 
         return new SignInOutcome.SignedIn(session, trustedDevice, attempt.Method, attempt.ProviderId);
     }
+
+    private static SignInProof ProofOf(SignInAttempt attempt, SecondFactorRequirement gate) =>
+        attempt.SecondFactor switch
+        {
+            SecondFactorProof.CodeVerified { Verification: var verified } =>
+                new SignInProof(attempt.Factor, AuthenticatorId: verified.AuthenticatorId),
+            SecondFactorProof.Primary { TrustedDeviceToken: { } token }
+                when gate == SecondFactorRequirement.SatisfiedByTrustedDevice =>
+                new SignInProof(attempt.Factor, TrustedDeviceTokenHash: TrustedDeviceService.HashToken(token)),
+            _ => new SignInProof(attempt.Factor),
+        };
 
     private async Task<bool> IsAdmittedAsync(SignInAdmission admission, Guid subjectId, CancellationToken ct) =>
         admission switch
@@ -205,6 +237,8 @@ public abstract record SecondFactorProof
 /// <summary>A proved subject on its way to a session.</summary>
 /// <param name="SubjectId">The subject the method proved.</param>
 /// <param name="Method">The method that proved it.</param>
+/// <param name="Factor">The primary factor that proved it, the one before the code for
+/// <see cref="SignInMethod.Totp"/>. The session is stored only while the subject still holds it.</param>
 /// <param name="Admission">What admits the subject here.</param>
 /// <param name="SecondFactor">What the method proved towards the second factor.</param>
 /// <param name="Session">The session's device description and the request's address and agent,
@@ -217,6 +251,7 @@ public abstract record SecondFactorProof
 public sealed record SignInAttempt(
     Guid SubjectId,
     SignInMethod Method,
+    SignInFactor Factor,
     SignInAdmission Admission,
     SecondFactorProof SecondFactor,
     SessionContext Session,

@@ -37,6 +37,25 @@ describe("GlucoseResponseChart line", () => {
   });
 });
 
+describe("GlucoseResponseChart peak and nadir", () => {
+  it("names a reading past the sensor's range with the word", async () => {
+    const { container } = await render(GlucoseResponseChart, {
+      glucoseData: [
+        { ...reading(0), sgv: 401, outsideSensorRange: "Above" },
+        { ...reading(5), sgv: 120 },
+        { ...reading(10), sgv: 39, outsideSensorRange: "Below" },
+      ],
+      centerTime: new Date(base),
+      thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 },
+      glucoseUnits: "mg/dl",
+    });
+
+    await expect.poll(() => container.textContent).toContain("HIGH");
+    expect(container.textContent).toContain("LOW");
+    expect(container.textContent).not.toMatch(/401|39/);
+  });
+});
+
 describe("GlucoseResponseChart axis", () => {
   const ticks = (container: HTMLElement) =>
     Array.from(container.querySelectorAll(".lc-axis-tick-label"))
@@ -99,6 +118,6 @@ describe("GlucoseResponseChart limits", () => {
     await rerender({ thresholds: { veryLow: 54, low: 70, high: 180, veryHigh: 250 } });
     await expect.poll(() => container.querySelector("path.stroke-glucose-in-range")).not.toBeNull();
     expect(container.querySelector('[class*="stroke-glucose-high"]')).not.toBeNull();
-    expect(container.querySelector('[class*="stroke-glucose-very-low"]')).not.toBeNull();
+    expect(container.querySelector('[class*="stroke-glucose-low"]')).not.toBeNull();
   });
 });

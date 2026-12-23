@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.Core.Contracts.Repositories;
 
@@ -50,9 +51,9 @@ public interface IAlertTrackerRepository
     /// </summary>
     /// <param name="alertRuleId">The <see cref="AlertRule"/> that triggered the excursion.</param>
     /// <param name="startedAt">UTC time when the excursion began.</param>
-    /// <param name="silencedAt">
-    /// When the excursion opened silent (docs/alerts/engine-semantics.md §6.5.6), so its opening sends
-    /// nothing; null for an opening that is not.
+    /// <param name="silence">
+    /// The silence of an excursion that opened silent (docs/alerts/engine-semantics.md §6.5.6), so its
+    /// opening sends nothing, recorded with its event on the alarm's timeline; null for an opening that is not.
     /// </param>
     /// <param name="renotifyFrom">
     /// The repeat clock the engine started at the opening, as it returned it; null for a rule
@@ -62,7 +63,7 @@ public interface IAlertTrackerRepository
     Task<AlertExcursion> CreateExcursionAsync(
         Guid alertRuleId,
         DateTime startedAt,
-        DateTime? silencedAt,
+        ExcursionSilence? silence,
         DateTime? renotifyFrom,
         CancellationToken ct = default);
 

@@ -4,6 +4,10 @@
    * paging, the weekday header and the punch card query; the wrapper renders each day and owns what
    * selecting one means.
    */
+  import {
+    sparklineEntries,
+    type SparklineEntry,
+  } from "#lib/components/calendar/sparkline-entry.js";
   import type { Snippet } from "svelte";
   import {
     type DateValue,
@@ -29,7 +33,7 @@
     isToday: boolean;
     /** True for days strictly later than `maxValue`. */
     disabled: boolean;
-    entries: { mills: number; mgdl: number }[];
+    entries: SparklineEntry[];
     /** The one glucose ceiling of every day in the grid, in mg/dL; null without readings. */
     ceiling: number | null;
   }
@@ -85,7 +89,7 @@
 
   // The QueryResult is read reactively so a cached month resolves from
   // `.current` without passing through a loading state.
-  type EntriesByDate = Record<string, { mills: number; mgdl: number }[]>;
+  type EntriesByDate = Record<string, SparklineEntry[]>;
   const punchCardQuery = $derived(
     getPunchCardData({
       startDate: startOfMonth(viewMonth).toString(),
@@ -97,10 +101,7 @@
     for (const m of punchCardQuery.current?.months ?? []) {
       for (const d of m.days ?? []) {
         if (d.date && d.entries && d.entries.length > 0) {
-          out[d.date] = d.entries.map((e) => ({
-            mills: e.mills ?? 0,
-            mgdl: e.mgdl ?? 0,
-          }));
+          out[d.date] = sparklineEntries(d.entries);
         }
       }
     }

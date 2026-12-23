@@ -207,20 +207,29 @@ pub(crate) fn pump_modes(min: usize) -> BoxedStrategy<Value> {
     .boxed()
 }
 
-fn state_spans() -> BoxedStrategy<Value> {
+fn span_key() -> impl Strategy<Value = (&'static str, Option<&'static str>)> + Clone {
     let categories: Vec<&'static str> = StateSpanCategory::ALL
         .iter()
         .filter(|c| **c != StateSpanCategory::PumpMode)
         .map(|c| c.name())
         .chain([UNRECOGNISED_CATEGORY])
         .collect();
+    (select(categories), option::of(select(vec!["a", "b"])))
+}
+
+fn unread_state_spans() -> BoxedStrategy<Value> {
     vec(
-        (
-            select(categories),
-            option::of(select(vec!["a", "b"])),
-            age_in(60),
-        )
-            .prop_map(|(category, state, started)| {
+        span_key().prop_map(|(category, state)| json!({ "category": category, "state": state })),
+        0..=3,
+    )
+    .prop_map(Value::from)
+    .boxed()
+}
+
+fn state_spans() -> BoxedStrategy<Value> {
+    vec(
+        (span_key(), age_in(60))
+            .prop_map(|((category, state), started)| {
                 json!({ "category": category, "state": state, "started_at": instant(started) })
             }),
         0..=3,
@@ -342,18 +351,30 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
         any::<bool>(),
         any::<bool>(),
     );
+    let unread = (
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
+        option::weighted(0.7, unread_state_spans()),
+    );
     (
         readings,
         insulin,
         devices,
         transmitter,
         spans,
-        flags,
+        (flags, unread),
         half_present(select(TENANT_ZONES.to_vec())),
         half_present(sensor_state()),
         half_present(prediction_curves()),
         half_present(aps_determination()),
-        (half_present(quantity()), half_present(quantity())),
+        (
+            half_present(quantity()),
+            half_present(quantity()),
+            half_present(at(60)),
+        ),
         half_present(glucose_series()),
     )
         .prop_map(
@@ -364,18 +385,28 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                 (voltage_a, voltage_b, resistance, days),
                 (suspension, override_, dnd, pump_modes, state_spans, alerts, trackers),
                 (
-                    aps_cycled,
-                    pump_snapshot,
-                    uploader_snapshot,
-                    aps_sensitivity,
-                    asleep,
-                    temp_unknown,
+                    (
+                        aps_cycled,
+                        pump_snapshot,
+                        uploader_snapshot,
+                        aps_sensitivity,
+                        asleep,
+                        temp_unknown,
+                    ),
+                    (
+                        suspension_unread,
+                        override_unread,
+                        dnd_unread,
+                        pump_modes_unread,
+                        sleep_unread,
+                        state_spans_unread,
+                    ),
                 ),
                 zone,
                 sensor_state,
                 curves,
                 determination,
-                (target_low, target_high),
+                (target_low, target_high, target_range_holds_until),
                 series,
             )| {
                 object(vec![
@@ -409,9 +440,15 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                     ("transmitter_resistance", resistance),
                     ("transmitter_days", days),
                     ("active_override", override_),
+                    ("active_override_unknown", Some(override_unread.into())),
                     ("active_pump_suspension", suspension),
+                    (
+                        "active_pump_suspension_unknown",
+                        Some(suspension_unread.into()),
+                    ),
                     ("sensitivity_ratio", sensitivity),
                     ("active_do_not_disturb", dnd),
+                    ("active_do_not_disturb_unknown", Some(dnd_unread.into())),
                     ("has_ever_aps_cycled", Some(aps_cycled.into())),
                     ("has_ever_pump_snapshot", Some(pump_snapshot.into())),
                     ("has_ever_uploader_snapshot", Some(uploader_snapshot.into())),
@@ -419,14 +456,18 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                     ("glucose_bucket", bucket),
                     ("target_low", target_low),
                     ("target_high", target_high),
+                    ("target_range_holds_until", target_range_holds_until),
                     ("last_carb_at", carb),
                     ("last_bolus_at", bolus),
                     ("last_fluid_at", fluid),
                     ("tenant_time_zone_id", zone.map(Value::from)),
                     ("active_pump_modes", pump_modes),
+                    ("active_pump_modes_unknown", Some(pump_modes_unread.into())),
                     ("active_state_spans", state_spans),
+                    ("active_state_spans_unknown", state_spans_unread),
                     ("active_trackers", trackers),
                     ("sleep_session_active", Some(asleep.into())),
+                    ("sleep_session_unknown", Some(sleep_unread.into())),
                     ("sensor_state", sensor_state),
                 ])
             },

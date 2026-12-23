@@ -63,11 +63,13 @@ internal sealed class RustAlertReplayEngine(AlertEngineErrors errors) : IAlertRe
         OnUnknown = rule.OnUnknown,
         GlucoseFreshnessMinutes = rule.GlucoseFreshnessMinutes,
         Supersedes = rule.Supersedes is { Count: > 0 } supersedes ? [.. supersedes] : null,
+        Severity = rule.Severity,
     };
 
     private static AlertReplayRun ToRun(RustReplayResponse response) => new(
         response.Order!,
-        response.Events!.Select(e => new AlertReplayRunEvent(Utc(e.At), e.RuleId, Transition(e.Kind))).ToList(),
+        response.Events!.Select(e => new AlertReplayRunEvent(
+            Utc(e.At), e.RuleId, Transition(e.Kind), RustEnvelopeMapper.MetByFromWire(e.MetBy))).ToList(),
         response.LeafTransitions!.Select(log => new AlertReplayRuleLeafLog(
             log.RuleId,
             log.Leaves.Select(leaf => new LeafTransitionLog(

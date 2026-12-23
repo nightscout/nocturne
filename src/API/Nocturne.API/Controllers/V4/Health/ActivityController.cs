@@ -146,6 +146,7 @@ public class ActivityController : ControllerBase
     [ScopeDecidedBy(typeof(ActivityWriteScopeGuard))]
     [ProducesResponseType(typeof(IEnumerable<Activity>), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<IEnumerable<Activity>>> CreateActivities(
         [FromBody] UpsertActivityRequest[] requests,
         CancellationToken cancellationToken = default)

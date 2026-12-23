@@ -2,6 +2,7 @@ using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -73,6 +74,7 @@ public sealed class InsulinDeliveryReader(
     IStateSpanRepository stateSpanRepository,
     IBasalSegmentService basalSegments,
     IStatisticsService statisticsService,
+    ICategoryReadContext categoryReadContext,
     TimeProvider timeProvider)
 {
     /// <remarks>
@@ -215,11 +217,14 @@ public sealed class InsulinDeliveryReader(
 
     /// <summary>
     /// The profile's basal schedule for the window, read from <see cref="StatisticsService.TempBasalReadStart"/> so that
-    /// it also gives the scheduled rate of a temp basal that began before the window.
+    /// it also gives the scheduled rate of a temp basal that began before the window. No schedule is shared, so a public
+    /// share would read an empty one, which is not a missing one.
     /// </summary>
     public BasalScheduleAccess ScheduleOver(DateTime startUtc, DateTime endUtc) =>
-        BasalScheduleAccess.From(async ct =>
-            await ReadBasalScheduleAsync(StatisticsService.TempBasalReadStart(startUtc), endUtc, ct));
+        categoryReadContext.IsShare
+            ? BasalScheduleAccess.NotReadable
+            : BasalScheduleAccess.From(async ct =>
+                await ReadBasalScheduleAsync(StatisticsService.TempBasalReadStart(startUtc), endUtc, ct));
 
     private long UntilMills(DateTime endUtc) => StatisticsService.UntilMills(endUtc, timeProvider.GetUtcNow());
 
@@ -309,6 +314,7 @@ public sealed class InsulinDeliveryReader(
             UntilMills(DateTime.SpecifyKind(endDate, DateTimeKind.Utc)),
             basal.InjectionsGiven);
         statistics.IsBasalEstimated = basal.IsEstimated;
+        statistics.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         return statistics;
     }
 

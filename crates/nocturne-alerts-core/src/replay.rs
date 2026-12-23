@@ -11,11 +11,15 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::context::{ActiveAlertSnapshot, SensorContext};
-use crate::engine::{EngineState, Evaluation, Rule, evaluate_parsed_rule, format_instant};
+use crate::engine::{
+    EngineState, Evaluation, Rule, evaluate_parsed_rule, format_instant, met_by_json,
+};
+use crate::eval::MetPoint;
+use crate::eval::glucose::reading_is_fresh;
 use crate::excursion::{CloseReason, TrackerState, TrackerStateKind, TransitionType};
 use crate::facts::{ContextFact, RuleConditions, rule_reads};
 use crate::leaf_identity::collect_leaves;
-use crate::model::{Node, Payload};
+use crate::model::{ConditionKind, Node, Payload};
 use crate::next_change::next_change_at;
 use crate::supersession::Supersession;
 use crate::truth::Truth;
@@ -87,6 +91,9 @@ pub struct ReplayEvent {
     pub at: DateTime<Utc>,
     pub rule_id: Uuid,
     pub kind: ReplayEventKind,
+    /// On an opening, what the evaluation that opened it reported as met
+    /// ([`Evaluation::met_by`]); empty on every other kind.
+    pub met_by: Vec<(usize, ConditionKind, MetPoint)>,
 }
 
 /// A rule's state after one evaluation.
@@ -191,7 +198,7 @@ pub fn replay(
         .collect();
     let rules = rules.as_slice();
     let mut state = EngineState::new();
-    state.supersession = Supersession::of(rules.iter().map(|r| (r.id, r.supersedes.as_slice())));
+    state.supersession = Supersession::of(rules);
     let mut run = Run {
         rules: evaluation_order(rules)?
             .into_iter()
@@ -207,6 +214,10 @@ pub fn replay(
 
     for tick in ticks {
         run.step_until(tick.at)?;
+        let range_moved = run
+            .ctx
+            .target_range_holds_until
+            .is_some_and(|until| until <= tick.at);
         let mut ctx = tick.context;
         ctx.active_alerts = std::mem::take(&mut run.ctx.active_alerts);
         if ctx.last_reading_at.is_none() && ctx.latest_timestamp.is_none() {
@@ -214,7 +225,7 @@ pub fn replay(
         }
         run.ctx = ctx;
         run.suppressed = tick.suppressed_rule_ids;
-        run.tick(tick.at, tick.reading);
+        run.tick(tick.at, tick.reading, range_moved);
     }
     if let Some(until) = options.until {
         run.step_until(until)?;
@@ -251,9 +262,12 @@ struct Prepared<'a> {
     /// It reads a fact other than glucose, the time zone, the sensor's state
     /// and the target range, which a write between readings moves. The
     /// sensor's state moves with a reading, or through device-status writes
-    /// that evaluate nothing; the time zone and the target range move between
-    /// readings with the clock, which evaluates nothing live.
+    /// that evaluate nothing; the time zone moves between readings with the
+    /// clock, which evaluates nothing live.
     reads_other_facts: bool,
+    /// The live sweep evaluates it where the target range can have moved
+    /// (engine-semantics.md §5.1).
+    reads_target_range: bool,
     reads_active_alerts: bool,
     /// When a host next has to evaluate it, or for a rule the sweep does not
     /// evaluate, close its elapsed hysteresis window.
@@ -279,6 +293,7 @@ impl<'a> Prepared<'a> {
                         | ContextFact::TargetRange
                 )
             }),
+            reads_target_range: reads.contains(&ContextFact::TargetRange),
             reads_active_alerts: reads.contains(&ContextFact::ActiveAlerts),
             due: None,
             steps: 0,
@@ -300,15 +315,21 @@ struct Run<'a> {
 impl Run<'_> {
     /// A reading evaluates every rule. A sample is a sweep: it closes each
     /// elapsed hysteresis window, then evaluates the rules the live sweep
-    /// evaluates and those reading a fact a write may have moved.
-    fn tick(&mut self, at: DateTime<Utc>, reading: bool) {
+    /// evaluates and those reading a fact a write may have moved, or the target
+    /// range where the context before this tick's no longer vouches for it
+    /// (`range_moved`) and the reading is still fresh to the rule.
+    fn tick(&mut self, at: DateTime<Utc>, reading: bool, range_moved: bool) {
         let mut outcomes = Vec::new();
         for i in 0..self.rules.len() {
             let Some(p) = self.rules.get_mut(i) else {
                 continue;
             };
             p.steps = 0;
-            let evaluated = p.wall_clock || p.reads_other_facts;
+            let evaluated = p.wall_clock
+                || p.reads_other_facts
+                || (range_moved
+                    && p.reads_target_range
+                    && reading_is_fresh(&self.ctx, p.rule.glucose_freshness, at));
             if p.body.is_none() {
                 outcomes.push(ReplayRuleTick {
                     rule_id: p.rule.id,
@@ -442,6 +463,9 @@ impl Run<'_> {
                     ReplayEventKind::Fired
                 };
                 self.state.supersession.open.insert(rule_id);
+                if kind == ReplayEventKind::SuppressedByDnd {
+                    self.state.supersession.muted.insert(rule_id);
+                }
                 self.ctx.active_alerts.insert(
                     rule_id,
                     ActiveAlertSnapshot {
@@ -451,7 +475,12 @@ impl Run<'_> {
                         unacknowledged_since: None,
                     },
                 );
-                self.push(at, rule_id, kind);
+                self.events.push(ReplayEvent {
+                    at,
+                    rule_id,
+                    kind,
+                    met_by: e.met_by.clone(),
+                });
             }
             TransitionType::HysteresisStarted => {
                 self.push(at, rule_id, ReplayEventKind::HysteresisStarted);
@@ -478,10 +507,16 @@ impl Run<'_> {
     fn closed(&mut self, rule_id: Uuid) {
         self.ctx.active_alerts.remove(&rule_id);
         self.state.supersession.open.remove(&rule_id);
+        self.state.supersession.muted.remove(&rule_id);
     }
 
     fn push(&mut self, at: DateTime<Utc>, rule_id: Uuid, kind: ReplayEventKind) {
-        self.events.push(ReplayEvent { at, rule_id, kind });
+        self.events.push(ReplayEvent {
+            at,
+            rule_id,
+            kind,
+            met_by: Vec::new(),
+        });
     }
 
     fn record_tick(&mut self, at: DateTime<Utc>, rules: Vec<ReplayRuleTick>) {
@@ -660,16 +695,7 @@ impl ReplayOutcome {
         );
         o.insert(
             "events".into(),
-            self.events
-                .iter()
-                .map(|e| {
-                    json!({
-                        "at": format_instant(e.at),
-                        "rule_id": e.rule_id.to_string(),
-                        "kind": e.kind.wire(),
-                    })
-                })
-                .collect(),
+            self.events.iter().map(event_json).collect(),
         );
         o.insert(
             "leaf_transitions".into(),
@@ -680,6 +706,17 @@ impl ReplayOutcome {
         }
         Value::Object(o)
     }
+}
+
+fn event_json(event: &ReplayEvent) -> Value {
+    let mut o = Map::new();
+    o.insert("at".into(), format_instant(event.at).into());
+    o.insert("rule_id".into(), event.rule_id.to_string().into());
+    o.insert("kind".into(), event.kind.wire().into());
+    if !event.met_by.is_empty() {
+        o.insert("met_by".into(), met_by_json(&event.met_by));
+    }
+    Value::Object(o)
 }
 
 fn leaf_log_json(log: &RuleLeafLog) -> Value {

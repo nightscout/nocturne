@@ -88,7 +88,8 @@
     "Travel",
     "DataExclusion",
     "TemporaryTarget",
-    "Motion"
+    "Motion",
+    "LoopSuspension"
   ],
   "TempBasalMetric": [
     "rate",

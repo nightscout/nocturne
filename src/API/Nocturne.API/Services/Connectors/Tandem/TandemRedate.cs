@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.Connectors.Core.Extensions;
@@ -175,6 +176,7 @@ internal sealed class TandemRedate(
     IDeletionAttribution deletions,
     MutationAuditHorizon auditHorizon,
     IBasalRateResolver basalRates,
+    ITreatmentService treatments,
     TimeProvider time)
 {
     private const int AheadLimit = 10_000;
@@ -322,7 +324,8 @@ internal sealed class TandemRedate(
             await PlanTempBasalsAsync(records.Basals?.Spans ?? [], zone.Basals?.Spans, context, ct),
             await PlanLegacyAsync("device_events", deviceEvents, records.DeviceEvents,
                 TandemClockReads.Of(zone.DeviceEvents, r => r.LegacyId, r => (r.Timestamp, null)),
-                r => r.Timestamp, TimestampColumn, StoredRedate.Record, context, ct),
+                r => r.Timestamp, TimestampColumn, StoredRedate.Record, context, ct,
+                beforeWrite: (rows, token) => treatments.MovePumpSuspensionsAsync(rows, WriteOrigin.Backfill, token)),
             await PlanPumpSnapshotsAsync(history.DailyStatuses, context, ct),
             await PlanSystemEventsAsync(records.SystemEvents,
                 TandemClockReads.Of(zone.SystemEvents, r => r.OriginalId, r => (r.Mills.ToUtcDateTime(), null)), context, ct),

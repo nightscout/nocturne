@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { DEFAULT_PROFILE_NAME } from "#lib/constants/profile-names.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -10,7 +11,7 @@
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
-  import { chartSpanStateLabel } from "../chart-labels.svelte";
+  import { chartSpanStateLabel, noBasalScheduleLabel } from "../chart-labels.svelte";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -34,7 +35,13 @@
     cobMissingSettings?: readonly MissingTherapySetting[];
     isStaleBasal: boolean;
     dataSource?: string;
-    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
+    glucoseData: {
+      time: Date;
+      sgv: number;
+      color: string;
+      startsRun?: boolean;
+      outsideSensorRange?: string;
+    }[];
     /** Null while the person's are not known. */
     thresholds: GlucoseThresholds | null;
     hasGlucoseContext: boolean;
@@ -92,6 +99,8 @@
         return "Scheduled";
       case BasalDeliveryOrigin.Inferred:
         return "Inferred";
+      case BasalDeliveryOrigin.Unknown:
+        return noBasalScheduleLabel(!!page.data.isShareHost);
       default:
         return pumpMode ? chartSpanStateLabel(pumpMode) : "Unknown";
     }

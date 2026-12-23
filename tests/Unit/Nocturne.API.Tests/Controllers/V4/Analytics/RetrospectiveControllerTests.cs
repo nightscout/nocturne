@@ -150,6 +150,13 @@ public partial class RetrospectiveControllerTests
                     EndTimestamp = dayStart.AddHours(4),
                     Origin = TempBasalOrigin.Manual,
                 },
+                new TempBasal
+                {
+                    StartTimestamp = dayStart.AddHours(6),
+                    EndTimestamp = dayStart.AddHours(8),
+                    Rate = 1.5,
+                    Origin = TempBasalOrigin.Suspended,
+                },
             ]);
 
         var result = await CreateController().GetBasalTimeline("2024-01-15", intervalMinutes: 60);
@@ -157,6 +164,7 @@ public partial class RetrospectiveControllerTests
         var data = ((BasalTimelineResponse)((OkObjectResult)result.Result!).Value!).Data!;
         data.Single(p => p.Hour == 3).Rate.Should().BeNull();
         data.Single(p => p.Hour == 5).Rate.Should().Be(0.8);
+        data.Single(p => p.Hour == 7).Rate.Should().Be(0, "a suspend delivers nothing, whatever rate it carries");
     }
 
     [Fact]
@@ -610,7 +618,7 @@ public partial class RetrospectiveControllerTests
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(),
                 It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobResult { Iob = 1.2 });
+            .ReturnsAsync(new IobResult { Iob = 1.2, ExtendedBolusCountedWhole = true });
         _cobCalculatorMock
             .Setup(s => s.CalculateTotalAsync(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(),
@@ -623,6 +631,7 @@ public partial class RetrospectiveControllerTests
         var response = (RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!;
         response.Iob!.Total.Should().Be(1.2);
         response.NoInsulinActionTime.Should().BeFalse();
+        response.Iob.ExtendedBolusCountedWhole.Should().BeTrue();
     }
 
     [Fact]

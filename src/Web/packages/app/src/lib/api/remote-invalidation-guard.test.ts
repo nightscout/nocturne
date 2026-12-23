@@ -60,35 +60,6 @@ interface Query {
 /** The queries the app does not call and that stay generated, by the reason they stay. */
 const UNCALLED: { reason: string; queries: string[] }[] = [
   {
-    reason: "the controller governs access, so its attribute edit waits for an access review",
-    queries: [
-      "alertInvites.generated.remote#validateInvite",
-      "clientDevices.generated.remote#getActiveIntents",
-      "clockFaceAlerts.generated.remote#getClockAlerts",
-      "clockFaceDatas.generated.remote#getClockFaceChart",
-      "clockFaces.generated.remote#getGlucose",
-      "connectedApps.generated.remote#list",
-      "directGrants.generated.remote#list",
-      "memberInvites.generated.remote#getEffectivePermissions",
-      "membershipRequests.generated.remote#getMyRequest",
-      "oidcProviderAdmins.generated.remote#getById",
-      "peerAdmins.generated.remote#getAddressRules",
-      "peerAdmins.generated.remote#getKeyBlocks",
-      "peerAdmins.generated.remote#getPeers",
-      "peerAdmins.generated.remote#reviewIdentity",
-      "platformSettings.generated.remote#get",
-      "platforms.generated.remote#getTenants",
-      "relayDiscords.generated.remote#getRelayDiscordStatus",
-      "services.generated.remote#getApiInfo",
-      "services.generated.remote#getAvailableConnectors",
-      "services.generated.remote#getConnectorSyncStatus",
-      "services.generated.remote#getDataSource",
-      "tenantAppearances.generated.remote#getTenantAppearance",
-      "tenantDirectGrants.generated.remote#list",
-      "tenants.generated.remote#getMemberCredentials",
-    ],
-  },
-  {
     reason:
       "the attribute is on `V4ReadOnlyControllerBase.GetAll`, which also serves controllers the app calls",
     queries: [
