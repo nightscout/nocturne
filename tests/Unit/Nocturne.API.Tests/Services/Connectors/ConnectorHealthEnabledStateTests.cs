@@ -74,9 +74,9 @@ public class ConnectorHealthEnabledStateTests
 
         var dataSources = new Mock<IDataSourceService>();
         dataSources
-            .Setup(s => s.GetDataSourceStatsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string dataSource, CancellationToken _) => new DataSourceStats(
-                dataSource, 0, 0, null, null, 0, 0, null, null, 0, 0, null, null, [], []));
+            .Setup(s => s.GetDataSourceStatsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> asked, CancellationToken _) =>
+                asked.ToDictionary(dataSource => dataSource, DataSourceStats.Empty));
 
         var connectorConfig = new Mock<IConnectorConfigurationService>();
         connectorConfig

@@ -62,8 +62,8 @@ public class DataSourceServiceStatsTests : IDisposable
 
     private NocturneDbContext NewContext() => _db.CreateContext(TenantId);
 
-    private DataSourceService CreateService(NocturneDbContext context) => new(
-        new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>()),
+    private DataSourceService CreateService(NocturneDbContext context, ISourceOwnedDataReader? reader = null) => new(
+        reader ?? new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>()),
         new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>()),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
         new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
@@ -265,5 +265,25 @@ public class DataSourceServiceStatsTests : IDisposable
             Glucose = 100,
         });
         db.SaveChanges();
+    }
+
+    [Fact]
+    public async Task OfSeveralSourcesOnlyThoseWithRowsAreReadAndTheRestAreZero()
+    {
+        SeedApsSnapshot("held-connector", null, DateTime.UtcNow.AddHours(-1));
+        await using var ctx = NewContext();
+        var reader = new Mock<SourceOwnedDataRepository>(
+            ctx.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>(), null!) { CallBase = true };
+        reader
+            .Setup(r => r.SourcesWithStatsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string> { "held-connector" });
+
+        var stats = await CreateService(ctx, reader.Object).GetDataSourceStatsAsync(["held-connector", "absent-connector"]);
+
+        stats.Keys.Should().BeEquivalentTo("held-connector", "absent-connector");
+        stats["held-connector"].Should().BeEquivalentTo(await StatsFor("held-connector"));
+        stats["held-connector"].TotalItems.Should().Be(1);
+        stats["absent-connector"].Should().BeEquivalentTo(await StatsFor("absent-connector"));
+        reader.Verify(r => r.StatsBySourceAsync("absent-connector", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

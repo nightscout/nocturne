@@ -445,6 +445,42 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         (await repository.LatestTreatmentTimestampAsync("nobody", CancellationToken.None)).Should().BeNull();
     }
 
+    [Fact]
+    public async Task ASourceHasStatsWhenEitherHandleOfALiveRowOfTheTenantNamesIt()
+    {
+        var tenant = await InsertTenantAsync();
+        var other = await InsertTenantAsync();
+        var now = DateTime.UtcNow;
+        await using (var db = Context(tenant))
+        {
+            db.Boluses.Add(new BolusEntity { Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "by-source", DataSource = "by-source", Timestamp = now, Insulin = 1 });
+            db.Boluses.Add(new BolusEntity { Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "deleted", DataSource = "deleted", Timestamp = now, Insulin = 1, DeletedAt = now });
+            db.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = "relay", Device = "by-device", Timestamp = now, Mgdl = 100 });
+            db.StateSpans.Add(new StateSpanEntity { Id = Guid.CreateVersion7(), TenantId = tenant, Source = "by-span", Category = "PumpMode", State = "Automatic", StartTimestamp = now });
+            db.HeartRates.Add(new HeartRateEntity { Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = "uncounted", Timestamp = now, Bpm = 60 });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = Context(other))
+        {
+            db.Boluses.Add(new BolusEntity { Id = Guid.CreateVersion7(), TenantId = other, LegacyId = "elsewhere", DataSource = "elsewhere", Timestamp = now, Insulin = 1 });
+            await db.SaveChangesAsync();
+        }
+
+        string[] asked = ["by-source", "by-device", "by-span", "deleted", "uncounted", "elsewhere", "nobody"];
+        var repository = Repository(tenant);
+
+        (await repository.SourcesWithStatsAsync(asked, CancellationToken.None))
+            .Should().BeEquivalentTo("by-source", "by-device", "by-span");
+        foreach (var source in asked)
+        {
+            var stats = await repository.StatsBySourceAsync(source, now.AddHours(-24), CancellationToken.None);
+            stats.Any(s => s.Count > 0).Should().Be(source.StartsWith("by-", StringComparison.Ordinal), source);
+        }
+
+        (await repository.SourcesWithStatsAsync([], CancellationToken.None)).Should().BeEmpty();
+    }
+
     /// <summary>
     /// Rows of <c>boluses</c> and <c>sensor_glucose</c> whose handles <paramref name="handles"/> picks, then
     /// an ANALYZE so the planner sizes them from real statistics.
@@ -531,6 +567,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
 
         foreach (var source in sources)
         {
+            await repository.SourcesWithStatsAsync([source, "nobody-else"], CancellationToken.None);
             await repository.StatsBySourceAsync(source, DateTime.UtcNow.AddHours(-24), CancellationToken.None);
             await repository.LatestTreatmentTimestampAsync(source, CancellationToken.None);
             await repository.OldestTreatmentTimestampAsync(source, CancellationToken.None);

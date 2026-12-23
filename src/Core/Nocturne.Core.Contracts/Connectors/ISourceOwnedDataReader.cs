@@ -59,6 +59,11 @@ public interface ISourceOwnedDataReader
         string source, DateTime last24Hours, CancellationToken ct);
 
     /// <summary>
+    /// Those of <paramref name="sources"/> for which <see cref="StatsBySourceAsync"/> counts any row, read in one query.
+    /// </summary>
+    Task<IReadOnlySet<string>> SourcesWithStatsAsync(IReadOnlyCollection<string> sources, CancellationToken ct);
+
+    /// <summary>
     /// The <see cref="SourceDataTypes"/> names of the treatment types, whose rows a source's treatment
     /// totals and its first and last treatment times span.
     /// </summary>
