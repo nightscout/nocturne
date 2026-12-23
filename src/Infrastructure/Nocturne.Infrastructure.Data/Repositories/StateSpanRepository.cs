@@ -724,6 +724,14 @@ public class StateSpanRepository : IStateSpanRepository
                 }
 
                 var sent = write == KeyedWrite.TimesAndState ? TimesAndStateOf(governing, stateSpan) : stateSpan;
+                if (sent.LeavesOutEveryLaterReading())
+                {
+                    if (keyed)
+                        throw new DataExclusionWithoutEndException();
+                    written.Add((governing, stateSpan, UpsertOutcome.Unchanged, false));
+                    continue;
+                }
+
                 vacated.AddRange(VacatedBy(governing, sent.Category));
                 if (write == KeyedWrite.TimesAndState)
                 {
@@ -750,6 +758,9 @@ public class StateSpanRepository : IStateSpanRepository
                 written.Add((entity, stateSpan, null, false));
                 continue;
             }
+
+            if (stateSpan.LeavesOutEveryLaterReading())
+                throw new DataExclusionWithoutEndException();
 
             db.StateSpans.Add(entity);
             inserted.Add(entity);
@@ -994,6 +1005,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The updated state span, or null if not found.</returns>
     /// <exception cref="StateSpanEndsBeforeStartException">The edited span would end before it starts.</exception>
+    /// <exception cref="DataExclusionWithoutEndException">The edit would leave a data exclusion with no end.</exception>
     public Task<StateSpan?> UpdateStateSpanAsync(
         string id,
         StateSpan stateSpan,
@@ -1059,6 +1071,8 @@ public class StateSpanRepository : IStateSpanRepository
         settlement.Take(entity, stateSpan, SpanEndBy.Person);
         if (refuseEndBeforeStart && entity.EndTimestamp is { } end && end < entity.StartTimestamp)
             throw new StateSpanEndsBeforeStartException(entity.StartTimestamp, end);
+        if (stateSpan.Category == StateSpanCategory.DataExclusion && entity.EndTimestamp is null)
+            throw new DataExclusionWithoutEndException();
         if (keepRecordId)
             entity.LegacyId = legacyId;
         var neighbours = await settlement.SaveAsync(db.SaveChangesAsync, cancellationToken);

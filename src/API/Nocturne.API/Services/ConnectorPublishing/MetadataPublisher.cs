@@ -350,6 +350,13 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 {
                     // A row of another source holds the span's id: the store logged and counted it.
                 }
+                catch (DataExclusionWithoutEndException)
+                {
+                    // Refused alone: a failed publish would send the same span again at every sync.
+                    Logger.LogWarning(
+                        "State span {LegacyId} from {Source} was not written: it would leave a data exclusion with no end",
+                        span.OriginalId, source);
+                }
             }
             return true;
         }
