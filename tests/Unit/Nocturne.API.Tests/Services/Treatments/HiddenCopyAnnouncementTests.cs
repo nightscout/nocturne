@@ -1,7 +1,10 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Legacy;
+using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Services.V4;
@@ -491,7 +494,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     /// <summary>The row of the bolus does not move, and the meal is served under its id.</summary>
     [Theory]
-    [InlineData(30)]
+    [InlineData(30.0)]
     [InlineData(null)]
     public async Task Carbs_changed_or_added_beside_a_bolus_reach_a_client_that_reads_only_changes_as_the_meal(double? changed)
     {
@@ -557,6 +560,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     [Theory]
     [InlineData("edit")]
+    [InlineData("socket")]
     [InlineData("take back")]
     [InlineData("delete")]
     [InlineData("insulin")]
@@ -574,6 +578,12 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             case "edit":
                 await _service.UpdateTreatmentAsync(carbs, sent);
                 break;
+            case "socket":
+                var socket = new TreatmentSocketCollection(
+                    _service, new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+                    NullLogger<TreatmentSocketCollection>.Instance);
+                (await (await socket.FindAsync(carbs, default))!.ChangeAsync(new JsonObject { ["carbs"] = 40 }, [], default)).Should().BeTrue();
+                break;
             case "take back":
                 await _service.UpdateTreatmentAsync(carbs, Invalid(sent, carbs));
                 break;
@@ -587,7 +597,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         }
 
         await HoldsWhatReadsServeAsync();
-        HoldsOnce(write == "insulin" ? 5.35 : 2.35, write is "edit" or "insulin" ? 40 : 0);
+        HoldsOnce(write == "insulin" ? 5.35 : 2.35, write is "edit" or "socket" or "insulin" ? 40 : 0);
         await HistoryLeavesWhatReadsServeAsync(before, since);
         _writeBack.Should().Contain(write == "take back" ? ("delete", bolus) : ("update", bolus), "upstream holds the meal as one document");
     }

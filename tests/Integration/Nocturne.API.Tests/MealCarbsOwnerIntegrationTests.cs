@@ -566,6 +566,36 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await ShownCarbsAsync()).Select(c => c.Carbs).Should().Equal(45);
     }
 
+    [Fact]
+    public async Task A_meal_put_back_to_v1_under_the_id_of_its_carbs_adds_no_dose()
+    {
+        var (_, id) = await MealNamedByItsCarbsAsync("own");
+        var read = Bolus(await ServedIdAsync(), carbs: 45);
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, $"/api/v1/treatments/{id}", read);
+
+        (await InsulinAsync()).Should().Equal(2);
+        (await ShownCarbsAsync()).Select(c => c.Carbs).Should().Equal(45);
+    }
+
+    /// <summary>The bolus and the carbs have no legacy id here, so the batch gives each document's records one.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_batch_with_the_meal_and_its_carbs_each_by_its_own_id_stores_the_carbs_once(bool mealFirst)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, Sender);
+        await ExecuteAsync("UPDATE boluses SET legacy_id = NULL WHERE legacy_id = @key", bolus);
+        var meal = Bolus(await ServedIdAsync(), carbs: 30);
+        var carbs = Carbs((await ShownCarbsAsync()).Should().ContainSingle().Subject.Id.ToString("N")[..24], 30);
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", mealFirst ? [meal, carbs] : [carbs, meal]);
+
+        (await InsulinAsync()).Should().Equal(2);
+        (await ShownCarbsAsync()).Select(c => c.Carbs).Should().Equal(30);
+    }
+
     /// <summary>A meal sent as one document is one document under every id it has.</summary>
     [Fact]
     public async Task Carbs_under_the_id_of_their_bolus_name_the_meal()

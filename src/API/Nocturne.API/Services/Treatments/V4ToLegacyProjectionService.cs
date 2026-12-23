@@ -219,7 +219,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var partners = new List<FetchedRecord>();
         foreach (var table in LegacyTreatmentTables.MealTables)
         {
-            var live = await FetchSafe(table, t => t.LiveByCorrelationAsync(db, changed.Keys, ct));
+            var live = await FetchSafe(table, t => db.LookUpPlannedForAsync(
+                changed.Count, token => t.LiveByCorrelationAsync(db, changed.Keys, token), ct));
             partners.AddRange(live
                 .Where(row => seen.Add(RecordId(row)))
                 .Select(row => row with { Modified = changed[((IV4Record)row.Record).CorrelationId!.Value] }));
