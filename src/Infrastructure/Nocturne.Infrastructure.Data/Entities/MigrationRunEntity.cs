@@ -151,6 +151,13 @@ public class MigrationRunEntity
     public DateTime? StarterAccessEndsAt { get; set; }
 
     /// <summary>
+    /// Whether the starter was read as a member at start (<see cref="Core.Models.Authorization.CredentialMaker.ReadAsMember"/>).
+    /// False too for a run started before runs recorded it, whose starter then has no membership to lose.
+    /// </summary>
+    [Column("starter_read_as_member")]
+    public bool StarterReadAsMember { get; set; }
+
+    /// <summary>
     /// Navigation property for the migration source
     /// </summary>
     [ForeignKey(nameof(SourceId))]

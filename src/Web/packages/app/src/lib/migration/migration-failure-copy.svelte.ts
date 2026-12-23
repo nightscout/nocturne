@@ -39,6 +39,8 @@ const failureMessages: Record<MigrationFailureCause, string> = {
   [MigrationFailureCause.Internal]: "Nocturne could not save this data. Start the import again.",
   [MigrationFailureCause.PartialAccess]:
     "Nightscout did not allow this API secret to read this data.",
+  [MigrationFailureCause.StarterRemoved]:
+    "The person who started this import no longer has access. Start the import again.",
   [MigrationFailureCause.Unknown]: "This data was not imported. Start the import again.",
 };
 
