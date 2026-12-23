@@ -132,6 +132,7 @@
           </span>
           <span class="text-sm text-muted-foreground">{bgLabel(glucoseUnits)}</span>
           {#if rangeStatus}
+            <!-- eslint-disable shadcn/no-restyle -- the only badge tinted by the reading's own color; a Badge variant would serve this one call site. -->
             <Badge
               variant="outline"
               class="border-(--glucose-color)/30 bg-(--glucose-color)/20 text-(--glucose-color)"
@@ -139,6 +140,7 @@
             >
               {rangeStatus}
             </Badge>
+            <!-- eslint-enable shadcn/no-restyle -->
           {/if}
         {/if}
         {#if direction}
