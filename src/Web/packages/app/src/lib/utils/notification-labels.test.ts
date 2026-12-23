@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NotificationLabel } from "@nocturne/api-client";
-import { resolveNotificationLabel } from "./notification-labels";
+import { resolveNotificationLabel } from "./notification-labels.svelte";
 
 describe("resolveNotificationLabel", () => {
   it("words every label the backend files", () => {
