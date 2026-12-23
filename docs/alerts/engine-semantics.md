@@ -1230,17 +1230,16 @@ the backend adds the facts the write moved to its tenant's pending set
   stops after its canonical read, and the rule lock and the evaluation gate serialise what
   overlapping passes decide.
 - Per rule, the backend remembers the reading the engine last evaluated the rule with and when the
-  pass that read it began reading. Before evaluating a rule, under the rule's evaluation lock, a
-  pass skips that rule alone when a newer context has already decided it: a different reading from
-  a read of the canonical stream that began after this pass's (a later read that found an older
-  reading saw the newer one deleted; a correction at the same timestamp is ordered by its read). It then
-  goes on to the next rule. A rule a newer pass never reached, never selected or failed on is still
-  evaluated, so a stale evaluation can happen and a skipped one cannot. The sweep's evaluations
-  are neither checked nor recorded: its read is not ordered with the writes' reads, and recorded
-  out of order it could stop a newer reading's evaluation of a rule. A write's older pass can then
-  re-decide a rule the sweep just decided with a newer reading, a stale evaluation the next pass or
-  sweep corrects. So a delivery that holds an older pass cannot let it drive a rule after a
-  newer reading decided it.
+  pass that read it began reading. Every pass, a write's and the sweep's, takes its place in one read
+  order before it reads anything, so a pass saw everything an earlier one could. Before evaluating a
+  rule, under the rule's evaluation lock, a pass skips that rule alone when a pass that began reading
+  after it has already decided the rule: on a newer reading, on an older one (it saw the newer
+  deleted), or on the same one with another fact changed since. It then goes on to the next rule. A
+  rule a later pass never reached, never selected or failed on is still evaluated, so a stale
+  evaluation can happen and a skipped one cannot. So a delivery that holds an older pass cannot let it
+  drive a rule after a newer reading decided it, and a sweep that read a fact before a write changed it
+  cannot record its next change (§5.3) over the write's, close what the write opened, or auto-resolve
+  the rule: it leaves the rule to its next run.
 - Any other fact starts one evaluation 1 s after the tenant's last unhandled change, and no
   later than 5 s after its first, once the tenant's previous such evaluation has ended. A write of
   200 treatments is one evaluation. A change during an evaluation is taken by the next.
@@ -1272,7 +1271,7 @@ The sweep makes good a reading whose evaluation never completed:
 - A pass on a reading it claimed records, per tenant and in one statement of its own, that reading
   (its timestamp, value and trend rate, the claim's key) once it has decided every enabled rule
   (`alert_evaluated_readings`). A pass in which a rule threw records nothing and releases its claim;
-  a pass that skipped a rule a newer reading decided records nothing and keeps its claim; a pass
+  a pass that skipped a rule a later pass decided on another reading records nothing and keeps its claim; a pass
   that did not claim the reading records nothing. A record that fails to write is logged and the
   evaluation stands.
 - Each run, the sweep compares the newest reading the alert contexts select (a reading with no value

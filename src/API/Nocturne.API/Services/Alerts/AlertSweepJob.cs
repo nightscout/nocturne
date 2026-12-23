@@ -118,7 +118,9 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             return JobOutcome.Resume(null, run.StartedAt + IScheduledJob.InactiveTenantRecheck);
         }
 
-        var sweep = new Sweep(run.Services, run.Services.GetRequiredService<IAlertRepository>(), tenantId, run.StartedAt.UtcDateTime);
+        var sweep = new Sweep(
+            run.Services, run.Services.GetRequiredService<IAlertRepository>(), tenantId, run.StartedAt.UtcDateTime,
+            run.Services.GetRequiredService<AlertRuleDecisions>().BeginRead());
         Exception? failed = null;
         foreach (var (pass, what) in new (Func<Sweep, CancellationToken, Task>, string)[]
                  {
@@ -157,7 +159,8 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     }
 
     /// <summary>One run's tenant, its scope and its clock.</summary>
-    private sealed class Sweep(IServiceProvider services, IAlertRepository repository, Guid tenantId, DateTime now)
+    private sealed class Sweep(
+        IServiceProvider services, IAlertRepository repository, Guid tenantId, DateTime now, ReadStart read)
     {
         private TenantAlertContext? _tenant;
         private EnabledAlertRules? _enabledRules;
@@ -173,6 +176,13 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         public Guid TenantId => tenantId;
 
         public DateTime Now => now;
+
+        /// <summary>
+        /// The run's place in the read order, taken before it read anything, so a rule a write's
+        /// evaluation decided since is not decided again from what the run read before it
+        /// (<see cref="AlertRuleDecisions"/>).
+        /// </summary>
+        public long ReadAt => read.Sequence;
 
         /// <summary>The tenant's alert context, read once and only by a run that needs it.</summary>
         public async Task<TenantAlertContext> TenantAsync(CancellationToken ct) =>
@@ -211,7 +221,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
         /// <summary>The reading the tenant's alert contexts are built from (<see cref="AlertReadings"/>), read once per run.</summary>
         public async Task<AlertReadingSelection> SelectionAsync(CancellationToken ct) =>
-            _selection ??= await AlertReadings.SelectAsync(services.GetRequiredService<ICanonicalGlucoseService>(), now, ct);
+            _selection ??= await AlertReadings.SelectAsync(services.GetRequiredService<ICanonicalGlucoseService>(), read.Now, ct);
 
         /// <summary>
         /// Reports <see cref="SelectionAsync"/> to <see cref="IClockAnomalyNotice"/> the first time a
@@ -222,7 +232,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             if (_readingReported) return;
             var selection = await SelectionAsync(ct);
             _readingReported = true;
-            await services.GetRequiredService<IClockAnomalyNotice>().ReportReadingIsolatedAsync(selection, now, logger, ct);
+            await services.GetRequiredService<IClockAnomalyNotice>().ReportReadingIsolatedAsync(selection, read.Now, logger, ct);
         }
 
         /// <summary>The rules <see cref="EvaluateLostReadingAsync"/> evaluated in this run.</summary>
@@ -677,7 +687,8 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// LatestValue-dependent auto-resolve params (e.g. threshold-based) are still the
     /// orchestrator's job and will have been evaluated on the most recent reading.
     /// Reading times come from <see cref="LastUsableReadingAsync"/>; the enricher fills in
-    /// IOB/COB/predictions/etc. as needed.
+    /// IOB/COB/predictions/etc. as needed. A rule a pass that read later has decided is left to the
+    /// next run (<see cref="AlertRuleDecisions"/>): that evaluation read its auto-resolve tree too.
     /// </remarks>
     private async Task EvaluateAutoResolveAsync(Sweep sweep, CancellationToken ct)
     {
@@ -687,6 +698,8 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         var engine = sweep.Services.GetRequiredService<IAlertEvaluationEngine>();
         var enricher = sweep.Services.GetRequiredService<ISensorContextEnricher>();
         var resolutionHandler = sweep.Services.GetRequiredService<IExcursionResolutionHandler>();
+        var gate = sweep.Services.GetRequiredService<AlertRuleEvaluationGate>();
+        var decisions = sweep.Services.GetRequiredService<AlertRuleDecisions>();
 
         var last = await LastUsableReadingAsync(sweep, ct);
         var baseContext = new SensorContext
@@ -709,7 +722,12 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             ExcursionTransition transition;
             try
             {
-                transition = await engine.EvaluateAutoResolveAsync(entry.Rule, enriched, ct);
+                transition = await gate.RunExclusiveAsync(
+                    entry.Rule.Id,
+                    async () => decisions.DecidedAfter(entry.Rule.Id, sweep.ReadAt) is null
+                        ? await engine.EvaluateAutoResolveAsync(entry.Rule, enriched, ct)
+                        : new ExcursionTransition(ExcursionTransitionType.None),
+                    ct);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
@@ -928,7 +946,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
         var orchestrator = sweep.Services.GetRequiredService<IAlertOrchestrator>();
         await orchestrator.EvaluateRulesAsync(
-            wallClockRules, enabled.Select(r => r.Id).ToHashSet(), context, ct);
+            wallClockRules, enabled.Select(r => r.Id).ToHashSet(), context, sweep.ReadAt, ct);
     }
 
     /// <summary>

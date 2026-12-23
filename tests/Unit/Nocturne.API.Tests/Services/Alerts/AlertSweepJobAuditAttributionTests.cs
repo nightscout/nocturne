@@ -58,12 +58,13 @@ public class AlertSweepJobAuditAttributionTests
                     It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(),
                     It.IsAny<IReadOnlySet<Guid>>(),
                     It.IsAny<SensorContext>(),
+                    It.IsAny<long>(),
                     It.IsAny<CancellationToken>()))
                 .Returns(() =>
                 {
                     scopeContextAudit = sp.GetRequiredService<TenantReadContext>().AuditContext;
                     ambientIsSystemMutation = sp.GetRequiredService<IAuditContext>().IsSystemMutation();
-                    return Task.CompletedTask;
+                    return Task.FromResult(AlertPassOutcome.Decided);
                 });
             return orchestrator.Object;
         });

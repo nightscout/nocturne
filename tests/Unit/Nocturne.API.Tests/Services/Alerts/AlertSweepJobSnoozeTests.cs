@@ -455,10 +455,10 @@ public class AlertSweepJobSnoozeTests
         _orchestrator
             .Setup(o => o.EvaluateRulesAsync(
                 It.IsAny<IReadOnlyList<AlertRuleSnapshot>>(), It.IsAny<IReadOnlySet<Guid>>(),
-                It.IsAny<SensorContext>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, CancellationToken>(
-                (_, _, context, _) => wallClock = context)
-            .Returns(Task.CompletedTask);
+                It.IsAny<SensorContext>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<AlertRuleSnapshot>, IReadOnlySet<Guid>, SensorContext, long, CancellationToken>(
+                (_, _, context, _, _) => wallClock = context)
+            .ReturnsAsync(AlertPassOutcome.Decided);
 
         await SweepAsync(Instance(ExtendWhileAbove65));
 

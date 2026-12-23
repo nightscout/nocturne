@@ -78,7 +78,7 @@ public class LostEvaluationPostgresTests(LostEvaluationPostgresTests.Database da
     {
         public Task<AlertPassOutcome> EvaluateRulesAsync(
             IReadOnlyList<AlertRuleSnapshot> rules, IReadOnlySet<Guid> enabledRuleIds, SensorContext context,
-            long? readAt, CancellationToken ct)
+            long readAt, CancellationToken ct)
         {
             lock (tenant.Passes)
                 tenant.Passes.Add(context.LatestTimestamp);

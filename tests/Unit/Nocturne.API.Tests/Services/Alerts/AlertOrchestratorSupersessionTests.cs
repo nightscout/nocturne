@@ -80,7 +80,7 @@ public sealed class AlertOrchestratorSupersessionTests
         orchestrator.EvaluateRulesAsync(
             rules, rules.Select(r => r.Id).ToHashSet(),
             CanonicalAlertEvaluator.ContextFor(new SensorGlucose { Timestamp = At, CreatedAt = At, Mgdl = 50 }, default),
-            null, CancellationToken.None);
+            readAt: 1, CancellationToken.None);
 
     [Fact]
     public async Task A_rule_is_evaluated_after_the_rule_that_supersedes_it_and_reads_its_opening()

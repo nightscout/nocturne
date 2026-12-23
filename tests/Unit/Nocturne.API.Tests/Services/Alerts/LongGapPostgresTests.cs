@@ -133,7 +133,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
 
             var newest = Readings.MaxBy(r => r.Timestamp)!;
             await orchestrator.EvaluateRulesAsync(
-                [Rule], new HashSet<Guid> { Rule.Id }, CanonicalAlertEvaluator.ContextFor(newest, default), readAt: null,
+                [Rule], new HashSet<Guid> { Rule.Id }, CanonicalAlertEvaluator.ContextFor(newest, default), readAt: 1,
                 CancellationToken.None);
             if (!DeliveryFails)
                 log.Entries.Where(e => e.Exception is not null).Should().BeEmpty();

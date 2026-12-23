@@ -55,7 +55,7 @@ internal sealed class AlertOrchestrator(
         IReadOnlyList<AlertRuleSnapshot> rules,
         IReadOnlySet<Guid> enabledRuleIds,
         SensorContext context,
-        long? readAt,
+        long readAt,
         CancellationToken ct)
     {
         var tenantId = tenantAccessor.TenantId;
@@ -72,7 +72,7 @@ internal sealed class AlertOrchestrator(
         // One enrichment pass for the whole batch — RuleDataNeeds only fetches what any rule
         // in the surviving set will consult (IOB/COB/predictions/active-alerts/etc.).
         var enriched = await contextEnricher.EnrichAsync(context, evaluable, ct);
-        var stamp = readAt is { } read ? AlertRuleDecisions.StampOf(enriched, read) : null;
+        var stamp = AlertRuleDecisions.StampOf(enriched, readAt);
         var open = new OpenSet(await repository.GetSupersessionAsync(ct));
 
         var anomalies = new Dictionary<string, ClockAnomaly>(StringComparer.Ordinal);
@@ -81,12 +81,9 @@ internal sealed class AlertOrchestrator(
         {
             try
             {
-                if (await EvaluateRuleAsync(rule, enriched, tenantId, stamp, open, ct) is not { } evaluated)
-                {
-                    if (outcome == AlertPassOutcome.Decided)
-                        outcome = AlertPassOutcome.Superseded;
-                    continue;
-                }
+                var (decided, evaluated) = await EvaluateRuleAsync(rule, enriched, tenantId, stamp, open, ct);
+                if (outcome == AlertPassOutcome.Decided)
+                    outcome = decided;
                 foreach (var anomaly in evaluated)
                 {
                     if (!anomalies.TryGetValue(anomaly.Fact, out var seen) || seen.Ahead < anomaly.Ahead)
@@ -114,42 +111,46 @@ internal sealed class AlertOrchestrator(
     /// <remarks>
     /// The check against <see cref="AlertRuleDecisions"/>, the engine's evaluation and its record are
     /// one section of the rule's lock, which every pass over the rule takes, so no other decision
-    /// lands between them. A rule a newer context decided is skipped with nothing recorded; an
+    /// lands between them. A rule a later pass decided is skipped with nothing recorded; an
     /// evaluation that throws records nothing. Delivery runs after the section.
     /// </remarks>
-    /// <returns>The clock anomalies the evaluation read, or null when a newer context had decided the rule.</returns>
-    private async Task<IReadOnlyList<ClockAnomaly>?> EvaluateRuleAsync(
+    /// <returns>
+    /// Whether the rule was decided on this pass's reading, or superseded by a later pass on another one,
+    /// and the clock anomalies the evaluation read.
+    /// </returns>
+    private async Task<(AlertPassOutcome Outcome, IReadOnlyList<ClockAnomaly> Anomalies)> EvaluateRuleAsync(
         AlertRuleSnapshot rule,
         SensorContext context,
         Guid tenantId,
-        ContextStamp? stamp,
+        ContextStamp stamp,
         OpenSet open,
         CancellationToken ct)
     {
         // The engine runs the full per-rule driver sequence (root eval → tracker →
         // unconditional auto-resolve under the auto_resolve path root) and persists all
         // evaluation state; this method applies the side effects its transitions call for.
+        ContextStamp? later = null;
         var evaluation = await gate.RunExclusiveAsync<AlertEngineEvaluation?>(
             rule.Id,
             async () =>
             {
-                if (stamp is { } checking && decisions.DecidedByNewer(rule.Id, checking))
+                later = decisions.DecidedAfter(rule.Id, stamp.ReadAt);
+                if (later is not null)
                     return null;
                 var evaluated = await evaluationEngine.EvaluateRuleAsync(
                     rule, context, AlertEngineOptions.Default with { Supersession = open.Supersession }, ct);
-                if (stamp is { } deciding)
-                    decisions.Decided(rule.Id, deciding);
+                decisions.Decided(rule.Id, stamp);
                 return evaluated;
             },
             ct);
         if (evaluation is null)
         {
             logger.LogDebug(
-                "Alert rule {AlertRuleId} of tenant {TenantId} was decided by a newer reading; this pass skips it",
+                "Alert rule {AlertRuleId} of tenant {TenantId} was decided by a pass that read later; this pass skips it",
                 rule.Id, tenantId);
-            return null;
+            return (later!.Value.SameReading(stamp) ? AlertPassOutcome.Decided : AlertPassOutcome.Superseded, []);
         }
-        if (evaluation.Skipped) return [];
+        if (evaluation.Skipped) return (AlertPassOutcome.Decided, []);
         open.Record(rule.Id, evaluation);
 
         switch (evaluation.Transition.Type)
@@ -191,7 +192,7 @@ internal sealed class AlertOrchestrator(
             await HandleExcursionClosed(autoResolveClose, tenantId, ct);
         }
 
-        return evaluation.ClockAnomalies;
+        return (AlertPassOutcome.Decided, evaluation.ClockAnomalies);
     }
 
     /// <summary>The pass's view of the open set, which its own openings and closes change.</summary>
