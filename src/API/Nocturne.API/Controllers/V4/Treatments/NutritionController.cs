@@ -49,6 +49,7 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 [RequireScope(Scope.TreatmentsRead)]
 [Produces("application/json")]
 [ClearsTenantCache(TenantCacheFamily.Statistics)]
+[SendsTreatmentsUpstream]
 public class NutritionController : ControllerBase, IWriteScopedController
 {
     /// <summary>
@@ -117,6 +118,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
             return BadRequest();
 
         await _treatmentFoodService.AddAsync(entry, ct);
+        HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.FoodsWritten(id);
 
         var breakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
         return Ok(breakdown);
@@ -151,6 +153,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
         if (updated == null)
             return NotFound();
 
+        HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.FoodsWritten(id);
         var updatedBreakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
         return Ok(updatedBreakdown);
     }
@@ -175,6 +178,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
             return NotFound();
 
         await _treatmentFoodService.DeleteAsync(foodEntryId, ct);
+        HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.FoodsWritten(id);
 
         var breakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
         return Ok(breakdown);

@@ -323,6 +323,8 @@ public class AlertTrackerRepository : IAlertTrackerRepository
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(e => e.AcknowledgedAt, (DateTime?)null)
                     .SetProperty(e => e.AcknowledgedBy, (string?)null)
+                    .SetProperty(e => e.AcknowledgedApp, (string?)null)
+                    .SetProperty(e => e.AcknowledgementGivenAt, (DateTime?)null)
                     .SetProperty(e => e.WatchedUntil, (DateTime?)null)
                     .SetProperty(e => e.SilencedAt, silencedAt)
                     .SetProperty(e => e.RenotifyFrom, from), ct) == 0)

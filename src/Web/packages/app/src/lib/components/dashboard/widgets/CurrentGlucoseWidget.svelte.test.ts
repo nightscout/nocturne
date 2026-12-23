@@ -47,7 +47,11 @@ vi.mock(
 
 const store = $state({
   currentBG: 123,
-  currentEntry: { mills: 0, sgv: 123 },
+  currentEntry: { mills: 0, sgv: 123 } as {
+    mills: number;
+    sgv: number;
+    outsideSensorRange?: string;
+  },
   lastUpdated: 0,
   now: 0,
   connectionStatus: "connected",
@@ -91,6 +95,31 @@ describe("CurrentGlucoseWidget", () => {
   afterEach(() => {
     illustrations.current = "animated";
     setGlucoseUnits("mg/dl");
+  });
+
+  it.each([
+    ["Below", 39, "LOW"],
+    ["Above", 401, "HIGH"],
+  ])(
+    "shows %s the sensor's range as the word, with no number and no unit",
+    async (side, sgv, word) => {
+      store.currentBG = sgv;
+      store.currentEntry = { mills: now - 2 * 60_000, sgv, outsideSensorRange: side };
+      await render(CurrentGlucoseWidget);
+
+      await expect.element(tile()).toMatchTextContent(word);
+      await expect.element(tile()).not.toMatchTextContent(String(sgv));
+      await expect.element(tile()).not.toMatchTextContent("mg/dL");
+    }
+  );
+
+  it("shows the number of a reading that says nothing of the sensor's range", async () => {
+    store.currentBG = 401;
+    store.currentEntry = { mills: now - 2 * 60_000, sgv: 401 };
+    await render(CurrentGlucoseWidget);
+
+    await expect.element(tile()).toMatchTextContent("401");
+    await expect.element(tile()).toMatchTextContent("mg/dL");
   });
 
   it("lays the still wash over the range fill at once under the Still preference", async () => {

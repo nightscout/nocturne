@@ -23,6 +23,8 @@ public class TreatmentsRefusedEditTests
 {
     private const string Reason = "A text value is longer than Nocturne can store; parts of the treatment may be stored";
 
+    private const long At = 1_790_000_000_000;
+
     private readonly Mock<ITreatmentService> _treatments = new();
 
     private TreatmentsController CreateController(string? body = null)
@@ -31,7 +33,7 @@ public class TreatmentsRefusedEditTests
         documents.Setup(d => d.ProcessTreatment(It.IsAny<Treatment>())).Returns((Treatment t) => t);
         _treatments
             .Setup(s => s.GetTreatmentByIdAsync("abc", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Treatment { Id = "abc", EventType = "Note", Notes = "short" });
+            .ReturnsAsync(new Treatment { Id = "abc", EventType = "Note", Notes = "short", Mills = At });
         var context = new DefaultHttpContext();
         if (body is not null)
         {
@@ -75,7 +77,7 @@ public class TreatmentsRefusedEditTests
             .Setup(s => s.UpdateTreatmentAsync("abc", It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TreatmentRefusedException(Reason, new InvalidOperationException()));
 
-        var result = await CreateController("""{"eventType":"Note","notes":"long"}""")
+        var result = await CreateController($$"""{"eventType":"Note","notes":"long","date":{{At}}}""")
             .UpdateTreatment("abc", new Treatment { EventType = "Note", Notes = "long" });
 
         ShouldBeRefusedWithTheReason(result);

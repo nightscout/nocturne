@@ -18071,6 +18071,8 @@ msgid "VLO"
 msgstr "VLO"
 
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/utils/shown-glucose.svelte.ts
 msgid "LOW"
 msgstr "LOW"
 
@@ -18078,6 +18080,8 @@ msgstr "LOW"
 #~ msgstr "IN RANGE 70–180"
 
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/utils/shown-glucose.svelte.ts
 msgid "HIGH"
 msgstr "HIGH"
 
@@ -18142,7 +18146,6 @@ msgstr "Bolus 4.5u"
 msgid "Carbs 52g · oatmeal"
 msgstr "Carbs 52g · oatmeal"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Sensor change"
 msgstr "Sensor change"
@@ -19643,7 +19646,6 @@ msgstr "84% in range overnight · no lows"
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/reports/SiteChangeImpactChart.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Site change"
 msgstr "Site change"
@@ -33205,7 +33207,6 @@ msgstr "Sensor stop"
 msgid "Insulin change"
 msgstr "Insulin change"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pump battery change"
 msgstr "Pump battery change"
@@ -33214,7 +33215,6 @@ msgstr "Pump battery change"
 msgid "Pod change"
 msgstr "Pod change"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Reservoir change"
 msgstr "Reservoir change"
@@ -38979,9 +38979,8 @@ msgstr "{0} U/h delivered"
 msgid "Therapy timeline lanes"
 msgstr "Therapy timeline lanes"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
-msgid "Point at the lanes to read the values at a time."
-msgstr "Point at the lanes to read the values at a time."
+#~ msgid "Point at the lanes to read the values at a time."
+#~ msgstr "Point at the lanes to read the values at a time."
 
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "No profile is recorded for this time."
@@ -48555,6 +48554,7 @@ msgid "Hours:"
 msgstr "Hours:"
 
 #: src/lib/clock-builder/labels.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Forecast"
 msgstr "Forecast"
@@ -58941,7 +58941,7 @@ msgstr "Enter a start date and an end date."
 #~ msgid "Sign in again to connect Nightscout."
 #~ msgstr "Sign in again to connect Nightscout."
 
-#: src/lib/components/connectors/ManualSyncDialog.svelte
+#: src/lib/components/connectors/SyncedTotal.svelte
 msgid "# item synced"
 msgid_plural "# items synced"
 msgstr[0] "# item synced"
@@ -67000,3 +67000,19 @@ msgstr "Loop suspended"
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Loop not suspended"
 msgstr "Loop not suspended"
+
+#: src/lib/components/therapy-timeline/TimelineStage.svelte
+msgid "Point at the lanes, or select a time in them, to read the values."
+msgstr "Point at the lanes, or select a time in them, to read the values."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The last sync stopped before it read the full date range. Some entries in the range can be missing. Try a later start date. For scheduled syncs, decrease Lookback days in the connector settings."
+msgstr "The last sync stopped before it read the full date range. Some entries in the range can be missing. Try a later start date. For scheduled syncs, decrease Lookback days in the connector settings."
+
+#: src/lib/utils/glucose-reading-text.svelte.ts
+msgid "Below the range of the sensor"
+msgstr "Below the range of the sensor"
+
+#: src/lib/utils/glucose-reading-text.svelte.ts
+msgid "Above the range of the sensor"
+msgstr "Above the range of the sensor"

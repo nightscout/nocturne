@@ -250,6 +250,7 @@
     const delta = glucose.bgDelta;
     const dir = glucose.direction;
     const variant = getGlucoseTileVariant(glucose.status);
+    const side = glucose.outsideSensorRange;
 
     if (enabled && bg > 0) {
       titleFaviconService.update(
@@ -260,7 +261,8 @@
         variant,
         isDisconnected,
         isStale,
-        title
+        title,
+        side
       );
     }
   });

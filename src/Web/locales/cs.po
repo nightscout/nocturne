@@ -18071,6 +18071,8 @@ msgid "VLO"
 msgstr "VELMI NÍZKÁ"
 
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/utils/shown-glucose.svelte.ts
 msgid "LOW"
 msgstr "NÍZKÁ"
 
@@ -18078,6 +18080,8 @@ msgstr "NÍZKÁ"
 #~ msgstr ""
 
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/utils/shown-glucose.svelte.ts
 msgid "HIGH"
 msgstr "VYSOKÁ"
 
@@ -18142,7 +18146,6 @@ msgstr "Bolus 4,5 U"
 msgid "Carbs 52g · oatmeal"
 msgstr "Sacharidy 52 g · ovesná kaše"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Sensor change"
 msgstr "Výměna senzoru"
@@ -19643,7 +19646,6 @@ msgstr "V noci 84 % času v cílovém rozmezí · bez nízkých hodnot"
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/reports/SiteChangeImpactChart.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Site change"
 msgstr "Výměna infuzního setu"
@@ -33240,7 +33242,6 @@ msgstr "Ukončení senzoru"
 msgid "Insulin change"
 msgstr "Výměna inzulinu"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pump battery change"
 msgstr "Výměna baterie pumpy"
@@ -33249,7 +33250,6 @@ msgstr "Výměna baterie pumpy"
 msgid "Pod change"
 msgstr "Výměna podu"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Reservoir change"
 msgstr "Výměna zásobníku"
@@ -39014,9 +39014,8 @@ msgstr "Rychlost podávání: {0} U/h"
 msgid "Therapy timeline lanes"
 msgstr "Řádky časové osy léčby"
 
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
-msgid "Point at the lanes to read the values at a time."
-msgstr "Najeďte kurzorem na jednotlivé řádky a zobrazte si hodnoty v daném čase."
+#~ msgid "Point at the lanes to read the values at a time."
+#~ msgstr "Najeďte kurzorem na jednotlivé řádky a zobrazte si hodnoty v daném čase."
 
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "No profile is recorded for this time."
@@ -48600,6 +48599,7 @@ msgid "Hours:"
 msgstr ""
 
 #: src/lib/clock-builder/labels.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Forecast"
 msgstr ""
@@ -58986,7 +58986,7 @@ msgstr ""
 #~ msgid "Sign in again to connect Nightscout."
 #~ msgstr ""
 
-#: src/lib/components/connectors/ManualSyncDialog.svelte
+#: src/lib/components/connectors/SyncedTotal.svelte
 msgid "# item synced"
 msgid_plural "# items synced"
 msgstr[0] ""
@@ -67044,4 +67044,20 @@ msgstr ""
 
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 msgid "Loop not suspended"
+msgstr ""
+
+#: src/lib/components/therapy-timeline/TimelineStage.svelte
+msgid "Point at the lanes, or select a time in them, to read the values."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The last sync stopped before it read the full date range. Some entries in the range can be missing. Try a later start date. For scheduled syncs, decrease Lookback days in the connector settings."
+msgstr ""
+
+#: src/lib/utils/glucose-reading-text.svelte.ts
+msgid "Below the range of the sensor"
+msgstr ""
+
+#: src/lib/utils/glucose-reading-text.svelte.ts
+msgid "Above the range of the sensor"
 msgstr ""

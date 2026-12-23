@@ -193,6 +193,27 @@ public class MyFitnessPalWithdrawalTests
         FullReadRecorded.Should().BeFalse();
     }
 
+    /// <summary>The run is judged by its first read, which reached the end of the diary.</summary>
+    [Fact]
+    public async Task A_second_read_that_is_cut_short_withdraws_nothing_and_leaves_the_sync_a_success()
+    {
+        _pending.Add("gone");
+        var whole = MyFitnessPalDiary.Of(Entry("kept"));
+        var cutShort = MyFitnessPalDiary.WithNoCursor(Entry("kept"));
+        var pages = 0;
+        var source = new FakeHttpHandler()
+            .OnAsync("/oauth2/token", (request, ct) => new HttpMessageInvoker(whole).SendAsync(request, ct))
+            .OnAsync("/graphql", (request, ct) =>
+                new HttpMessageInvoker(++pages == 1 ? whole : cutShort).SendAsync(request, ct));
+
+        var result = await SyncAsync(source);
+
+        pages.Should().Be(2);
+        (result.Success, result.Reason).Should().Be((true, null));
+        _withdrawn.Should().BeEmpty();
+        FullReadRecorded.Should().BeFalse();
+    }
+
     /// <summary>What the first read brought is stored by then, so the run has not failed.</summary>
     [Theory]
     [InlineData(HttpStatusCode.TooManyRequests)]

@@ -299,6 +299,7 @@ public class SensorGlucoseMapperTests
             Rssi = 55,
             Quality = SensorGlucoseQuality.Invalid,
             SensorStatus = "G7:Errors/info2",
+            OutsideSensorRange = SensorRangeSide.Below,
             Device = "dexcom",
             App = "xdrip",
             UtcOffset = -300,
@@ -324,6 +325,7 @@ public class SensorGlucoseMapperTests
         roundTripped.Rssi.Should().Be(original.Rssi);
         roundTripped.Quality.Should().Be(SensorGlucoseQuality.Invalid);
         roundTripped.SensorStatus.Should().Be("G7:Errors/info2");
+        roundTripped.OutsideSensorRange.Should().Be(SensorRangeSide.Below);
         roundTripped.Device.Should().Be(original.Device);
         roundTripped.App.Should().Be(original.App);
         roundTripped.UtcOffset.Should().Be(original.UtcOffset);
