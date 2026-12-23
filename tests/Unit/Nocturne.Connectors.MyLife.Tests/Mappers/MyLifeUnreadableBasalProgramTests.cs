@@ -110,9 +110,11 @@ public class MyLifeUnreadableBasalProgramTests
         unreadable.Should().Equal(new UnreadableBasalProgram("Day", true));
     }
 
-    [Fact]
-    public void AStoredRowOfAReadoutThatIsReadNowGivesWayToWhatIsReadNow() =>
-        Rates(Map([Readout(0, "Day", Program("Day", "0,8")), Readout(1, "Day", Program("Day", "x"))], Stored(0, "Day", 8)).Last, "Day")
+    [Theory]
+    [InlineData(8)]
+    [InlineData(0.5)]
+    public void AStoredRowOfAReadoutThatIsReadNowGivesWayToWhatIsReadNow(double once) =>
+        Rates(Map([Readout(0, "Day", Program("Day", "0,8")), Readout(1, "Day", Program("Day", "x"))], Stored(0, "Day", once)).Last, "Day")
             .Should().Equal(0.8);
 
     [Fact]
