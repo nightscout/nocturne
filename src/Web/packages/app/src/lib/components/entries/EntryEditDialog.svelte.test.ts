@@ -106,6 +106,8 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
   return { getInsulins: () => remoteQuery(() => []) };
 });
 
+vi.mock("./can-log-events", () => ({ canWriteEntryKind: () => true }));
+
 // Closing the dialog steps browser history back, which in the test runner leaves the test page.
 vi.mock("#lib/hooks/dialog-history.svelte.js", () => ({ useDialogHistory: () => {} }));
 
@@ -199,8 +201,15 @@ describe("EntryEditDialog saves", () => {
         onClose: () => {},
       });
 
-      await page.getByRole("button", { name: /^Remove carbs/i }).click();
-      await page.getByRole("button", { name: /^(Add )?carbs/i }).click();
+      const amount = page.getByLabelText("Carbs (g)");
+      let section = amount.element().parentElement;
+      while (section && !section.querySelector("button svg.lucide-x"))
+        section = section.parentElement;
+      section!.querySelector("button svg.lucide-x")!.closest("button")!.click();
+      await expect.element(amount).not.toBeInTheDocument();
+      await page.getByRole("button", { name: "Add section" }).click();
+      await page.getByRole("menuitem", { name: "Carbs" }).click();
+      await expect.element(amount).toBeInTheDocument();
       await page.getByRole("button", { name: "Save changes" }).click();
 
       expect(await savedTimes(["bolus", "carbs"])).toEqual([at, later]);
