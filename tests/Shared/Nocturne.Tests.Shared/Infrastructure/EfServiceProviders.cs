@@ -7,43 +7,44 @@ namespace Nocturne.Tests.Shared.Infrastructure;
 
 /// <summary>
 /// Fails the test that wastes a service provider EF Core builds for its own use, in every test process
-/// that loads this assembly. EF keeps at most <see cref="Limit"/> for a process and refuses the next
+/// that uses this assembly. EF keeps at most <see cref="Limit"/> for a process and refuses the next
 /// one, whichever test asks for it, so a class that makes one for each test fails a class that did
 /// nothing wrong.
 /// </summary>
 /// <remarks>
-/// Contexts share a provider when their options agree on what EF compares: the database engine,
-/// <c>ConfigureWarnings</c>, sensitive data logging, detailed errors, <c>ReplaceService</c> and the
-/// instances of <see cref="ISingletonInterceptor"/> (query and materialization interceptors). It does not
-/// compare an interceptor of commands, connections, transactions or saves.
+/// Contexts share a provider when EF finds their options equal. Among what it compares are
+/// <c>ConfigureWarnings</c>, sensitive data logging, <c>ReplaceService</c> and the instances of
+/// <see cref="ISingletonInterceptor"/> (query and materialization interceptors). It does not compare an
+/// interceptor of commands, connections, transactions or saves.
 /// </remarks>
 public static class EfServiceProviders
 {
     public const int Limit = 20;
 
-    /// <summary>One would do, but two threads that ask for a class's first provider at once both build it.</summary>
+    /// <summary>The providers with options that read the same one class may make.</summary>
     public const int EqualForOneMaker = 2;
 
     [ModuleInitializer]
     internal static void Watch() => DiagnosticListener.AllListeners.Subscribe(new Listeners());
 
     /// <summary>
-    /// The nearest class of a test project in <paramref name="stack"/>, without the shared test support.
+    /// The outermost class of a test project on <paramref name="stack"/>: the test class, and not the
+    /// factory or helper it opens its contexts through.
     /// </summary>
-    internal static string MakerOf(StackTrace stack)
+    private static string MakerOf(StackTrace stack)
     {
-        foreach (var frame in stack.GetFrames())
-        {
-            var type = frame.GetMethod()?.DeclaringType;
-            if (type?.Assembly.GetName().Name?.EndsWith(".Tests", StringComparison.Ordinal) != true)
-                continue;
-            while (type.DeclaringType is { } outer)
-                type = outer;
-            return $"{type.Namespace}.{type.Name}";
-        }
+        var type = stack.GetFrames()
+            .Select(frame => frame.GetMethod()?.DeclaringType)
+            .LastOrDefault(type => type?.Assembly.GetName().Name?.EndsWith(".Tests", StringComparison.Ordinal) == true);
+        while (type?.DeclaringType is { } outer)
+            type = outer;
 
-        return "code with no test class on its stack";
+        return type is null ? "code with no test class on its stack" : $"{type.Namespace}.{type.Name}";
     }
+
+    private static string Describe(IDictionary<string, string> options) =>
+        string.Join(", ", options.OrderBy(option => option.Key, StringComparer.Ordinal)
+            .Select(option => $"{option.Key}={option.Value}"));
 
     private sealed class Listeners : IObserver<DiagnosticListener>
     {
@@ -75,9 +76,8 @@ public static class EfServiceProviders
             if (raised.Value is ServiceProviderDebugInfoEventData made)
                 Log.Admit(
                     MakerOf(new StackTrace()),
-                    string.Join(", ", made.NewDebugInfo.OrderBy(option => option.Key, StringComparer.Ordinal)
-                        .Select(option => $"{option.Key}={option.Value}")),
-                    made.CachedDebugInfos.Count);
+                    Describe(made.NewDebugInfo),
+                    [.. made.CachedDebugInfos.Select(Describe)]);
         }
 
         public void OnCompleted()
@@ -95,23 +95,26 @@ public sealed class EfServiceProviderLog
 {
     private readonly List<(string Maker, string Options)> _made = [];
 
-    /// <param name="held">The number of providers EF already keeps.</param>
+    /// <param name="held">
+    /// The options of the providers EF already keeps. Threads that ask for one provider at once each build it,
+    /// and EF keeps one, so a class is refused only when EF keeps as many as the class may make.
+    /// </param>
     /// <exception cref="InvalidOperationException">
-    /// <paramref name="maker"/> already made its share of providers with equal <paramref name="options"/>, or EF
+    /// <paramref name="maker"/> already made its share of providers with these <paramref name="options"/>, or EF
     /// keeps all it allows.
     /// </exception>
-    public void Admit(string maker, string options, int held)
+    public void Admit(string maker, string options, IReadOnlyList<string> held)
     {
         lock (_made)
         {
-            if (_made.Count(made => made == (maker, options)) >= EfServiceProviders.EqualForOneMaker)
+            if (_made.Count(made => made == (maker, options)) >= EfServiceProviders.EqualForOneMaker
+                && held.Count(kept => kept == options) >= EfServiceProviders.EqualForOneMaker)
                 throw new InvalidOperationException(
                     $"{maker} makes EF Core build a service provider for each context, and a process may hold "
-                    + $"{EfServiceProviders.Limit}. Its options differ only in an instance EF compares: use one "
-                    + "instance of the query or materialization interceptor, or an interceptor of commands. "
-                    + $"See {nameof(EfServiceProviders)}. Options: {options}");
+                    + $"{EfServiceProviders.Limit}. Use one instance of a query or materialization interceptor, or "
+                    + $"an interceptor of commands. See {nameof(EfServiceProviders)}. Options: {options}");
 
-            if (held >= EfServiceProviders.Limit)
+            if (held.Count >= EfServiceProviders.Limit)
                 throw new InvalidOperationException(
                     $"EF Core holds the {EfServiceProviders.Limit} service providers a process may have, and {maker} "
                     + $"asks for one more. See {nameof(EfServiceProviders)}. The makers, the first provider left out:"

@@ -1,7 +1,6 @@
-using System.Linq.Expressions;
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Nocturne.Infrastructure.Data;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.TestSuite;
@@ -14,56 +13,46 @@ public class EfServiceProvidersTests
     private readonly EfServiceProviderLog _log = new();
 
     /// <summary>
-    /// With EF's cache off a context asks for providers of its own and uses none of the process's twenty, so
-    /// these contexts stand for a class whose every test brings a new interceptor.
+    /// Raises the event as EF does. Providers of EF's own would use up some of the twenty this process has.
     /// </summary>
     [Fact]
-    public void AClassThatMakesAProviderForEachContext_IsNamedByItsOwnFailure()
+    public void AClassThatMakesAProviderForEachContext_IsNamed_AndNotTheHelperItMakesThemThrough()
     {
-        using (TestDbContextFactory.CreateInMemoryContext())
-        {
-        }
+        using var ef = new DiagnosticListener(DbLoggerCategory.Name);
+        for (var held = 0; held < EfServiceProviders.EqualForOneMaker; held++)
+            Helper.Raise(ef, held);
 
-        var contexts = () =>
-        {
-            for (var i = 0; i <= EfServiceProviders.EqualForOneMaker; i++)
-                ContextWithItsOwnProvider();
-        };
-
-        contexts.Should().Throw<InvalidOperationException>()
+        FluentActions.Invoking(() => Helper.Raise(ef, EfServiceProviders.EqualForOneMaker))
+            .Should().Throw<InvalidOperationException>()
             .WithMessage($"{typeof(EfServiceProvidersTests).FullName} makes EF Core build a service provider for each context*");
     }
 
     [Fact]
-    public void AClass_MayMakeOneProviderTwice()
+    public void ThreadsThatBuildOneProviderAtOnce_AreNotRefused()
+    {
+        for (var thread = 0; thread < 2 * EfServiceProviders.Limit; thread++)
+            _log.Admit("Class", Options, held: thread == 0 ? [] : [Options]);
+    }
+
+    [Fact]
+    public void AnotherClass_MayMakeAProviderWithTheOptionsAWastefulOneUsed()
     {
         for (var i = 0; i < EfServiceProviders.EqualForOneMaker; i++)
-            _log.Admit("Class", Options, held: 1);
+            _log.Admit("Wasteful", Options, Held(i));
 
-        FluentActions.Invoking(() => _log.Admit("Class", Options, held: 1)).Should().Throw<InvalidOperationException>();
-    }
+        _log.Admit("Stranger", Options, Held(EfServiceProviders.EqualForOneMaker));
 
-    [Fact]
-    public void OtherClasses_MayMakeProvidersWithTheSameOptions()
-    {
-        for (var i = 0; i < EfServiceProviders.Limit; i++)
-            _log.Admit($"Class{i}", Options, held: i);
-    }
-
-    [Fact]
-    public void AClass_MayMakeProvidersWithDifferentOptions()
-    {
-        for (var i = 0; i < EfServiceProviders.Limit; i++)
-            _log.Admit("Class", $"Core:ConfigureWarnings={i}", held: i);
+        FluentActions.Invoking(() => _log.Admit("Wasteful", Options, Held(EfServiceProviders.EqualForOneMaker + 1)))
+            .Should().Throw<InvalidOperationException>().WithMessage("Wasteful makes*");
     }
 
     [Fact]
     public void AProviderBeyondTheLimit_IsRefusedWithEveryMaker()
     {
         for (var i = 0; i < EfServiceProviders.Limit; i++)
-            _log.Admit($"Class{i}", Options, held: i);
+            _log.Admit($"Class{i}", Options, Held(i));
 
-        var refused = FluentActions.Invoking(() => _log.Admit("Stranger", Options, held: EfServiceProviders.Limit))
+        var refused = FluentActions.Invoking(() => _log.Admit("Stranger", Options, Held(EfServiceProviders.Limit)))
             .Should().Throw<InvalidOperationException>().Which.Message;
 
         refused.Should().Contain("Stranger asks for one more");
@@ -71,19 +60,17 @@ public class EfServiceProvidersTests
             refused.Should().Contain($"\n  Class{i}: {Options}");
     }
 
-    private static void ContextWithItsOwnProvider()
-    {
-        using var context = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase("own_provider")
-            .EnableServiceProviderCaching(false)
-            .AddInterceptors(new PassesQueriesThrough())
-            .Options);
-        _ = context.Database.IsInMemory();
-    }
+    private static IReadOnlyList<string> Held(int count) => [.. Enumerable.Repeat(Options, count)];
+}
 
-    private sealed class PassesQueriesThrough : IQueryExpressionInterceptor
+file static class Helper
+{
+    public static void Raise(DiagnosticListener ef, int held)
     {
-        public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData) =>
-            queryExpression;
+        var options = new Dictionary<string, string> { ["Raised"] = nameof(EfServiceProvidersTests) };
+        ef.Write(
+            CoreEventId.ServiceProviderDebugInfo.Name!,
+            new ServiceProviderDebugInfoEventData(
+                null!, (_, _) => "", options, [.. Enumerable.Repeat<IDictionary<string, string>>(options, held)]));
     }
 }

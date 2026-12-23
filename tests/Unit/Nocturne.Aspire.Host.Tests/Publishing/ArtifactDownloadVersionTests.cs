@@ -16,7 +16,7 @@ public partial class ArtifactDownloadVersionTests
 {
     private const int FirstThatFailsOnACutOffFile = 8;
 
-    [GeneratedRegex(@"^[^#]*\buses:\s*[""']?actions/download-artifact@(?<ref>[^\s""'#]+)",
+    [GeneratedRegex(@"^[^#\r\n]*\buses:\s*[""']?actions/download-artifact@(?<ref>[^\s""'#]+)",
         RegexOptions.CultureInvariant | RegexOptions.Multiline)]
     private static partial Regex DownloadUse();
 
@@ -60,6 +60,10 @@ public partial class ArtifactDownloadVersionTests
     [InlineData("      - uses: actions/upload-artifact@v6", null)]
     public void AUseIsReadWithItsRef(string line, string? reference) =>
         Refs($"steps:\n{line}\n").Should().Equal(reference is null ? [] : [reference]);
+
+    [Fact]
+    public void EveryUseOfAFileIsRead() =>
+        Refs("- uses: actions/download-artifact@v5\n- uses: actions/download-artifact@v8\n").Should().Equal("v5", "v8");
 
     [Theory]
     [InlineData("v5", false)]
