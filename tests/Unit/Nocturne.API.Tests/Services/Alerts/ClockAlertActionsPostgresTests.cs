@@ -50,6 +50,7 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
     private readonly FakeTimeProvider _time = new(Now);
     private readonly ListLogger<AlertAcknowledgementService> _ackLog = new();
     private readonly ListLogger<AlertSnoozeService> _snoozeLog = new();
+    private readonly Mock<ISignalRBroadcastService> _broadcast = new();
 
     public sealed class Database() : MigratedDatabase("clock_alert_actions");
 
@@ -73,7 +74,7 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
         var tenantAccessor = SettableTenantAccessor.Resolved(tenant);
         var acknowledgements = new AlertAcknowledgementService(
             contexts,
-            Mock.Of<ISignalRBroadcastService>(),
+            _broadcast.Object,
             Mock.Of<ITenantMemberService>(MockBehavior.Strict),
             Mock.Of<IEngineAlarmRelay>(),
             Lifecycles.Engine(_time),
@@ -194,6 +195,17 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
         var audit = await db.MutationAuditLog.AsNoTracking().SingleAsync(r => r.EntityType == "AlertExcursion");
         audit.Endpoint.Should().NotContain(face.Id.ToString());
         JsonSerializer.Serialize(audit).Should().NotContain(face.Id.ToString());
+    }
+
+    [Fact]
+    public async Task A_clock_acknowledgement_reaches_the_screens_and_devices_that_still_sound()
+    {
+        var (tenant, excursion, _) = await SeedFiringAsync();
+
+        await Actions(tenant).AcknowledgeAsync(Face(), OwnerChangesAlerts, excursion, CancellationToken.None);
+
+        _broadcast.Verify(b => b.BroadcastAlertAcknowledgedAsync(It.Is<AlertAcknowledgedEvent>(e =>
+            e.TenantId == tenant && e.ExcursionIds.Single() == excursion && e.AcknowledgedBy == FaceName)), Times.Once);
     }
 
     [Fact]

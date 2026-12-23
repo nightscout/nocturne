@@ -359,7 +359,7 @@ public record CreateMyTenantRequest(string Slug, string DisplayName);
 /// <param name="Query">The slice of them to read; everyone, in the read's own order, when left out.</param>
 public sealed record PeopleOverviewRequest(Guid? Group, OverviewRuleSet? Rules, PeopleQuery? Query)
 {
-    /// <summary>Whether each person carries their goals in force (<see cref="TenantOverviewItem.Goals"/>); not when left out.</summary>
+    /// <summary>Whether each person carries their goals in force (<see cref="TenantOverviewItem.Goals"/>); when left out, only for a query that needs them.</summary>
     public bool? Goals { get; init; }
 }
 

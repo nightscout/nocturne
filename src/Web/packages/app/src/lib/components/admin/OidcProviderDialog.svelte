@@ -99,6 +99,8 @@
       : undefined
   );
 
+  const canKeepSecret = $derived(!!editingProvider && !editingProvider.clientSecretUnreadable);
+
   // Test connection state
   let testingProvider = $state(false);
   let testResult = $state<OidcProviderTestResult | null>(null);
@@ -476,7 +478,7 @@
             bind:value={providerClientSecret}
             rows={5}
             placeholder={
-              editingProvider ? "Leave blank to keep existing" : "-----BEGIN PRIVATE KEY-----"
+              canKeepSecret ? "Leave blank to keep existing" : "-----BEGIN PRIVATE KEY-----"
             }
           />
           <p class="text-xs text-muted-foreground">
@@ -490,7 +492,7 @@
             id="provider-client-secret"
             type="password"
             bind:value={providerClientSecret}
-            placeholder={editingProvider ? "Leave blank to keep existing" : ""}
+            placeholder={canKeepSecret ? "Leave blank to keep existing" : ""}
           />
         </div>
       {/if}
