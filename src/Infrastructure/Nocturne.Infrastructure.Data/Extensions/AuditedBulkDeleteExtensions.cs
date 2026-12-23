@@ -37,6 +37,9 @@ public readonly record struct AuditedSoftDeleteResult<T>(
     int Count, List<T> Entities, IReadOnlyList<Guid> Promoted, IReadOnlyList<Guid> Reidentified,
     IReadOnlyList<Guid> StreamPromoted)
 {
+    /// <summary>The ids of <see cref="Entities"/> that reads already hid as copies before the delete.</summary>
+    public IReadOnlyList<Guid> Copies { get; init; } = [];
+
     /// <summary>
     /// True when the match set was too large to materialize: <see cref="Entities"/> is empty and the
     /// caller must fall back to a coarse collection-level invalidation instead of per-record events.
@@ -213,17 +216,30 @@ public static class AuditedBulkDeleteExtensions
         (await context.SoftDeleteWithSummaryAsync(query, auditContext, scope, duplicates, ct)).Count;
 
     /// <summary>
-    /// As <see cref="AuditedSoftDeleteAsync{T}"/>, recorded as the same one summary row, but returns the ids of
-    /// every soft-deleted record the caller's history clamp shows it, however many there are.
+    /// As <see cref="AuditedSoftDeleteAsync{T}"/>, recorded as the same one summary row, but returns the ids of the
+    /// soft-deleted records the caller's history clamp shows it; none over <see cref="BroadcastMaterializationCap"/>,
+    /// as <see cref="AuditedSoftDeleteWithIdsAsync{T}"/>.
     /// </summary>
     public static Task<AuditedSoftDeleteResult<Guid>> AuditedSoftDeleteNamingRowsAsync<T>(
         this NocturneDbContext context,
         IQueryable<T> query,
         IAuditContext? auditContext,
         string scope,
-        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
         CancellationToken ct = default) where T : class, ISoftDeletable, ISystemTimestamped =>
-        context.SoftDeleteWithSummaryAsync(query, auditContext, scope, duplicates, ct);
+        context.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                List<Guid> copies = typeof(IDuplicateFlagged).IsAssignableFrom(typeof(T))
+                    ? await query.Where(e => e.DeletedAt == null && EF.Property<bool>(e, nameof(IDuplicateFlagged.IsDuplicate)))
+                        .Select(e => EF.Property<Guid>(e, "Id")).ToListAsync(token)
+                    : [];
+                var result = await context.SoftDeleteWithSummaryAsync(query, auditContext, scope, DuplicateDelete.PromoteSurvivor, token);
+                return result.Entities.Count > BroadcastMaterializationCap
+                    ? new AuditedSoftDeleteResult<Guid>(result.Count, [], [], [], [])
+                    : result with { Copies = [.. copies.Intersect(result.Entities)] };
+            },
+            standsWithoutCheck: _ => false,
+            ct: ct);
 
     /// <remarks>Names the deleted rows only for a type whose rows are stamped or linked; any other is deleted unread.</remarks>
     private static async Task<AuditedSoftDeleteResult<Guid>> SoftDeleteWithSummaryAsync<T>(
@@ -263,7 +279,10 @@ public static class AuditedBulkDeleteExtensions
         var result = await context.AuditedSoftDeleteWithEntitiesAsync(query, auditContext, scope, duplicates, ct);
         return new AuditedSoftDeleteResult<Guid>(
             result.Count, result.Entities.Select(IdOf).ToList(), result.Promoted, result.Reidentified,
-            result.StreamPromoted);
+            result.StreamPromoted)
+        {
+            Copies = result.Copies,
+        };
     }
 
     /// <summary>
@@ -319,7 +338,10 @@ public static class AuditedBulkDeleteExtensions
                 await WriteBulkDeleteSummaryAsync<T>(context, deleted.Count + deleted.Hidden, scope, auditContext, token);
 
             return new AuditedSoftDeleteResult<T>(
-                deleted.Count, records, deleted.Repoint.Promoted, deleted.Repoint.Reidentified, deleted.StreamPromoted);
+                deleted.Count, records, deleted.Repoint.Promoted, deleted.Repoint.Reidentified, deleted.StreamPromoted)
+            {
+                Copies = [.. records.Where(r => r is IDuplicateFlagged { IsDuplicate: true }).Select(IdOf)],
+            };
         },
         standsWithoutCheck: _ => false,
         ct: ct);

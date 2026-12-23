@@ -103,11 +103,17 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyList<TModel> deleted,
         IReadOnlyCollection<Guid> hidden,
         IReadOnlyCollection<Guid> joined,
+        IReadOnlyCollection<Guid> deletedCopies,
         WriteOrigin origin,
         CancellationToken ct) =>
         _changes?.PublishAsync(
             new RecordsChanged(
-                [new RecordTypeChange(typeof(TModel), origin, created, updated, deleted) { Hidden = hidden, Joined = joined }]), ct)
+            [
+                new RecordTypeChange(typeof(TModel), origin, created, updated, deleted)
+                {
+                    Hidden = hidden, Joined = joined, DeletedCopies = deletedCopies,
+                },
+            ]), ct)
         ?? Task.CompletedTask;
 
     /// <summary>
@@ -144,7 +150,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <c>reannounced</c> says <c>created</c> and <c>updated</c> are rows reads show again or under another
     /// identity, whose values no one changed: the upstream a <see cref="NightscoutPull"/> took one from still
     /// holds it, so its entry is announced as that pull.
-    /// <c>hidden</c> holds <see cref="RecordTypeChange.Hidden"/>, and <c>joined</c> <see cref="RecordTypeChange.Joined"/>.
+    /// <c>hidden</c> holds <see cref="RecordTypeChange.Hidden"/>, <c>joined</c> <see cref="RecordTypeChange.Joined"/>,
+    /// <c>deletedCopies</c> <see cref="RecordTypeChange.DeletedCopies"/>.
     /// </summary>
     protected async Task RaiseBroadcastAsync(
         IReadOnlyList<TModel> created,
@@ -156,9 +163,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyList<TModel>? promoted = null,
         bool reannounced = false,
         IReadOnlyCollection<Guid>? hidden = null,
-        IReadOnlyCollection<Guid>? joined = null)
+        IReadOnlyCollection<Guid>? joined = null,
+        IReadOnlyCollection<Guid>? deletedCopies = null)
     {
-        await PublishAsync(created, updated, deleted, hidden ?? [], joined ?? [], origin, ct);
+        await PublishAsync(created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], origin, ct);
         await RaiseEntriesWrittenAsync(created, updated, deleted, vacated ?? [], ct);
         await RaiseEntriesProjectionAsync(created, updated, deleted, origin, reannounced, ct);
         await RaiseLiveCreatedAsync(created, origin, ct);
@@ -962,6 +970,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     public virtual async Task<TModel> CreateAsync(TModel model, WriteOrigin origin, CancellationToken ct = default)
     {
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+        using var untold = UntoldGroups.Watch(origin);
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await InsertAsync(ctx, ToEntity(model), origin, ct);
     }
@@ -1240,7 +1249,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         }
 
         var (_, copies, _, streamPromoted) = await DuplicateGroupPrimaries.SoftDeleteAsync(ctx, entity, DuplicateGroupPrimaries.RecordTypeOf<TEntity>(), ct);
-        await RaiseBroadcastAsync([], [], [ToDomain(entity), .. copies.Select(ToDomain)], origin, ct);
+        await RaiseBroadcastAsync(
+            [], [], [ToDomain(entity), .. copies.Select(ToDomain)], origin, ct, deletedCopies: HiddenCopies([entity, .. copies]));
         await AnnouncePromotedAsync(streamPromoted, [], origin, ct);
     }
 
@@ -1417,7 +1427,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         {
             var promoted = await LoadAsync(ctx, result.Promoted, ct);
             IReadOnlyList<TModel> updated = [.. promoted, .. await LoadAsync(ctx, result.Reidentified, ct)];
-            await RaiseBroadcastAsync([], updated, result.Entities.Select(ToDomain).ToList(), origin, ct, promoted: promoted, reannounced: true);
+            await RaiseBroadcastAsync(
+                [], updated, result.Entities.Select(ToDomain).ToList(), origin, ct,
+                promoted: promoted, reannounced: true, deletedCopies: result.Copies);
         }
 
         await AnnouncePromotedAsync(result.StreamPromoted, result.Collapsed ? [] : [.. result.Promoted, .. result.Reidentified], origin, ct);
@@ -1710,12 +1722,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// Runs with the history clamp lifted, as the upsert that follows matches: the rows a write replaces do
     /// not depend on which of them its caller could read, and none is answered.
     /// </remarks>
-    private static Task DeleteReplacedAsync(
+    private static Task<List<AuditedSoftDeleteResult<Guid>>> DeleteReplacedAsync(
         NocturneDbContext ctx, IReadOnlyList<ReplacedRecords> replaced, CancellationToken ct) =>
         ctx.WriteWithHistoryClampLiftedAsync(
             async token =>
             {
-                var deleted = 0;
+                List<AuditedSoftDeleteResult<Guid>> deleted = [];
                 foreach (var rows in replaced)
                 {
                     var forms = LegacyKeyCase.LookupForms<TEntity>(rows.LegacyIds);
@@ -1725,13 +1737,47 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                         rows.WithCopies ? DuplicateDelete.EveryCopy : DuplicateDelete.PromoteSurvivor,
                         token);
                     foreach (var (query, copies) in deletes)
-                        deleted += await ctx.AuditedSoftDeleteAsync(
-                            query, rows.AsWriter ? ctx.AuditContext : null, rows.Reason, copies, token);
+                        deleted.Add(await ctx.AuditedSoftDeleteWithIdsAsync(
+                            query, rows.AsWriter ? ctx.AuditContext : null, rows.Reason, copies, token));
                 }
 
                 return deleted;
             },
             ct);
+
+    /// <summary>
+    /// Announces the rows <see cref="DeleteReplacedAsync"/> took, as the writer reads them, and those reads show in
+    /// their place once the records written over them are linked. Nothing reacts to it: those records are what the
+    /// domain follows. The write has committed, so a read that fails is logged.
+    /// </summary>
+    private async Task AnnounceReplacedAsync(
+        NocturneDbContext ctx, IReadOnlyList<AuditedSoftDeleteResult<Guid>> dropped, WriteOrigin origin)
+    {
+        Guid[] ids = [.. dropped.SelectMany(d => d.Entities)];
+        if (origin != WriteOrigin.Live || ids.Length == 0)
+            return;
+
+        List<TEntity> deleted;
+        IReadOnlyList<TModel> shown;
+        try
+        {
+            deleted = await ctx.LookUpPlannedForAsync(
+                ids.Length, token => ctx.Set<TEntity>().IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(token),
+                CancellationToken.None);
+            shown = await LoadAsync(
+                ctx, [.. dropped.SelectMany(d => d.Promoted.Concat(d.Reidentified)).Except(ids).Distinct()], CancellationToken.None,
+                ReadVisibilityFilter.ExcludeDuplicatesWhereFlagged);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogWarning(ex, "The {Type} rows a write replaced could not be read", typeof(TModel).Name);
+            return;
+        }
+
+        await PublishAsync(
+            [], shown, [.. deleted.Select(ToDomain)], hidden: [], joined: [], [.. dropped.SelectMany(d => d.Copies)], origin,
+            CancellationToken.None);
+    }
 
     /// <summary>
     /// The body of <see cref="BulkCreateAsync"/> and <see cref="BulkUpsertAsync"/>. Virtual so a type
@@ -1752,14 +1798,16 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     {
         if (records.Count == 0) return [];
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+        using var untold = UntoldGroups.Watch(origin);
         await using var ctx = await ContextFactory.CreateAsync(ct);
         List<Guid> promoted = [];
+        List<AuditedSoftDeleteResult<Guid>> dropped = [];
         var upserts = await ctx.ExecuteInTransactionJudgedByCommitAsync(
-            token => WriteRowsAsync(ctx, records, updateByLegacyId, replaced, promoted, token),
+            token => WriteRowsAsync(ctx, records, updateByLegacyId, replaced, promoted, dropped, token),
             standsWithoutCheck: attempt =>
                 replaced.Count == 0 && attempt.ToInsert.Count == 0 && attempt.UpdatedInPlace.Count == 0,
             ct: ct);
-        return await AnnounceAsync(upserts, promoted, origin, ct);
+        return await AnnounceAsync(ctx, upserts, promoted, dropped, origin, ct);
     }
 
     /// <summary>
@@ -1768,13 +1816,14 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// </summary>
     private async Task<UpsertSplit> WriteRowsAsync(
         NocturneDbContext ctx, List<TModel> records, bool updateByLegacyId, IReadOnlyList<ReplacedRecords> replaced,
-        List<Guid> promoted, CancellationToken token)
+        List<Guid> promoted, List<AuditedSoftDeleteResult<Guid>> dropped, CancellationToken token)
     {
         // Stryker disable once Statement : a retry after a rolled-back attempt promotes the same ids again and AnnouncePromotedAsync drops repeats; a lost commit acknowledgement is judged committed on PostgreSQL and not retried
         promoted.Clear();
+        dropped.Clear();
         await BeginBulkWriteAsync(ctx, token);
         if (replaced.Count > 0)
-            await DeleteReplacedAsync(ctx, replaced, token);
+            dropped.AddRange(await DeleteReplacedAsync(ctx, replaced, token));
         var legacy = updateByLegacyId
             ? await SplitLegacyIdUpdatesAsync(ctx, records, token)
             : UpsertSplit.Empty(records.Select(ToEntity).ToList());
@@ -1812,7 +1861,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// what was written (<see cref="CommittedWrite"/>).
     /// </summary>
     private async Task<BulkWrite<TModel>> AnnounceAsync(
-        UpsertSplit upserts, List<Guid> promoted, WriteOrigin origin, CancellationToken ct)
+        NocturneDbContext ctx, UpsertSplit upserts, List<Guid> promoted, IReadOnlyList<AuditedSoftDeleteResult<Guid>> dropped,
+        WriteOrigin origin, CancellationToken ct)
     {
         var inserted = upserts.ToInsert;
         var updated = upserts.AnsweredUpdated.Select(e => Answered(upserts, e)).ToList();
@@ -1842,6 +1892,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     [.. inserted.Select(e => e.Id), .. upserts.MateriallyChanged.Select(e => e.Id)],
                     origin, ct);
             }
+
+            await AnnounceReplacedAsync(ctx, dropped, origin);
         }
         catch (Exception ex)
         {
@@ -1997,6 +2049,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         TModel record, Guid? onto, IReadOnlyList<IRecordRetirement> from, WriteOrigin origin, CancellationToken ct = default)
     {
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+        using var untold = UntoldGroups.Watch(origin);
         await using var ctx = await ContextFactory.CreateAsync(ct);
         List<RecordRetirement> retiring = [.. from.Cast<RecordRetirement>()];
         List<Guid> promoted = [];
@@ -2017,7 +2070,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 if (onto is { } id)
                     overStored = await UpdateRowAsync(ctx, id, record, token);
                 else
-                    byLegacyId = await WriteRowsAsync(ctx, [record], updateByLegacyId: true, replaced: [], promoted, token);
+                    byLegacyId = await WriteRowsAsync(ctx, [record], updateByLegacyId: true, replaced: [], promoted, dropped: [], token);
 
                 List<TEntity> written = overStored is not null
                     ? [overStored.Entity]
@@ -2055,7 +2108,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             }
         }
 
-        var written = await AnnounceMovedAsync(upserts, update, promoted, retiredAny, origin);
+        var written = await AnnounceMovedAsync(ctx, upserts, update, promoted, retiredAny, origin);
         if (failed is not null)
         {
             CommittedWrite.Attach(failed.SourceException, written);
@@ -2070,14 +2123,14 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <paramref name="retired"/>: clients were just told to drop its id.
     /// </summary>
     private async Task<BulkWrite<TModel>> AnnounceMovedAsync(
-        UpsertSplit? upserts, RowUpdate? update, List<Guid> promoted, bool retired, WriteOrigin origin)
+        NocturneDbContext ctx, UpsertSplit? upserts, RowUpdate? update, List<Guid> promoted, bool retired, WriteOrigin origin)
     {
         BulkWrite<TModel> written;
         List<TEntity> silent;
         Func<TEntity, TModel> answers = ToDomain;
         if (upserts is { } byKey)
         {
-            written = await AnnounceAsync(byKey, promoted, origin, CancellationToken.None);
+            written = await AnnounceAsync(ctx, byKey, promoted, dropped: [], origin, CancellationToken.None);
             silent = [.. byKey.Unchanged, .. byKey.UpdatedInPlace.Except(byKey.MateriallyChanged)];
             answers = e => Answered(byKey, e);
         }

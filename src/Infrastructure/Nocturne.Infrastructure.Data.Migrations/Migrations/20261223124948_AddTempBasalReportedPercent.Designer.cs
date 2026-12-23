@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261223103641_MarkMovedReadings")]
-    partial class MarkMovedReadings
+    [Migration("20261223124948_AddTempBasalReportedPercent")]
+    partial class AddTempBasalReportedPercent
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -10214,10 +10214,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
-                    b.Property<bool>("Moved")
-                        .HasColumnType("boolean")
-                        .HasColumnName("moved");
-
                     b.Property<double?>("Scale")
                         .HasColumnType("double precision")
                         .HasColumnName("scale");
@@ -10951,10 +10947,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<double>("Mgdl")
                         .HasColumnType("double precision")
                         .HasColumnName("mgdl");
-
-                    b.Property<bool>("Moved")
-                        .HasColumnType("boolean")
-                        .HasColumnName("moved");
 
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
@@ -12262,10 +12254,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("mgdl");
 
-                    b.Property<bool>("Moved")
-                        .HasColumnType("boolean")
-                        .HasColumnName("moved");
-
                     b.Property<int?>("Noise")
                         .HasColumnType("integer")
                         .HasColumnName("noise");
@@ -12953,6 +12941,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<bool>("RateFromSchedule")
                         .HasColumnType("boolean")
                         .HasColumnName("rate_from_schedule");
+
+                    b.Property<double?>("ReportedPercent")
+                        .HasColumnType("double precision")
+                        .HasColumnName("reported_percent");
 
                     b.Property<double?>("ScheduledRate")
                         .HasColumnType("double precision")

@@ -51,9 +51,7 @@ public sealed class IobCobReader(
         var to = at.ToUtcDateTime();
         var insulinFrom = to.AddMilliseconds(-DailyProfileCalculator.ActingMs);
 
-        var boluses = await bolusRepository.GetAsync(
-            from: insulinFrom, to: to, device: null, source: null,
-            limit: Limit, offset: 0, descending: false, ct: ct);
+        var boluses = await bolusRepository.ReadActingAsync(insulinFrom, to, Limit, descending: false, ct);
         var tempBasals = await ReadTempBasalsAsync(insulinFrom, to, ct);
         var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
             stateSpanRepository, tempBasalRepository, bolusRepository, insulinFrom, to, ct);
@@ -61,7 +59,7 @@ public sealed class IobCobReader(
             from: to.AddHours(-IIobCobReader.CarbLookbackHours), to: to, device: null, source: null,
             limit: Limit, offset: 0, descending: false, ct: ct);
 
-        return new IobCobInputs(boluses.ToList(), tempBasals, carbIntakes.ToList(), suspensions);
+        return new IobCobInputs(boluses, tempBasals, carbIntakes.ToList(), suspensions);
     }
 
     private async Task<List<TempBasal>> ReadTempBasalsAsync(DateTime insulinFrom, DateTime to, CancellationToken ct) =>
@@ -150,9 +148,7 @@ public sealed class IobCobReader(
         var to = window.ReadEnd.ToUtcDateTime();
         var insulinFrom = window.InsulinReadStart.ToUtcDateTime();
 
-        List<Bolus> boluses = [.. await bolusRepository.GetAsync(
-            from: insulinFrom, to: to, device: null, source: null,
-            limit: SeriesTreatmentLimit, offset: 0, descending: false, ct: ct)];
+        var boluses = await bolusRepository.ReadActingAsync(insulinFrom, to, SeriesTreatmentLimit, descending: false, ct);
         List<TempBasal> tempBasals = [.. await tempBasalRepository.GetAsync(
             from: window.TempBasalReadStart.ToUtcDateTime(), to: to,
             device: null, source: null,

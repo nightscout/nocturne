@@ -70,6 +70,21 @@ public class TempBasalRepositoryTests : IDisposable
         return ids;
     }
 
+    /// <summary>A suspend stored with a percent, as rows were before writes dropped it, resolves no rate.</summary>
+    [Theory]
+    [InlineData("Suspended", false)]
+    [InlineData("Manual", true)]
+    public async Task ScheduleDerived_LeavesOutASuspend(string origin, bool derived)
+    {
+        var id = (await SeedAsync(TenantA, (DateTime.UtcNow.AddHours(-1), DateTime.UtcNow, 0.5))).Single();
+        var row = await _context.TempBasals.SingleAsync(t => t.Id == id);
+        (row.Origin, row.Percent, row.RateFromSchedule) = (origin, -50, true);
+        await _context.SaveChangesAsync();
+
+        (await _repository.HasScheduleDerivedAsync()).Should().Be(derived);
+        (await _repository.GetScheduleDerivedAsync(null, null, null, 10)).Should().HaveCount(derived ? 1 : 0);
+    }
+
     [Fact]
     public async Task CreateAsync_ResendOnTheSameSyncKey_KeepsTheAutomaticStamp()
     {

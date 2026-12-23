@@ -25,6 +25,7 @@ public static class BolusMapper
             Automatic = model.Automatic,
             BolusKind = model.Kind.ToString(),
             Duration = model.Duration,
+            ImmediateInsulin = model.ImmediateInsulin,
             SyncIdentifier = model.SyncIdentifier,
             InsulinType = model.InsulinType,
             InsulinContextJson = model.InsulinContext is not null
@@ -55,6 +56,7 @@ public static class BolusMapper
             Automatic = entity.Automatic,
             Kind = Enum.TryParse<BolusKind>(entity.BolusKind, out var kind) ? kind : BolusKind.Manual,
             Duration = entity.Duration,
+            ImmediateInsulin = entity.ImmediateInsulin,
             SyncIdentifier = entity.SyncIdentifier,
             InsulinType = entity.InsulinType,
             InsulinContext = MapperHelpers.DeserializeJson<TreatmentInsulinContext>(
@@ -84,6 +86,7 @@ public static class BolusMapper
         entity.Automatic = model.Automatic;
         entity.BolusKind = model.Kind.ToString();
         entity.Duration = model.Duration;
+        entity.ImmediateInsulin = model.ImmediateInsulin;
         entity.SyncIdentifier = model.SyncIdentifier;
         entity.InsulinType = model.InsulinType;
         entity.InsulinContextJson = model.InsulinContext is not null

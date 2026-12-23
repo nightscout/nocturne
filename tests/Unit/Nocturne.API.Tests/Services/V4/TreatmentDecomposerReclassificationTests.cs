@@ -99,11 +99,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
 
     private static Treatment PlainNote() => new()
     {
-        Id = "aaps-1",
-        EventType = "Note",
-        Mills = At,
-        Notes = "Rhys (110%,1h)",
-        EnteredBy = "openaps://AndroidAPS",
+        Id = "aaps-1", EventType = "Note", Mills = At, Notes = "Rhys (110%,1h)", EnteredBy = "openaps://AndroidAPS",
     };
 
     private static Treatment EffectiveSwitch() => new()
@@ -267,7 +263,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         _legacyReads.Models.Should().Contain(typeof(StateSpan));
     }
 
-    /// <summary>A dropped site change is announced, so a site-age rule waiting on it is evaluated and a v4 client drops it.</summary>
+    /// <summary>A dropped site change is announced, so a site-age rule waiting on it is evaluated.</summary>
     [Theory]
     [InlineData("Note", typeof(Nocturne.Core.Models.V4.Note))]
     [InlineData("Site Change", typeof(Nocturne.Core.Models.V4.DeviceEvent))]
@@ -275,18 +271,14 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         await DecomposeAsync(new Treatment
         {
-            Id = "aaps-1",
-            EventType = eventType,
-            Mills = At,
-            Notes = "Rhys (110%,1h)",
-            EnteredBy = "openaps://AndroidAPS",
+            Id = "aaps-1", EventType = eventType, Mills = At, Notes = "Rhys (110%,1h)", EnteredBy = "openaps://AndroidAPS",
         });
         _published.Batches.Clear();
 
         await DecomposeAsync(new Treatment { Id = "aaps-1", EventType = "Correction Bolus", Mills = At, Insulin = 1 });
 
         _published.Batches.Should().ContainSingle(batch =>
-            batch.Changes.Count == 1 && batch.Changes[0].RecordType == dropped && batch.Changes[0].Deleted.Count == 1,
+            batch.Changes.Any(c => c.RecordType == dropped && c.Origin == WriteOrigin.Live && c.Deleted.Count == 1),
             "the dropped record is announced apart from the bolus the repository announces itself");
     }
 
@@ -322,12 +314,8 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         var span = new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            LegacyId = originalId,
-            Source = source,
-            Category = nameof(StateSpanCategory.Override),
-            State = "Custom",
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = originalId, Source = source,
+            Category = nameof(StateSpanCategory.Override), State = "Custom",
             StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
             SupersededById = supersededBy,
         };
@@ -337,17 +325,11 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
 
     private static LinkedRecordEntity Link(
         Guid canonical, Guid recordId, bool isPrimary, RecordType type = RecordType.StateSpan) => new()
-        {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            CanonicalId = canonical,
-            RecordType = RecordTypeKeys.Key(type),
-            RecordId = recordId,
-            SourceTimestamp = At,
-            DataSource = "aaps",
-            IsPrimary = isPrimary,
-            SysCreatedAt = DateTime.UtcNow,
-        };
+    {
+        Id = Guid.CreateVersion7(), TenantId = TenantId, CanonicalId = canonical,
+        RecordType = RecordTypeKeys.Key(type), RecordId = recordId,
+        SourceTimestamp = At, DataSource = "aaps", IsPrimary = isPrimary, SysCreatedAt = DateTime.UtcNow,
+    };
 
     private async Task LinkAsync(RecordType type, Guid primary, params Guid[] copies)
     {
@@ -378,25 +360,13 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         var at = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime;
         _context.Boluses.Add(new BolusEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            LegacyId = bolusKey,
-            DataSource = "loop",
-            Timestamp = at,
-            Insulin = 3,
-            CorrelationId = group,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = bolusKey, DataSource = "loop",
+            Timestamp = at, Insulin = 3, CorrelationId = group,
         });
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = carbsId,
-            TenantId = TenantId,
-            LegacyId = carbsKey,
-            DataSource = "loop",
-            SyncIdentifier = carbsSync,
-            Timestamp = at,
-            Carbs = onlyFat ? 0 : 40,
-            FatGrams = onlyFat ? 12 : null,
-            CorrelationId = group,
+            Id = carbsId, TenantId = TenantId, LegacyId = carbsKey, DataSource = "loop", SyncIdentifier = carbsSync,
+            Timestamp = at, Carbs = onlyFat ? 0 : 40, FatGrams = onlyFat ? 12 : null, CorrelationId = group,
             WrittenLive = carbsSent,
         });
         await _context.SaveChangesAsync();
@@ -418,11 +388,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         var (id, group) = (Guid.CreateVersion7(), await _context.Boluses.AsNoTracking().Select(b => b.CorrelationId).SingleAsync());
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = id,
-            TenantId = TenantId,
-            DataSource = "loop",
-            Carbs = grams,
-            CorrelationId = group,
+            Id = id, TenantId = TenantId, DataSource = "loop", Carbs = grams, CorrelationId = group,
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
         });
         await _context.SaveChangesAsync();
@@ -812,13 +778,8 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
             var group = await _context.CarbIntakes.AsNoTracking().Select(c => c.CorrelationId).SingleAsync();
             _context.Boluses.Add(new BolusEntity
             {
-                Id = Guid.CreateVersion7(),
-                TenantId = TenantId,
-                LegacyId = "correction",
-                DataSource = "loop",
-                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
-                Insulin = 1.5,
-                CorrelationId = group,
+                Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "correction", DataSource = "loop",
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Insulin = 1.5, CorrelationId = group,
             });
             await _context.SaveChangesAsync();
             _context.ChangeTracker.Clear();
@@ -1094,16 +1055,9 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            LegacyId = "retyped",
-            DataSource = "aaps",
-            SyncIdentifier = "sync-1",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
-            Carbs = 40,
-            CorrelationId = Guid.CreateVersion7(),
-            WrittenLive = true,
-            WriteBackSentFingerprint = "sent-as-retyped",
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "retyped", DataSource = "aaps", SyncIdentifier = "sync-1",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 40, CorrelationId = Guid.CreateVersion7(),
+            WrittenLive = true, WriteBackSentFingerprint = "sent-as-retyped",
         });
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
@@ -1151,13 +1105,8 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         await SeedSentCarbsAsync();
         var deleted = new NoteEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            LegacyId = "retyped",
-            DataSource = "aaps",
-            Text = "re-typed",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
-            DeletedAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "retyped", DataSource = "aaps", Text = "re-typed",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, DeletedAt = DateTime.UtcNow,
         };
         _context.Notes.Add(deleted);
         _context.Entry(deleted).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
@@ -1206,13 +1155,8 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         await ImportAsync(Carbs("retyped", "aaps", "sync-1"));
         var deleted = new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            LegacyId = "new-carbs",
-            DataSource = "aaps",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
-            Carbs = 45,
-            DeletedAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "new-carbs", DataSource = "aaps",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 45, DeletedAt = DateTime.UtcNow,
         };
         _context.CarbIntakes.Add(deleted);
         _context.Entry(deleted).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
@@ -1276,11 +1220,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         await DecomposeAsync(new Treatment
         {
-            Id = "ps-1",
-            EventType = "Profile Switch",
-            Mills = At,
-            Profile = "Weekend",
-            Duration = 0,
+            Id = "ps-1", EventType = "Profile Switch", Mills = At, Profile = "Weekend", Duration = 0,
             ProfileJson = """{"units":"mmol","dia":5,"basal":[{"time":"00:00","timeAsSeconds":0,"value":0.9}]}""",
         });
 
@@ -1335,20 +1275,14 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         // A meal stored before meals were decomposed by content: a 0 U bolus beside the carbs
         _context.Boluses.Add(new BolusEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            LegacyId = "meal-pre-fix",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
-            Insulin = 0,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "meal-pre-fix",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Insulin = 0,
             CorrelationId = Guid.CreateVersion7(),
         });
         _context.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            LegacyId = "meal-pre-fix",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
-            Carbs = 60,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "meal-pre-fix",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 60,
             CorrelationId = Guid.CreateVersion7(),
         });
         await _context.SaveChangesAsync();
@@ -1442,12 +1376,8 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         _context.TempBasals.Add(new TempBasalEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            LegacyId = "syn-temp-basal",
-            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
-            Rate = 1.25,
-            Origin = "Algorithm",
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = "syn-temp-basal",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Rate = 1.25, Origin = "Algorithm",
         });
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();

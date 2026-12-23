@@ -11,11 +11,15 @@ namespace Nocturne.API.Services.Treatments;
 
 /// <summary>
 /// Tells v1 and v3 clients what a delete or restore that names stored rows, not one treatment, changed of the
-/// treatments reads serve: a pull, a time range, a v4 delete or restore. A row need not be a treatment of its own. It
+/// treatments reads serve: a time range, a v4 delete or restore. A row need not be a treatment of its own. It
 /// can be a copy another source's record is served in place of, half of a meal, or a treatment's Note, so what clients
 /// hold is read before the write and again after it, and the difference is sent.
 /// </summary>
 /// <remarks>
+/// <para>
+/// A write that names treatments is told from the records it published (<see cref="HiddenTreatmentCopies"/>). That
+/// does not do here: a restore publishes no deleted record, and a time range can take more rows than are published.
+/// </para>
 /// <para>
 /// Write-back is told nothing of a treatment that takes a deleted one's place, since no one wrote it
 /// (<see cref="IDataEventSink{T}.OnServedChangedAsync"/>).
@@ -83,13 +87,11 @@ internal sealed class ServedRowChanges(
             return;
 
         var held = ById(before.SelectMany(b => b.Treatments));
-        foreach (var gone in held.Values.Where(t => !after.ContainsKey(t.Id!)))
-            await events.OnDeletedAsync(gone, CancellationToken.None);
-
         List<Treatment> created = [.. after.Values.Where(t => !held.ContainsKey(t.Id!))];
         List<Treatment> updated = [.. after.Values.Where(t => held.TryGetValue(t.Id!, out var was) && Json(was) != Json(t))];
-        if (created.Count + updated.Count > 0)
-            await events.OnServedChangedAsync(created, updated, CancellationToken.None);
+        List<Treatment> removed = [.. held.Values.Where(t => !after.ContainsKey(t.Id!))];
+        if (created.Count + updated.Count + removed.Count > 0)
+            await events.OnServedChangedAsync(created, updated, removed, CancellationToken.None);
     }
 
     private static Dictionary<string, Treatment> ById(IEnumerable<Treatment> served) =>

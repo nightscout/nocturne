@@ -19,7 +19,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.API.Tests.Services.Treatments;
 
 /// <summary>
-/// A delete that names rows (a pull, a time range, a v4 delete) leaves a client that applies each event in turn
+/// A delete that names rows (a pull, a time range, a v4 delete) or a v4 restore leaves a client that applies each event in turn
 /// holding what a read serves, and a v4 client is told of each deleted row.
 /// </summary>
 [Trait("Category", "Unit")]
@@ -321,12 +321,14 @@ public sealed class ServedRowChangesTests : IDisposable
         // The second read finds no carbs, so a copy keeps it reading some.
         if (failingRead == 2)
         {
-            await UploadAsync(Dose("Carb Correction", Second));
+            await UploadAsync(Dose("Carb Correction", Second, minutes: 0.5));
             _failing.FailOn(failingRead);
         }
 
-        (await PullDeletesAsync(First, dose)).Should().Be(1);
+        await _service.DeleteTreatmentsAsync(Window(At.AddMinutes(-1), At.AddSeconds(10)));
 
+        await using var db = await _contexts.CreateAsync();
+        (await db.CarbIntakes.CountAsync()).Should().Be(failingRead - 1);
         _sent.Should().BeEmpty();
     }
 

@@ -4,6 +4,30 @@ import { describe, it, expect } from "vitest";
 import SkippedRecordsNote from "./SkippedRecordsNote.svelte";
 
 describe("SkippedRecordsNote", () => {
+  it("names each basal program it could not read, and says what is in use", async () => {
+    await render(SkippedRecordsNote, {
+      unreadableBasalPrograms: [
+        { name: "Weekday", keepsEarlierVersion: true },
+        { name: "Sick", keepsEarlierVersion: false },
+      ],
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          'basal program "Weekday" and did not update it. The last version that Nocturne could read stays in use.'
+        )
+      )
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          'basal program "Sick" and has no earlier version of it. There is no basal rate for this program.'
+        )
+      )
+      .toBeVisible();
+  });
+
   it("writes one deleted, unsupported and refused record in the singular", async () => {
     await render(SkippedRecordsNote, { deleted: 1, unsupported: 1, refused: 1 });
 

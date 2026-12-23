@@ -9,6 +9,7 @@ import {
   type ChartDataView,
 } from "@nocturne/charts";
 import {
+  BasalDeliveryOrigin,
   DeviceEventType,
   GLUCOSE_NEUTRAL_COLOR,
   StateSpanCategory,
@@ -122,6 +123,55 @@ describe("the chart tooltip's labels", () => {
     const text = (await tooltipAtMiddle()).textContent!;
     expect(text).toContain("[Travel]");
     expect(text).toContain("(Rest)");
+  });
+});
+
+describe("the chart tooltip over a temp basal set as a percentage", () => {
+  const span = { id: "t", startMills: start, endMills: start + HOUR };
+  const over = async (data: Data) => {
+    await render(GlucoseChart, {
+      ...shared(),
+      legend: createLegendState(),
+      xDomain: range,
+      data: chartData({ maxBasalRate: 1, ...data }),
+    });
+    return (await tooltipAtMiddle()).textContent!;
+  };
+
+  it("shows the percentage beside the rate the pump reported", async () => {
+    const text = await over({
+      basalSeries: [
+        { timestamp: start, rate: 0.4, scheduledRate: 1, origin: BasalDeliveryOrigin.Manual },
+      ],
+      tempBasalSpans: [{ ...span, metadata: { rate: 0.4, percent: 50 } }],
+    });
+
+    expect(text).toMatch(/Temp basal:?\s*0\.4/);
+    expect(text).toMatch(/Percent:?\s*50%/);
+  });
+
+  it("names the percentage a temp basal when its rate is not known", async () => {
+    const text = await over({
+      basalSeries: [
+        { timestamp: start, rate: 0.8, scheduledRate: 0.8, origin: BasalDeliveryOrigin.Inferred },
+      ],
+      tempBasalSpans: [{ ...span, metadata: { percent: 50 } }],
+    });
+
+    expect(text).toMatch(/Temp basal:?\s*50%/);
+    expect(text).not.toContain("Percent");
+  });
+
+  it("shows no percentage for one set as a rate", async () => {
+    const text = await over({
+      basalSeries: [
+        { timestamp: start, rate: 0.4, scheduledRate: 1, origin: BasalDeliveryOrigin.Manual },
+      ],
+      tempBasalSpans: [span],
+    });
+
+    expect(text).toMatch(/Temp basal:?\s*0\.4/);
+    expect(text).not.toContain("%");
   });
 });
 

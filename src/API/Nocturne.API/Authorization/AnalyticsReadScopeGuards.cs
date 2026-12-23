@@ -81,6 +81,7 @@ internal static class ChartDataReadScopeGuard
             data.BasalInjectionMarkers = [];
             data.OverrideSpans = [];
             data.TemporaryTargetSpans = [];
+            data.PumpModeSpans.RemoveAll(s => s.Category == StateSpanCategory.LoopSuspension);
             data.TempBasalSpans = [];
             data.BasalDeliverySpans = [];
             data.DefaultBasalRate = null;

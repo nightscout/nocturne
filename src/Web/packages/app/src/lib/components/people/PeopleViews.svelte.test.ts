@@ -1336,7 +1336,9 @@ describe("the sort", () => {
           expect(found).toBeDefined();
           return found!;
         });
-        await userEvent.click(item);
+        // A click by position can land on the next item: it scrolls a long list first, and the scroll button
+        // that then appears moves the items.
+        item.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true }));
         await vi.waitFor(() => expect(shown()).toBe(option));
         await vi.waitFor(() => expect(sortedHeadings()).toHaveLength(1));
       }

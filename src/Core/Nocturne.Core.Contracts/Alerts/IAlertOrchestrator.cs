@@ -24,29 +24,22 @@ public interface IAlertOrchestrator
     /// reference resolves when its target is in this set.
     /// </param>
     /// <param name="context">The base <see cref="SensorContext"/> to enrich and evaluate against.</param>
-    Task EvaluateRulesAsync(
-        IReadOnlyList<AlertRuleSnapshot> rules,
-        IReadOnlySet<Guid> enabledRuleIds,
-        SensorContext context,
-        CancellationToken ct) =>
-        EvaluateRulesAsync(rules, enabledRuleIds, context, readAt: null, ct);
-
-    /// <summary>
-    /// <see cref="EvaluateRulesAsync(IReadOnlyList{AlertRuleSnapshot}, IReadOnlySet{Guid}, SensorContext, CancellationToken)"/>
-    /// for a context built from a read of the canonical stream that began at <paramref name="readAt"/>.
-    /// A rule a newer context has already decided is not evaluated again with this one; every other
-    /// rule is.
-    /// </summary>
     /// <param name="readAt">
-    /// When the read began, in the host's read order. Null for a context whose read is not ordered
-    /// with the others (the sweep's): it is neither checked nor recorded, since a read ordered late
-    /// could stop a newer reading's evaluation of a rule.
+    /// When the pass began reading, in the host's read order, before it read the rules, the reading or
+    /// any other fact. A rule that a pass which began reading later has already decided on another reading is
+    /// not evaluated again with this one; every other rule is.
+    /// </param>
+    /// <param name="runsAgain">
+    /// Whether the caller comes back to the same rules shortly whatever comes of this pass, as the
+    /// sweep does. Such a pass leaves a rule to a later pass on the same reading too, and never stops
+    /// another pass itself.
     /// </param>
     Task<AlertPassOutcome> EvaluateRulesAsync(
         IReadOnlyList<AlertRuleSnapshot> rules,
         IReadOnlySet<Guid> enabledRuleIds,
         SensorContext context,
-        long? readAt,
+        long readAt,
+        bool runsAgain,
         CancellationToken ct);
 }
 
@@ -60,7 +53,7 @@ public enum AlertPassOutcome
     /// <summary>Every rule was decided by this pass.</summary>
     Decided,
 
-    /// <summary>No rule failed, and a newer context had decided at least one.</summary>
+    /// <summary>No rule failed, and a later pass had decided at least one.</summary>
     Superseded,
 
     /// <summary>

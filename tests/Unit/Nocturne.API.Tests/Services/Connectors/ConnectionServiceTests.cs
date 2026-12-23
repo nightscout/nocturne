@@ -326,9 +326,9 @@ public class ConnectionServiceTests
             .Setup(c => c.GetConfigurationAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ConnectorConfigurationResponse?)null);
         _dataSources
-            .Setup(d => d.GetDataSourceStatsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string dataSource, CancellationToken _) => new DataSourceStats(
-                dataSource, 0, 0, null, null, 0, 0, null, null, 0, 0, null, null, [], []));
+            .Setup(d => d.GetDataSourceStatsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> asked, CancellationToken _) =>
+                asked.ToDictionary(dataSource => dataSource, DataSourceStats.Empty));
         _dataSources
             .Setup(d => d.ConnectorsWithRecordsSinceAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<string>());

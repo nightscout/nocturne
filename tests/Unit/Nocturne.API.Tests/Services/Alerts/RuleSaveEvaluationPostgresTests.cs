@@ -63,11 +63,11 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
     {
         public Task<AlertPassOutcome> EvaluateRulesAsync(
             IReadOnlyList<AlertRuleSnapshot> rules, IReadOnlySet<Guid> enabledRuleIds, SensorContext context,
-            long? readAt, CancellationToken ct)
+            long readAt, bool runsAgain, CancellationToken ct)
         {
             lock (passes)
                 passes.Add(rules.Select(r => r.Id).ToList());
-            return inner.EvaluateRulesAsync(rules, enabledRuleIds, context, readAt, ct);
+            return inner.EvaluateRulesAsync(rules, enabledRuleIds, context, readAt, runsAgain, ct);
         }
     }
 

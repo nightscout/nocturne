@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -132,19 +133,28 @@ public class PredictionService : IPredictionService
         var profile = await GetProfileAsync(profileId, nowMills, cancellationToken);
         var hasCarbRatio = profile.CarbRatio is not null;
 
+        var insulin = await _iobCob.ReadInputsAsync(nowMills, cancellationToken);
+        var extended = insulin.Boluses
+            .Select(b => (b.Id, Delivery: BolusDelivery.Of(b)))
+            .Where(b => b.Delivery.ExtendedMs > 0)
+            .ToDictionary(b => b.Id, b => b.Delivery);
+
         var orefTreatments = treatments
             .Where(t => t.EventType != TreatmentTypes.TempBasal)
             .Select(t => new OrefModels.OrefTreatment
             {
                 EventType = t.EventType ?? "",
                 Mills = t.Mills,
-                Insulin = t.Insulin,
+                Insulin = t.RecordId is { } id && extended.ContainsKey(id) ? null : t.Insulin,
                 Carbs = hasCarbRatio ? t.Carbs : null,
                 Rate = t.DeliveredRate ?? t.Rate,
                 Duration = t.Duration ?? 0,
             })
             .ToList();
-        orefTreatments.AddRange(await DeliveredBasalAsync(profile, nowMills, cancellationToken));
+        // oref reads a bolus as one dose at its time, so an extended one is handed over in the parts it was given in.
+        orefTreatments.AddRange(extended.Values.SelectMany(delivery => delivery.Steps(nowMills)).Select(step =>
+            new OrefModels.OrefTreatment { EventType = TreatmentTypes.CorrectionBolus, Mills = step.Mills, Insulin = step.Units, Duration = 0 }));
+        orefTreatments.AddRange(await DeliveredBasalAsync(profile, insulin, nowMills, cancellationToken));
 
         var iobData = CalculateIob(profile, orefTreatments, now)
             ?? throw new NoForecastToGiveException("oref could not calculate IOB, so there is no forecast");
@@ -192,17 +202,16 @@ public class PredictionService : IPredictionService
 
     /// <summary>
     /// The basal delivered up to <paramref name="nowMills"/>, as the steps basal IOB is worked out from. The window
-    /// decides which of two overlapping sources ranks first, so it is the one <see cref="IIobCobReader.ReadInputsAsync"/>
-    /// reads. A failed read throws, so no forecast is made without the basal.
+    /// decides which of two overlapping sources ranks first, so <paramref name="inputs"/> are the ones
+    /// <see cref="IIobCobReader.ReadInputsAsync"/> reads.
     /// </summary>
     /// <remarks>
     /// oref skips a record that started longer ago than its insulin action time, even one still running, so a long
     /// piece handed over whole would lose the part that still acts.
     /// </remarks>
     private async Task<IEnumerable<OrefModels.OrefTreatment>> DeliveredBasalAsync(
-        OrefModels.OrefProfile profile, long nowMills, CancellationToken ct)
+        OrefModels.OrefProfile profile, IobCobInputs inputs, long nowMills, CancellationToken ct)
     {
-        var inputs = await _iobCob.ReadInputsAsync(nowMills, ct);
         var actingFrom = nowMills - (long)Math.Ceiling(Math.Max(profile.Dia, OrefMinimumDiaHours) * 3_600_000);
         var steps = await _iobCalculator.NetBasalStepsAsync(
             inputs.TempBasals, inputs.Suspensions, nowMills, actingFrom, ct);

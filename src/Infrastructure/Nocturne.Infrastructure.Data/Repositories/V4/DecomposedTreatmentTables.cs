@@ -111,23 +111,17 @@ public abstract class DecomposedTreatmentTable(Type model)
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
         DuplicateDelete duplicates, IReadOnlyCollection<Guid> kept, CancellationToken ct);
 
+    /// <summary>The records of the rows among <paramref name="ids"/>, deleted ones included, that the clamp the context reads under shows.</summary>
+    public abstract Task<IReadOnlyList<IV4Record>> RecordsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct);
+
     /// <summary>The live rows under <paramref name="legacyIds"/>, as the clamp the context reads under shows them.</summary>
     internal abstract Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
 
-    /// <summary>Deletes the rows in the window, recorded as one summary row, and names every row it deleted.</summary>
     public abstract Task<AuditedSoftDeleteResult<Guid>> SoftDeleteInWindowAsync(
         NocturneDbContext db, DateTime? from, DateTime? to, IAuditContext audit, string scope, CancellationToken ct);
 
     /// <summary>The ids of the rows a window delete of this table takes.</summary>
     public abstract Task<List<Guid>> IdsInWindowAsync(NocturneDbContext db, DateTime? from, DateTime? to, CancellationToken ct);
-
-    /// <summary>The ids of the live rows of <paramref name="source"/> under <paramref name="legacyIds"/>.</summary>
-    public abstract Task<List<Guid>> IdsFromSourceAsync(
-        NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct);
-
-    /// <summary>The records of the rows <paramref name="ids"/>, deleted ones included.</summary>
-    public abstract Task<IReadOnlyList<IV4Record>> StoredAsync(
-        NocturneDbContext db, IReadOnlyCollection<Guid> ids, CancellationToken ct);
 
     public abstract Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, DateTime from, DateTime to, CancellationToken ct);
@@ -224,8 +218,16 @@ internal sealed class DecomposedTreatmentTable<T>(
             ? only
             : new AuditedSoftDeleteResult<Guid>(
                 deletes.Sum(d => d.Count), [.. deletes.SelectMany(d => d.Entities)], [.. deletes.SelectMany(d => d.Promoted)],
-                [.. deletes.SelectMany(d => d.Reidentified)], [.. deletes.SelectMany(d => d.StreamPromoted)]);
+                [.. deletes.SelectMany(d => d.Reidentified)], [.. deletes.SelectMany(d => d.StreamPromoted)])
+            {
+                Copies = [.. deletes.SelectMany(d => d.Copies)],
+            };
     }
+
+    public override async Task<IReadOnlyList<IV4Record>> RecordsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct) =>
+        [.. (await db.LookUpPlannedForAsync(
+            ids.Length, token => rowsOf(db).IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(token), ct))
+            .Select(toModel)];
 
     private async Task<DuplicateDelete> CopiesAsync(
         NocturneDbContext db, IQueryable<T> rows, DuplicateDelete duplicates, CancellationToken ct)
@@ -255,14 +257,6 @@ internal sealed class DecomposedTreatmentTable<T>(
 
     public override Task<List<Guid>> IdsInWindowAsync(NocturneDbContext db, DateTime? from, DateTime? to, CancellationToken ct)
         => inWindow(rowsOf(db), from, to).AsNoTracking().Select(e => e.Id).ToListAsync(ct);
-
-    public override Task<List<Guid>> IdsFromSourceAsync(
-        NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct)
-        => Under(db, legacyIds).AsNoTracking().Where(e => e.DataSource == source).Select(e => e.Id).ToListAsync(ct);
-
-    public override async Task<IReadOnlyList<IV4Record>> StoredAsync(
-        NocturneDbContext db, IReadOnlyCollection<Guid> ids, CancellationToken ct)
-        => [.. (await rowsOf(db).IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(ct)).Select(toModel)];
 
     public override Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, DateTime from, DateTime to, CancellationToken ct)

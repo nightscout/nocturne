@@ -27,12 +27,12 @@ internal sealed class RecordingRecordChangeSubscriber : IRecordChangeSubscriber
         batch.Changes.Should().OnlyContain(c => !c.HasRecords && c.Origin == Core.Contracts.V4.WriteOrigin.Backfill);
     }
 
-    /// <summary>The one batch published, a live one that names each deleted record of <paramref name="recordTypes"/>.</summary>
-    public void ShouldHaveAnnouncedDeletesOf(params Type[] recordTypes)
+    /// <summary>The one batch published, a live delete of one record of each of <paramref name="recordTypes"/>.</summary>
+    public void ShouldHaveDeletedOneOfEach(params Type[] recordTypes)
     {
         var batch = Batches.Should().ContainSingle().Subject;
         batch.Changes.Select(c => c.RecordType).Should().BeEquivalentTo(recordTypes);
-        batch.Changes.Should().OnlyContain(c => c.Origin == Core.Contracts.V4.WriteOrigin.Live
-            && c.Deleted.Count > 0 && c.Deleted.All(r => r.GetType() == c.RecordType) && c.Created.Count + c.Updated.Count == 0);
+        batch.Changes.Should().OnlyContain(c => c.Origin == WriteOrigin.Live
+            && c.Deleted.Count == 1 && c.Deleted[0].GetType() == c.RecordType && c.Created.Count + c.Updated.Count == 0);
     }
 }

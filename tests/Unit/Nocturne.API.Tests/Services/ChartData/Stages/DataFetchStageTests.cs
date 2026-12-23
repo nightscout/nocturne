@@ -211,6 +211,18 @@ public class DataFetchStageTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_AnExtendedBolusStillRunningAtTheReadStart_IsAmongTheBoluses()
+    {
+        var context = new ChartDataContext { StartTime = StartTime, EndTime = EndTime, IntervalMinutes = 5 };
+        var running = new Bolus { Insulin = 6 };
+        _mockBolusRepo
+            .Setup(r => r.GetExtendedRunningAtAsync(context.SeriesWindow.InsulinReadStart.ToUtcDateTime(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([running]);
+
+        (await _stage.ExecuteAsync(context, CancellationToken.None)).BolusList.Should().Equal(running);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_FetchesAllRepositoriesAndPopulatesContext()
     {
         // Arrange
@@ -285,7 +297,7 @@ public class DataFetchStageTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_ReadsPumpModeOverrideTemporaryTargetDataExclusionAndTheDrawnActivityCategories()
+    public async Task ExecuteAsync_ReadsPumpModeLoopSuspensionOverrideTemporaryTargetDataExclusionAndTheDrawnActivityCategories()
     {
         var inputContext = new ChartDataContext
         {
@@ -298,7 +310,7 @@ public class DataFetchStageTests
 
         _mockStateSpanRepo.Verify(r => r.GetByCategories(
             It.Is<IEnumerable<StateSpanCategory>>(c => c.OrderBy(x => x).SequenceEqual(
-                new[] { StateSpanCategory.PumpMode, StateSpanCategory.Override, StateSpanCategory.TemporaryTarget, StateSpanCategory.DataExclusion }
+                new[] { StateSpanCategory.PumpMode, StateSpanCategory.Override, StateSpanCategory.TemporaryTarget, StateSpanCategory.LoopSuspension, StateSpanCategory.DataExclusion }
                     .Concat(StateSpanCategories.DrawnActivities).OrderBy(x => x))),
             It.IsAny<DateTime?>(),
             It.IsAny<DateTime?>(),
@@ -449,7 +461,7 @@ public class DataFetchStageTests
                 StartTime = StartTime,
                 EndTime = EndTime,
                 IntervalMinutes = 5,
-                },
+            },
             CancellationToken.None);
 
         var waited = Stopwatch.StartNew();
@@ -522,7 +534,7 @@ public class DataFetchStageTests
                 StartTime = StartTime,
                 EndTime = EndTime,
                 IntervalMinutes = 5,
-                },
+            },
             CancellationToken.None);
 
         requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(SeriesWindow.TempBasalReadStart).UtcDateTime);
