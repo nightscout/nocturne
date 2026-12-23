@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Identity;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
@@ -9,7 +11,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 /// <summary>
 /// <see cref="MemberInviteRepository.CreateAsync"/> on PostgreSQL under the runtime role, where its locks and its
 /// commit are real: it waits for a removal of the maker that is under way, and a commit that landed but reported
-/// failure stores one invite.
+/// failure stores one invite. An invite made and one revoked each leave one audit row, in the commit that writes them.
 /// </summary>
 [Trait("Category", "Integration")]
 public class MemberInviteRepositoryPostgresTests(MemberInviteRepositoryPostgresTests.Database database)
@@ -89,5 +91,89 @@ public class MemberInviteRepositoryPostgresTests(MemberInviteRepositoryPostgresT
 
         fault.Fired.Should().BeTrue();
         (await StoredAsync(s)).Should().BeEquivalentTo([earlier, created.Id!.Value]);
+        (await AuditAsync(s, AuthAuditEventType.MemberInviteCreated)).Select(r => r.Invite).Should().BeEquivalentTo([earlier, created.Id.Value]);
+    }
+
+    private sealed record InviteRow(Guid Invite, string? Kind, Guid? Target, Guid? Actor);
+
+    private async Task<List<InviteRow>> AuditAsync(Seeded s, string eventType)
+    {
+        await using var db = TestContexts.Context(database.AppConnectionString, Guid.Empty);
+        return (await db.AuthAuditLog.AsNoTracking().Where(a => a.TenantId == s.Tenant && a.EventType == eventType).ToListAsync(Ct))
+            .Select(a =>
+            {
+                using var details = JsonDocument.Parse(a.DetailsJson!);
+                return new InviteRow(
+                    details.RootElement.GetProperty("invite").GetGuid(), details.RootElement.GetProperty("kind").GetString(),
+                    a.TargetSubjectId, a.ActorSubjectId);
+            })
+            .ToList();
+    }
+
+    private MemberInviteRepository ActingAs(Seeded s, Guid actor) => new(new SuppliedContextFactory(() =>
+        TestContexts.Context(database.AppConnectionString, s.Tenant).ActingAs(new TestAuditActor { SubjectId = actor })));
+
+    [Fact]
+    public async Task AnInviteMadeAndThenRevokedBySomeoneElseLeavesARowForEachNamingWhoDidIt()
+    {
+        var s = await SeedAsync("audited");
+        var owner = Guid.CreateVersion7();
+
+        var invite = (await ActingAs(s, s.Maker).CreateAsync(Invite(s), maker: null, Ct)).Id!.Value;
+        (await ActingAs(s, owner).RevokeAsync(invite, s.Tenant, Now, Ct)).Should().Be(MemberInviteRevocation.Revoked);
+        (await ActingAs(s, owner).RevokeAsync(invite, s.Tenant, Now, Ct)).Should().Be(MemberInviteRevocation.AlreadyRevoked);
+        (await ActingAs(s, owner).RevokeAsync(Guid.CreateVersion7(), s.Tenant, Now, Ct)).Should().Be(MemberInviteRevocation.NotFound);
+
+        (await AuditAsync(s, AuthAuditEventType.MemberInviteCreated)).Should().Equal(new InviteRow(invite, "tenant", s.Maker, s.Maker));
+        (await AuditAsync(s, AuthAuditEventType.MemberInviteRevoked)).Should().Equal(new InviteRow(invite, "tenant", s.Maker, owner));
+    }
+
+    [Fact]
+    public async Task ARefusedCreationLeavesNoRow()
+    {
+        var s = await SeedAsync("refused");
+
+        (await new MemberInviteRepository(Contexts(s.Tenant)).CreateAsync(
+                Invite(s) with { CreatedBySubjectId = Guid.CreateVersion7() }, maker: null, Ct)).Id.Should().BeNull();
+
+        (await AuditAsync(s, AuthAuditEventType.MemberInviteCreated)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(TransactionFault.AfterCommit)]
+    [InlineData(TransactionFault.BeforeCommit)]
+    public async Task ARevocationWhoseCommitReportsFailureIsRevokedWithOneRow(TransactionFault at)
+    {
+        var s = await SeedAsync("lost-revoke");
+        var invite = (await new MemberInviteRepository(Contexts(s.Tenant)).CreateAsync(Invite(s), maker: null, Ct)).Id!.Value;
+        var fault = new FirstTransactionFault(at);
+
+        (await new MemberInviteRepository(Contexts(s.Tenant, fault)).RevokeAsync(invite, s.Tenant, Now, Ct))
+            .Should().Be(MemberInviteRevocation.Revoked);
+
+        fault.Fired.Should().BeTrue();
+        (await AuditAsync(s, AuthAuditEventType.MemberInviteRevoked)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task OfTwoRevocationsAtOnceOneIsStoredAndAudited()
+    {
+        var s = await SeedAsync("racing-revoke");
+        var invite = (await new MemberInviteRepository(Contexts(s.Tenant)).CreateAsync(Invite(s), maker: null, Ct)).Id!.Value;
+        Task<MemberInviteRevocation>? second = null;
+        var beforeTheWrite = new BeforeStatement(
+            BeforeStatement.WriteOf("member_invites"), 1,
+            async () =>
+            {
+                second = Task.Run(() => new MemberInviteRepository(Contexts(s.Tenant)).RevokeAsync(invite, s.Tenant, Now.AddHours(1), Ct));
+                await Task.WhenAny(second, PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, second));
+            },
+            readers: true);
+
+        var first = await new MemberInviteRepository(Contexts(s.Tenant, beforeTheWrite)).RevokeAsync(invite, s.Tenant, Now, Ct);
+
+        first.Should().Be(MemberInviteRevocation.Revoked);
+        (await second!).Should().Be(MemberInviteRevocation.AlreadyRevoked);
+        (await AuditAsync(s, AuthAuditEventType.MemberInviteRevoked)).Should().ContainSingle();
     }
 }

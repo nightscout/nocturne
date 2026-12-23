@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Contracts.Legacy;
@@ -206,6 +207,7 @@ public class FoodController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Created food records with assigned IDs</returns>
     [HttpPost]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
     [NightscoutEndpoint("/api/v1/food")]
@@ -219,12 +221,15 @@ public class FoodController : ControllerBase
     {
         try
         {
-            var foodsToCreate = NightscoutJsonBody.ReadObjects<Food>(foods);
+            var foodsToCreate = NightscoutUploadBody.ReadObjects<Food>(foods);
             if (foodsToCreate is null)
             {
                 _logger.LogWarning("Invalid JSON format for food records");
                 return BadRequest("Invalid JSON format. Expected object or array of food records.");
             }
+
+            if (LegacyDocumentId.RefusalOf(foods) is { } malformedId)
+                return malformedId;
 
             if (foodsToCreate.Count == 0)
             {
@@ -233,28 +238,8 @@ public class FoodController : ControllerBase
                     : BadRequest("No food records provided");
             }
 
-            // Validate and prepare food records
-            foreach (var food in foodsToCreate)
-            {
-                // Set default type if not provided
-                if (string.IsNullOrWhiteSpace(food.Type))
-                {
-                    food.Type = "food";
-                }
-
-                // Validate type
-                if (food.Type != "food" && food.Type != "quickpick")
-                {
-                    return BadRequest(
-                        $"Invalid food type: '{food.Type}'. Must be 'food' or 'quickpick'."
-                    );
-                }
-
-                // Nightscout V1 API does NOT reject missing name - it creates the record anyway
-                // This matches legacy Nightscout behavior
-
-                food.ApplyUnitAndGiDefaults();
-            }
+            if (Prepare(foodsToCreate) is { } refused)
+                return refused;
 
             var createdFoods = await _foodService.CreateFoodAsync(
                 foodsToCreate,
@@ -285,6 +270,7 @@ public class FoodController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Updated food record</returns>
     [HttpPut("{id}")]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
     [NightscoutEndpoint("/api/v1/food/:id")]
@@ -349,31 +335,85 @@ public class FoodController : ControllerBase
     }
 
     /// <summary>
-    /// Alternative update endpoint compatible with legacy PUT without ID in URL
+    /// Save one food or an array of them: each replaces the food its <c>_id</c> names, and is created when none is
+    /// stored under that id or it has none.
     /// </summary>
-    /// <param name="food">Food data with ID</param>
+    /// <param name="foods">Food records to save (can be single object or array)</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Updated food record</returns>
+    /// <returns>The saved food records, as an array for a single object too</returns>
     [HttpPut]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
     [NightscoutEndpoint("/api/v1/food")]
-    [ProducesResponseType(typeof(Food), 200)]
-    [ProducesResponseType(404)]
+    [ProducesResponseType(typeof(Food[]), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(500)]
-    public async Task<ActionResult<Food>> UpdateFoodLegacy(
-        [FromBody] Food food,
+    public async Task<ActionResult<Food[]>> SaveFood(
+        [FromBody] JsonElement foods,
         CancellationToken cancellationToken = default
     )
     {
-        if (food?.Id == null)
+        List<Food>? toSave;
+        try
         {
-            _logger.LogWarning("Food ID is null in legacy update request");
-            return BadRequest("Food ID is required for update");
+            toSave = NightscoutUploadBody.ReadObjects<Food>(foods);
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "Invalid JSON in save food request");
+            return BadRequest("Invalid JSON format");
         }
 
-        return await UpdateFood(food.Id, food, cancellationToken);
+        if (toSave is null)
+            return BadRequest("Invalid JSON format. Expected object or array of food records.");
+        if (LegacyDocumentId.RefusalOf(foods) is { } malformedId)
+            return malformedId;
+        if (toSave.Count == 0)
+            return NightscoutJsonBody.IsEmptyUpload(foods) ? Ok(Array.Empty<Food>()) : BadRequest("No food records provided");
+        if (Prepare(toSave) is { } refused)
+            return refused;
+
+        var saved = new List<Food>(toSave.Count);
+        foreach (var food in toSave)
+            saved.Add(await SaveAsync(food, cancellationToken));
+
+        return Ok(saved.ToArray());
+    }
+
+    /// <remarks>
+    /// The id is looked up as a delete looks it up, which finds a food by the id v3 serves for it too; a create would
+    /// store a copy beside that food. A food sent with <c>isValid: false</c> is a delete, which the create does.
+    /// </remarks>
+    private async Task<Food> SaveAsync(Food food, CancellationToken cancellationToken)
+    {
+        if (food is { Id: { Length: > 0 } id, IsValid: not false })
+        {
+            _documentProcessingService.PurifyDocument(food);
+            if (await _foodService.UpdateFoodAsync(id, food, FoodWriteMode.Legacy, cancellationToken) is { } updated)
+                return updated;
+        }
+
+        return (await _foodService.CreateFoodAsync([food], FoodWriteMode.Legacy, cancellationToken)).Single();
+    }
+
+    /// <summary>
+    /// Fills what a food may leave out. The answer is the 400 for a type that is neither a food nor a quickpick, or
+    /// null when there is none.
+    /// </summary>
+    private BadRequestObjectResult? Prepare(IEnumerable<Food> foods)
+    {
+        foreach (var food in foods)
+        {
+            if (string.IsNullOrWhiteSpace(food.Type))
+                food.Type = "food";
+            if (food.Type != "food" && food.Type != "quickpick")
+                return BadRequest($"Invalid food type: '{food.Type}'. Must be 'food' or 'quickpick'.");
+
+            food.ApplyUnitAndGiDefaults();
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -381,13 +421,12 @@ public class FoodController : ControllerBase
     /// </summary>
     /// <param name="id">Food record ID to delete</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>No content if successful</returns>
+    /// <returns>An empty object, whether or not a food was stored under the id</returns>
     [HttpDelete("{id}")]
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
     [NightscoutEndpoint("/api/v1/food/:id")]
-    [ProducesResponseType(204)]
-    [ProducesResponseType(404)]
+    [ProducesResponseType(typeof(object), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(500)]
     public async Task<ActionResult> DeleteFood(
@@ -395,28 +434,12 @@ public class FoodController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        _logger.LogDebug(
-            "Delete food endpoint requested for ID: {Id} from {RemoteIpAddress}",
-            id,
-            HttpContext?.GetClientAddress() ?? "unknown"
-        );
+        if (!LegacyDocumentId.IsValid(id))
+            return LegacyDocumentId.Refusal(id);
 
-        if (string.IsNullOrWhiteSpace(id))
-        {
-            _logger.LogWarning("Invalid food ID: {Id}", id);
-            return BadRequest("Food ID cannot be null or empty");
-        }
+        await _foodService.DeleteFoodAsync(id, cancellationToken);
 
-        var deleted = await _foodService.DeleteFoodAsync(id, cancellationToken);
-        if (!deleted)
-        {
-            _logger.LogDebug("Food record not found for deletion with ID: {Id}", id);
-            return NotFound();
-        }
-
-        _logger.LogDebug("Successfully deleted food record with ID: {Id}", id);
-
-        return NoContent();
+        return Ok(new { });
     }
 
     /// <summary>

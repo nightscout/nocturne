@@ -16,6 +16,7 @@ import {
 import { getDiscordOAuthConfig } from "#lib/server/bot/platform-credentials.js";
 import { extractTenantSlug, getOriginalHost } from "#lib/server/request-host.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
+import { discordNotSetUp, instanceNotFound } from "#lib/api/sign-in-messages.svelte.js";
 import { parseCode, parseErrorBody } from "#lib/api/error-body.js";
 
 /**
@@ -74,12 +75,12 @@ export const initiateDiscordLink = command(async () => {
   const { applicationId: clientId } = await getDiscordOAuthConfig(fetch);
   const baseDomain = process.env.BASE_DOMAIN;
   if (!clientId || !baseDomain) {
-    return { error: "Discord OAuth2 is not configured on this server." };
+    return { error: discordNotSetUp() };
   }
 
   const slug = extractTenantSlug(url.host, baseDomain);
   if (!slug) {
-    return { error: "Could not determine tenant slug from current host." };
+    return { error: instanceNotFound() };
   }
 
   const { state, nonce } = signDiscordLinkState(slug, subjectId);

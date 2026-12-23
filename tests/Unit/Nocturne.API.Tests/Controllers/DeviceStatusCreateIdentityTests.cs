@@ -63,9 +63,9 @@ public class DeviceStatusCreateIdentityTests
     [Fact]
     public async Task V1_create_keeps_an_uploaded_id()
     {
-        await V1().CreateDeviceStatus(Json("""{"device":"loop://a","_id":"loop-status-7"}"""));
+        await V1().CreateDeviceStatus(Json("""{"device":"loop://a","_id":"65a1b2c3d4e5f60718293a4c"}"""));
 
-        _created.Should().ContainSingle().Which.Id.Should().Be("loop-status-7");
+        _created.Should().ContainSingle().Which.Id.Should().Be("65a1b2c3d4e5f60718293a4c");
     }
 
     [Fact]
@@ -87,7 +87,9 @@ public class DeviceStatusCreateIdentityTests
             .Setup(s => s.GetDeviceStatusByIdAsync("loop-status-7", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceStatus
             {
-                Id = "loop-status-7", Device = "loop://a", SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                Id = "loop-status-7",
+                Device = "loop://a",
+                SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             });
 
         var result = await V3().CreateDeviceStatus(Json("""{"_id":"loop-status-7","device":"loop://a","app":"Loop"}"""));
@@ -102,11 +104,12 @@ public class DeviceStatusCreateIdentityTests
     }
 
     [Fact]
-    public async Task V1_create_with_a_markup_only_id_stores_the_status_under_a_fresh_object_id()
+    public async Task V1_create_with_a_markup_only_id_is_refused()
     {
-        await V1().CreateDeviceStatus(Json("""{"_id":"<script>x</script>","device":"loop://a"}"""));
+        var result = await V1().CreateDeviceStatus(Json("""{"_id":"<script>x</script>","device":"loop://a"}"""));
 
-        MongoObjectId.IsObjectId(_created.Should().ContainSingle().Subject.Id!).Should().BeTrue();
+        result.Result.Should().BeOfType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>();
+        _created.Should().BeEmpty();
     }
 
     [Fact]

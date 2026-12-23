@@ -6,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models.Authorization;
@@ -187,6 +188,7 @@ public class ProfileController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Created profiles with assigned IDs as an array</returns>
     [HttpPost]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v1/profile")]
@@ -199,12 +201,15 @@ public class ProfileController : ControllerBase
     {
         try
         {
-            var profiles = NightscoutJsonBody.ReadObjects<Profile>(body);
+            var profiles = NightscoutUploadBody.ReadObjects<Profile>(body);
             if (profiles is null)
             {
                 _logger.LogDebug("Invalid profile data format");
                 return BadRequest("Invalid profile data format");
             }
+
+            if (LegacyDocumentId.RefusalOf(body) is { } malformedId)
+                return malformedId;
 
             _logger.LogDebug("Processing {Count} profiles", profiles.Count);
 
@@ -245,6 +250,7 @@ public class ProfileController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The saved profile</returns>
     [HttpPut]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v1/profile")]
@@ -261,6 +267,11 @@ public class ProfileController : ControllerBase
         {
             return BadRequest("Profile _id is required for update");
         }
+
+        // One stored under an id of another shape stays editable.
+        if (!LegacyDocumentId.IsValid(profile.Id)
+            && await _projectionService.GetProfileByIdAsync(profile.Id, cancellationToken) is null)
+            return LegacyDocumentId.Refusal(profile.Id);
 
         _documentProcessingService.PurifyDocument(profile);
         StampCreatedAt(profile);

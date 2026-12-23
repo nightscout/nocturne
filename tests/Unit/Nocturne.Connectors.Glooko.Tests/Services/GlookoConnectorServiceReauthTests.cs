@@ -71,10 +71,12 @@ public class GlookoConnectorServiceReauthTests
     /// A re-authentication the source refuses ends the sync with that refusal's reason, so the
     /// person sees why rather than a generic failure.
     /// </summary>
-    [Fact]
-    public async Task SyncDataAsync_WhenTheReauthenticationIsRefused_FailsWithTheSignInReason()
+    [Theory]
+    [InlineData(ConnectorSyncReason.SignInAccountLocked)]
+    [InlineData(ConnectorSyncReason.GlookoOtherPatient)]
+    public async Task SyncDataAsync_WhenTheReauthenticationIsRefused_FailsWithTheSignInReason(ConnectorSyncReason refusal)
     {
-        var tokenProvider = new SwitchingGlookoTokenProvider([OldCode], reauthRefusal: ConnectorSyncReason.SignInAccountLocked);
+        var tokenProvider = new SwitchingGlookoTokenProvider([OldCode], reauthRefusal: refusal);
         var handler = new PatientCodeAwareHandler(forbiddenCode: OldCode);
         var service = BuildService(handler, tokenProvider);
 
@@ -84,7 +86,7 @@ public class GlookoConnectorServiceReauthTests
             CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Reason.Should().Be(ConnectorSyncReason.SignInAccountLocked);
+        result.Reason.Should().Be(refusal);
         tokenProvider.AcquireCount.Should().Be(2);
     }
 

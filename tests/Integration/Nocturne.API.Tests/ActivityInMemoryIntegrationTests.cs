@@ -407,7 +407,7 @@ public class ActivityInMemoryIntegrationTests : ApiIntegrationTestBase
             "/api/v1/activity",
             new Activity
             {
-                Id = clientId ? $"exercise-{Guid.NewGuid():N}" : null,
+                Id = clientId ? Guid.NewGuid().ToString() : null,
                 Type = "Exercise",
                 Description = description,
                 Duration = 30,
@@ -669,7 +669,7 @@ public class ActivityInMemoryIntegrationTests : ApiIntegrationTestBase
     {
         var sleep = new Activity
         {
-            Id = "sleep-put-after-delete",
+            Id = "65a1b2c3d4e5f60718293a01",
             Type = "sleep",
             Mills = 1_767_300_000_000,
             Duration = 480,
@@ -701,7 +701,7 @@ public class ActivityInMemoryIntegrationTests : ApiIntegrationTestBase
     {
         var sleep = new Activity
         {
-            Id = "sleep-put-by-guid-after-delete",
+            Id = "65a1b2c3d4e5f60718293a02",
             Type = "sleep",
             Mills = 1_767_400_000_000,
             Duration = 420,
