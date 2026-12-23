@@ -105,7 +105,6 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
         new FakeTimeProvider(Now),
-        NullLogger<MemberInviteService>.Instance,
         TestDirectMembership.Build(contexts, new FakeTimeProvider(Now)));
 
     private static ITenantRoleService GrantsEverything() =>
@@ -315,7 +314,6 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
             Mock.Of<IJwtService>(),
             Mock.Of<ITenantRoleService>(),
             new FakeTimeProvider(Now),
-            NullLogger<MemberInviteService>.Instance,
             TestDirectMembership.Build(contexts, new FakeTimeProvider(Now)));
 
         (await service.AcceptInviteAsync(token, s.Person, s.Tenant)).ErrorCode.Should().Be("exhausted");

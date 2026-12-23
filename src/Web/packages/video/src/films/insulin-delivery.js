@@ -7,21 +7,21 @@ export default {
   intro: { title: "Insulin Delivery", line: "Your basal and bolus insulin, over 30 days." },
   scenes: [
     {
-      card: "Daily Basal/Bolus Breakdown",
+      card: "Daily basal/bolus breakdown",
       heading: "Insulin, day by day",
       beats: [
         { at: [0.2, 0.6], note: "Each bar is one day. The lower part of the bar is basal insulin. The upper part is bolus insulin." },
         {
           path: [[0.2, 0.6], [0.85, 0.6]],
-          note: "On most days you take 30 to 50 units. Over 30 days, the average is 39.9 units a day: 55% basal and 45% bolus.",
+          note: "Over 30 days, the average is 44.6 units a day: 56% basal and 44% bolus.",
         },
       ],
     },
     {
-      card: "Hourly Insulin Delivery",
+      card: "Hourly insulin delivery",
       heading: "Insulin by hour of the day",
       beats: [
-        { element: FIGURE(3), at: [0.12, 0.6], note: "This card splits your insulin by time of day. Evening and night get the most: 14.3 units, 36% of the day." },
+        { element: FIGURE(3), at: [0.12, 0.6], note: "This card splits your insulin by time of day. Evening and night get the most: 17.5 units, 39% of the day." },
       ],
     },
     {
@@ -31,7 +31,7 @@ export default {
       beats: [
         { do: [{ click: 'button[aria-label="Change date range"]' }], note: "Is your last week like the rest of the month? Open the date range." },
         { do: [{ click: SHEET, text: "7 Days" }], note: "Select 7 Days. The calendar marks the days it covers." },
-        { do: [{ click: SHEET, text: "Apply Filters" }], note: "Then select Apply Filters. The report loads again for those 7 days." },
+        { do: [{ click: SHEET, text: "Apply filters" }], note: "Then select Apply filters. The report loads again for those 7 days." },
       ],
     },
     {
@@ -41,7 +41,7 @@ export default {
       beats: [
         {
           element: FIGURE(1),
-          note: "In the last 7 days your total daily dose is 37.5 units, against 39.9 over 30 days. The split stays near 56% basal and 44% bolus.",
+          note: "In the last 7 days your total daily dose is 45.4 units, against 44.6 over 30 days. The split is 53% basal and 47% bolus.",
         },
       ],
     },

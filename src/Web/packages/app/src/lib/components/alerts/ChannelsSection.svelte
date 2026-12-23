@@ -581,7 +581,10 @@
         </Button>
       {/snippet}
     </DropdownMenu.Trigger>
-    <DropdownMenu.Content class="w-80 max-h-96" align="start">
+    <DropdownMenu.Content
+      class="w-80 max-h-[min(24rem,var(--bits-dropdown-menu-content-available-height))]"
+      align="start"
+    >
       {#each channelOptions as o (o.type)}
         {@const Glyph = o.icon ?? Bell}
         {@const linked = isLinked(o)}

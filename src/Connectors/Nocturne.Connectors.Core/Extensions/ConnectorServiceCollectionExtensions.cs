@@ -83,6 +83,19 @@ public static class ConnectorServiceCollectionExtensions
             return services;
         }
 
+        /// <summary>Has the host warn, when it starts, of each setting that could not be read.</summary>
+        /// <param name="keys">The settings' configuration keys, never their values.</param>
+        public IServiceCollection AddRefusedConnectorSettings(IReadOnlyCollection<string> keys)
+        {
+            if (keys.Count > 0)
+            {
+                services.AddSingleton(new RefusedConnectorSettings(keys));
+                services.AddHostedService<RefusedConnectorSettingsWarning>();
+            }
+
+            return services;
+        }
+
         /// <summary>
         ///     Binds the connector's startup configuration under the name its
         ///     <see cref="ConnectorRegistrationAttribute"/> declares, and registers it as the frozen
@@ -93,7 +106,7 @@ public static class ConnectorServiceCollectionExtensions
         {
             var connectorName = ConnectorRegistrationAttribute.DeclaredOn(typeof(TConfig)).ConnectorName;
             var config = new TConfig();
-            configuration.BindConnectorConfiguration(config, connectorName);
+            services.AddRefusedConnectorSettings(configuration.BindConnectorConfiguration(config, connectorName));
 
             // Register as frozen startup defaults (NOT as a DI service consumers inject)
             services.AddSingleton<IConnectorRegistration<TConfig>>(

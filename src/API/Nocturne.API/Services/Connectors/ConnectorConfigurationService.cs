@@ -222,6 +222,10 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         return DelegatedConfigurationGuard.LockedKeys(baseline, stored.Response.Configuration, stored.HoldsStoredSecret);
     }
 
+    /// <inheritdoc />
+    public bool IsGuardedByTheInstance(string connectorName) =>
+        GuardBaseline(connectorName) is { } baseline && DelegatedConfigurationGuard.Carries(baseline);
+
     /// <summary>
     /// What <see cref="DelegatedConfigurationGuard"/> judges a save against, or null for an unknown
     /// connector. The document is bound over the instance's own settings (<c>CONNECT_{NAME}_*</c>),
@@ -602,7 +606,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return null;
 
         var bindingName = configType.GetCustomAttribute<ConnectorRegistrationAttribute>()?.ConnectorName ?? connectorName;
-        _configuration.BindConnectorConfiguration(baseline, bindingName);
+        // The settings it cannot read were logged when the connector was installed at startup.
+        _ = _configuration.BindConnectorConfiguration(baseline, bindingName);
         return baseline;
     }
 

@@ -70,6 +70,8 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Glooko did not give the time zone of the account. Set the time zone in the profile settings, then sync again.",
   [ConnectorSyncReason.GlookoGlucoseUnitUnknown]:
     "Glooko did not give the glucose unit of some CGM readings. Nocturne did not store these readings.",
+  [ConnectorSyncReason.GlookoOtherPatient]:
+    "This Glooko account shows the data of another person, so Nocturne stored no data. Use the Glooko account of the person whose data you want.",
   [ConnectorSyncReason.EversenseFollowsNobody]:
     "This account does not follow anyone in Eversense NOW. Nocturne needs an account that follows the person who wears the sensor. That person can send an invitation from their Eversense app. Accept it in Eversense NOW, then sync again.",
   [ConnectorSyncReason.EversenseFollowsSeveral]:

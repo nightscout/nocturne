@@ -3056,6 +3056,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 skipped.Add(treatment.Treatment, c);
                 if (ReadFromNightscout && treatment.Treatment.Id is { Length: > 0 } reported)
                     _skipped.IsFirst(_tenant.TenantId, reported);
+                // An uploader does not send it again, so its owner is shown what was not stored.
+                else if (!ReadFromNightscout && treatment.Treatment.UnreadDoses != UnreadDoses.None)
+                    result.Reject(treatment.Index, new TreatmentMappingException(new JsonException("The dose is not a number.")));
                 continue;
             }
 

@@ -101,7 +101,7 @@
           >
             {minuteLabel(field.value)}
           </Select.Trigger>
-          <Select.Content class="max-h-72">
+          <Select.Content class="max-h-[min(18rem,var(--bits-select-content-available-height))]">
             {#each minutes as m (m)}
               <Select.Item value={String(m)} label={minuteLabel(m)} disabled={m === field.other}>
                 {minuteLabel(m)}

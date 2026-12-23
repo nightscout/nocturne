@@ -50,6 +50,7 @@
     occurrenceFigures,
     RECURRING_EVENT_ORDER,
   } from "./recurring-events-labels.svelte";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
 
   let { response }: { response: RecurringEventsReport } = $props();
 
@@ -269,7 +270,7 @@
               </div>
 
               <details class="text-sm">
-                <summary class="cursor-pointer text-muted-foreground">How this is found</summary>
+                <DisclosureSummary>How this is found</DisclosureSummary>
                 <p class="mt-1 max-w-prose text-muted-foreground">
                   {howFound(event.kind, rules, { siteDays })}
                 </p>
@@ -343,7 +344,7 @@
                 {/if}
                 {@render sessionsLine(event)}
                 <details>
-                  <summary class="cursor-pointer text-muted-foreground">How this is found</summary>
+                  <DisclosureSummary>How this is found</DisclosureSummary>
                   <p class="mt-1 max-w-prose text-muted-foreground">
                     {howFound(event.kind, rules, { siteDays })}
                   </p>

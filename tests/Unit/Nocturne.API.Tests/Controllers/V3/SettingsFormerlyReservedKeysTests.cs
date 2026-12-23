@@ -49,6 +49,7 @@ public class SettingsFormerlyReservedKeysTests : IDisposable
     [InlineData("ui:settings:notifications:alarms")]
     [InlineData("connectors:myfitnesspal:matching-settings")]
     [InlineData("sample-data:timeline")]
+    [InlineData("glucoseProcessingSourceDefaults")]
     public async Task APutUnderAKeyNocturneOnceKeptForItself_StoresAnOrdinaryDocument(string key)
     {
         var body = JsonDocument.Parse("""{"date":1764720000000,"app":"AAPS","value":"from aaps"}""").RootElement.Clone();
