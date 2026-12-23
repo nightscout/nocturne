@@ -1,0 +1,168 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Tests.Shared.Infrastructure;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration.SignalR;
+
+/// <summary>
+/// An override uploaded with no duration runs until the next one starts, so a write of the next one moves its end. A
+/// client of the legacy <c>treatments</c> collection is told of that end, and one of the v4 care collection of the span,
+/// whatever the write was. Write-back is told only of the treatment written.
+/// </summary>
+[Collection(ApiIntegrationShards.Two)]
+[Trait("Category", "Integration")]
+public class SettledOverrideBroadcastIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private const string Running = "running";
+    private const string Next = "next";
+    private static readonly DateTime Start = new(2026, 3, 3, 8, 0, 0, DateTimeKind.Utc);
+
+    private readonly ConcurrentQueue<(string Reason, double? Duration)> _treatments = new();
+    private readonly ConcurrentQueue<(string OriginalId, DateTime? End)> _spans = new();
+
+    public enum Write
+    {
+        Create,
+        Edit,
+        Delete,
+        DeleteWindow,
+        DeleteBySource,
+    }
+
+    [Theory]
+    [InlineData(Write.Create, 60)]
+    [InlineData(Write.Edit, 120)]
+    [InlineData(Write.Delete, null)]
+    [InlineData(Write.DeleteWindow, null)]
+    [InlineData(Write.DeleteBySource, null)]
+    public async Task AClientIsToldOfTheNewEndOfTheOverrideBeforeTheOneWritten(Write write, int? minutes)
+    {
+        var running = await PostAsync(Running, Start);
+        (string Key, string Id)? next = write == Write.Create ? null : await PostAsync(Next, Start.AddHours(1));
+        await ListenAsync();
+        var sinks = Fixture.Services.GetRequiredService<BroadcastLog>();
+        sinks.Clear();
+
+        await WriteAsync(write, next);
+
+        (await Eventually.HoldsWithinAsync(
+            () => _treatments.Any(t => t.Reason == Running) && _spans.Any(s => s.OriginalId == running.Key),
+            TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(50))).Should().BeTrue();
+        // Without an end, a treatment stored as a span is served with no duration of its own.
+        _treatments.Should().ContainSingle(t => t.Reason == Running)
+            .Which.Duration.GetValueOrDefault().Should().Be(minutes ?? 0);
+        _spans.Should().ContainSingle(s => s.OriginalId == running.Key)
+            .Which.End.Should().Be(minutes is { } m ? Start.AddMinutes(m) : null);
+        sinks.Sent.Where(sent => !sent.StartsWith("{\"Type\":", StringComparison.Ordinal))
+            .Should().NotContain(sent => sent.Contains($"\"{Running}\""), "no sink is told of the override that was not written");
+    }
+
+    [Fact]
+    public async Task ABackfillTellsNoClientOfTheEndItMoves()
+    {
+        await PostAsync(Running, Start);
+        await ListenAsync();
+
+        await WithTenantScopeAsync(services => services.GetRequiredService<Nocturne.Core.Contracts.Treatments.ITreatmentService>()
+            .CreateTreatmentsAsync([new Nocturne.Core.Models.Treatment
+            {
+                Id = Key(Next), EventType = "Temporary Override", Reason = Next, CreatedAt = Iso(Start.AddHours(1)),
+                Mills = new DateTimeOffset(Start.AddHours(1)).ToUnixTimeMilliseconds(), DataSource = Uploader,
+            }], WriteOrigin.Backfill));
+
+        (await Eventually.HoldsWithinAsync(
+            () => !_treatments.IsEmpty || !_spans.IsEmpty, TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(50))).Should().BeFalse();
+    }
+
+    private readonly string _run = Guid.NewGuid().ToString("N");
+
+    private string Uploader => $"uploader-{_run}";
+
+    private string Key(string reason) => $"{reason}-{_run}";
+
+    private static string Iso(DateTime at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+
+    private async Task<(string Key, string Id)> PostAsync(string reason, DateTime at)
+    {
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new[] { Override(reason, at) });
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return (Key(reason), (await response.Content.ReadFromJsonAsync<JsonArray>())!.Single()!["_id"]!.GetValue<string>());
+    }
+
+    private JsonObject Override(string reason, DateTime at) => new()
+    {
+        ["_id"] = Key(reason),
+        ["eventType"] = "Temporary Override",
+        ["created_at"] = Iso(at),
+        ["reason"] = reason,
+        ["data_source"] = Uploader,
+    };
+
+    private async Task WriteAsync(Write write, (string Key, string Id)? next)
+    {
+        var client = AuthenticatedClient;
+        switch (write)
+        {
+            case Write.Create:
+                await PostAsync(Next, Start.AddHours(1));
+                return;
+            case Write.Edit:
+                var edited = Override(Next, Start.AddHours(2));
+                edited["_id"] = next!.Value.Id;
+                (await client.PutAsJsonAsync("/api/v1/treatments", edited)).EnsureSuccessStatusCode();
+                return;
+            case Write.Delete:
+                (await client.DeleteAsync($"/api/v1/treatments/{next!.Value.Id}")).EnsureSuccessStatusCode();
+                return;
+            case Write.DeleteWindow:
+                (await client.DeleteAsync(
+                    $"/api/v1/treatments?find[created_at][$gte]={Iso(Start.AddMinutes(30))}&find[created_at][$lte]={Iso(Start.AddHours(3))}"))
+                    .EnsureSuccessStatusCode();
+                return;
+            case Write.DeleteBySource:
+                await WithTenantScopeAsync(services => services.GetRequiredService<Nocturne.Core.Contracts.Treatments.ITreatmentService>()
+                    .DeleteFromSourceAsync(Uploader, new HashSet<string> { next!.Value.Key }));
+                return;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(write), write, null);
+        }
+    }
+
+    private async Task ListenAsync()
+    {
+        var connection = await CreateDataHubConnectionAsync();
+        connection.On<JsonElement>("update", Receive);
+        await connection.StartAsync();
+        await AuthorizeConnectionAsync(connection);
+        await SubscribeToCollectionsAsync(connection, [RealtimeCategories.Treatments, RealtimeCategories.Care]);
+    }
+
+    private void Receive(JsonElement sent)
+    {
+        var doc = sent.GetProperty("doc");
+        if (sent.GetProperty("colName").GetString() == RealtimeCategories.Treatments)
+        {
+            _treatments.Enqueue((
+                doc.GetProperty("reason").GetString()!,
+                doc.TryGetProperty("duration", out var duration) && duration.ValueKind == JsonValueKind.Number ? duration.GetDouble() : null));
+        }
+        else if (doc.TryGetProperty("originalId", out var originalId))
+        {
+            _spans.Enqueue((
+                originalId.GetString()!,
+                doc.TryGetProperty("endTimestamp", out var end) && end.ValueKind == JsonValueKind.String ? end.GetDateTime() : null));
+        }
+    }
+}

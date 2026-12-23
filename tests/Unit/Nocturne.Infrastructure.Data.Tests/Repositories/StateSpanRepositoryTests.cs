@@ -3825,6 +3825,7 @@ public class StateSpanRepositoryTests : IDisposable
             .Should().BeEquivalentTo("ov-a", "ov-b");
         change.Updated.Cast<StateSpan>().Should().ContainSingle(s => s.OriginalId == "ov-a")
             .Which.EndTimestamp.Should().Be(BatchDay.AddHours(endHour));
+        change.Settled.Should().Equal(await RowIdAsync("ov-a"));
         change.Hidden.Should().BeEmpty();
         (await LiveRowsAsync())["ov-a"].EndTimestamp.Should().Be(BatchDay.AddHours(endHour));
     }
@@ -3855,7 +3856,78 @@ public class StateSpanRepositoryTests : IDisposable
         var change = changes.Announced.Should().ContainSingle().Subject;
         change.Created.Cast<StateSpan>().Should().ContainSingle().Which.OriginalId.Should().Be("ov-new");
         change.Updated.Should().BeEmpty();
+        change.Settled.Should().BeEmpty();
         (await LiveRowsAsync())["ov-a"].EndTimestamp.Should().Be(BatchDay.AddHours(9));
+    }
+
+    [Fact]
+    public async Task ADemoPurge_AnnouncesTheSpanItOpenedAfterTheTypesItWrote()
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-a"), WriteOrigin.Live);
+        var demo = Span(StateSpanCategory.Override, "Custom", 10, "ov-demo");
+        demo.Source = DataSources.DemoService;
+        await _repository.UpsertStateSpanAsync(demo, WriteOrigin.Live);
+        var changes = new RecordingRecordChanges();
+
+        await new DemoDataPurgeRepository(
+                _context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>(), changes)
+            .PurgeAsync(CancellationToken.None);
+
+        changes.Batches.Should().HaveCount(2);
+        changes.Batches[0].Changes.Should().Contain(c => c.RecordType == typeof(StateSpan)).And.NotContain(c => c.HasRecords);
+        await AssertReopenedAsync(changes.Batches[1], "ov-a", end: null);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live, true)]
+    [InlineData(WriteOrigin.Backfill, false)]
+    public async Task ReplaceBySourceAsync_AnnouncesTheEndItMovedOfAnotherSourcesSpan(WriteOrigin origin, bool announced)
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-a"), WriteOrigin.Live);
+        var seeded = Span(StateSpanCategory.Override, "Custom", 10, "ov-seed");
+        seeded.Source = "seeder";
+        await _repository.UpsertStateSpanAsync(seeded, WriteOrigin.Live);
+        var (repository, changes) = AnnouncingRepository();
+        var later = Span(StateSpanCategory.Override, "Custom", 12, "ov-seed");
+        later.Source = "seeder";
+
+        await repository.ReplaceBySourceAsync("seeder", [later], origin);
+
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Updated.Cast<StateSpan>().Select(s => (s.OriginalId, s.EndTimestamp))
+            .Should().Equal(announced ? [("ov-a", (DateTime?)BatchDay.AddHours(12))] : []);
+        change.Settled.Should().HaveCount(announced ? 1 : 0);
+    }
+
+    /// <summary>A later step of the delete can delete a span an earlier step opened.</summary>
+    [Fact]
+    public async Task ReopenedSpans_AnnouncesOnlyTheSpansThatAreLive_AsStored()
+    {
+        await SeedOverrideChainAsync();
+        var (gone, hidden, kept) = (await RowIdAsync("ov-a"), await RowIdAsync("ov-b"), await RowIdAsync("ov-c"));
+        await _repository.DeleteStateSpanAsync("ov-a", WriteOrigin.Live);
+        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, primary: null, hidden);
+        var changes = new RecordingRecordChanges();
+
+        await ReopenedSpans.AnnounceAsync(_context, [gone, hidden, kept], changes, logger: null);
+        await ReopenedSpans.AnnounceAsync(_context, [gone], changes, logger: null);
+        await ReopenedSpans.AnnounceAsync(_context, [], changes, logger: null);
+
+        var change = changes.Changes.Should().ContainSingle().Subject;
+        change.Origin.Should().Be(WriteOrigin.Live);
+        change.Updated.Cast<StateSpan>().Select(s => s.RecordId).Should().BeEquivalentTo(new Guid?[] { hidden, kept });
+        change.Settled.Should().BeEquivalentTo([hidden, kept]);
+        change.Hidden.Should().Equal(hidden);
+    }
+
+    private async Task AssertReopenedAsync(RecordsChanged batch, string originalId, DateTime? end)
+    {
+        var change = batch.Changes.Should().ContainSingle().Subject;
+        (change.RecordType, change.Origin).Should().Be((typeof(StateSpan), WriteOrigin.Live));
+        change.Created.Concat(change.Deleted).Should().BeEmpty();
+        var span = change.Updated.Cast<StateSpan>().Should().ContainSingle().Subject;
+        (span.OriginalId, span.EndTimestamp).Should().Be((originalId, end));
+        change.Settled.Should().Equal(await RowIdAsync(originalId));
     }
 
     /// <summary>The batch sends the first override as stored, and its new span ends it.</summary>
