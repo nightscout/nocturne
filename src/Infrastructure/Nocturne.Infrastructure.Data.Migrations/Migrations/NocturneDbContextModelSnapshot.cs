@@ -12939,6 +12939,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("rate_from_schedule");
 
+                    b.Property<double?>("ReportedPercent")
+                        .HasColumnType("double precision")
+                        .HasColumnName("reported_percent");
+
                     b.Property<double?>("ScheduledRate")
                         .HasColumnType("double precision")
                         .HasColumnName("scheduled_rate");

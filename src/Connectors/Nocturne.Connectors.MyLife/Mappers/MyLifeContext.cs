@@ -1,5 +1,6 @@
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
+using Nocturne.Connectors.MyLife.Mappers.Handlers;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Models.V4;
@@ -7,225 +8,111 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.Connectors.MyLife.Mappers;
 
 /// <summary>
-/// Context for mapping operations, tracking carb consolidation and temp basal correlation.
+/// What the events say about each other: the carbs that belong to a bolus, and the basal events that
+/// report the same delivery.
 /// </summary>
 public sealed class MyLifeContext
 {
-    private MyLifeContext(
-        HashSet<MyLifeEvent> manualProgramRates,
-        Dictionary<string, double> bolusCarbMatches,
-        HashSet<long> suppressedCarbTimes,
-        HashSet<long> tempBasalTimes,
-        List<long> tempBasalProgramTimes,
-        Dictionary<long, double> tempBasalProgramRates,
-        int tempBasalConsolidationWindowMs,
-        bool enableMealCarbConsolidation,
-        bool enableTempBasalConsolidation
-    )
+    private MyLifeContext(HashSet<MyLifeEvent> amountsUnderARate, Dictionary<MyLifeEvent, TempBasal> manualProgramRates)
     {
+        AmountsUnderARate = amountsUnderARate;
         ManualProgramRates = manualProgramRates;
-        BolusCarbMatches = bolusCarbMatches;
-        SuppressedCarbTimes = suppressedCarbTimes;
-        TempBasalTimes = tempBasalTimes;
-        TempBasalProgramTimes = tempBasalProgramTimes;
-        TempBasalProgramRates = tempBasalProgramRates;
-        TempBasalConsolidationWindowMs = tempBasalConsolidationWindowMs;
-        EnableMealCarbConsolidation = enableMealCarbConsolidation;
-        EnableTempBasalConsolidation = enableTempBasalConsolidation;
     }
 
     internal List<DecompositionBatch> DecompositionBatches { get; } = [];
 
-    /// <summary>The rate events that report a temp basal program a person set (<see cref="Mappers.ManualProgramRates"/>).</summary>
-    internal HashSet<MyLifeEvent> ManualProgramRates { get; }
-    internal Dictionary<string, double> BolusCarbMatches { get; }
-    internal HashSet<long> SuppressedCarbTimes { get; }
-    internal HashSet<long> TempBasalTimes { get; }
-    internal List<long> TempBasalProgramTimes { get; }
-    internal Dictionary<long, double> TempBasalProgramRates { get; }
-    internal int TempBasalConsolidationWindowMs { get; }
-    internal bool EnableMealCarbConsolidation { get; }
-    internal bool EnableTempBasalConsolidation { get; }
+    /// <summary>The basal amounts of time that a rate event covers (<see cref="ReportedRateCover"/>).</summary>
+    internal HashSet<MyLifeEvent> AmountsUnderARate { get; }
 
+    /// <summary>The basal events that report a temp basal program a person set, with that program (<see cref="Mappers.ManualProgramRates"/>).</summary>
+    internal Dictionary<MyLifeEvent, TempBasal> ManualProgramRates { get; }
+
+    /// <summary>The carbs of each bolus, by the key of its event.</summary>
+    internal Dictionary<string, double> BolusCarbMatches { get; } = [];
+
+    /// <summary>The keys of the carb entries whose carbs a bolus stores.</summary>
+    internal HashSet<string> JoinedCarbEntries { get; } = [];
+
+    /// <param name="events">The events to map.</param>
+    /// <param name="enableMealCarbConsolidation">Whether a carb entry beside a bolus is stored with it.</param>
+    /// <param name="earlier">Events from before these, which were mapped without them.</param>
     public static MyLifeContext Create(
-        IEnumerable<MyLifeEvent> events,
+        IReadOnlyCollection<MyLifeEvent> events,
         bool enableMealCarbConsolidation,
-        bool enableTempBasalConsolidation,
-        int tempBasalConsolidationWindowMinutes
+        IReadOnlyCollection<MyLifeEvent>? earlier = null
     )
     {
-        var manualProgramRates = Mappers.ManualProgramRates.Of(events);
-        var suppressedCarbTimes = new HashSet<long>();
-        var bolusCarbMatches = new Dictionary<string, double>();
-        var tempBasalTimes = new HashSet<long>();
-        var tempBasalProgramTimes = new List<long>();
-        var tempBasalProgramRates = new Dictionary<long, double>();
-        var tempBasalWindowMs = Math.Max(0, tempBasalConsolidationWindowMinutes) * 60 * 1000;
+        earlier ??= [];
+        List<MyLifeEvent> all = [.. earlier, .. events];
+        var amountsUnderARate = ReportedRateCover.AmountsOf(all);
+        var context = new MyLifeContext(
+            amountsUnderARate,
+            Mappers.ManualProgramRates.Of(all.Where(ev => !amountsUnderARate.Contains(ev))));
 
-        if (enableTempBasalConsolidation)
+        if (enableMealCarbConsolidation)
+            context.JoinCarbsToBoluses(events, earlier);
+
+        return context;
+    }
+
+    /// <remarks>
+    /// A bolus takes an entry only when it stores the carbs, so not when its amount cannot be read or when it was
+    /// mapped before the entry was. One of 0 U stores no bolus but does store the carbs, under its own id. Carbs
+    /// that the bolus event names itself are stored whatever its amount, and stand for the entries beside it.
+    /// </remarks>
+    private void JoinCarbsToBoluses(IReadOnlyCollection<MyLifeEvent> events, IReadOnlyCollection<MyLifeEvent> earlier)
+    {
+        var carbEntries = new List<CarbEntry>();
+        foreach (var ev in events)
         {
-            foreach (var ev in events)
-            {
-                if (ev.Deleted)
-                    continue;
-                if (ev.EventTypeId != MyLifeEventType.TempBasal)
-                    continue;
+            if (!ev.Deleted
+                && ev.EventTypeId == MyLifeEventType.CarbCorrection
+                && SourceNumber.TryParse(ev.Value, out var carbs))
+                carbEntries.Add(new CarbEntry(
+                    MyLifeMapperHelpers.BuildEventKey(ev),
+                    MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime),
+                    carbs));
+        }
 
+        Join(earlier, mappedBefore: true);
+        Join(events, mappedBefore: false);
+
+        void Join(IReadOnlyCollection<MyLifeEvent> boluses, bool mappedBefore)
+        {
+            // The boluses that name their carbs come first, so that no other takes the entry that repeats them.
+            var ordered = boluses
+                .Where(ev => !ev.Deleted && BolusHandler.IsBolus(ev))
+                .Select(ev => (Event: ev, NamesCarbs: NamesCarbs(ev)))
+                .OrderByDescending(bolus => bolus.NamesCarbs);
+            foreach (var (ev, namesCarbs) in ordered)
+            {
                 var time = MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime);
-                tempBasalProgramTimes.Add(time);
-            }
+                var beside = carbEntries.Where(c =>
+                    Math.Abs(c.Time - time) <= MyLifeTimeConstants.CarbSuppressionWindowMs);
 
-            var bestRateDistances = new Dictionary<long, long>();
-            foreach (var ev in events)
-            {
-                if (ev.Deleted)
-                    continue;
-                if (ev.EventTypeId != MyLifeEventType.BasalRate)
-                    continue;
-
-                var info = MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice);
-                if (!MyLifeMapperHelpers.TryGetInfoBool(info, MyLifeJsonKeys.IsTempBasalRate))
-                    continue;
-
-                if (
-                    !MyLifeMapperHelpers.TryGetInfoDouble(
-                        info,
-                        MyLifeJsonKeys.BasalRate,
-                        out var rate
-                    )
-                )
-                    continue;
-
-                var rateTime = MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime);
-                foreach (var programTime in tempBasalProgramTimes)
+                if (namesCarbs)
                 {
-                    var delta = Math.Abs(programTime - rateTime);
-                    if (delta > tempBasalWindowMs)
-                        continue;
-
-                    if (
-                        bestRateDistances.TryGetValue(programTime, out var bestDelta)
-                        && delta >= bestDelta
-                    )
-                        continue;
-
-                    bestRateDistances[programTime] = delta;
-                    tempBasalProgramRates[programTime] = rate;
+                    JoinedCarbEntries.UnionWith(beside.Select(c => c.Key));
+                    continue;
                 }
+
+                if (mappedBefore || BolusHandler.AmountOf(ev) is null)
+                    continue;
+
+                var closest = beside
+                    .Where(c => !JoinedCarbEntries.Contains(c.Key))
+                    .MinBy(c => Math.Abs(c.Time - time));
+                if (closest is null)
+                    continue;
+
+                BolusCarbMatches[MyLifeMapperHelpers.BuildEventKey(ev)] = closest.Carbs;
+                JoinedCarbEntries.Add(closest.Key);
             }
         }
-
-        if (!enableMealCarbConsolidation)
-            return new MyLifeContext(
-                manualProgramRates,
-                bolusCarbMatches,
-                suppressedCarbTimes,
-                tempBasalTimes,
-                tempBasalProgramTimes,
-                tempBasalProgramRates,
-                tempBasalWindowMs,
-                enableMealCarbConsolidation,
-                enableTempBasalConsolidation
-            );
-
-        var carbEvents = new List<CarbEvent>();
-        foreach (var ev in events)
-        {
-            if (ev.Deleted)
-                continue;
-            if (ev.EventTypeId != MyLifeEventType.CarbCorrection)
-                continue;
-            if (!SourceNumber.TryParse(ev.Value, out var carbValue))
-                continue;
-
-            var time = MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime);
-            carbEvents.Add(new CarbEvent(time, carbValue));
-        }
-
-        foreach (var ev in events)
-        {
-            if (ev.Deleted)
-                continue;
-
-            if (
-                ev.EventTypeId != MyLifeEventType.BolusNormal
-                && ev.EventTypeId != MyLifeEventType.BolusSquare
-                && ev.EventTypeId != MyLifeEventType.BolusDual
-            )
-                continue;
-
-            var info = MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice);
-            var embeddedCarbs = MyLifeMapperHelpers.ResolveBolusCarbs(info);
-            var eventTime = MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime);
-            var window = MyLifeTimeConstants.CarbSuppressionWindowMs;
-            var key = MyLifeMapperHelpers.BuildEventKey(ev);
-
-            if (embeddedCarbs is > 0)
-            {
-                bolusCarbMatches[key] = embeddedCarbs.Value;
-                foreach (
-                    var carbEvent in carbEvents.Where(c => Math.Abs(c.Time - eventTime) <= window)
-                )
-                {
-                    suppressedCarbTimes.Add(carbEvent.Time);
-                    carbEvent.Matched = true;
-                }
-            }
-            else
-            {
-                var closestCarb = carbEvents
-                    .Where(c => !c.Matched && Math.Abs(c.Time - eventTime) <= window)
-                    .OrderBy(c => Math.Abs(c.Time - eventTime))
-                    .FirstOrDefault();
-
-                if (closestCarb != null)
-                {
-                    bolusCarbMatches[key] = closestCarb.Carbs;
-                    suppressedCarbTimes.Add(closestCarb.Time);
-                    closestCarb.Matched = true;
-                }
-            }
-        }
-
-        return new MyLifeContext(
-            manualProgramRates,
-            bolusCarbMatches,
-            suppressedCarbTimes,
-            tempBasalTimes,
-            tempBasalProgramTimes,
-            tempBasalProgramRates,
-            tempBasalWindowMs,
-            enableMealCarbConsolidation,
-            enableTempBasalConsolidation
-        );
     }
 
-    internal bool ShouldSuppressTempBasalRate(long mills)
-    {
-        if (!EnableTempBasalConsolidation)
-            return false;
+    private static bool NamesCarbs(MyLifeEvent bolus) =>
+        MyLifeMapperHelpers.ResolveBolusCarbs(MyLifeMapperHelpers.ParseInfo(bolus.InformationFromDevice)) is > 0;
 
-        var window = TempBasalConsolidationWindowMs;
-        return TempBasalProgramTimes
-            .Select(programTime => Math.Abs(programTime - mills))
-            .Any(delta => delta <= window);
-    }
-
-    internal bool TryRegisterTempBasal(long mills)
-    {
-        return !EnableTempBasalConsolidation || TempBasalTimes.Add(mills);
-    }
-
-    internal bool TryGetTempBasalRate(long mills, out double rate)
-    {
-        rate = 0;
-        return EnableTempBasalConsolidation && TempBasalProgramRates.TryGetValue(mills, out rate);
-    }
-
-    private sealed class CarbEvent(long time, double carbs)
-    {
-        public long Time { get; } = time;
-        public double Carbs { get; } = carbs;
-        public bool Matched { get; set; }
-    }
+    private sealed record CarbEntry(string Key, long Time, double Carbs);
 }

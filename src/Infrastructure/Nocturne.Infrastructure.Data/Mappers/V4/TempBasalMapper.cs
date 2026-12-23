@@ -31,6 +31,7 @@ public static class TempBasalMapper
             Rate = model.Rate,
             ScheduledRate = model.ScheduledRate,
             Percent = model.Percent,
+            ReportedPercent = model.ReportedPercent,
             RateFromSchedule = model.RateFromSchedule,
             Origin = model.Origin.ToString(),
             OriginEvidence = model.OriginEvidence?.ToString(),
@@ -71,6 +72,7 @@ public static class TempBasalMapper
             Rate = entity.Rate,
             ScheduledRate = entity.ScheduledRate,
             Percent = entity.Percent,
+            ReportedPercent = entity.ReportedPercent,
             RateFromSchedule = entity.RateFromSchedule,
             Origin = TempBasalOriginColumns.OriginOf(entity.Origin),
             OriginEvidence = TempBasalOriginColumns.EvidenceOf(entity.OriginEvidence),
@@ -107,6 +109,9 @@ public static class TempBasalMapper
         entity.DataSource = model.DataSource;
         entity.CorrelationId = model.CorrelationId;
         entity.LegacyId = model.LegacyId;
+        // No edit states the pump's percentage, and it describes the pump's rate alone
+        entity.ReportedPercent = model.ReportedPercent
+            ?? (model.Percent is null && model.Rate == entity.Rate ? entity.ReportedPercent : null);
         entity.Rate = model.Rate;
         entity.ScheduledRate = model.ScheduledRate;
         entity.Percent = model.Percent;

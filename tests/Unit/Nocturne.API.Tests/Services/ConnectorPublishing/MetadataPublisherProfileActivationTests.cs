@@ -63,6 +63,7 @@ public sealed class MetadataPublisherProfileActivationTests : IDisposable
             new DecomposedActivityKeys(_context.AsFactory(), TimeProvider.System),
             ProfileActivationTestDeps.Repository(_context),
             ProfileActivationTestDeps.Writer(_context),
+            Mock.Of<IBasalScheduleRepository>(),
             new TestAuditActor(),
             new PublishSkipTally(),
             Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);

@@ -30,11 +30,13 @@ internal sealed class BasalRateHandler : IMyLifeStateSpanHandler
         // basal, and a program or a profile segment can be set at 0 U/h.
         // Neither is a suspension - mylife reports that as its own PumpSuspend/PumpResume event pair,
         // which DeviceEventHandler maps.
+        var program = context.ManualProgramRates.GetValueOrDefault(ev);
         var origin = IsMarkedTemporary(ev) ? TempBasalOrigin.Algorithm
-            : context.ManualProgramRates.Contains(ev) ? TempBasalOrigin.Manual
+            : program is not null ? TempBasalOrigin.Manual
             : TempBasalOrigin.Scheduled;
 
         var tempBasal = MyLifeStateSpanFactory.CreateTempBasal(ev, rate, origin);
+        tempBasal.ReportedPercent = program?.ReportedPercent;
         return [tempBasal];
     }
 
