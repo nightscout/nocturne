@@ -699,9 +699,9 @@ public class MyLifeConnectorServiceSyncWindowTests
                 .ReturnsAsync(true);
             treatments
                 .Setup(p => p.PublishMealCarbsAsync(
-                    It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<IReadOnlyDictionary<string, IReadOnlyList<MealBolus>>>(),
+                    It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<IReadOnlyList<MealEntry>>(),
                     It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-                .Callback<IEnumerable<CarbIntake>, IReadOnlyDictionary<string, IReadOnlyList<MealBolus>>, string, WriteOrigin, CancellationToken>(
+                .Callback<IEnumerable<CarbIntake>, IReadOnlyList<MealEntry>, string, WriteOrigin, CancellationToken>(
                     (records, _, _, _, _) => CarbIntakes.AddRange(records))
                 .ReturnsAsync(true);
             treatments

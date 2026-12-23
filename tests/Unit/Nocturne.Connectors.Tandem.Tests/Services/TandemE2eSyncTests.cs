@@ -2243,8 +2243,11 @@ public partial class TandemE2eSyncTests
         public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
             Task.FromResult(0);
 
-        public Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyDictionary<string, IReadOnlyList<MealBolus>> bolusesOf, string source, WriteOrigin origin, CancellationToken ct = default) =>
+        public Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyList<MealEntry> entries, string source, WriteOrigin origin, CancellationToken ct = default) =>
             PublishCarbIntakesAsync(records, source, origin, ct);
+
+        public Task<int> DeleteBolusesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
+            Task.FromResult(0);
 
         public Task<bool> PublishDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Record(DeviceStatuses, deviceStatuses);

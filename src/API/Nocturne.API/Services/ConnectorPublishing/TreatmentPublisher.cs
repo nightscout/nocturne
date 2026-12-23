@@ -132,83 +132,60 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// <inheritdoc />
     public async Task<bool> PublishMealCarbsAsync(
         IEnumerable<CarbIntake> records,
-        IReadOnlyDictionary<string, IReadOnlyList<MealBolus>> bolusesOf,
+        IReadOnlyList<MealEntry> entries,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var list = records.ToList();
+        if (entries.Count == 0)
+            return await PublishCarbIntakesAsync(list, source, origin, cancellationToken);
+
         try
         {
+            var ids = entries.SelectMany(entry => entry.Boluses.Select(bolus => bolus.LegacyId).Append(entry.LegacyId))
+                .ToHashSet(StringComparer.Ordinal);
+            var stored = await StoredRedate.ReadAsync(_repositories.CarbIntakes, ids, source, cancellationToken);
+            var settled = MealCarbs.Settle(
+                list,
+                entries,
+                stored.ToDictionary(row => row.Key, row => Held(row.Value)),
+                await DeletedByPersonAsync(ids, list, source, cancellationToken));
+
+            if (!await PublishCarbIntakesAsync(settled.Write, source, origin, cancellationToken))
+                return false;
+
             using (PushSystemAudit())
-                list = await UncoveredAsync(list, bolusesOf, source, origin, cancellationToken);
+                await _repositories.CarbIntakes.DeleteFromSourceAsync(source, settled.Delete, origin, cancellationToken);
+            return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogPublishFailure(ex, list, source);
             return false;
         }
-
-        return await PublishCarbIntakesAsync(list, source, origin, cancellationToken);
     }
 
+    private static HeldCarbs Held(CarbIntake row) => new(row.Carbs, row.EditedFields is { Length: > 0 });
+
     /// <summary>
-    /// The records of a meal to write, by the rule of <see cref="ITreatmentPublisher.PublishMealCarbsAsync"/>. Deletes the
-    /// entries that were stored beside the carbs of their bolus.
+    /// The carbs a person deleted from <paramref name="ids"/>. The amount is read around the times of
+    /// <paramref name="records"/>, and is unknown for a record that lay further away.
     /// </summary>
-    private async Task<List<CarbIntake>> UncoveredAsync(
-        List<CarbIntake> records, IReadOnlyDictionary<string, IReadOnlyList<MealBolus>> bolusesOf, string source,
-        WriteOrigin origin, CancellationToken ct)
+    private async Task<Dictionary<string, HeldCarbs>> DeletedByPersonAsync(
+        IReadOnlyCollection<string> ids, List<CarbIntake> records, string source, CancellationToken ct)
     {
-        var entries = records.Where(record => bolusesOf.ContainsKey(record.LegacyId!)).ToList();
-        if (entries.Count == 0)
-            return records;
+        var deleted = (await _repositories.CarbIntakes.GetHeldLegacyIdsAsync(ids, ct)).DeletedByUser
+            .ToDictionary(id => id, _ => new HeldCarbs(null, false), StringComparer.Ordinal);
+        if (deleted.Count == 0 || records.Count == 0)
+            return deleted;
 
-        var ids = entries.SelectMany(entry => bolusesOf[entry.LegacyId!].Select(bolus => bolus.LegacyId).Append(entry.LegacyId!))
-            .ToHashSet(StringComparer.Ordinal);
-        var stored = await StoredRedate.ReadAsync(_repositories.CarbIntakes, ids, source, ct);
-        var deletedByUser = (await _repositories.CarbIntakes.GetHeldLegacyIdsAsync(ids, ct)).DeletedByUser;
-        var sent = records.Select(record => record.LegacyId!).ToHashSet(StringComparer.Ordinal);
-        bool IsStored(string id) => stored.ContainsKey(id) || deletedByUser.Contains(id);
-
-        var leftOut = new HashSet<string>(StringComparer.Ordinal);
-        var twice = new List<string>();
-        foreach (var entry in entries)
-        {
-            var own = stored.GetValueOrDefault(entry.LegacyId!);
-            foreach (var bolus in bolusesOf[entry.LegacyId!])
-            {
-                if (stored.TryGetValue(bolus.LegacyId, out var ofBolus))
-                {
-                    // Carbs of another amount on a bolus that names none were added to it by someone else.
-                    if (!bolus.NamesCarbs && !IsEdited(ofBolus) && ofBolus.Carbs != entry.Carbs)
-                        continue;
-
-                    if (own is null)
-                        leftOut.Add(entry.LegacyId!);
-                    else if (!IsEdited(own) && !IsEdited(ofBolus))
-                    {
-                        leftOut.Add(entry.LegacyId!);
-                        twice.Add(entry.LegacyId!);
-                    }
-                }
-                else if (deletedByUser.Contains(bolus.LegacyId))
-                {
-                    if (own is null)
-                        leftOut.Add(entry.LegacyId!);
-                }
-                else if (sent.Contains(bolus.LegacyId))
-                {
-                    var anyEntryStored = entries.Any(other =>
-                        IsStored(other.LegacyId!) && bolusesOf[other.LegacyId!].Any(held => held.LegacyId == bolus.LegacyId));
-                    leftOut.Add(anyEntryStored ? bolus.LegacyId : entry.LegacyId!);
-                }
-            }
-        }
-
-        await _repositories.CarbIntakes.DeleteFromSourceAsync(source, twice, origin, ct);
-        return [.. records.Where(record => !leftOut.Contains(record.LegacyId!))];
-
-        static bool IsEdited(CarbIntake row) => row.EditedFields is { Length: > 0 };
+        var margin = TimeSpan.FromHours(1);
+        var rows = await _repositories.CarbIntakes.GetIncludingDeletedAsync(
+            records.Min(record => record.Timestamp) - margin, records.Max(record => record.Timestamp) + margin,
+            source, int.MaxValue, descending: false, ct);
+        foreach (var row in rows.Where(row => row is { Deleted: true, Record.LegacyId: { } id } && deleted.ContainsKey(id)))
+            deleted[row.Record.LegacyId!] = Held(row.Record);
+        return deleted;
     }
 
     public Task<bool> PublishBGChecksAsync(
@@ -589,6 +566,15 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     {
         using (PushSystemAudit())
             return await _treatmentService.DeleteFromSourceAsync(source, legacyIds, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> DeleteBolusesAsync(
+        string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
+    {
+        using (PushSystemAudit())
+            return await _repositories.Boluses.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken)
+                + await _repositories.BolusCalculations.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken);
     }
 
     // ── Patient Insulin resolution helpers ──────────────────────────────

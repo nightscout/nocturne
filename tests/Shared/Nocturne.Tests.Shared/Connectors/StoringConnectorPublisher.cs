@@ -262,30 +262,16 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> PublishBolusesAsync(IEnumerable<Bolus> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
 
-    /// <summary>The rule of the store for rows no person touched.</summary>
-    public Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyDictionary<string, IReadOnlyList<MealBolus>> bolusesOf, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
+    public async Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyList<MealEntry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
     {
-        var carbs = records.ToList();
-        lock (_gate)
-        {
-            bool Held(string id) => _stored.ContainsKey((nameof(CarbIntake), id));
-            foreach (var entry in carbs.Where(record => bolusesOf.ContainsKey(record.LegacyId!)).ToList())
-            {
-                foreach (var bolus in bolusesOf[entry.LegacyId!].Select(bolus => bolus.LegacyId))
-                {
-                    if (Held(bolus) || (carbs.Any(record => record.LegacyId == bolus) && !bolusesOf.Any(other => Held(other.Key) && other.Value.Any(b => b.LegacyId == bolus))))
-                    {
-                        carbs.Remove(entry);
-                        _stored.Remove((nameof(CarbIntake), entry.LegacyId!));
-                    }
-                    else
-                        carbs.RemoveAll(record => record.LegacyId == bolus);
-                }
-            }
-        }
-
-        return Keep(carbs);
+        var live = Stored.Values.OfType<CarbIntake>().ToDictionary(row => row.LegacyId!, row => new HeldCarbs(row.Carbs, false));
+        var settled = MealCarbs.Settle([.. records], entries, live, new Dictionary<string, HeldCarbs>());
+        await Keep(settled.Write);
+        await Remove(key => key.Type == nameof(CarbIntake) && settled.Delete.Contains(key.Key));
+        return true;
     }
+
+    public Task<int> DeleteBolusesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default) => Remove(key => key.Type is nameof(Bolus) or nameof(BolusCalculation) && legacyIds.Contains(key.Key));
 
     private Task<int> Remove(Func<(string Type, string Key), bool> gone)
     {

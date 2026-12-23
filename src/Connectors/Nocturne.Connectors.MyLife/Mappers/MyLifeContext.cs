@@ -40,8 +40,8 @@ public sealed class MyLifeContext
     /// <summary>The keys of the carb entries that repeat the carbs a bolus names itself.</summary>
     internal HashSet<string> RepeatedCarbEntries { get; } = [];
 
-    /// <summary>By the key of an entry, the boluses that can hold its carbs (<see cref="MealBolus"/>).</summary>
-    internal Dictionary<string, List<(string Key, bool NamesCarbs)>> BolusesHoldingEntry { get; } = [];
+    /// <summary>Every readable carb entry with a bolus beside it, by its event, for <see cref="MealCarbs"/>.</summary>
+    internal Dictionary<MyLifeEvent, MealEntry> MealEntries { get; } = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>The last instant to store a record at, in the ticks of an event. Carbs take the time of a bolus up to it.</summary>
     internal long LastTicks { get; private init; }
@@ -86,11 +86,15 @@ public sealed class MyLifeContext
             var time = MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime);
             if (BolusHandler.IsBolus(ev))
                 boluses.Add(new BolusEvent(ev, MyLifeMapperHelpers.BuildEventKey(ev), time, NamesCarbs(ev)));
-            else if (!ev.Deleted
-                && ev.EventTypeId == MyLifeEventType.CarbCorrection
-                && SourceNumber.TryParse(ev.Value, out _))
-                entries.Add(new CarbEntry(MyLifeMapperHelpers.BuildEventKey(ev), time));
+            else if (ev.EventTypeId == MyLifeEventType.CarbCorrection && SourceNumber.TryParse(ev.Value, out var carbs))
+                entries.Add(new CarbEntry(ev, MyLifeMapperHelpers.BuildEventKey(ev), time, carbs));
         }
+
+        // mylife can send an event both live and deleted. It is then live.
+        var liveKeys = entries.Where(entry => !entry.Event.Deleted).Select(entry => entry.Key)
+            .Concat(boluses.Where(bolus => !bolus.Event.Deleted).Select(bolus => bolus.Key)).ToHashSet();
+        entries.RemoveAll(entry => entry.Event.Deleted && liveKeys.Contains(entry.Key));
+        boluses.RemoveAll(bolus => bolus.Event.Deleted && liveKeys.Contains(bolus.Key));
 
         entries = [.. entries.OrderBy(entry => entry.Time).ThenBy(entry => entry.Key, StringComparer.Ordinal)];
         // The boluses that name their carbs come first, so that no other takes the entry that repeats them.
@@ -101,9 +105,9 @@ public sealed class MyLifeContext
         ];
 
         var taken = new HashSet<string>();
-        foreach (var bolus in boluses.Where(bolus => !bolus.Event.Deleted && (enabled || !bolus.NamesCarbs)))
+        foreach (var bolus in boluses.Where(bolus => enabled && !bolus.Event.Deleted))
         {
-            var beside = Beside(bolus).Where(entry => !taken.Contains(entry.Key));
+            var beside = entries.Where(entry => !entry.Event.Deleted && !taken.Contains(entry.Key) && AreBeside(entry, bolus));
             if (!bolus.NamesCarbs)
             {
                 beside = BolusHandler.AmountOf(bolus.Event) is null
@@ -114,10 +118,6 @@ public sealed class MyLifeContext
             foreach (var entry in beside.ToList())
             {
                 taken.Add(entry.Key);
-                AddHolder(entry, bolus);
-                if (!enabled)
-                    continue;
-
                 BolusOfEntry[entry.Key] = bolus.Event;
                 BolusesWithEntry.Add(bolus.Key);
                 if (bolus.NamesCarbs)
@@ -125,27 +125,35 @@ public sealed class MyLifeContext
             }
         }
 
-        foreach (var bolus in boluses.Where(bolus => bolus.Event.Deleted))
+        foreach (var entry in entries.DistinctBy(entry => entry.Key))
         {
-            foreach (var entry in Beside(bolus))
-                AddHolder(entry, bolus);
+            var joined = BolusOfEntry.GetValueOrDefault(entry.Key);
+            List<MealBolus> holders =
+            [
+                .. boluses
+                    .Where(bolus => AreBeside(entry, bolus) && CanHold(bolus, entry, joined))
+                    .OrderByDescending(bolus => bolus.Event == joined)
+                    .ThenBy(bolus => Math.Abs(entry.Time - bolus.Time))
+                    .Select(bolus => new MealBolus(MyLifeFactory.TreatmentId(bolus.Key), bolus.NamesCarbs, bolus.Event.Deleted))
+                    .Distinct(),
+            ];
+            if (holders.Count > 0)
+                MealEntries[entry.Event] = new MealEntry(
+                    MyLifeFactory.TreatmentId(entry.Key), entry.Carbs, entry.Event.Deleted, holders);
         }
 
-        IEnumerable<CarbEntry> Beside(BolusEvent bolus) =>
-            entries.Where(entry => Math.Abs(entry.Time - bolus.Time) <= MyLifeTimeConstants.CarbSuppressionWindowMs);
+        // An entry repeats the carbs of one bolus. One that is deleted no longer says of which.
+        bool CanHold(BolusEvent bolus, CarbEntry entry, MyLifeEvent? joined) =>
+            !bolus.NamesCarbs || bolus.Event.Deleted || (enabled && (bolus.Event == joined || entry.Event.Deleted));
 
-        void AddHolder(CarbEntry entry, BolusEvent bolus)
-        {
-            if (!BolusesHoldingEntry.TryGetValue(entry.Key, out var holders))
-                BolusesHoldingEntry[entry.Key] = holders = [];
-            holders.Add((bolus.Key, bolus.NamesCarbs));
-        }
+        static bool AreBeside(CarbEntry entry, BolusEvent bolus) =>
+            Math.Abs(entry.Time - bolus.Time) <= MyLifeTimeConstants.CarbSuppressionWindowMs;
     }
 
     private static bool NamesCarbs(MyLifeEvent bolus) =>
         MyLifeMapperHelpers.ResolveBolusCarbs(MyLifeMapperHelpers.ParseInfo(bolus.InformationFromDevice)) is > 0;
 
-    private sealed record CarbEntry(string Key, long Time);
+    private sealed record CarbEntry(MyLifeEvent Event, string Key, long Time, double Carbs);
 
     private sealed record BolusEvent(MyLifeEvent Event, string Key, long Time, bool NamesCarbs);
 }

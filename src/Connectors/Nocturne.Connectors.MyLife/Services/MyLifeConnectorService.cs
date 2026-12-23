@@ -13,6 +13,7 @@ using Nocturne.Connectors.MyLife.Mappers.Handlers;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -215,13 +216,15 @@ public class MyLifeConnectorService(
                             Ticks(bolus.Timestamp) < treatmentSinceTicks
                             && meals.CarbIntakes.Any(carbs => carbs.CorrelationId is { } group && group == bolus.CorrelationId));
 
-                        // Before the carbs, of which an entry stands in for those of a bolus that is gone, and the reverse.
-                        await DeleteGoneTreatmentsAsync(
-                            batch.Events, ev => Deletes(ev, treatmentSinceTicks), activeTypes, treatmentContext, cancellationToken);
                         await PublishRecordTypeAsync(result, activeTypes,
                             [.. ofEarlierMeals, .. records.Boluses], config, cancellationToken, monthCtx);
-                        await PublishMealCarbsAsync(
-                            result, activeTypes, mealEvents, meals.CarbIntakes, treatmentContext, config, monthCtx, cancellationToken);
+                        var carbsStand = await PublishMealCarbsAsync(
+                            result, activeTypes, mealEvents, meals.CarbIntakes, endTicks, treatmentContext, config, monthCtx, cancellationToken);
+
+                        // Only once the carbs that take the place of those deleted here are stored.
+                        if (carbsStand)
+                            await DeleteGoneTreatmentsAsync(
+                                batch.Events, ev => Deletes(ev, treatmentSinceTicks), activeTypes, treatmentContext, cancellationToken);
                         await PublishRecordTypeAsync(result, activeTypes,
                             records.BGChecks, config, cancellationToken, monthCtx);
                         await PublishRecordTypeAsync(result, activeTypes,
@@ -298,24 +301,45 @@ public class MyLifeConnectorService(
 
     /// <summary>
     ///     Publishes <paramref name="carbs"/>, with the entries of <paramref name="mealEvents"/> that repeat those of a
-    ///     bolus: an earlier sync can have stored them, before it read the bolus.
+    ///     bolus: they are stored in its place when a person touched them.
     /// </summary>
-    private Task<bool> PublishMealCarbsAsync(
-        SyncResult result, HashSet<SyncDataType> activeTypes, List<MyLifeEvent> mealEvents, List<CarbIntake> carbs,
+    /// <returns>False when the store did not take the carbs.</returns>
+    private async Task<bool> PublishMealCarbsAsync(
+        SyncResult result, HashSet<SyncDataType> activeTypes, List<MyLifeEvent> mealEvents, List<CarbIntake> carbs, long endTicks,
         MyLifeContext context, MyLifeConnectorConfiguration config, string month, CancellationToken cancellationToken)
     {
-        var bolusesOf = context.BolusesHoldingEntry.ToDictionary(
-            entry => MyLifeFactory.TreatmentId(entry.Key),
-            entry => (IReadOnlyList<MealBolus>)
-                [.. entry.Value.Select(bolus => new MealBolus(MyLifeFactory.TreatmentId(bolus.Key), bolus.NamesCarbs))]);
-        var repeated = mealEvents
-            .Where(ev => context.RepeatedCarbEntries.Contains(MyLifeMapperHelpers.BuildEventKey(ev)))
-            .Select(ev => CarbIntakeHandler.RecordOf(ev, context))
-            .OfType<CarbIntake>();
-        return PublishRecordTypeAsync(result, activeTypes,
-            [.. carbs, .. repeated], config, cancellationToken, month,
-            publish: (publisher, records, source, origin, ct) =>
-                publisher.Treatments.PublishMealCarbsAsync(records, bolusesOf, source, origin, ct));
+        List<CarbIntake> records =
+        [
+            .. carbs,
+            .. mealEvents
+                .Where(ev => ev.EventDateTime <= endTicks
+                    && context.RepeatedCarbEntries.Contains(MyLifeMapperHelpers.BuildEventKey(ev)))
+                .Select(ev => CarbIntakeHandler.RecordOf(ev, context))
+                .OfType<CarbIntake>(),
+        ];
+        var decided = mealEvents.Where(BolusHandler.IsBolus).Select(MyLifeMapperHelpers.BuildEventKey)
+            .Select(MyLifeFactory.TreatmentId).Concat(records.Select(record => record.LegacyId!)).ToHashSet();
+        List<MealEntry> entries =
+        [
+            .. context.MealEntries.Values.Where(entry =>
+                decided.Contains(entry.LegacyId) || entry.Boluses.Any(bolus => decided.Contains(bolus.LegacyId))),
+        ];
+
+        if (records.Count == 0 && entries.Count > 0 && activeTypes.Contains(SyncDataType.CarbIntake)
+            && Publisher is { IsAvailable: true } publisher)
+        {
+            // An entry that is gone can leave carbs under its bolus with nothing to write.
+            var settled = await publisher.Treatments.PublishMealCarbsAsync(
+                records, entries, ConnectorSource, WriteOrigin.Live, cancellationToken);
+            RecordPublishOutcome(result, SyncDataType.CarbIntake, 0, settled, month);
+            return settled;
+        }
+
+        var published = await PublishRecordTypeAsync(result, activeTypes,
+            records, config, cancellationToken, month,
+            publish: (to, given, source, origin, ct) =>
+                to.Treatments.PublishMealCarbsAsync(given, entries, source, origin, ct));
+        return published || records.Count == 0 || !activeTypes.Contains(SyncDataType.CarbIntake);
     }
 
     /// <summary>Deletes the glucose readings of the <paramref name="gone"/> events that are stored.</summary>
@@ -340,27 +364,28 @@ public class MyLifeConnectorService(
     /// <summary>
     ///     Deletes the records of the <paramref name="gone"/> events whose type this run syncs. A temp basal has an id of
     ///     another shape and is left to the reconcile of its window: deleting one from before it would leave its time
-    ///     with no rate. A bolus can hold the carbs of an entry that is still there, so a run that does not store carbs
-    ///     leaves it.
+    ///     with no rate. The carbs of a bolus can be those of an entry that is still there, so a run that does not store
+    ///     carbs leaves them.
     /// </summary>
     private async Task DeleteGoneTreatmentsAsync(
         IReadOnlyList<MyLifeEvent> events, Func<MyLifeEvent, bool> gone, HashSet<SyncDataType> activeTypes,
         MyLifeContext context, CancellationToken cancellationToken)
     {
         var keys = GoneKeys(events, ev => gone(ev) && TypesOf(ev).Any(activeTypes.Contains));
-        if (!activeTypes.Contains(SyncDataType.CarbIntake))
-        {
-            foreach (var bolus in context.BolusesHoldingEntry.Values.SelectMany(boluses => boluses))
-                keys.Remove(bolus.Key);
-        }
-
         if (keys.Count == 0 || Publisher is not { IsAvailable: true } publisher)
             return;
 
-        LogDeleted(await publisher.Treatments.DeleteTreatmentsAsync(
-            ConnectorSource,
-            keys.Keys.SelectMany(key => new[] { MyLifeFactory.TreatmentId(key), MyLifeFactory.SiteChangeId(key) }).ToHashSet(),
-            cancellationToken));
+        var ids = keys.Keys.SelectMany(key => new[] { MyLifeFactory.TreatmentId(key), MyLifeFactory.SiteChangeId(key) }).ToHashSet();
+        if (!activeTypes.Contains(SyncDataType.CarbIntake))
+        {
+            var holding = context.MealEntries.Values.Where(entry => !entry.Deleted)
+                .SelectMany(entry => entry.Boluses).Select(bolus => bolus.LegacyId).Where(ids.Remove).ToHashSet();
+            if (holding.Count > 0)
+                LogDeleted(await publisher.Treatments.DeleteBolusesAsync(ConnectorSource, holding, cancellationToken));
+        }
+
+        if (ids.Count > 0)
+            LogDeleted(await publisher.Treatments.DeleteTreatmentsAsync(ConnectorSource, ids, cancellationToken));
 
         static SyncDataType[] TypesOf(MyLifeEvent ev) => ev.EventTypeId switch
         {

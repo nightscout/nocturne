@@ -299,7 +299,7 @@ public class MyLifeLaterReadTests
     }
 
     [Fact]
-    public async Task A_sync_that_stores_no_carbs_leaves_the_bolus_that_holds_those_of_an_entry()
+    public async Task A_sync_of_boluses_deletes_no_carbs_of_a_live_entry_and_no_notes()
     {
         var bolus = Bolus(Nine.AddMinutes(1), InsulinAndCarbs);
         var other = Bolus(Nine.AddHours(3), Insulin);
@@ -311,7 +311,7 @@ public class MyLifeLaterReadTests
         await RangeAsync(Nine.AddHours(-1), Nine.AddHours(4));
 
         CarbRows().Select(row => row.Item2).Should().Equal(30);
-        Rows<Bolus>().Should().ContainSingle();
+        Rows<Bolus>().Should().BeEmpty();
         Rows<Note>().Should().ContainSingle();
     }
 

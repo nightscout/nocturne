@@ -49,15 +49,21 @@ public sealed class MyLifeMealCarbsTests : IDisposable
 
     public void Dispose() => _store.Dispose();
 
+    private SyncDataType[] _types = [SyncDataType.Boluses, SyncDataType.CarbIntake];
+
+    private DateTime _from = Nine.AddHours(-1);
+
+    private DateTime _to = Nine.AddHours(6);
+
     private async Task SyncAsync(params MyLifeEvent[] events)
     {
         _source.AddRange(events);
         var result = await _service.SyncDataAsync(
             new SyncRequest
             {
-                From = Nine.AddHours(-1),
-                To = Nine.AddHours(6),
-                DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake],
+                From = _from,
+                To = _to,
+                DataTypes = [.. _types],
             },
             new MyLifeConnectorConfiguration { Username = "user@example.com", Password = "secret", PatientId = "patient-1" },
             CancellationToken.None);
@@ -111,6 +117,9 @@ public sealed class MyLifeMealCarbsTests : IDisposable
 
     private async Task<string> BolusIdAsync() => (await _store.Context.Boluses.AsNoTracking().SingleAsync()).LegacyId!;
 
+    private async Task<string> BolusIdAsync(double minutes) =>
+        (await _store.Context.Boluses.AsNoTracking().SingleAsync(b => b.Timestamp == Nine.AddMinutes(minutes))).LegacyId!;
+
     private async Task<double[]> CarbsAsync() =>
         await _store.Context.CarbIntakes.AsNoTracking().Select(c => c.Carbs).OrderBy(c => c).ToArrayAsync();
 
@@ -132,15 +141,15 @@ public sealed class MyLifeMealCarbsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, 25)]
-    [InlineData(false, 30)]
-    public async Task Of_two_amounts_for_one_meal_the_one_read_first_stays(bool entryFirst, double expected)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Of_two_amounts_for_one_meal_the_one_the_bolus_names_stays_whichever_is_read_first(bool entryFirst)
     {
-        MyLifeEvent entry = Carbs(0, 25), bolus = Bolus(1, InsulinAndCarbs);
+        MyLifeEvent entry = Carbs(0, 5), bolus = Bolus(1, InsulinAndCarbs);
         await SyncAsync(entryFirst ? entry : bolus);
         await SyncAsync(entryFirst ? bolus : entry);
 
-        (await CarbsAsync()).Should().Equal(expected);
+        (await CarbsAsync()).Should().Equal(30);
     }
 
     [Theory]
@@ -302,5 +311,127 @@ public sealed class MyLifeMealCarbsTests : IDisposable
         (await CarbsAsync()).Should().Equal(20, 30);
         (await _store.Context.Boluses.AsNoTracking().SingleAsync()).Id.Should().Be(bolus);
         (await _store.Context.CarbIntakes.AsNoTracking().Select(c => c.Id).OrderBy(id => id).ToListAsync()).Should().Equal(stored);
+    }
+
+    [Fact]
+    public async Task What_a_person_deleted_here_and_in_mylife_does_not_come_back_under_the_bolus()
+    {
+        var entry = Carbs(0, 30);
+        await SyncAsync(entry);
+        await DeleteAsPersonAsync(30);
+        await SyncAsync(Bolus(1, InsulinAndCarbs));
+        entry.Deleted = true;
+
+        await SyncAsync();
+
+        (await CarbsAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>An earlier release joined an entry to the first bolus mylife sent, which is not always the one joined now.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task Carbs_stored_under_any_bolus_beside_the_entry_stand_for_it(double holder)
+    {
+        await SyncAsync(Bolus(0, Insulin), Bolus(1, Insulin));
+        await AddAsync(await BolusIdAsync(holder), 30);
+
+        await SyncAsync(Carbs(0.5, 30));
+
+        (await CarbsAsync()).Should().Equal(30);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Carbs_stored_under_a_bolus_stand_for_the_entry_of_their_amount_only(bool deletedByPerson)
+    {
+        await SyncAsync(Bolus(0, Insulin));
+        await AddAsync(await BolusIdAsync(), 30);
+        if (deletedByPerson)
+            await DeleteAsPersonAsync(30);
+
+        await SyncAsync(Carbs(1.5, 30), Carbs(0.3, 20));
+
+        (await CarbsAsync()).Should().Equal(deletedByPerson ? [20] : [20, 30]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_entry_deleted_or_corrected_in_mylife_takes_the_carbs_stored_under_its_bolus_along(bool corrected)
+    {
+        await SyncAsync(Bolus(1, Insulin));
+        await AddAsync(await BolusIdAsync(), 30);
+        var entry = Carbs(0, 30);
+        entry.Deleted = true;
+
+        await SyncAsync(corrected ? [entry, Carbs(0, 35)] : [entry]);
+
+        (await CarbsAsync()).Should().Equal(corrected ? [35] : []);
+        (await _store.Context.Boluses.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Carbs_someone_added_to_a_bolus_stay_when_its_entry_is_deleted_in_mylife()
+    {
+        var entry = Carbs(0, 30);
+        await SyncAsync(entry, Bolus(1, Insulin));
+        await AddAsync(await BolusIdAsync(), 25);
+        entry.Deleted = true;
+
+        await SyncAsync();
+
+        (await CarbsAsync()).Should().Equal(25);
+    }
+
+    [Fact]
+    public async Task Carbs_stored_under_a_bolus_stand_for_the_entry_that_another_bolus_repeats()
+    {
+        await SyncAsync(Bolus(1, Insulin));
+        await AddAsync(await BolusIdAsync(), 30);
+
+        await SyncAsync(Carbs(0, 30), Bolus(-1, InsulinAndCarbs));
+
+        (await CarbsAsync()).Should().Equal(30);
+    }
+
+    [Fact]
+    public async Task A_bolus_at_the_edge_of_what_is_read_sees_the_entry_that_is_stored()
+    {
+        var april = (new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc) - Nine).TotalMinutes;
+        (_from, _to) = (Nine, Nine.AddMinutes(april + 60));
+        await SyncAsync(Carbs(april + 1, 30));
+        _from = Nine.AddMinutes(april + 2.2);
+
+        await SyncAsync(Bolus(april + 2.5, InsulinAndCarbs));
+
+        (await CarbsAsync()).Should().Equal(30);
+    }
+
+    [Fact]
+    public async Task An_entry_after_the_end_of_a_range_is_compared_and_not_stored()
+    {
+        await SyncAsync(Carbs(0, 20));
+        await EditAsync(20, 22);
+        _to = Nine.AddMinutes(1.2);
+
+        await SyncAsync(Bolus(1, InsulinAndCarbs), Carbs(2, 10));
+
+        (await CarbsAsync()).Should().Equal(22);
+    }
+
+    [Fact]
+    public async Task A_sync_without_carbs_deletes_the_bolus_and_leaves_its_carbs()
+    {
+        var bolus = Bolus(1, InsulinAndCarbs);
+        await SyncAsync(Carbs(0, 30), bolus);
+        bolus.Deleted = true;
+        _types = [SyncDataType.Boluses];
+
+        await SyncAsync();
+
+        (await _store.Context.Boluses.CountAsync()).Should().Be(0);
+        (await CarbsAsync()).Should().Equal(30);
     }
 }
