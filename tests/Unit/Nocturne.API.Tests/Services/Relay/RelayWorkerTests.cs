@@ -38,15 +38,12 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         var peer = await _rig.OpenAsync();
         peer.InstanceId.Should().Be(instanceId);
 
-        var (first, firstAfter) = await NextFrameAsync(peer);
-        first["type"]!.GetValue<string>().Should().Be("ping");
-        firstAfter.Should().BeCloseTo(TimeSpan.FromSeconds(FakeRelay.HeartbeatSeconds), FrameLag);
+        var asked = TimeSpan.FromSeconds(15);
+        var first = await NextPingAsync(peer);
 
-        await peer.SendAsync($$"""{"type":"hello","instance_id":"{{instanceId}}","heartbeat_seconds":15}""");
-        await NextFrameAsync(peer);
-        var (ping, after) = await NextFrameAsync(peer);
-        ping["type"]!.GetValue<string>().Should().Be("ping");
-        after.Should().BeCloseTo(TimeSpan.FromSeconds(15), FrameLag);
+        await HelloAsync(peer, instanceId, asked);
+        await NextPingAsync(peer, then: asked);
+        var ping = await NextPingAsync(peer, after: asked, then: asked);
         ping["id"]!.GetValue<string>().Should().NotBe(first["id"]!.GetValue<string>());
         await RelayRig.Until(() => _rig.State.Snapshot().LastHeartbeatAt is not null);
 
@@ -67,11 +64,7 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         await _rig.ConnectAsync();
         var peer = await _rig.OpenAsync();
 
-        for (var second = 0; second < 150; second++)
-        {
-            _rig.Time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Delay(5);
-        }
+        await TickEveryWithTheSocketOpenAsync(FakeRelay.Heartbeat, _rig.Relay.IdleTimeout!.Value * 3);
 
         peer.ClosedByRelay.Should().BeNull();
         _rig.Worker.SessionTask!.IsCompleted.Should().BeFalse();
@@ -82,13 +75,12 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     {
         var instanceId = await _rig.ConnectAsync();
         var peer = await _rig.OpenAsync();
-        await NextFrameAsync(peer);
+        var longest = TimeSpan.FromSeconds(RelaySocketSession.MaxHeartbeatSeconds);
 
-        await peer.SendAsync($$"""{"type":"hello","instance_id":"{{instanceId}}","heartbeat_seconds":60}""");
-        await NextFrameAsync(peer);
+        await HelloAsync(peer, instanceId, TimeSpan.FromSeconds(60));
 
-        (await NextFrameAsync(peer)).After.Should().BeCloseTo(
-            TimeSpan.FromSeconds(RelaySocketSession.MaxHeartbeatSeconds), FrameLag);
+        await NextPingAsync(peer, then: longest);
+        await NextPingAsync(peer, after: longest, then: longest);
     }
 
     [Fact]
@@ -97,8 +89,7 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         await _rig.ConnectAsync();
         var peer = await _rig.OpenAsync();
 
-        await peer.SendAsync($$"""{"type":"hello","instance_id":"{{Guid.NewGuid()}}","heartbeat_seconds":20}""");
-        await NextFrameAsync(peer);
+        await HelloAsync(peer, Guid.NewGuid().ToString(), FakeRelay.Heartbeat);
 
         _rig.WorkerLog.Warnings.Should().ContainSingle(w => w.Contains("greeted the socket as instance"));
     }
@@ -112,7 +103,8 @@ public sealed class RelayWorkerTests : IAsyncLifetime
 
         await peer.SendAsync("""{"type":"pong","id":"99","transports":{"discord":{"status":"ok"}}}""");
         await peer.SendAsync("not json");
-        (await NextFrameAsync(peer)).Frame["type"]!.GetValue<string>().Should().Be("ping");
+        await RelayRig.Until(() => _rig.WorkerLog.Warnings.Any(w => w.Contains("not JSON")));
+        await NextPingAsync(peer);
 
         _rig.State.Snapshot().LastHeartbeatAt.Should().BeNull();
         _rig.Worker.SessionTask!.IsCompleted.Should().BeFalse();
@@ -580,14 +572,12 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         await _rig.ConnectAsync();
         var peer = await _rig.OpenAsync();
 
-        while (!_rig.Worker.SessionTask!.IsCompleted)
-        {
-            _rig.Time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Delay(5);
-        }
+        await RelayRig.UntilWaitingAsync(
+            _rig.Time, FakeRelay.IdleCheckInterval, () => _rig.Time.Advance(FakeRelay.IdleCheckInterval));
+        _rig.Time.Advance(FakeRelay.IdleCheckInterval);
 
-        peer.ClosedByRelay.Should().Be(RelayProtocol.CloseCodes.Idle);
         await ClosedAsync(RelayProtocol.CloseCodes.Idle);
+        peer.ClosedByRelay.Should().Be(RelayProtocol.CloseCodes.Idle);
         await TimeUntilReconnectAsync();
     }
 
@@ -791,8 +781,8 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         await FluentActions.Awaiting(() => _rig.Worker.TickAsync(CancellationToken.None))
             .Should().ThrowAsync<InvalidOperationException>();
 
-        (await NextFrameAsync(peer)).Frame["type"]!.GetValue<string>().Should().Be("ping");
-        (await NextFrameAsync(peer)).Frame["type"]!.GetValue<string>().Should().Be("ping");
+        await NextPingAsync(peer);
+        await NextPingAsync(peer);
         _rig.Worker.SessionTask!.IsCompleted.Should().BeFalse();
         peer.ClosedByRelay.Should().BeNull();
     }
@@ -803,12 +793,11 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         await _rig.ConnectAsync();
         _rig.Relay.HangHandshake = true;
 
-        var tick = _rig.Worker.TickAsync(CancellationToken.None);
-        for (var waited = TimeSpan.Zero; waited < RelayWorker.ConnectTimeout && !tick.IsCompleted; waited += TimeSpan.FromSeconds(1))
-        {
-            await Task.Delay(5);
-            _rig.Time.Advance(TimeSpan.FromSeconds(1));
-        }
+        Task tick = null!;
+        await RelayRig.UntilWaitingAsync(
+            _rig.Time, RelayWorker.ConnectTimeout, () => tick = _rig.Worker.TickAsync(CancellationToken.None));
+        tick.IsCompleted.Should().BeFalse();
+        _rig.Time.Advance(RelayWorker.ConnectTimeout);
 
         await tick.WaitAsync(Wait);
         _rig.Worker.SessionTask.Should().BeNull();
@@ -953,37 +942,31 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// How far <see cref="NextFrameAsync"/> can misread the time between two frames: the clock may
-    /// advance while either one is still on its way through the socket.
+    /// The ping the instance sends <paramref name="after"/> its last one. Returns once the session waits
+    /// <paramref name="then"/> for the next (<see cref="RelayRig.BeatAsync"/>).
     /// </summary>
-    private static readonly TimeSpan FrameLag = TimeSpan.FromSeconds(2);
-
-    /// <summary>
-    /// Advances the clock a second at a time until the instance sends a frame, and returns it with
-    /// how far the clock moved, give or take <see cref="FrameLag"/>.
-    /// </summary>
-    private async Task<(JsonObject Frame, TimeSpan After)> NextFrameAsync(RelaySocketPeer peer)
+    private async Task<JsonObject> NextPingAsync(RelaySocketPeer peer, TimeSpan? after = null, TimeSpan? then = null)
     {
-        var receive = peer.ReceiveAsync(TimeSpan.FromMinutes(1));
-        var after = TimeSpan.Zero;
-        while (!receive.IsCompleted)
-        {
-            after.Should().BeLessThan(TimeSpan.FromSeconds(61), "the instance sends a ping at least every minute");
-            await Task.WhenAny(receive, Task.Delay(20));
-            if (receive.IsCompleted)
-                break;
-            _rig.Time.Advance(TimeSpan.FromSeconds(1));
-            after += TimeSpan.FromSeconds(1);
-        }
+        await _rig.BeatAsync(after, then);
+        var frame = await peer.ReceiveAsync(Wait);
+        frame["type"]!.GetValue<string>().Should().Be("ping");
+        return frame;
+    }
 
-        return (await receive, after);
+    /// <summary>Sends another hello and returns once the instance has read it.</summary>
+    private async Task HelloAsync(RelaySocketPeer peer, string instanceId, TimeSpan heartbeat)
+    {
+        await RelayRig.Until(() => _rig.Chat.Greeted);
+        var read = _rig.Chat.Snapshot()!.Value.Hellos;
+        await peer.SendAsync($$"""{"type":"hello","instance_id":"{{instanceId}}","heartbeat_seconds":{{heartbeat.TotalSeconds}}}""");
+        await RelayRig.Until(() => _rig.Chat.Snapshot() is { } now && now.Hellos > read);
     }
 
     /// <summary>Waits for the next ping and the relay's pong, so every frame the relay sent before it has been read.</summary>
     private async Task HeartbeatAsync(RelaySocketPeer peer)
     {
         var before = _rig.State.Snapshot().LastHeartbeatAt;
-        await NextFrameAsync(peer);
+        await NextPingAsync(peer);
         await RelayRig.Until(() => _rig.State.Snapshot().LastHeartbeatAt != before);
     }
 
@@ -1044,10 +1027,10 @@ public sealed class RelayWorkerTests : IAsyncLifetime
     /// </summary>
     private async Task TickEveryWithTheSocketOpenAsync(TimeSpan step, TimeSpan span)
     {
-        step.Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(FakeRelay.HeartbeatSeconds));
+        step.Should().BeGreaterThanOrEqualTo(FakeRelay.Heartbeat);
         for (var elapsed = TimeSpan.Zero; elapsed < span; elapsed += step)
         {
-            _rig.Time.Advance(step);
+            await _rig.BeatAsync(after: step);
             var now = _rig.Time.GetUtcNow();
             await Eventually.UntilAsync(
                 $"the relay's pong to the heartbeat at {now:O}",

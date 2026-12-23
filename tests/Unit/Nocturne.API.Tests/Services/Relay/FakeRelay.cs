@@ -41,6 +41,7 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
 
     /// <summary>The relay's socket timings (<c>InstanceSocketSession</c>, <c>SocketTimings.Default</c>).</summary>
     public const int HeartbeatSeconds = 20;
+    public static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(HeartbeatSeconds);
     public static readonly TimeSpan IdleCheckInterval = TimeSpan.FromSeconds(5);
 
     /// <summary>A decision on the next code polled: the account approves it.</summary>

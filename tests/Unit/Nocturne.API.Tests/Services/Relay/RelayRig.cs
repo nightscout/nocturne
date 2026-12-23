@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Relay;
@@ -19,7 +18,7 @@ internal sealed class RelayRig : IAsyncDisposable
 
     public RelayRig()
     {
-        Time = new FakeTimeProvider(Start);
+        Time = new TimerObservingClock(Start);
         Relay = new FakeRelay(Time);
         Store = new InMemoryRelayRegistrationStore();
         Options = Microsoft.Extensions.Options.Options.Create(new RelayOptions { BaseUrl = FakeRelay.BaseUrl });
@@ -120,7 +119,7 @@ internal sealed class RelayRig : IAsyncDisposable
 
     /// <summary>The server's base domain, which a test may change before it connects.</summary>
     public BaseDomainOptions BaseDomain { get; } = new() { BaseDomain = "night.example" };
-    public FakeTimeProvider Time { get; }
+    public TimerObservingClock Time { get; }
     public FakeRelay Relay { get; }
     public InMemoryRelayRegistrationStore Store { get; }
     public IOptions<RelayOptions> Options { get; }
@@ -158,6 +157,44 @@ internal sealed class RelayRig : IAsyncDisposable
 
         Worker.SessionTask.Should().NotBeNull();
         return peer;
+    }
+
+    /// <summary>Advances the clock a quarter second at a time, ticking the worker, until it opens a socket again.</summary>
+    public async Task<RelaySocketPeer> ReconnectAsync()
+    {
+        for (var waited = TimeSpan.Zero; waited <= RelayWorker.MaxBackoff; waited += TimeSpan.FromMilliseconds(250))
+        {
+            if (Relay.Sockets.Reader.TryRead(out var peer))
+                return peer;
+            Time.Advance(TimeSpan.FromMilliseconds(250));
+            await Worker.TickAsync(CancellationToken.None);
+            await Task.Yield();
+            if (Worker.SessionTask is { IsCompleted: false })
+                return await Relay.Sockets.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        throw new TimeoutException("The worker did not reconnect.");
+    }
+
+    /// <summary>
+    /// Advances the clock by <paramref name="after"/>, the wait for the open socket's next ping, and
+    /// returns once the session waits <paramref name="then"/> for the one after, or for this one to go
+    /// out. Both are the relay's own heartbeat by default.
+    /// </summary>
+    public Task BeatAsync(TimeSpan? after = null, TimeSpan? then = null) =>
+        UntilWaitingAsync(Time, then ?? FakeRelay.Heartbeat, () => Time.Advance(after ?? FakeRelay.Heartbeat));
+
+    /// <summary>
+    /// Runs <paramref name="step"/> and returns once a new wait of <paramref name="wait"/> on
+    /// <paramref name="time"/> has begun. The clock may move only then: a wait that begins after the
+    /// clock moved ends that much later.
+    /// </summary>
+    public static async Task UntilWaitingAsync(TimerObservingClock time, TimeSpan wait, Action step)
+    {
+        bool Matches(TimerSpec timer) => timer.DueTime == wait;
+        var begun = time.Created(Matches);
+        step();
+        await time.WaitForCreatedAsync(begun + 1, Matches, $"a wait of {wait} to begin");
     }
 
     public static Task Until(

@@ -221,7 +221,7 @@ public sealed class RelaySocketSession(
     private long _nextPing;
     private int _unansweredPings;
 
-    /// <summary>Whether this side is letting the session go, so that a send which fails from here on is no fault to log.</summary>
+    /// <summary>Whether this side is letting the session go, so that a send that fails or a pong that is missing from here on is no fault to log.</summary>
     private volatile bool _stopping;
 
     private bool IsOpen => socket.State is WebSocketState.Open or WebSocketState.CloseReceived;
@@ -466,9 +466,13 @@ public sealed class RelaySocketSession(
             // pong, it is closed and the worker opens another.
             if (Volatile.Read(ref _unansweredPings) >= RelayProtocol.MissedPongs)
             {
-                logger.LogWarning(
-                    "The relay answered none of the last {Count} heartbeats; closing the socket to open another",
-                    RelayProtocol.MissedPongs);
+                if (!_stopping)
+                {
+                    logger.LogWarning(
+                        "The relay answered none of the last {Count} heartbeats; closing the socket to open another",
+                        RelayProtocol.MissedPongs);
+                }
+
                 await EndHereAsync();
                 return;
             }
