@@ -120,6 +120,14 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     private async Task<List<CarbIntakeEntity>> IntakesAsync() =>
         (await _db.CarbIntakes.AsNoTracking().Where(c => c.DeletedAt == null).ToListAsync()).OrderBy(c => c.Timestamp).ToList();
 
+    private FoodLogCarbHolds Holds()
+    {
+        var factory = _db.AsFactory();
+        return new FoodLogCarbHolds(
+            Intakes(), new TreatmentFoodRepository(factory),
+            new ConnectorFoodEntryRepository(factory, NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System), _audit);
+    }
+
     private CarbIntakeRepository Intakes() =>
         new(_db.AsFactory(), Mock.Of<IDuplicateLinker>(), _audit, NullLogger<CarbIntakeRepository>.Instance);
 
@@ -501,11 +509,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         served.Carbs = 30;
         if (heldByTheEdit)
         {
-            var factory = _db.AsFactory();
-            var holds = new FoodLogCarbHolds(
-                Intakes(), new TreatmentFoodRepository(factory),
-                new ConnectorFoodEntryRepository(factory, NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System), _audit);
-            await holds.HoldAsync((await Intakes().GetByIdAsync(served.Id))!, served, WriteOrigin.Live, default);
+            await Holds().HoldAsync((await Intakes().GetByIdAsync(served.Id))!, served, WriteOrigin.Live, default);
         }
         else
         {
@@ -532,12 +536,8 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         var served = (await Intakes().GetByIdAsync((await IntakesAsync()).Single().Id))!;
         var edited = FoodLogCarbHolds.CopyOf(served);
         edited.Carbs = 45;
-        var factory = _db.AsFactory();
-        var holds = new FoodLogCarbHolds(
-            Intakes(), new TreatmentFoodRepository(factory),
-            new ConnectorFoodEntryRepository(factory, NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System), _audit);
 
-        (await holds.HoldAsync(served, edited, WriteOrigin.Live, default))!.Carbs.Should().Be(45);
+        (await Holds().HoldAsync(served, edited, WriteOrigin.Live, default))!.Carbs.Should().Be(45);
         (await _db.CarbIntakes.IgnoreQueryFilters().AsNoTracking().Where(c => c.Id == served.Id)
                 .Select(c => EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty)).SingleAsync())
             .Should().BeFalse("the person edited the entry and deleted nothing");

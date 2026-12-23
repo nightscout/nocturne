@@ -390,8 +390,8 @@ public class NightscoutMovedEntryTests
     }
 
     /// <summary>
-    /// 15.0.8 finds a 24-hex string <c>_id</c> by no id, so the read around the stored time decides alone, and a source
-    /// that has more readings there than a page holds may have left the one asked for out.
+    /// 15.0.8 finds a 24-hex string <c>_id</c> by no find, and the ids beside this one are all ObjectIds, so only the
+    /// full page shows that the read may have left it out.
     /// </summary>
     [Fact]
     public async Task A_reading_stays_while_a_full_page_around_its_time_can_have_left_it_out()
