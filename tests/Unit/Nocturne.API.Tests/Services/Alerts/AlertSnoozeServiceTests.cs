@@ -359,9 +359,9 @@ public class AlertSnoozeServiceTests
 
     // ---- ResumeAsync ----
 
-    private void ShouldEndTheSnoozeWithoutASend(Seeded seeded) =>
+    private void ShouldEndTheSnoozeWithoutASend(Seeded seeded, string? mutedBy = null) =>
         _repository.Verify(r => r.EndLapsedSnoozeAsync(
-            seeded.InstanceId, Lapsed, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+            seeded.InstanceId, Lapsed, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), mutedBy, It.IsAny<CancellationToken>()), Times.Once);
 
     [Fact]
     public async Task Resume_redispatches_a_lapsed_snooze_whose_alert_still_stands()
@@ -690,7 +690,7 @@ public class AlertSnoozeServiceTests
 
         (await CreateService().ResumeAsync(seeded.InstanceId, CancellationToken.None)).Should().BeFalse();
         _delivery.VerifyNoOtherCalls();
-        ShouldEndTheSnoozeWithoutASend(seeded);
+        ShouldEndTheSnoozeWithoutASend(seeded, mutedBy: "dnd:lows");
     }
 
     [Fact]

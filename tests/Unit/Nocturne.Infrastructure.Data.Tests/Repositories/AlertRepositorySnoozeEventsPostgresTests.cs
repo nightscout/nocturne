@@ -273,18 +273,18 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
     public enum Renotification { SnoozeLapse, Release, Repeat }
 
     private async Task<QuietEnd> RenotifyAsync(
-        Renotification kind, Guid tenant, Guid excursion, Guid instance, DateTime? renotifyAt)
+        Renotification kind, Guid tenant, Guid excursion, Guid instance, DateTime? renotifyAt, string? mutedBy = null)
     {
         var repository = Repository(tenant);
         switch (kind)
         {
             case Renotification.SnoozeLapse:
                 return await repository.EndLapsedSnoozeAsync(
-                    instance, Lapsed, silencedAt: null, renotifyAt, level: 0, renotifyFrom: null, mutedBy: null, CancellationToken.None);
+                    instance, Lapsed, silencedAt: null, renotifyAt, level: 0, renotifyFrom: null, mutedBy, CancellationToken.None);
             case Renotification.Release:
                 (await repository.SilenceExcursionAsync(excursion, new ExcursionSilence(Lapsed, null), CancellationToken.None)).Should().BeTrue();
                 return await repository.EndSilenceAsync(
-                    excursion, Lapsed, Ended, hysteresisStartedAt: null, renotifyAt, level: 0, renotifyFrom: null, mutedBy: null, CancellationToken.None);
+                    excursion, Lapsed, Ended, hysteresisStartedAt: null, renotifyAt, level: 0, renotifyFrom: null, mutedBy, CancellationToken.None);
             default:
                 var read = new RepeatCandidate(excursion, Guid.NewGuid(), instance, "5m", null, null, 0, null, Lapsed, 1);
                 return await repository.RecordRepeatAsync(
@@ -319,6 +319,19 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
         await SuppressAsync(tenant, instance);
 
         (await RenotifyAsync(kind, tenant, excursion, instance, renotifyAt: null)).Should().Be(QuietEnd.Ended);
+
+        (await InstanceAsync(tenant, instance)).SuppressionReason.Should().Be("dnd:all");
+    }
+
+    [Theory]
+    [InlineData(Renotification.SnoozeLapse)]
+    [InlineData(Renotification.Release)]
+    public async Task A_quiet_that_Do_Not_Disturb_ends_marks_an_opening_that_was_never_sent(Renotification kind)
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+
+        (await RenotifyAsync(kind, tenant, excursion, instance, renotifyAt: null, mutedBy: "dnd:all"))
+            .Should().Be(QuietEnd.Ended);
 
         (await InstanceAsync(tenant, instance)).SuppressionReason.Should().Be("dnd:all");
     }
