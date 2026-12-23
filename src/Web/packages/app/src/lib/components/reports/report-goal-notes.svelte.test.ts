@@ -273,12 +273,14 @@ describe.each([{ name: "executive summary", report: ExecutiveSummary as Componen
       await showsNoNote(/^Target: <25%$/);
       await showsNoNote(/^Target: ≥70%$/);
       await expect
-        .element(page.getByText(/^Target for time below 70\s+mg\/dL is under 1%\.$/))
+        .element(page.getByText("Target for time below 70 mg/dL is under 1%.", { exact: true }))
         .toBeVisible();
       await expect
-        .element(page.getByText(/^Time spent below 70\s+mg\/dL\s*\(target: <1%\)$/))
+        .element(page.getByText("Time spent below 70 mg/dL (target: <1%)", { exact: true }))
         .toBeVisible();
-      await expect.element(page.getByText(/^Time spent above 180\s+mg\/dL\s*$/)).toBeVisible();
+      await expect
+        .element(page.getByText("Time spent above 180 mg/dL", { exact: true }))
+        .toBeVisible();
     });
 
     it("keeps the consensus target for a goal that is only proposed", async () => {

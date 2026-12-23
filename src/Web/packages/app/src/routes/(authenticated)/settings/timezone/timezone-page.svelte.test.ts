@@ -51,7 +51,7 @@ describe("timezone history page", () => {
       )
       .toBeInTheDocument();
     await expect
-      .element(page.getByText(/Re-import recent Glooko and Tandem Source\s+data/))
+      .element(page.getByText("Re-import recent Glooko and Tandem Source data"))
       .toBeInTheDocument();
     await expect
       .element(page.getByRole("button", { name: "Re-import recent data" }))
