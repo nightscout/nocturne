@@ -6251,11 +6251,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<string>("DataSource")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("data_source");
-
                     b.Property<long?>("DeepSleepMs")
                         .HasColumnType("bigint")
                         .HasColumnName("deep_sleep_ms");
@@ -6367,10 +6362,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
-
-                    b.Property<string>("UpstreamFingerprint")
-                        .HasColumnType("text")
-                        .HasColumnName("upstream_fingerprint");
 
                     b.Property<string>("WriteBackSentFingerprint")
                         .HasColumnType("text")
@@ -9274,10 +9265,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("timestamp");
 
-                    b.Property<string>("UpstreamFingerprint")
-                        .HasColumnType("text")
-                        .HasColumnName("upstream_fingerprint");
-
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
@@ -11899,10 +11886,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("timestamp");
 
-                    b.Property<string>("UpstreamFingerprint")
-                        .HasColumnType("text")
-                        .HasColumnName("upstream_fingerprint");
-
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
@@ -13419,10 +13402,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)")
                         .HasColumnName("type");
-
-                    b.Property<string>("UpstreamFingerprint")
-                        .HasColumnType("text")
-                        .HasColumnName("upstream_fingerprint");
 
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
