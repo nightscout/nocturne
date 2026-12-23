@@ -35,7 +35,7 @@ import {
   getSiteChangeImpactReport,
   getSleepTrends,
 } from "#lib/api/reports.remote.js";
-import { getTreatmentsData } from "../../routes/(authenticated)/reports/treatments/data.remote.js";
+import { getTreatmentsData } from "#routes/(authenticated)/reports/treatments/data.remote.js";
 import {
   eventResponseQuery,
   readEventResponse,
@@ -44,6 +44,8 @@ import {
   dailyProfileQuery,
   readLoopAnalysisFilter,
 } from "#lib/components/reports/loop-analysis/loop-analysis-filter.js";
+import { reportsOverviewScopes } from "#lib/navigation/report-navigation.svelte.js";
+import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
 import { enumValue } from "#lib/components/ui/enum-value.js";
 import type { DateRangeInput } from "#lib/hooks/date-params.svelte.js";
 import type { ReportWindow } from "#lib/hooks/report-range-read.js";
@@ -57,6 +59,8 @@ type Send = <A extends object, T>(name: string, query: (arg: A) => PromiseLike<T
 interface ReportReads {
   /** The window the report shows when its address names none. */
   defaultDays: number;
+  /** What the viewer must hold, where the page withholds its reads from one who does not. */
+  scopes?: readonly string[];
   /** The reads over the picked range, which the page passes as it is or as its two days. */
   range?: (
     send: Send,
@@ -103,7 +107,7 @@ function loopAnalysis(
  * nobody uses, and the page then asks itself.
  */
 const REPORTS: Partial<Record<RouteId, ReportReads>> = {
-  "/(authenticated)/reports": RANGE_SUMMARY,
+  "/(authenticated)/reports": { ...RANGE_SUMMARY, scopes: reportsOverviewScopes },
   "/(authenticated)/reports/executive-summary": RANGE_SUMMARY,
   "/(authenticated)/reports/glucose-distribution": {
     defaultDays: 14,
@@ -200,7 +204,7 @@ type Opened = { key: string; answer: Promise<unknown> }[];
  * client navigation to the page for a round trip.
  */
 export async function startPageOpening(
-  locals: Pick<App.Locals, "isAuthenticated" | "isShareHost">,
+  locals: Pick<App.Locals, "isAuthenticated" | "isShareHost" | "effectivePermissions">,
   routeId: RouteId | null,
   search: URLSearchParams,
   isDataRequest: boolean
@@ -217,7 +221,9 @@ export async function startPageOpening(
     send("getYearSummary", getYearSummary, { year: new Date(servedAt).getFullYear() });
   } else {
     const report = REPORTS[routeId];
-    if (!report) return null;
+    if (!report || !satisfiesAllScopes(locals.effectivePermissions ?? [], report.scopes ?? [])) {
+      return null;
+    }
     // Without its range in time, the page asks for all of it.
     if (!(await withinLimit(openReport(report, search, send)))) return null;
   }

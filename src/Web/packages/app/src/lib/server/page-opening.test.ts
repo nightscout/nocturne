@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouteId } from "$app/types";
 import { DOCUMENT_LIMIT_MS } from "#lib/server/document-limit.js";
 import { openingKey } from "#lib/reports/opening.js";
+import { DayOfWeek, LoopAnalysisComparison } from "#lib/api/index.js";
+import {
+  eventResponseQuery,
+  readEventResponse,
+} from "#lib/components/reports/loop-analysis/event-response-filter.js";
 
 const reads = vi.hoisted(() => {
   const query = (name: string) =>
@@ -46,7 +51,7 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => reads.statist
 vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => reads.loop);
 vi.mock("#lib/api/actogram.remote.js", () => reads.actogram);
 vi.mock("#lib/api/battery.remote.js", () => reads.battery);
-vi.mock("../../routes/(authenticated)/reports/treatments/data.remote.js", () => reads.treatments);
+vi.mock("#routes/(authenticated)/reports/treatments/data.remote.js", () => reads.treatments);
 vi.mock("#lib/api/reports.remote.js", () => reads.reports);
 vi.mock("#lib/api/report-range.js", () => ({ getPatientTimeZone: reads.timeZone }));
 
@@ -95,7 +100,14 @@ describe("the reads a page opens with", () => {
   const SEVEN_DAYS = { from: "2026-02-09", to: "2026-02-15" };
   const FORTNIGHT = { from: "2026-02-02", to: "2026-02-15" };
   const LOOP = { startDate: FORTNIGHT.from, endDate: FORTNIGHT.to };
-  it.each([
+  const COMPARED = {
+    ...LOOP,
+    compare: LoopAnalysisComparison.Custom,
+    compareStartDate: "2026-01-01",
+    compareEndDate: "2026-01-14",
+    days: [DayOfWeek.Monday, DayOfWeek.Wednesday],
+  };
+  it.each<[string, string, Record<string, object>]>([
     [
       "sleep",
       "?source=Oura",
@@ -114,19 +126,49 @@ describe("the reads a page opens with", () => {
         getRecurringEvents: { ...LOOP, profileName: "Weekend", excludeIllness: false },
       },
     ],
-  ] satisfies [string, string, Record<string, object>][])(
-    "are the ones %s asks for",
-    async (report, search, asked) => {
-       
-      const opening = await open(`/(authenticated)/reports/${report}` as RouteId, search);
+    [
+      "loop-analysis/daily-profile",
+      "?compare=custom&compareFrom=2026-01-01&compareTo=2026-01-14&weekdays=1,3",
+      {
+        getEnvelope: COMPARED,
+        getDailyProfile: COMPARED,
+      },
+    ],
+    ["loop-analysis/loop-health", "", { getEnvelope: LOOP, getLoopHealth: LOOP }],
+    ["loop-analysis/prediction-accuracy", "", { getEnvelope: LOOP, getPredictionAccuracy: LOOP }],
+    ["loop-analysis/settings-evidence", "", { getEnvelope: LOOP, getSettingsEvidence: LOOP }],
+    [
+      "loop-analysis/meals-and-events",
+      "?anchor1=Meal&minGrams1=20",
+      {
+        getEnvelope: LOOP,
+        getEventResponse: eventResponseQuery(
+          LOOP,
+          readEventResponse(new URLSearchParams("anchor1=Meal&minGrams1=20"))
+        ),
+      },
+    ],
+  ])("are the ones %s asks for", async (report, search, asked) => {
+    const opening = await open(`/(authenticated)/reports/${report}` as RouteId, search);
 
-      expect(Object.keys(opening?.answers ?? {}).sort()).toEqual(
-        Object.entries(asked)
-          .map(([name, arg]) => openingKey(name, arg))
-          .sort()
-      );
-    }
-  );
+    expect(Object.keys(opening?.answers ?? {}).sort()).toEqual(
+      Object.entries(asked)
+        .map(([name, arg]) => openingKey(name, arg))
+        .sort()
+    );
+  });
+
+  it.each([
+    ["with", ["glucose.read", "reports.read"], true],
+    ["without", ["reports.read"], false],
+  ])("are the overview's own for a viewer %s its scopes", async (_, scopes, read) => {
+    const viewer = { isAuthenticated: true, isShareHost: false, effectivePermissions: scopes };
+
+    const opening = await open("/(authenticated)/reports", "", { viewer });
+
+    expect(opening !== null).toBe(read);
+    expect(reads.reports.getReportRange.mock.calls.length > 0).toBe(read);
+  });
 
   // It is already the 15th for the patient, and the report's own default is 30 days.
   it.each([
