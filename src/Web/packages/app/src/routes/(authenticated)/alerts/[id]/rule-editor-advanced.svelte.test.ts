@@ -125,7 +125,7 @@ describe("alert rule editor, Advanced section", () => {
       .element(page.getByTestId("alert-on-unknown-hold"))
       .toHaveTextContent("Wait (default)");
     await expect.element(bound()).toHaveValue(20);
-    await expect.element(page.getByText(/The default is 11 minutes\./)).toBeVisible();
+    await expect.element(page.getByText(/The default is 12 minutes\./)).toBeVisible();
   });
 
   it("warns about slow data sources for a choice other than the default only", async () => {
@@ -273,7 +273,7 @@ describe("alert rule editor, Advanced section", () => {
     await openAdvanced();
     await page.getByRole("button", { name: "Use the default" }).click();
 
-    await vi.waitFor(() => expect(lastReplayed().glucoseFreshnessMinutes).toBe(11));
+    await vi.waitFor(() => expect(lastReplayed().glucoseFreshnessMinutes).toBe(12));
   });
 
   it("does not save a bound that is out of range, and says why", async () => {

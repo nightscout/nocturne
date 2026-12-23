@@ -102,9 +102,11 @@ public class Treatment : ProcessableDocumentBase
     /// Event type (e.g., "Meal Bolus", "Correction Bolus", "BG Check")
     /// </summary>
     [JsonPropertyName("eventType")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? EventType { get; set; }
 
     [JsonPropertyName("reason")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Reason { get; set; }
 
     /// <summary>Where a "Site Change" or "Sensor Change" was placed; see <see cref="V4.SiteWire"/>.</summary>
@@ -124,6 +126,7 @@ public class Treatment : ProcessableDocumentBase
     /// Glucose type (e.g., "Finger", "Sensor")
     /// </summary>
     [JsonPropertyName("glucoseType")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? GlucoseType { get; set; }
 
     /// <summary>
@@ -153,6 +156,13 @@ public class Treatment : ProcessableDocumentBase
     }
 
     /// <summary>
+    /// The doses the Nightscout document this was read from holds and this does not. Each reads as null here, as a
+    /// dose the document leaves out does. Set by the reads of a Nightscout site alone; never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public UnreadDoses UnreadDoses { get; set; }
+
+    /// <summary>
     /// Protein content in grams
     /// </summary>
     [JsonPropertyName("protein")]
@@ -169,12 +179,14 @@ public class Treatment : ProcessableDocumentBase
     public double? Fat { get; set; }
 
     [JsonPropertyName("foodType")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? FoodType { get; set; }
 
     /// <summary>
     /// Units (e.g., "mg/dl", "mmol")
     /// </summary>
     [JsonPropertyName("units")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Units { get; set; }
 
     /// <summary>
@@ -283,6 +295,7 @@ public class Treatment : ProcessableDocumentBase
             if (value != _duration)
                 DisownDuration();
             _duration = value;
+            DurationIsUnread = false;
         }
     }
 
@@ -310,17 +323,31 @@ public class Treatment : ProcessableDocumentBase
     public bool DurationIsSent { get; private set; }
 
     /// <summary>
+    /// True when a write sent a <c>duration</c> that is there and is not a number. The length is unknown, not
+    /// zero, and <see cref="Duration"/> keeps the value it held, so an edit does not change a stored one.
+    /// </summary>
+    [JsonIgnore]
+    public bool DurationIsUnread { get; private set; }
+
+    /// <summary>
     /// The wire form of <see cref="Duration"/>. Setting it is a write sending a duration
-    /// (<see cref="DurationIsSent"/>); null derives it again, whatever was uploaded.
+    /// (<see cref="DurationIsSent"/>); null derives it again, whatever was uploaded, and
+    /// <see cref="double.NaN"/> is one that cannot be read (<see cref="DurationIsUnread"/>).
     /// </summary>
     [JsonPropertyName("duration")]
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
+    [JsonConverter(typeof(UnreadableAsNaNConverter))]
     public double? DurationOnWire
     {
         get => Duration is { } minutes && !DurationIsUploaded ? Math.Round(minutes) : Duration;
         set
         {
+            if (value is double.NaN)
+            {
+                DurationIsUnread = true;
+                return;
+            }
+
             Duration = value;
             DurationIsSent = value is not null;
         }
@@ -370,6 +397,7 @@ public class Treatment : ProcessableDocumentBase
     public double? DeliveredRate { get; set; }
 
     [JsonPropertyName("notes")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Notes { get; set; }
 
     /// <summary>
@@ -378,6 +406,7 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonPropertyName("enteredBy")]
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? EnteredBy { get; set; }
 
     [JsonPropertyName("targetTop")]
@@ -387,12 +416,14 @@ public class Treatment : ProcessableDocumentBase
     public double? TargetBottom { get; set; }
 
     [JsonPropertyName("profile")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Profile { get; set; }
 
     /// <summary>
     /// Whether this entry was split from another
     /// </summary>
     [JsonPropertyName("split")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Split { get; set; }
 
     private long? _date;
@@ -477,18 +508,21 @@ public class Treatment : ProcessableDocumentBase
     /// Profile name that cut this treatment (used by duration processing)
     /// </summary>
     [JsonPropertyName("cuttedby")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? CuttedBy { get; set; }
 
     /// <summary>
     /// Profile name that this treatment cut (used by duration processing)
     /// </summary>
     [JsonPropertyName("cutting")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Cutting { get; set; }
 
     /// <summary>
     /// Event time as ISO string (used by Glooko connector)
     /// </summary>
     [JsonPropertyName("eventTime")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? EventTime { get; set; }
 
     /// <summary>
@@ -502,9 +536,10 @@ public class Treatment : ProcessableDocumentBase
     /// <summary>
     /// Basal rate (used for temp basal treatments).
     /// If not explicitly set, checks Absolute, or attempts to calculate from Insulin / (Duration/60).
+    /// Setting <see cref="double.NaN"/> marks one that cannot be read (<see cref="RateIsUnread"/>).
     /// </summary>
     [JsonPropertyName("rate")]
-    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
+    [JsonConverter(typeof(UnreadableAsNaNConverter))]
     public double? Rate
     {
         get
@@ -513,6 +548,8 @@ public class Treatment : ProcessableDocumentBase
                 return _rate;
             if (_absolute.HasValue)
                 return _absolute;
+            if (RateIsUnread)
+                return null;
 
             // Try to calculate from Insulin / Duration
             // resolving synonyms for Insulin
@@ -524,8 +561,20 @@ public class Treatment : ProcessableDocumentBase
 
             return null;
         }
-        set => _rate = value;
+        set
+        {
+            RateIsUnread = value is double.NaN;
+            if (!RateIsUnread)
+                _rate = value;
+        }
     }
+
+    /// <summary>
+    /// True when a write sent a <c>rate</c> that is there and is not a number. The rate is unknown, not zero, and
+    /// <see cref="Rate"/> keeps the value it held, so an edit does not change a stored one.
+    /// </summary>
+    [JsonIgnore]
+    public bool RateIsUnread { get; private set; }
 
     /// <summary>
     /// Blood glucose value in mg/dL
@@ -549,6 +598,7 @@ public class Treatment : ProcessableDocumentBase
     /// Duration type (e.g., "indefinite")
     /// </summary>
     [JsonPropertyName("durationType")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? DurationType { get; set; }
 
     [JsonPropertyName("isAnnouncement")]
@@ -559,9 +609,11 @@ public class Treatment : ProcessableDocumentBase
     /// JSON string of profile data for profile switches
     /// </summary>
     [JsonPropertyName("profileJson")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? ProfileJson { get; set; }
 
     [JsonPropertyName("endprofile")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? EndProfile { get; set; }
 
     /// <summary>
@@ -599,6 +651,7 @@ public class Treatment : ProcessableDocumentBase
     public double? SplitExt { get; set; }
 
     [JsonPropertyName("status")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Status { get; set; }
 
     private double? _relative;
@@ -661,6 +714,7 @@ public class Treatment : ProcessableDocumentBase
     /// Transmitter ID (used by CGM devices)
     /// </summary>
     [JsonPropertyName("transmitterId")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? TransmitterId { get; set; }
 
     /// <summary>
@@ -682,12 +736,14 @@ public class Treatment : ProcessableDocumentBase
     public double? RemoteBolus { get; set; }
 
     [JsonPropertyName("reasonDisplay")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? ReasonDisplay { get; set; }
 
     /// <summary>
     /// One-time password for secure remote operations
     /// </summary>
     [JsonPropertyName("otp")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Otp { get; set; }
 
     /// <summary>
@@ -695,6 +751,7 @@ public class Treatment : ProcessableDocumentBase
     /// This is a unique identifier that Loop uses to prevent duplicate treatments.
     /// </summary>
     [JsonPropertyName("syncIdentifier")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? SyncIdentifier { get; set; }
 
     /// <summary>
@@ -702,6 +759,7 @@ public class Treatment : ProcessableDocumentBase
     /// Used by Loop and other AID systems.
     /// </summary>
     [JsonPropertyName("insulinType")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? InsulinType { get; set; }
 
     /// <summary>
@@ -716,6 +774,7 @@ public class Treatment : ProcessableDocumentBase
     /// Used by Loop for temp basal treatments.
     /// </summary>
     [JsonPropertyName("temp")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Temp { get; set; }
 
     private double? _amount;
@@ -752,6 +811,7 @@ public class Treatment : ProcessableDocumentBase
     /// Maps to the standard Nightscout "type" field.
     /// </summary>
     [JsonPropertyName("type")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? BolusType { get; set; }
 
     /// <summary>
@@ -759,6 +819,7 @@ public class Treatment : ProcessableDocumentBase
     /// Maps to the "bolusType" field sent by Loop.
     /// </summary>
     [JsonPropertyName("bolusType")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? LoopBolusType { get; set; }
 
     /// <summary>
@@ -770,6 +831,7 @@ public class Treatment : ProcessableDocumentBase
     /// </example>
     [JsonPropertyName("data_source")]
     [NocturneOnly]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? DataSource { get; set; }
 
     // === APS/Bolus Calculator Fields ===
@@ -814,6 +876,7 @@ public class Treatment : ProcessableDocumentBase
     /// Source of blood glucose input (e.g., "Finger", "Sensor", "CGM")
     /// </summary>
     [JsonPropertyName("bloodGlucoseInputSource")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? BloodGlucoseInputSource { get; set; }
 
     /// <summary>
@@ -829,9 +892,11 @@ public class Treatment : ProcessableDocumentBase
     public long? PumpId { get; set; }
 
     [JsonPropertyName("pumpSerial")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? PumpSerial { get; set; }
 
     [JsonPropertyName("pumpType")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? PumpType { get; set; }
 
     [JsonPropertyName("endId")]
@@ -847,12 +912,14 @@ public class Treatment : ProcessableDocumentBase
     public bool? IsBasalInsulin { get; set; }
 
     [JsonPropertyName("bolusCalculatorResult")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? BolusCalculatorResult { get; set; }
 
     [JsonPropertyName("originalDuration")]
     public int? OriginalDuration { get; set; }
 
     [JsonPropertyName("originalProfileName")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? OriginalProfileName { get; set; }
 
     [JsonPropertyName("originalPercentage")]
@@ -862,6 +929,7 @@ public class Treatment : ProcessableDocumentBase
     public int? OriginalTimeshift { get; set; }
 
     [JsonPropertyName("originalCustomizedName")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
     public string? OriginalCustomizedName { get; set; }
 
     [JsonPropertyName("originalEnd")]

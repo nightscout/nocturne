@@ -221,7 +221,11 @@
         <Card.Header class="pb-3">
           <Card.Title class="text-sm">Connection details</Card.Title>
           <Card.Description>
-            Enter these values in {app ? app.name : "your app"}'s Nightscout settings.
+            {#if app}
+              Enter these values in {app.name}'s Nightscout settings.
+            {:else}
+              Enter these values in your app's Nightscout settings.
+            {/if}
           </Card.Description>
         </Card.Header>
         <Card.Content class="space-y-4">
@@ -313,8 +317,12 @@
             <div>
               <p class="font-medium">Waiting for data</p>
               <p class="text-sm text-muted-foreground">
-                Configure {app ? app.name : "your app"} with the details above, then this page will update
-                when data arrives.
+                {#if app}
+                  Configure {app.name} with the details above, then this page will update when data arrives.
+                {:else}
+                  Configure your app with the details above, then this page will update when data
+                  arrives.
+                {/if}
               </p>
             </div>
           </Card.Content>

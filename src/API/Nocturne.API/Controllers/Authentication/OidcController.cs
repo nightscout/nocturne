@@ -9,6 +9,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
+using Nocturne.API.Helpers;
 using Nocturne.API.Models.OAuth;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
@@ -234,11 +235,7 @@ public class OidcController : ControllerBase
         // Handle provider errors
         if (!string.IsNullOrEmpty(error))
         {
-            _logger.LogWarning(
-                "OIDC provider returned error: {Error} - {Description}",
-                error,
-                error_description
-            );
+            _logger.LogWarning("OIDC provider returned error: {Error}", LogText.Quote(error));
             ClearStateCookie();
             return ProviderError(error, error_description, iss);
         }
@@ -497,8 +494,7 @@ public class OidcController : ControllerBase
 
         if (!string.IsNullOrEmpty(error))
         {
-            _logger.LogWarning("OIDC provider returned error on link callback: {Error} - {Description}",
-                error, error_description);
+            _logger.LogWarning("OIDC provider returned error on link callback: {Error}", LogText.Quote(error));
             ClearLinkStateCookie();
             return ProviderError(error, error_description, iss);
         }
@@ -534,10 +530,6 @@ public class OidcController : ControllerBase
             return RedirectToError(result.Error ?? "link_failed");
         }
 
-        await _auditService.LogAsync(AuthAuditEventType.OidcIdentityLinked, auth.SubjectId, success: true,
-            ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
-            detailsJson: JsonSerializer.Serialize(new { identityId = result.IdentityId }));
-
         _logger.LogInformation(
             "OIDC identity {IdentityId} linked to subject {SubjectId}",
             result.IdentityId, auth.SubjectId);
@@ -553,7 +545,7 @@ public class OidcController : ControllerBase
         ClearLinkStateCookie();
         if (!string.IsNullOrEmpty(error))
         {
-            _logger.LogWarning("OIDC provider returned error on recovery link callback: {Error}", error);
+            _logger.LogWarning("OIDC provider returned error on recovery link callback: {Error}", LogText.Quote(error));
             return ProviderError(error, errorDescription, iss, fromRecovery: true);
         }
 
@@ -568,7 +560,7 @@ public class OidcController : ControllerBase
             result => result.Success,
             HttpContext.RequestAborted);
 
-        if (enrolment is not { State: RecoveryEnrolmentState.Enrolled, Result: { } linked, SubjectId: { } subjectId })
+        if (enrolment is not { State: RecoveryEnrolmentState.Enrolled, Result: { } linked })
         {
             await _auditService.LogAsync(AuthAuditEventType.FailedAuth, targetSubjectId: null, success: false,
                 ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
@@ -579,10 +571,6 @@ public class OidcController : ControllerBase
                 ? RedirectToError(refused.Error ?? "link_failed", fromRecovery: true)
                 : RedirectToError("recovery_session_required", fromRecovery: true);
         }
-
-        await _auditService.LogAsync(AuthAuditEventType.OidcIdentityLinked, subjectId, success: true,
-            ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
-            detailsJson: JsonSerializer.Serialize(new { identityId = linked.IdentityId, method = "recovery" }));
 
         var returnUrl = linked.ReturnUrl ?? "/";
         var separator = returnUrl.Contains('?') ? '&' : '?';
@@ -680,10 +668,6 @@ public class OidcController : ControllerBase
         var result = await _subjectService.TryRemoveOidcIdentityAsync(auth.SubjectId.Value, identityId);
         if (result != FactorRemovalResult.Removed)
             return this.FactorRemovalRefusal(result, "OIDC identity");
-
-        await _auditService.LogAsync(AuthAuditEventType.OidcIdentityUnlinked, auth.SubjectId, success: true,
-            ipAddress: HttpContext.GetClientAddress(), userAgent: Request.Headers.UserAgent,
-            detailsJson: JsonSerializer.Serialize(new { identityId }));
 
         _logger.LogInformation(
             "OIDC identity {IdentityId} unlinked from subject {SubjectId}",

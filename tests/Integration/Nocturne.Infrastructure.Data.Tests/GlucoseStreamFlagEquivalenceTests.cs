@@ -1108,7 +1108,7 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
     private static SensorGlucoseRepository Repository(
         AsyncServiceScope scope, IDataEventSink<Entry>? sink = null, IRecordChangePublisher? changes = null) =>
         new(Factory(scope), scope.ServiceProvider.GetRequiredService<IDuplicateLinker>(), Audit,
-            NullLogger<SensorGlucoseRepository>.Instance, changes: changes, entrySink: sink);
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System, changes: changes, entrySink: sink);
 
     private static PatientDeviceRepository Devices(AsyncServiceScope scope) =>
         new(Factory(scope), NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System);

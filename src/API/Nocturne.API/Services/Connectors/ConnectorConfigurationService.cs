@@ -108,7 +108,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             : SecretMap.Parse(entity.EncryptedAddressesJson);
         return new StoredConnectorConfiguration(
             response,
-            response.UnreadableAddresses.Select(key => new UnreadableAddress(key, ciphertexts[key])).ToList(),
+            response.UnreadableAddresses.Where(ciphertexts.ContainsKey)
+                .Select(key => new UnreadableAddress(key, ciphertexts[key])).ToList(),
             entity.HoldsSecrets);
     }
 
@@ -116,7 +117,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     {
         ConnectorName = entity.ConnectorName,
         Configuration = ConnectorAddressStore.Reveal(
-            _encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable),
+            _encryptionService, ConnectorAddresses.Of(entity.ConnectorName),
+            entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable),
         UnreadableAddresses = unreadable,
         SchemaVersion = entity.SchemaVersion,
         IsActive = ConnectorEnabledKey.IsEnabled(entity.ConfigurationJson),

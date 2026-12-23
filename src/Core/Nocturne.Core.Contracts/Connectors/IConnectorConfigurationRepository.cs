@@ -99,6 +99,9 @@ public interface IConnectorConfigurationRepository
     Task<bool> SetResumeStateAsync(
         string connectorName, IReadOnlyDictionary<string, DateTime?> changes, CancellationToken ct);
 
-    /// <summary>Empties the named slots; false when the connector has no configuration.</summary>
+    /// <summary>
+    /// Empties the named slots, except a list of <see cref="ConnectorVendorStateKeys.ProfileZones"/> that reads
+    /// (<see cref="ConnectorProfileZone.TryReadList"/>); false when the connector has no configuration.
+    /// </summary>
     Task<bool> ClearStateAsync(string connectorName, ConnectorStateSlots slots, CancellationToken ct);
 }

@@ -1,0 +1,17 @@
+{
+  "name": "@nocturne/prettier-config",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared Prettier config for the Nocturne web packages",
+  "exports": {
+    ".": "./index.js"
+  },
+  "dependencies": {
+    "prettier-plugin-jsdoc": "^1.8.0",
+    "prettier-plugin-svelte": "^3.5.2"
+  },
+  "peerDependencies": {
+    "prettier": "^3.8.3"
+  }
+}

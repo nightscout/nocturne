@@ -184,6 +184,7 @@ public static class KnownOAuthClients
                 Scope.TreatmentsRead,
                 Scope.DevicesRead,
                 Scope.TherapyRead,
+                Scope.AlertsRead,
             ],
         },
         new()

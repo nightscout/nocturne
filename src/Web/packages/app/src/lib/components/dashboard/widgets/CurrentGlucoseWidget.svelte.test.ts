@@ -47,19 +47,24 @@ vi.mock(
 
 const store = $state({
   currentBG: 123,
-  currentEntry: { mills: 0 },
-  bgDelta: 4,
+  currentEntry: { mills: 0, sgv: 123 },
   lastUpdated: 0,
   now: 0,
   connectionStatus: "connected",
   entries: [{ mills: 0, sgv: 123 }],
   direction: "Flat",
   currentReadingLoaded: true,
+  glucoseFailed: false,
+  readFailed(...lists: string[]) {
+    return this.glucoseFailed && lists.includes("glucose");
+  },
 });
 mocked.store = store;
 
 // No current status keeps the tile neutral, so it paints no wash.
-const summary = $state<{ current?: { mills: number; status: GlucoseStatus } }>({});
+const summary = $state<{
+  current?: { mills: number; sgv: number; status: GlucoseStatus; delta?: number };
+}>({});
 mocked.summary = summary;
 
 import { setGlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -71,8 +76,9 @@ const tile = () => page.getByTestId("current-glucose-tile");
 
 describe("CurrentGlucoseWidget", () => {
   beforeEach(() => {
+    store.glucoseFailed = false;
     store.currentBG = 123;
-    store.currentEntry = { mills: now - 2 * 60_000 };
+    store.currentEntry = { mills: now - 2 * 60_000, sgv: 123 };
     store.lastUpdated = now - 2 * 60_000;
     store.now = now;
     battery.status = undefined;
@@ -90,7 +96,7 @@ describe("CurrentGlucoseWidget", () => {
   it("lays the still wash over the range fill at once under the Still preference", async () => {
     resetWatercolour();
     illustrations.current = "still";
-    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.High };
+    summary.current = { ...store.currentEntry, status: GlucoseStatus.High };
     render(CurrentGlucoseWidget);
 
     await expect.element(page.getByTestId("artwork-wash")).toBeInTheDocument();
@@ -98,7 +104,7 @@ describe("CurrentGlucoseWidget", () => {
 
   it("keeps the flat range fill with illustrations off", async () => {
     illustrations.current = "off";
-    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.High };
+    summary.current = { ...store.currentEntry, status: GlucoseStatus.High };
     render(CurrentGlucoseWidget);
 
     const indicator = () => tile().element().querySelector('[data-slot="glucose-value-indicator"]');
@@ -110,7 +116,7 @@ describe("CurrentGlucoseWidget", () => {
 
   it("lays the wash's still over the reading on screen at once, and blooms the next reading once the engine window is over", async () => {
     resetWatercolour();
-    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.High };
+    summary.current = { ...store.currentEntry, status: GlucoseStatus.High };
     render(CurrentGlucoseWidget);
 
     await expect.element(page.getByTestId("artwork-wash")).toBeInTheDocument();
@@ -118,17 +124,17 @@ describe("CurrentGlucoseWidget", () => {
 
     releaseWatercolour();
     const next = store.currentEntry.mills + 5 * 60_000;
-    store.currentEntry = { mills: next };
+    store.currentEntry = { mills: next, sgv: 60 };
     store.currentBG = 60;
     store.lastUpdated = next;
     store.now = next + 60_000;
-    summary.current = { mills: next, status: GlucoseStatus.Low };
+    summary.current = { mills: next, sgv: 60, status: GlucoseStatus.Low };
 
     await expect.element(page.getByTestId("glucose-tile-bloom")).toBeInTheDocument();
   });
 
   it("shows the reading with its unit, trend, change and age, and no range text", async () => {
-    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.Low };
+    summary.current = { ...store.currentEntry, status: GlucoseStatus.Low, delta: 4 };
     render(CurrentGlucoseWidget);
 
     await expect.element(tile()).toHaveTextContent(/^123\s*stable\s*mg\/dL$/);
@@ -138,13 +144,44 @@ describe("CurrentGlucoseWidget", () => {
 
   it("shows no reading, with no trend or change, when the newest reading has no value", async () => {
     store.currentBG = 0;
+    summary.current = { ...store.currentEntry, status: GlucoseStatus.Unknown, delta: 4 };
     render(CurrentGlucoseWidget);
 
     await expect.element(tile()).toHaveTextContent(/^No glucose reading\s*—$/);
     await expect.element(page.getByText("+4", { exact: true })).not.toBeInTheDocument();
   });
 
+  it("says the readings did not load, not that there is no reading, when their read failed", async () => {
+    store.currentBG = 0;
+    store.glucoseFailed = true;
+    render(CurrentGlucoseWidget);
+
+    await expect
+      .element(tile())
+      .toHaveTextContent(/^Could not load the glucose readings\.\s*\u2014$/);
+    expect(page.getByText("No glucose reading").elements()).toHaveLength(0);
+  });
+
+  it("shows no change while the server has none for the reading", async () => {
+    const { container } = render(CurrentGlucoseWidget);
+
+    await expect.element(tile()).toHaveTextContent(/^123\s*stable\s*mg\/dL$/);
+    expect(container.textContent).not.toMatch(/[+-]\d|mg\/dL.*mg\/dL/s);
+  });
+
+  it.each([
+    [12 * 60_000, 0],
+    [12 * 60_000 + 1, 1],
+  ])("marks a reading %d ms old as stale %d times", async (age, marks) => {
+    store.lastUpdated = now - age;
+    render(CurrentGlucoseWidget);
+
+    await expect.element(tile()).toHaveTextContent(/123/);
+    expect(page.getByText("Stale reading").elements()).toHaveLength(marks);
+  });
+
   it("drops the trend and change of a stale reading but keeps its age", async () => {
+    summary.current = { ...store.currentEntry, status: GlucoseStatus.High, delta: 4 };
     store.lastUpdated = now - 30 * 60_000;
     render(CurrentGlucoseWidget);
 
@@ -169,13 +206,13 @@ describe("CurrentGlucoseWidget", () => {
 
   it("keeps the grey wash while a new reading in the same range waits for its status", async () => {
     const first = store.currentEntry.mills;
-    summary.current = { mills: first, status: GlucoseStatus.High };
+    summary.current = { mills: first, sgv: 123, status: GlucoseStatus.High };
     render(CurrentGlucoseWidget);
     await expect.element(page.getByTestId("artwork-wash")).toBeInTheDocument();
     const firstWash = page.getByTestId("artwork-wash").element();
 
     const second = first + 5 * 60_000;
-    store.currentEntry = { mills: second };
+    store.currentEntry = { mills: second, sgv: 130 };
     store.currentBG = 130;
     store.lastUpdated = second;
     store.now = second + 60_000;
@@ -183,7 +220,7 @@ describe("CurrentGlucoseWidget", () => {
     await expect.element(tile()).toHaveTextContent(/^123/);
     expect(page.getByTestId("artwork-wash").element()).toBe(firstWash);
 
-    summary.current = { mills: second, status: GlucoseStatus.High };
+    summary.current = { mills: second, sgv: 130, status: GlucoseStatus.High };
 
     await expect.element(tile()).toHaveTextContent(/^130/);
     await expect.element(page.getByTestId("artwork-wash")).toBeInTheDocument();
@@ -193,7 +230,7 @@ describe("CurrentGlucoseWidget", () => {
   it("speaks a new reading once, with its range, even when its range comes after the hold", async () => {
     await page.viewport(1280, 900);
     const first = store.currentEntry.mills;
-    summary.current = { mills: first, status: GlucoseStatus.InRange };
+    summary.current = { mills: first, sgv: 123, status: GlucoseStatus.InRange };
     render(CurrentGlucoseWidget);
     const region = page.getByRole("status");
     await expect.element(region).toHaveTextContent("123 mg/dL, trend stable, In range");
@@ -205,7 +242,7 @@ describe("CurrentGlucoseWidget", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {
       const second = first + 5 * 60_000;
-      store.currentEntry = { mills: second };
+      store.currentEntry = { mills: second, sgv: 190 };
       store.currentBG = 190;
       store.lastUpdated = second;
       store.now = second + 60_000;
@@ -218,7 +255,7 @@ describe("CurrentGlucoseWidget", () => {
     await expect.element(tile()).toHaveTextContent(/^190/);
     await expect.element(region).toHaveTextContent("");
 
-    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.High };
+    summary.current = { ...store.currentEntry, status: GlucoseStatus.High };
 
     await expect.element(region).toHaveTextContent("190 mg/dL, trend stable, High");
     observer.disconnect();
@@ -237,7 +274,7 @@ describe("CurrentGlucoseWidget", () => {
     const spoken: string[] = [];
     const observer = new MutationObserver(() => spoken.push(region.element().textContent ?? ""));
     observer.observe(region.element(), { childList: true, characterData: true, subtree: true });
-    summary.current = { mills: store.currentEntry.mills, status: GlucoseStatus.InRange };
+    summary.current = { ...store.currentEntry, status: GlucoseStatus.InRange };
 
     await expect.element(region).toHaveTextContent("123 mg/dL, trend stable, In range");
     observer.disconnect();

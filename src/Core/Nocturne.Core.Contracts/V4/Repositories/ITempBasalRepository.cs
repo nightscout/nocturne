@@ -35,6 +35,25 @@ public interface ITempBasalRepository
     );
 
     /// <summary>
+    /// The temp basals starting in [<paramref name="from"/>, <paramref name="to"/>], oldest first, with only what a
+    /// total of basal delivery reads: the span, the rates, the origin and its evidence, and what tells one stream from
+    /// another. Every other property is unset. For windows of a year, where whole records are too wide.
+    /// </summary>
+    /// <param name="from">Inclusive start of the window.</param>
+    /// <param name="to">Inclusive end of the window.</param>
+    /// <param name="dataSources">The data sources to read, or null for all.</param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<IEnumerable<TempBasal>> GetDeliveriesAsync(
+        DateTime from, DateTime to, IReadOnlyCollection<string>? dataSources, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live temp basals of <paramref name="ids"/>, each with whether it can be served as part of a duplicate
+    /// group: it is a copy reads hide, or such a copy starts close enough to it to be its duplicate. One statement.
+    /// </summary>
+    Task<IReadOnlyList<(TempBasal Record, bool BesideCopy)>> GetByIdsBesideCopiesAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>
     /// Retrieve the start timestamp of the most recently stored <see cref="TempBasal"/>, optionally scoped to a data source.
     /// </summary>
     /// <remarks>Used by connectors to resume per-source sync without re-fetching already-stored data.</remarks>

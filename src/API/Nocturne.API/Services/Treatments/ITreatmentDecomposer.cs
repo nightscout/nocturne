@@ -36,6 +36,17 @@ internal interface ITreatmentDecomposer
         TreatmentDecomposition? into = null);
 
     /// <summary>
+    /// Writes <paramref name="treatments"/> as edits of the treatments stored under their ids, as
+    /// <see cref="DecomposeBatchAsync"/> writes them, except that no part of a stored treatment is claimed: each
+    /// part keeps the sync key it holds, and a part an edit adds takes the key of the stored ones. The carbs half a
+    /// first pre-bolus split adds has nothing stored under its own id, so it takes the key of the meal it was split
+    /// from (<see cref="Treatment.PreBolusMealId"/>).
+    /// </summary>
+    Task<TreatmentDecomposition> EditBatchAsync(
+        IReadOnlyList<Treatment> treatments, WriteOrigin origin, TreatmentDecomposition? into = null,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Gives each treatment that carries no <c>_id</c> the id it is stored under, or will be, as
     /// decomposition keys it: its <c>syncIdentifier</c>, else a synthetic id. Settled once, the id is kept.
     /// </summary>
@@ -95,6 +106,10 @@ internal interface ITreatmentDecomposer
     /// <inheritdoc cref="ITreatmentService.GetStoredIdsFromSourceAsync"/>
     Task<IReadOnlyDictionary<string, DateTime>> GetLegacyIdsFromSourceAsync(
         string source, DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.GetKeptDosesAsync"/>
+    Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(
+        string source, IReadOnlyCollection<Treatment> treatments, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.GetOpenSpansFromSourceAsync"/>
     Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpansFromSourceAsync(

@@ -52,7 +52,16 @@ public class ShareLinkController : ControllerBase
     public async Task<ActionResult<ShareLinkDto>> GetShareLink(CancellationToken ct)
     {
         var link = await _shareLinkService.GetAsync(_tenantAccessor.TenantId, ct);
-        link.CallerAccessEndsAt = HttpContext.CallerGrantCeiling()?.AccessEndsAt;
+        var ceiling = HttpContext.CallerGrantCeiling();
+        link.CallerAccessEndsAt = ceiling?.AccessEndsAt;
+        link.CallerMayNotAddScopes = link.FullHistory && ceiling is { HistoryClamped: true };
+        if (ceiling is not null)
+        {
+            link.CallerMayNotShareScopes = link.ShareableScopes
+                .Where(scope => Scope.ValidateDelegation([scope], ceiling.Scopes) is not null)
+                .ToList();
+        }
+
         return Ok(link);
     }
 
@@ -60,7 +69,8 @@ public class ShareLinkController : ControllerBase
     /// Show the live link in the clear. A command rather than a query so the secret travels only
     /// when the owner asks for it, instead of on every read of the sharing settings. Succeeds
     /// with a null URL and <c>canReveal</c> false in the cases
-    /// <see cref="TenantRecord.ShareTokenEncrypted"/> lists.
+    /// <see cref="TenantRecord.ShareTokenEncrypted"/> lists. Refused (403) to a caller who cannot read every
+    /// category the link shares, or who is limited to the last 24 hours while it shares full history.
     /// </summary>
     [HttpPost("reveal")]
     [RequireInteractiveSession]
@@ -76,10 +86,15 @@ public class ShareLinkController : ControllerBase
         if (HttpContext.CallerGrantCeiling() is null)
             return this.CallerAccessFromTeamProblem();
 
-        if (await WouldHandOutFullHistoryAsync(ct))
-            return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403);
+        ObjectResult? Refusal(ShareLinkDto shown) => this.SharingRefusal(SharedNow(shown), shown.FullHistory);
 
+        if (Refusal(await _shareLinkService.GetAsync(_tenantAccessor.TenantId, ct)) is { } refusal)
+            return refusal;
+
+        // Judged again on what was read with the token, which can have changed since the read above.
         var link = await _shareLinkService.RevealAsync(_tenantAccessor.TenantId, ct);
+        if (Refusal(link) is { } changed)
+            return changed;
 
         // Logged on the outcome, not the request: a reveal that produced nothing gave nothing away.
         // Why it is audited at all: <see cref="AuthAuditEventType.ShareLinkRevealed"/>.
@@ -98,7 +113,8 @@ public class ShareLinkController : ControllerBase
 
     /// <summary>
     /// Mint a new share token — enables sharing, or rotates an existing link. The previous link
-    /// stops working immediately.
+    /// stops working immediately. Refused (403) to a caller who cannot read every category the new link
+    /// shares, or who is limited to the last 24 hours while it shares full history.
     /// </summary>
     [HttpPost("rotate")]
     [RequireInteractiveSession]
@@ -114,10 +130,10 @@ public class ShareLinkController : ControllerBase
         if (this.PublicSharingEndDateRefusal() is { } dated)
             return dated;
 
-        if (await WouldHandOutFullHistoryAsync(ct))
-            return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403);
-
-        return Ok(await _shareLinkService.RotateAsync(_tenantAccessor.TenantId, ct));
+        return await ChangeAsync(
+            link => this.SharingRefusal(link.Enabled ? link.Scopes : link.NewLinkScopes, link.FullHistory),
+            allows => _shareLinkService.RotateAsync(_tenantAccessor.TenantId, allows, HttpContext.MemberCaller(), ct),
+            () => RotateShareLink(ct), ct);
     }
 
     /// <summary>Disable public sharing and invalidate the current link.</summary>
@@ -128,13 +144,22 @@ public class ShareLinkController : ControllerBase
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<ShareLinkDto>> DisableShareLink(CancellationToken ct)
     {
+        if (await HttpContext.IsCallerInactiveAsync(ct))
+            return Challenge();
+
         if (this.PublicSharingEndDateRefusal() is { } dated)
             return dated;
 
-        return Ok(await _shareLinkService.DisableAsync(_tenantAccessor.TenantId, ct));
+        return await ChangeAsync(
+            refusal: null,
+            async _ => await _shareLinkService.DisableAsync(_tenantAccessor.TenantId, HttpContext.MemberCaller(), ct),
+            () => DisableShareLink(ct), ct);
     }
 
-    /// <summary>Choose whether the public view shows full history or only the last 24 hours.</summary>
+    /// <summary>
+    /// Choose whether the public view shows full history or only the last 24 hours. Full history is refused (403) to
+    /// a caller limited to the last 24 hours, and to one who cannot read every category the link shares.
+    /// </summary>
     [HttpPut("full-history")]
     [RequireInteractiveSession]
     [RequireScope(Scope.SharingManage)]
@@ -150,16 +175,18 @@ public class ShareLinkController : ControllerBase
         if (this.PublicSharingEndDateRefusal() is { } dated)
             return dated;
 
-        if (request.FullHistory && HttpContext.CallerGrantCeiling() is not { HistoryClamped: false })
-            return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: 403);
-
-        return Ok(await _shareLinkService.SetFullHistoryAsync(_tenantAccessor.TenantId, request.FullHistory, ct));
+        return await ChangeAsync(
+            link => request.FullHistory ? this.SharingRefusal(SharedNow(link), fullHistory: true) : null,
+            allows => _shareLinkService.SetFullHistoryAsync(
+                _tenantAccessor.TenantId, request.FullHistory, allows, HttpContext.MemberCaller(), ct),
+            () => SetShareLinkFullHistory(request, ct), ct);
     }
 
     /// <summary>
     /// Set which data categories anonymous viewers can see. Scopes must be read-permission atoms
     /// drawn from <c>Scope.PublicShareScopes</c>; an empty list keeps the link live but
-    /// shares nothing.
+    /// shares nothing. A caller limited to the last 24 hours cannot add one to a link that shares full
+    /// history (403), but may take one away.
     /// </summary>
     [HttpPut("scopes")]
     [RequireInteractiveSession]
@@ -177,15 +204,14 @@ public class ShareLinkController : ControllerBase
         if (this.PublicSharingEndDateRefusal() is { } dated)
             return dated;
 
-        // The refusal above answers a caller who may give nothing. A member may publish only what
-        // their own access reads, not what a team gives them.
-        var ceiling = HttpContext.CallerGrantCeiling()!;
-        if (Scope.ValidateDelegation(request.Scopes, ceiling.Scopes) is { } violation)
-            return Problem(detail: violation.Description, statusCode: 403, title: violation.Code);
-
         try
         {
-            return Ok(await _shareLinkService.SetScopesAsync(_tenantAccessor.TenantId, request.Scopes, ct));
+            return await ChangeAsync(
+                link => this.SharingRefusal(
+                    request.Scopes, link.FullHistory && request.Scopes.Except(link.Scopes).Any()),
+                allows => _shareLinkService.SetScopesAsync(
+                    _tenantAccessor.TenantId, request.Scopes, allows, HttpContext.MemberCaller(), ct),
+                () => SetShareLinkScopes(request, ct), ct);
         }
         catch (ArgumentException)
         {
@@ -194,14 +220,35 @@ public class ShareLinkController : ControllerBase
     }
 
     /// <summary>
-    /// True when a clamped caller would come away holding a live link to a full-history share:
-    /// revealing it, or rotating it, which returns the new token. See
-    /// <see cref="HttpContextExtensions.CallerGrantCeiling"/>.
+    /// Answers with the link <paramref name="change"/> wrote, or with what <paramref name="refusal"/> says of the link:
+    /// as it is now, before any lock is taken, and as the change read it under its locks. A caller who held less by
+    /// then is judged by <paramref name="again"/>, the action itself (<see cref="CallerUnderLocks"/>).
     /// </summary>
-    private async Task<bool> WouldHandOutFullHistoryAsync(CancellationToken ct) =>
-        HttpContext.CallerGrantCeiling() is not { HistoryClamped: false }
-        && (await _shareLinkService.GetAsync(_tenantAccessor.TenantId, ct)).FullHistory;
+    /// <param name="refusal">Null for a change that shares nothing more.</param>
+    private async Task<ActionResult<ShareLinkDto>> ChangeAsync(
+        Func<ShareLinkDto, ObjectResult?>? refusal,
+        Func<Func<ShareLinkDto, bool>?, Task<ShareLinkDto?>> change,
+        Func<Task<ActionResult<ShareLinkDto>>> again,
+        CancellationToken ct)
+    {
+        if (refusal?.Invoke(await _shareLinkService.GetAsync(_tenantAccessor.TenantId, ct)) is { } refused)
+            return refused;
 
+        ObjectResult? refusedUnderLocks = null;
+        try
+        {
+            var link = await change(refusal is null ? null : read => (refusedUnderLocks = refusal(read)) is null);
+            return link is not null ? Ok(link) : refusedUnderLocks!;
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return (ActionResult)await this.JudgeAgainAsync(
+                lowered, Scope.SharingManage, async () => (await again()).Result!);
+        }
+    }
+
+    /// <summary>What the link shows anyone who has it: nothing while it is off.</summary>
+    private static IReadOnlyList<string> SharedNow(ShareLinkDto link) => link.Enabled ? link.Scopes : [];
 }
 
 public record SetShareFullHistoryRequest(bool FullHistory);

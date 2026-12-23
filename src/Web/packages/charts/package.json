@@ -38,10 +38,11 @@
     "./themes/nocturne.css": "./src/themes/nocturne.css"
   },
   "scripts": {
-    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "check": "node ../../utils/svelteCheck/index.ts",
     "test": "vitest --run",
-    "lint": "eslint .",
-    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error"
+    "lint": "eslint . && prettier --check .",
+    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error && prettier --check .",
+    "format": "prettier --write ."
   },
   "dependencies": {
     "@nocturne/ui": "workspace:*"
@@ -59,6 +60,7 @@
   "devDependencies": {
     "@lucide/svelte": "^1.14.0",
     "@nocturne/eslint-config": "workspace:*",
+    "@nocturne/prettier-config": "workspace:*",
     "@sveltejs/kit": "^3.1.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@types/d3": "^7.4.3",
@@ -70,8 +72,9 @@
     "d3-time": "^3.1.0",
     "eslint": "^10.3.0",
     "layerchart": "2.15.0",
+    "prettier": "^3.8.3",
     "svelte": "^5.61.1",
-    "svelte-check": "^4.7.7",
+    "svelte-check-native": "2.0.0",
     "typescript": "^6.0.3",
     "vite": "^8.0.12",
     "vitest": "^4.1.6",

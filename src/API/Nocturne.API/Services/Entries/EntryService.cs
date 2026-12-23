@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.API.Helpers;
-using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
@@ -73,28 +72,6 @@ internal class EntryService : IEntryService
             Find = find,
             Count = count ?? 10,
             Skip = skip ?? 0
-        };
-
-        var cached = await _cache.GetOrComputeAsync(
-            query,
-            () => _store.QueryAsync(query, cancellationToken),
-            cancellationToken);
-
-        return cached ?? await _store.QueryAsync(query, cancellationToken);
-    }
-
-    /// <inheritdoc />
-    public async Task<IEnumerable<Entry>> GetEntriesAsync(
-        string? type,
-        int count,
-        int skip,
-        CancellationToken cancellationToken)
-    {
-        var query = new EntryQuery
-        {
-            Type = type,
-            Count = count,
-            Skip = skip
         };
 
         var cached = await _cache.GetOrComputeAsync(
@@ -248,7 +225,7 @@ internal class EntryService : IEntryService
     public async Task<Entry?> GetCurrentEntryAsync(CancellationToken cancellationToken = default)
     {
         return await _cache.GetOrComputeCurrentAsync(
-            () => _store.GetCurrentAsync(cancellationToken),
+            () => _store.GetCurrentAsync(DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime), cancellationToken),
             cancellationToken);
     }
 

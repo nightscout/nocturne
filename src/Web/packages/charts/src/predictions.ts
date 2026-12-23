@@ -101,9 +101,9 @@ export function drawnForecast(
 }
 
 /**
- * The forecast a chart draws, in `displayMode`: null when the options do not ask for one (shown
- * and enabled) or there is no prediction data. The one place that decides whether a forecast
- * exists, for the plot and the overview strip alike.
+ * The forecast a chart draws, in `displayMode`: null when the options do not ask for one (shown and
+ * enabled) or there is no prediction data. The one place that decides whether a forecast exists,
+ * for the plot and the overview strip alike.
  */
 export function forecastFor(
   options: PredictionOptions | undefined,

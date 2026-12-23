@@ -53,11 +53,12 @@
   let originalEditDescription = $state("");
   let originalEditPermissions = $state<string[]>([]);
   let isEditReadonly = $state(false);
-  let editReadonlyReason = $state<"system" | "member" | "invite">("system");
-  let editOnlyOwnersMayWiden = $state(false);
+  let editReadonlyReason = $state<"system" | BeyondReach>("system");
+  let editOnlyOwnersMayChangePermissions = $state(false);
+  let editOnlyOwnersMayAddPermissions = $state(false);
   let editRefusedAtoms = $state<string[]>([]);
-  let editCoveredAtoms = $state<string[] | undefined>(undefined);
   let editHeldByTeam = $state(false);
+  let editLockedAtoms = $state<string[]>([]);
 
   const isEditDirty = $derived(
     editName !== originalEditName ||
@@ -91,6 +92,20 @@
     isCreateOpen = true;
   }
 
+  type BeyondReach = "member" | "invite" | "member-history" | "invite-history";
+
+  /**
+   * What the API says keeps the caller from changing or deleting the role at all; null when nothing
+   * does.
+   */
+  function beyondReach(role: TenantRoleDto): BeyondReach | null {
+    if (role.outlastsCaller) return "member";
+    if (role.inviteOutlastsCaller) return "invite";
+    if (role.heldWithFullHistory) return "member-history";
+    if (role.invitedWithFullHistory) return "invite-history";
+    return null;
+  }
+
   function openEditDialog(role: TenantRoleDto) {
     editId = role.id ?? "";
     editName = role.name ?? "";
@@ -99,17 +114,14 @@
     originalEditName = editName;
     originalEditDescription = editDescription;
     originalEditPermissions = [...editPermissions];
-    isEditReadonly =
-      role.isSystem === true || role.outlastsCaller === true || role.inviteOutlastsCaller === true;
-    editReadonlyReason = role.outlastsCaller
-      ? "member"
-      : role.inviteOutlastsCaller
-        ? "invite"
-        : "system";
-    editOnlyOwnersMayWiden = role.onlyOwnersMayWiden === true;
+    const reach = beyondReach(role);
+    isEditReadonly = role.isSystem === true || reach !== null;
+    editReadonlyReason = reach ?? "system";
+    editOnlyOwnersMayChangePermissions = role.onlyOwnersMayChangePermissions === true;
+    editOnlyOwnersMayAddPermissions = role.onlyOwnersMayAddPermissions === true;
     editRefusedAtoms = role.teamRefusedPermissions ?? [];
-    editCoveredAtoms = role.coveredPermissions;
     editHeldByTeam = role.heldByTeam === true;
+    editLockedAtoms = role.lockedPermissions ?? [];
     dialogError = null;
     isEditOpen = true;
   }
@@ -127,8 +139,8 @@
     role_name_reserved: "This name is reserved. Use a different name.",
     role_held_by_team:
       "A team has this role, so it can hold only permissions for data and you cannot delete it.",
-    role_held_by_team_owner_only:
-      "A team has this role, so only an owner can add permissions to it.",
+    role_held_by_team_owner_only: "A team has this role, so only an owner can make this change.",
+    team_changed_meanwhile: "A team that has this role changed at the same time. Try again.",
   };
 
   async function handleCreate() {
@@ -185,6 +197,18 @@
   }
 </script>
 
+{#snippet beyondReachReason(reach: BeyondReach)}
+  {#if reach === "member"}
+    A member whose access lasts longer than yours has this role.
+  {:else if reach === "invite"}
+    An invite that gives access longer than yours uses this role.
+  {:else if reach === "member-history"}
+    A member who can see more history than you can give has this role.
+  {:else}
+    An invite that gives more history than you can give uses this role.
+  {/if}
+{/snippet}
+
 <div class="space-y-4">
   <div class="flex items-center justify-between gap-4">
     <h2 class="flex items-center gap-2 text-lg font-semibold">
@@ -201,15 +225,16 @@
 
   <div class="space-y-2.5">
     {#each roles as role (role.id)}
-      {@const outlastsReasonId = `role-outlasts-${role.id}`}
+      {@const reach = beyondReach(role)}
+      {@const reachReasonId = `role-reach-${role.id}`}
       {@const teamReasonId = `role-team-${role.id}`}
+      {@const aboveReasonId = `role-above-${role.id}`}
+      {@const showsAboveReason = role.aboveCaller && !role.isSystem && !reach}
       <div
         class="flex items-center gap-3 rounded-xl border border-border bg-background p-3.5"
         role="group"
         aria-label={role.name ?? "Unnamed"}
-        aria-describedby={role.outlastsCaller || role.inviteOutlastsCaller
-          ? outlastsReasonId
-          : undefined}
+        aria-describedby={reach ? reachReasonId : undefined}
       >
         <div
           class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
@@ -242,26 +267,29 @@
               {plural(role.memberCount ?? 0, ["# member", "# members"])}
             </Badge>
           </div>
-          {#if role.outlastsCaller}
-            <p id={outlastsReasonId} class="mt-1.5 text-xs text-muted-foreground">
-              A member whose access lasts longer than yours has this role.
-            </p>
-          {:else if role.inviteOutlastsCaller}
-            <p id={outlastsReasonId} class="mt-1.5 text-xs text-muted-foreground">
-              An invite that gives access longer than yours uses this role.
+          {#if reach}
+            <p id={reachReasonId} class="mt-1.5 text-xs text-muted-foreground">
+              {@render beyondReachReason(reach)}
             </p>
           {/if}
           {#if role.heldByTeam}
             <p id={teamReasonId} class="mt-1.5 text-xs text-muted-foreground">
               A team has this role. It cannot be deleted, and it can hold only permissions for data.
-              {#if role.onlyOwnersMayWiden}
+              {#if role.onlyOwnersMayChangePermissions}
+                Only an owner can change its permissions.
+              {:else if role.onlyOwnersMayAddPermissions}
                 Only an owner can add permissions to it.
               {/if}
             </p>
           {/if}
+          {#if showsAboveReason}
+            <p id={aboveReasonId} class="mt-1.5 text-xs text-muted-foreground">
+              This role has a permission that you cannot give, so you cannot delete it.
+            </p>
+          {/if}
         </div>
         <div class="flex shrink-0 items-center gap-2">
-          {#if role.slug === "owner" || role.outlastsCaller || role.inviteOutlastsCaller}
+          {#if role.slug === "owner" || reach}
             <Button variant="outline" size="sm" onclick={() => openEditDialog(role)}>
               <Eye class="mr-1.5 h-3.5 w-3.5" />
               View
@@ -276,8 +304,13 @@
                 variant="outline-destructive"
                 size="sm"
                 aria-label="Delete role"
-                disabled={role.heldByTeam}
-                aria-describedby={role.heldByTeam ? teamReasonId : undefined}
+                disabled={role.heldByTeam || role.aboveCaller}
+                aria-describedby={[
+                  role.heldByTeam ? teamReasonId : null,
+                  showsAboveReason ? aboveReasonId : null,
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined}
                 onclick={() => openDeleteDialog(role)}
               >
                 <Trash2 class="h-3.5 w-3.5" />
@@ -314,7 +347,11 @@
     <div class="space-y-4 py-4">
       <div class="space-y-2">
         <Label for="create-name">Name</Label>
-        <Input id="create-name" bind:value={createName} placeholder="e.g. Caretaker, Viewer" />
+        <Input
+          id="create-name"
+          bind:value={createName}
+          placeholder="For example, Caretaker, Viewer"
+        />
       </div>
       <div class="space-y-2">
         <Label for="create-description">Description (optional)</Label>
@@ -354,19 +391,20 @@
     <Dialog.Header>
       <Dialog.Title>{isEditReadonly ? "View role" : "Edit role"}</Dialog.Title>
       <Dialog.Description>
-        {#if !isEditReadonly && editOnlyOwnersMayWiden}
+        {#if !isEditReadonly && editOnlyOwnersMayChangePermissions}
+          A team has this role, so only an owner can change its permissions. You can change its name
+          and description.
+        {:else if !isEditReadonly && editOnlyOwnersMayAddPermissions}
           A team has this role. You can remove permissions from it, and only an owner can add
           permissions.
         {:else if !isEditReadonly && editHeldByTeam}
           A team has this role, so it can hold only permissions for data.
         {:else if !isEditReadonly}
           Update the role name, description, and permissions.
-        {:else if editReadonlyReason === "member"}
-          A member whose access lasts longer than yours has this role.
-        {:else if editReadonlyReason === "invite"}
-          An invite that gives access longer than yours uses this role.
-        {:else}
+        {:else if editReadonlyReason === "system"}
           System roles are managed by Nocturne and cannot be changed.
+        {:else}
+          {@render beyondReachReason(editReadonlyReason)}
         {/if}
       </Dialog.Description>
     </Dialog.Header>
@@ -383,9 +421,9 @@
         <Label>Permissions</Label>
         <PermissionCategorySelector
           bind:selected={editPermissions}
-          readonly={isEditReadonly}
+          readonly={isEditReadonly || editOnlyOwnersMayChangePermissions}
           refusedAtoms={editRefusedAtoms}
-          coveredAtoms={editCoveredAtoms}
+          lockedAtoms={editLockedAtoms}
         />
       </div>
       <div class="space-y-2">

@@ -1,3 +1,5 @@
+import { bisector } from "d3";
+
 /** A glucose reading as far as the line's runs go: the server marks the readings that start one. */
 export interface RunPoint {
   time: Date;
@@ -9,11 +11,23 @@ export type BreakablePoint<T extends RunPoint> = T & { isBreak?: true };
 
 const MS_PER_MINUTE = 60_000;
 
+const byTime = bisector((point: RunPoint) => point.time.getTime());
+
 /**
- * `points`, oldest first, with `startsRun` also set on every reading whose previous one is more than
- * the server's `limitMinutes` (`glucoseGapLimitMinutes`) earlier. It serves the readings that
- * reach the chart without the server's marks: a realtime reading, or the seam of two windows
- * the server judged apart. A mark the server set stays. No limit marks nothing.
+ * The index of the point that ends the stretch of line drawn over `mills` through `points`, oldest
+ * first, or null where none is drawn: before the first point, after the last, and between two
+ * runs.
+ */
+export function drawnSegmentEnd(points: readonly RunPoint[], mills: number): number | null {
+  const next = byTime.left(points, mills);
+  return next === 0 || next === points.length || points[next].startsRun ? null : next;
+}
+
+/**
+ * `points`, oldest first, with `startsRun` also set on every reading whose previous one is more
+ * than the server's `limitMinutes` (`glucoseGapLimitMinutes`) earlier. It serves the readings that
+ * reach the chart without the server's marks: a realtime reading, or the seam of two windows the
+ * server judged apart. A mark the server set stays. No limit marks nothing.
  */
 export function markGlucoseRuns<T extends RunPoint>(points: T[], limitMinutes: number): T[] {
   if (!(limitMinutes > 0)) return points;
@@ -21,29 +35,30 @@ export function markGlucoseRuns<T extends RunPoint>(points: T[], limitMinutes: n
   return points.map((point, i) =>
     i > 0 && !point.startsRun && point.time.getTime() - points[i - 1].time.getTime() > limitMs
       ? { ...point, startsRun: true }
-      : point,
+      : point
   );
 }
 
 /**
  * `points` with a break in front of each reading that starts a run, for a line or area whose
- * `defined` accessor skips the breaks. A break is a copy of the reading after it, so the
- * accessors that read a point never meet a missing one.
+ * `defined` accessor skips the breaks. A break is a copy of the reading after it, so the accessors
+ * that read a point never meet a missing one.
  */
 export function withRunBreaks<T extends RunPoint>(points: T[]): BreakablePoint<T>[] {
   return points.flatMap((point, i): BreakablePoint<T>[] =>
-    i > 0 && point.startsRun ? [{ ...point, isBreak: true }, point] : [point],
+    i > 0 && point.startsRun ? [{ ...point, isBreak: true }, point] : [point]
   );
 }
 
 /**
- * The readings that are a run of their own, which a line and an area leave undrawn: a reading
- * that starts a run (or begins the series) and is followed by another run's start, or by nothing.
+ * The readings that are a run of their own, which a line and an area leave undrawn: a reading that
+ * starts a run (or begins the series) and is followed by another run's start, or by nothing.
  */
 export function loneRunPoints<T extends RunPoint>(points: T[]): T[] {
   return points.filter(
     (point, i) =>
-      (i === 0 || point.startsRun === true) && (i === points.length - 1 || points[i + 1].startsRun === true),
+      (i === 0 || point.startsRun === true) &&
+      (i === points.length - 1 || points[i + 1].startsRun === true)
   );
 }
 

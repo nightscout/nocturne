@@ -7,8 +7,8 @@ using Nocturne.Core.Models;
 namespace Nocturne.API.Tests.Services.V4;
 
 /// <summary>
-/// Only a pull is weighed against what write-back sent, and only a pull looks a document up in a table that
-/// no uploader names but by a legacy id the upserts match unaided.
+/// Only what was read from Nightscout, by a pull or an import, is weighed against what write-back sent, and only
+/// that is looked up in a table that no uploader names but by a legacy id the upserts match unaided.
 /// </summary>
 [Trait("Category", "Unit")]
 public class DecomposerBasePullPlanTests
@@ -50,13 +50,15 @@ public class DecomposerBasePullPlanTests
         planner.Asked.Should().Equal("records held");
     }
 
-    [Fact]
-    public async Task APullIsLookedUpEverywhere_AndACopyOfARecordWriteBackMayHaveSentIsItsEcho()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADocumentReadFromNightscoutIsLookedUpEverywhere_AndACopyOfARecordWriteBackMayHaveSentIsItsEcho(bool import)
     {
         var planner = new Planner();
 
         PulledCopy copy;
-        using (NightscoutPull.Begin())
+        using (import ? NightscoutImport.Begin() : NightscoutPull.Begin())
             copy = await planner.CopyOfAsync(new Entry { Id = "entry-1", Type = "sgv", Mills = 1_780_000_000_000 });
 
         copy.Should().Be(PulledCopy.Echo);

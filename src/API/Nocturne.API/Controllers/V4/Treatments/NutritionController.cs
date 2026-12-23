@@ -193,7 +193,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
     /// </summary>
     [HttpPost("meals")]
     [RequireDeclaredWriteScope]
-    [RemoteForm(Invalidates = ["CarbIntake_GetAll", "GetMeals"])]
+    [RemoteForm(Invalidates = ["GetMeals"])]
     [ProducesResponseType(typeof(CreateMealResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(CreateMealResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

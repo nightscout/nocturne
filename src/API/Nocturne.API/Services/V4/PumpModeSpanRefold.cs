@@ -33,7 +33,13 @@ namespace Nocturne.API.Services.V4;
 /// carried from the latest rows deleted.</para>
 /// <para>An upload of pump snapshots none of the folds can open or end a span for
 /// (<see cref="IDeviceStatusService.GetPumpModeTransitionsAsync"/>) is not folded again: most snapshots
-/// repeat the state of the one before, and until the last fold the window has no current pump mode.</para>
+/// repeat the state of the one before, and until the last fold the window has no current pump mode. One that holds
+/// a delivering snapshot is folded all the same while a suspension a snapshot opened is open, since it can end that
+/// one (<see cref="PumpSuspensionFold.EndContradictedAsync"/>). One it ends keeps the end its replaced row had when that
+/// is sooner, so a person's correction stays. Two differences from the live fold are left. A late upload that repeats
+/// the state before it makes the live fold fold the stored snapshot after it again, which can open or end a span. The
+/// rebuild leaves that upload out, so it can lack that span or that end. And an end a person set past the one the
+/// delivering snapshots give is not kept.</para>
 /// <para>A span that no stored record ends, such as a suspension whose resume was deleted, keeps the end its
 /// replaced row had, even one the store gave it at the start of a span dated ahead: the folds cannot tell
 /// that end from one a user set. After a correction of the clocks the spans start at, that end moves as the
@@ -101,12 +107,12 @@ internal static class PumpModeSpanRefold
     {
         foreach (var job in jobs)
         {
-            if (!await run.Services.GetRequiredService<IJobLedger>().IsPendingAsync(job, run.Tenant!.TenantId, ct))
+            if (!await run.Services.GetRequiredService<IJobLedger>().IsPendingAsync(job, run.RequiredTenant.TenantId, ct))
                 continue;
 
             logger.LogWarning(
                 "Pump-mode spans for tenant {TenantId} wait for {Job} to finish; checking again in {Recheck}",
-                run.Tenant.TenantId, job, PendingRecheck);
+                run.RequiredTenant.TenantId, job, PendingRecheck);
             return JobOutcome.Resume(null, run.StartedAt + PendingRecheck);
         }
 
@@ -160,14 +166,23 @@ internal static class PumpModeSpanRefold
             ? await statuses.GetPumpModeTransitionsAsync(from, storedAfter, StoredAt(inputs[^1]), ct)
             : new HashSet<Guid>();
         var folded = 0;
+        bool? suspended = null;
         foreach (var upload in Uploads(inputs))
         {
             if (upload[0].Status && !upload.Any(i => transitions.Contains(i.Record.Id)))
-                continue;
+            {
+                if (!upload.Any(i => i.Record.Delivering))
+                    continue;
+                suspended ??= await HoldsOpenStatusSuspensionAsync(store, from, ct);
+                if (suspended is false)
+                    continue;
+            }
+
+            suspended = null;
 
             List<Guid> ids = [.. upload.Select(i => i.Record.Id)];
             var opened = upload[0].Status
-                ? await statuses.ReplayPumpModesAsync(ids, WriteOrigin.Backfill, ct)
+                ? await statuses.ReplayPumpModesAsync(ids, WriteOrigin.Backfill, moveEndsWithStarts, ct)
                 : await treatments.ReplayPumpSuspensionsAsync(ids, WriteOrigin.Backfill, ct);
             await store.CarryPumpModeSpansAsync(Carried(upload, opened, spans), WriteOrigin.Backfill, spans, ct);
             folded += upload.Count;
@@ -175,13 +190,18 @@ internal static class PumpModeSpanRefold
 
         logger.LogInformation(
             "Folded {Folded} of {Count} pump-mode record(s) again from {From} for tenant {TenantId}",
-            folded, inputs.Count, from, run.Tenant!.TenantId);
+            folded, inputs.Count, from, run.RequiredTenant.TenantId);
         if (more)
             return JobOutcome.Resume(new JobCursor(At: new DateTimeOffset(StoredAt(inputs[^1])), Page: startMinute), run.StartedAt);
 
         await store.KeepPumpModeSpanEndsAsync(from, WriteOrigin.Backfill, spans, moveEndsWithStarts, ct);
         return JobOutcome.Done;
     }
+
+    private static async Task<bool> HoldsOpenStatusSuspensionAsync(IStateSpanRepository store, DateTime from, CancellationToken ct) =>
+        (await store.GetStateSpansAroundAsync(StateSpanCategory.PumpMode, from, from, [], 0, ct)).Any(s =>
+            s.EndTimestamp is null && PumpModeLines.IsSuspension(s.State)
+            && s.OriginalId?.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal) == true);
 
     private static DateTime AtMinute(DateTime at) => new(at.Ticks - at.Ticks % TimeSpan.TicksPerMinute, DateTimeKind.Utc);
 
@@ -210,10 +230,15 @@ internal static class PumpModeSpanRefold
     }
 
     /// <summary>
-    /// The keys of the spans the fold of <paramref name="upload"/> opened, and of every span it can open,
-    /// with its arrival. A run stopped part-way, by a failure, a cancellation or a lost lease, may have folded
+    /// The keys of the spans the fold of <paramref name="upload"/> opened, and of every span its own records can
+    /// open, with its arrival. A run stopped part-way, by a failure, a cancellation or a lost lease, may have folded
     /// the upload and not carried it, and folding it again opens nothing; carrying a span again writes nothing.
     /// </summary>
+    /// <remarks>
+    /// A fold can also open the span of a record stored before the upload: a suspend inside what a late resume cut, or
+    /// the status after a late one. A run stopped before it carried that span leaves it uncarried, since only
+    /// <paramref name="opened"/> names it.
+    /// </remarks>
     private static Dictionary<string, DateTime> Carried(
         List<Input> upload, IReadOnlyDictionary<string, DateTime> opened, PumpFoldSpans spans)
     {

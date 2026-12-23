@@ -36,6 +36,12 @@ vi.mock("#routes/(unauthenticated)/auth/auth.remote.js", () => ({
   logoutSession: remoteCommand(async () => ({ success: true })),
 }));
 
+vi.mock("#lib/stores/current-glucose-status.svelte.js", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("#lib/stores/current-glucose-status.svelte.js")>();
+  return { ...original, keepSummaryFresh: vi.fn(original.keepSummaryFresh) };
+});
+
 import AuthenticatedLayoutHarness from "./AuthenticatedLayoutHarness.test.svelte";
 import SettingsLayout from "./settings/+layout.svelte";
 import InitOrderProbe, { probe } from "./InitOrderProbe.test.svelte";
@@ -44,6 +50,7 @@ import NavigationProbe, { navigationProbe } from "./NavigationProbe.test.svelte"
 import type { ShellSession } from "#lib/utils/shell-session.js";
 import { AuthStore } from "#lib/stores/auth-store.svelte.js";
 import { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import { keepSummaryFresh } from "#lib/stores/current-glucose-status.svelte.js";
 import ToolsLayout from "./tools/+layout.svelte";
 import { EngineHost } from "water-ui";
 import { illustrations } from "#lib/stores/illustrations.svelte.js";
@@ -347,6 +354,40 @@ describe("authenticated layout", () => {
     initialize.mockRestore();
   });
 
+  it("gives the realtime store the reader's scopes as they change", async () => {
+    const initialize = vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
+    const withScopes = (effectivePermissions: string[]) =>
+      layoutData({ tenantless: false, canViewRealtimeData: true, effectivePermissions });
+
+    const screen = await render(AuthenticatedLayoutHarness, {
+      props: { data: withScopes(["alerts.read"]) },
+    });
+    const store = initialize.mock.contexts.at(-1) as RealtimeStore;
+    expect(store.grantedScopes()).toEqual(["alerts.read"]);
+
+    await screen.rerender({ data: withScopes(["alerts.readwrite"]) });
+    expect(store.grantedScopes()).toEqual(["alerts.readwrite"]);
+  });
+
+  it.each([
+    { host: "a tenant host", isShareHost: false, scopes: [], kept: true },
+    { host: "a share of glucose", isShareHost: true, scopes: ["glucose.read"], kept: true },
+    { host: "a share of devices", isShareHost: true, scopes: ["devices.read"], kept: true },
+    { host: "a share of alerts alone", isShareHost: true, scopes: ["alerts.read"], kept: false },
+  ])("keeps the summary fresh: $kept on $host", async ({ isShareHost, scopes, kept }) => {
+    vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
+    vi.mocked(keepSummaryFresh).mockClear();
+
+    render(AuthenticatedLayoutHarness, {
+      props: {
+        data: layoutData({ canViewRealtimeData: true, isShareHost, effectivePermissions: scopes }),
+      },
+    });
+
+    expect(keepSummaryFresh).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(keepSummaryFresh).mock.lastCall?.[1]()).toBe(kept);
+  });
+
   describe("engine warm-up", () => {
     const warm = () => vi.mocked(EngineHost.prototype.warm);
 
@@ -406,6 +447,48 @@ describe("authenticated layout", () => {
       await vi.advanceTimersByTimeAsync(20_000);
       expect(warm()).not.toHaveBeenCalled();
     });
+  });
+
+  it.each([
+    ["shows the document's reading to a viewer of realtime data", true, 104],
+    ["keeps the document's reading from a viewer without it", false, undefined],
+  ])("%s", async (_, canViewRealtimeData, sgv) => {
+    vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
+    vi.mocked(keepSummaryFresh).mockClear();
+    const firstReading = { type: "sgv", mills: BASE, sgv: 104, served: {} };
+    const firstSummary = { iob: 2, iobKnown: true };
+    Object.assign(appState.page.data, { firstReading, firstSummary, servedAt: BASE });
+    try {
+      render(AuthenticatedLayoutHarness, {
+        props: { data: layoutData({ tenantless: false, canViewRealtimeData }) },
+      });
+
+      const [store] = vi.mocked(keepSummaryFresh).mock.calls[0];
+      expect((store as RealtimeStore).currentEntry?.sgv).toBe(sgv);
+      expect((store as RealtimeStore).firstSummary).toEqual(
+        canViewRealtimeData ? firstSummary : null
+      );
+    } finally {
+      for (const key of ["firstReading", "firstSummary", "servedAt"])
+        delete appState.page.data[key];
+    }
+  });
+
+  it("drops the summary of a document from the browser's cache", async () => {
+    vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
+    vi.mocked(keepSummaryFresh).mockClear();
+    const firstSummary = { iob: 2, iobKnown: true };
+    Object.assign(appState.page.data, { firstSummary, servedAt: BASE - 86_400_000 });
+    try {
+      render(AuthenticatedLayoutHarness, {
+        props: { data: layoutData({ tenantless: false, canViewRealtimeData: true }) },
+      });
+
+      const [store] = vi.mocked(keepSummaryFresh).mock.calls[0];
+      await vi.waitFor(() => expect((store as RealtimeStore).firstSummary).toBeNull());
+    } finally {
+      for (const key of ["firstSummary", "servedAt"]) delete appState.page.data[key];
+    }
   });
 
   describe("revalidating the shell data", () => {

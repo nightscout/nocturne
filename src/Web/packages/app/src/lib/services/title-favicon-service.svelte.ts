@@ -102,7 +102,7 @@ export class TitleFaviconService {
    *
    * @param bg - Current blood glucose value
    * @param direction - Trend direction
-   * @param delta - Change since last reading
+   * @param delta - Change over 5 minutes in mg/dL, null when the server has none
    * @param settings - Title/favicon settings
    * @param variant - The server's status for this reading, through `getGlucoseTileVariant`
    * @param isDisconnected - Whether the client is disconnected from server

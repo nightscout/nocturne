@@ -87,11 +87,11 @@
                 },
                 {
                     "type": "TextBlock",
-                    "text": "Temp basal ${tempBasal}",
+                    "text": "${basal}",
                     "size": "Small",
                     "isSubtle": true,
                     "spacing": "Small",
-                    "$when": "${tempBasal != ''}"
+                    "$when": "${basal != ''}"
                 }
             ]
         },

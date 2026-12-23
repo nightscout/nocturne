@@ -66,23 +66,30 @@ public sealed class ShareTokenCacheService : IShareTokenResolver
         // and non-fatal: the stamp is bookkeeping and must not fail the resolve. Callers that
         // are not serving the share pass recordAccess: false — the value is shown to the owner
         // as "Last viewed", so anything other than a real view is a lie about who opened a link.
+        //
+        // The stamp can wait for a rotate or disable that holds the row, and that change can evict before this resolve
+        // goes on. So a token replaced meanwhile is no link, and a stamp that failed, which leaves that unknown, is
+        // answered but not cached.
+        var tenantContext = tenant.ToContext();
         if (recordAccess && tenant.IsActive)
         {
             try
             {
-                await _tenants.RecordShareAccessAsync(tenant.Id, DateTime.UtcNow, ct);
+                if (!await _tenants.RecordShareAccessAsync(tenant.Id, tokenHash, DateTime.UtcNow, ct))
+                    return null;
             }
             catch (Microsoft.EntityFrameworkCore.DbUpdateException ex)
             {
                 _logger.LogWarning(ex, "Failed to stamp share_last_accessed_at for tenant {TenantId}", tenant.Id);
+                return tenantContext;
             }
             catch (InvalidOperationException ex)
             {
                 _logger.LogWarning(ex, "Failed to stamp share_last_accessed_at for tenant {TenantId}", tenant.Id);
+                return tenantContext;
             }
         }
 
-        var tenantContext = tenant.ToContext();
         _cache.Set(cacheKey, tenantContext, CacheTtl);
         return tenantContext;
     }

@@ -109,7 +109,7 @@
           min="0.5"
           max="1000"
           step="0.5"
-          placeholder={kind === ReservoirReportKind.Fill ? "e.g. 85" : "e.g. 62"}
+          placeholder={kind === ReservoirReportKind.Fill ? "For example, 85" : "For example, 62"}
           bind:value={units}
         />
       </div>

@@ -98,4 +98,12 @@ public sealed record JobRun(
     JobCursor? Cursor,
     int Attempts,
     IServiceProvider Services,
-    DateTimeOffset StartedAt);
+    DateTimeOffset StartedAt)
+{
+    /// <summary>
+    /// The row's tenant, for a <see cref="JobEnrolment.PerTenant"/> or <see cref="JobEnrolment.OnRequest"/>
+    /// job, whose rows always have one. Throws for a <see cref="JobEnrolment.Platform"/> row, which has none.
+    /// </summary>
+    public TenantContext RequiredTenant =>
+        Tenant ?? throw new InvalidOperationException("The job's row is a platform row, which has no tenant.");
+}

@@ -59,7 +59,7 @@ public sealed class SystemAuditScope : IDisposable
     /// <param name="keepWriter">
     /// Whether rows inserted inside the scope are still stamped with the caller's grant
     /// (<see cref="IAuditContext.WriterGrantId"/>). True for an uploader's own batch, which is
-    /// system-attributed only to stay out of the audit log; false for work the caller started and
+    /// system-attributed only to keep its records out of the audit log; false for work the caller started and
     /// did not write, such as a connector sync.
     /// </param>
     public static IDisposable Push(IAuditContext ambient, bool keepWriter = false)

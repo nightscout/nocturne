@@ -1,74 +1,34 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect } from "vitest";
+import { page as pageState } from "$app/state";
 import { timeFormat } from "#lib/stores/appearance-store.svelte.js";
 import type { IOBPillData } from "#lib/types/status-pills.js";
 import IOBPill from "./IOBPill.svelte";
 
-/**
- * A device status carries an explicit `null` for a number the uploader had no value for, and the
- * pill data types declare those fields `number | undefined` without anything enforcing it. The
- * popover rows are built eagerly — StatusPill reads `info.length` on every render — so a `null`
- * reaching a `.toFixed` throws during the dashboard's own render, and the authenticated layout's
- * boundary replaces the whole page with "Something went wrong".
- */
-/** What a device status can actually produce, which the declared type forbids. */
-type DeviceReported = Omit<IOBPillData, "basalIob" | "activity"> & {
-  basalIob?: number | null;
-  activity?: number | null;
-};
+const iobPill = (extra: Partial<IOBPillData> = {}): IOBPillData => ({ display: "1.25U", ...extra });
 
-const asPillData = (data: DeviceReported): IOBPillData =>
-  // The null is the point: this asserts past the very lie the fix is about.
-  data as IOBPillData;
+describe("IOBPill basal IOB", () => {
+  it("omits the row when the server has none", async () => {
+    render(IOBPill, { data: iobPill({ source: "Loop" }) });
 
-const withNulls = (extra: Partial<DeviceReported>): IOBPillData =>
-  asPillData({
-    iob: 1.25,
-    display: "1.25U",
-    info: [],
-    level: "none",
-    ...extra,
+    await page.getByRole("button", { name: /IOB/ }).click();
+    await expect.element(page.getByText("Loop")).toBeVisible();
+    expect(page.getByText("Basal IOB").elements()).toHaveLength(0);
   });
 
-describe("IOBPill absent device-status numbers", () => {
-  it("still renders when basal IOB came through as null", async () => {
-    render(IOBPill, {
-      data: withNulls({ basalIob: null }),
-    });
+  it("shows the row, below zero too", async () => {
+    render(IOBPill, { data: iobPill({ basalIob: -0.42 }) });
 
-    await expect.element(page.getByText("1.25U")).toBeVisible();
-  });
-
-  it("still renders when insulin activity came through as null", async () => {
-    render(IOBPill, {
-      data: withNulls({ activity: null }),
-    });
-
-    await expect.element(page.getByText("1.25U")).toBeVisible();
-  });
-
-  it("omits the basal IOB row rather than inventing a value", async () => {
-    const { container } = render(IOBPill, {
-      data: withNulls({ basalIob: null }),
-    });
-
-    expect(container.textContent).not.toContain("Basal IOB");
-    expect(container.textContent).not.toContain("0.00");
-  });
-
-  it("keeps the basal IOB row when the device did report one", async () => {
-    render(IOBPill, { data: withNulls({ basalIob: 0.42 }) });
-
-    await page.getByRole("button").first().click();
+    await page.getByRole("button", { name: /IOB/ }).click();
     await expect.element(page.getByText("Basal IOB")).toBeVisible();
-    await expect.element(page.getByText("0.42U")).toBeVisible();
+    await expect.element(page.getByText("-0.42U")).toBeVisible();
   });
 });
 
 describe("IOBPill last bolus time", () => {
   const at = new Date(2026, 0, 15, 14, 30).getTime();
-  const withBolus = (): IOBPillData => withNulls({ lastBolus: { mills: at, insulin: 1.5 } });
+  const withBolus = (): IOBPillData => iobPill({ lastBolus: { mills: at, insulin: 1.5 } });
 
   afterEach(() => timeFormat.hydrate("12"));
 
@@ -90,6 +50,22 @@ describe("IOBPill last bolus time", () => {
 });
 
 describe("IOBPill with no insulin action time", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["*"] };
+  });
+  afterEach(() => {
+    pageState.data = {};
+  });
+
+  it("gives a reader who cannot set it the reason and no instruction", async () => {
+    pageState.data = { effectivePermissions: ["glucose.read", "therapy.read"] };
+    render(IOBPill, { data: null, noInsulinActionTime: true });
+
+    await page.getByRole("button", { name: /IOB/ }).click();
+    await expect.element(page.getByText("No insulin action time")).toBeVisible();
+    expect(page.getByText(/Set a rapid-acting insulin/).elements()).toHaveLength(0);
+  });
+
   it("shows no number and gives the reason", async () => {
     const { container } = render(IOBPill, {
       data: null,
@@ -114,8 +90,25 @@ describe("IOBPill with no insulin action time", () => {
   });
 
   it("shows a device's own IOB, which does not need an insulin action time", async () => {
-    render(IOBPill, { data: withNulls({}), noInsulinActionTime: true });
+    render(IOBPill, { data: iobPill({}), noInsulinActionTime: true });
 
     await expect.element(page.getByText("1.25U")).toBeVisible();
+  });
+});
+
+describe("IOBPill while the boluses have a gap", () => {
+  const NOTICE = "Could not load all data.";
+
+  it("says so in place of the last bolus, until a read covers the gap", async () => {
+    const view = render(IOBPill, { data: iobPill({ lastBolus: null }) });
+
+    await page.getByRole("button").click();
+    await expect.element(page.getByText("Last bolus")).toBeVisible();
+    await expect.element(page.getByText(NOTICE)).toBeVisible();
+
+    await view.rerender({ data: iobPill({ lastBolus: { mills: Date.now(), insulin: 1.5 } }) });
+
+    await expect.element(page.getByText(/1\.5/)).toBeVisible();
+    expect(page.getByText(NOTICE).elements()).toHaveLength(0);
   });
 });

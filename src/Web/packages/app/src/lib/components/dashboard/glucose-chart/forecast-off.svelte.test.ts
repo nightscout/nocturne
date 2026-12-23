@@ -1,7 +1,8 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { page as pageState } from "$app/state";
 
 type Status = { available: boolean; source: string | null; missingSetting: string | null };
 
@@ -9,6 +10,12 @@ const predictionStatus = vi.hoisted(() => ({
   value: { available: false, source: null, missingSetting: null } as Status,
 }));
 
+const SET_HERE = { name: "Default", isExternallyManaged: false };
+const profile = vi.hoisted(() => ({ inUse: undefined as object | undefined }));
+
+vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
+  getActivationStatus: () => remoteQuery(() => ({ profileInUse: profile.inUse })),
+}));
 vi.mock("#lib/api/chart-data.remote.js", async () => {
   const { emptyChartDataQuery } = await import("#lib/test-stubs/empty-chart-data.js");
   return { getChartData: vi.fn(() => emptyChartDataQuery()) };
@@ -28,8 +35,25 @@ import Harness from "./DeferredPlotHarness.test.svelte";
 const controls = () => page.getByTestId("prediction-controls");
 
 describe("GlucoseChartCard with no forecast", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["*"] };
+    profile.inUse = SET_HERE;
+  });
   afterEach(() => {
+    pageState.data = {};
     predictionStatus.value = { available: false, source: null, missingSetting: null };
+  });
+
+  it("names the setting to a reader who cannot set it, with no instruction or link", async () => {
+    pageState.data = { effectivePermissions: ["glucose.read", "therapy.read"] };
+    predictionStatus.value = { available: true, source: "OrefWasm", missingSetting: "sensitivity" };
+    render(Harness, {
+      props: { initiallyDeferred: false, showPredictions: true, onready: () => {} },
+    });
+
+    const note = controls().getByTestId("forecast-off");
+    await expect.element(note).toHaveTextContent(/^Forecast off: no insulin sensitivity set\.$/);
+    expect(note.getByRole("link").elements()).toHaveLength(0);
   });
 
   it("says which setting turns the forecast off, with a link to where it is set", async () => {
@@ -44,6 +68,40 @@ describe("GlucoseChartCard with no forecast", () => {
       .element(
         note.getByRole("link", { name: "Set the insulin sensitivity in the therapy profile." })
       )
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
+  });
+
+  it("says that the app that manages the profile did not send the setting, with a link to view it", async () => {
+    profile.inUse = { name: "Default", isExternallyManaged: true, enteredBy: "MyLife" };
+    predictionStatus.value = { available: true, source: "OrefWasm", missingSetting: "sensitivity" };
+    render(Harness, {
+      props: { initiallyDeferred: false, showPredictions: true, onready: () => {} },
+    });
+
+    const note = controls().getByTestId("forecast-off");
+    await expect
+      .element(note)
+      .toHaveTextContent(
+        "Forecast off: no insulin sensitivity set. MyLife manages this profile and did not send an insulin sensitivity. View the therapy profile."
+      );
+    await expect.element(note.getByRole("link")).toHaveTextContent(/^View the therapy profile\.$/);
+  });
+
+  it("only links to the profile while it is not known who manages it", async () => {
+    profile.inUse = undefined;
+    predictionStatus.value = { available: true, source: "OrefWasm", missingSetting: "sensitivity" };
+    render(Harness, {
+      props: { initiallyDeferred: false, showPredictions: true, onready: () => {} },
+    });
+
+    const note = controls().getByTestId("forecast-off");
+    await expect
+      .element(note)
+      .toHaveTextContent(
+        /^Forecast off: no insulin sensitivity set\.\s+View the therapy profile\.$/
+      );
+    await expect
+      .element(note.getByRole("link", { name: "View the therapy profile." }))
       .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
   });
 

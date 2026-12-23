@@ -35,7 +35,7 @@ public class BulkUpdateLostCommitPostgresTests(BulkUpdateLostCommitPostgresTests
             new SuppliedContextFactory(() => Context(tenant, interceptors)),
             new Mock<IDuplicateLinker>().Object,
             new TestAuditActor(),
-            NullLogger<SensorGlucoseRepository>.Instance,
+            NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System,
             changes,
             entrySink);
 

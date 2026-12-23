@@ -313,9 +313,10 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
                 .ToListAsync(ct))
             .Select(Core.Models.LegacyIdCase.Stored)
             .Concat(await ctx.BlockedDocumentIdsAsync<TherapySettingsEntity>(ct: ct))
+            .OfType<string>()
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
-            .ToList()!;
+            .ToList();
         var byServedForm = new Dictionary<string, string>(StringComparer.Ordinal);
         // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
         foreach (var documentId in deletedDocuments)

@@ -26,7 +26,7 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed } from "#lib/components/shared/index.js";
   import { cn } from "#lib/utils/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import * as trackersRemote from "#lib/api/generated/trackers.generated.remote.js";
@@ -35,6 +35,7 @@
 
   import type { PageData } from "./$types";
   import NotificationItem from "#lib/components/layout/NotificationItem.svelte";
+  import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import NotificationDialogs from "#lib/components/layout/NotificationDialogs.svelte";
   import {
     createNotificationActions,
@@ -160,6 +161,8 @@
 
   // Total active count for header
   const totalActiveCount = $derived(inAppNotifications.length + trackerNotifications.length);
+  const notificationsFailed = $derived(realtimeStore.readFailed("notifications"));
+  const trackersFailed = $derived(realtimeStore.readFailed("trackers"));
 </script>
 
 <svelte:head>
@@ -188,6 +191,14 @@
   <div class="space-y-6">
     {#if data.canViewRealtimeData && !realtimeStore.isReady}
       <Skeleton class="h-40 w-full rounded-lg" data-testid="notifications-loading" />
+    {:else if totalActiveCount === 0 && (notificationsFailed || trackersFailed)}
+      <ReadFailed
+        message={notificationsFailed && trackersFailed
+          ? "Could not load the notifications and tracker alerts. Reload the page to try again."
+          : notificationsFailed
+            ? "Could not load the notifications. Reload the page to try again."
+            : "Could not load the tracker alerts. Reload the page to try again."}
+      />
     {:else if totalActiveCount === 0}
       <EmptyState art="confirmation-mark" title="No active notifications or tracker alerts" />
     {:else}
@@ -200,13 +211,19 @@
           <CardDescription>Messages from Nocturne</CardDescription>
         </CardHeader>
         <CardContent>
-          {#if inAppNotifications.length === 0}
+          {#if inAppNotifications.length === 0 && notificationsFailed}
+            <ReadFailed
+              compact
+              message="Could not load the notifications. Reload the page to try again."
+            />
+          {:else if inAppNotifications.length === 0}
             <p class="text-sm text-muted-foreground">No active notifications</p>
           {:else}
             <div class="divide-y rounded-lg border">
               {#each inAppNotifications as notification (notification.id)}
                 <NotificationItem
                   {notification}
+                  profileManager={activeProfileManager}
                   onAction={(actionId) => actions.handleAction(notification, actionId)}
                 />
               {/each}
@@ -244,7 +261,12 @@
           </div>
         </CardHeader>
         <CardContent>
-          {#if trackerNotifications.length === 0}
+          {#if trackerNotifications.length === 0 && trackersFailed}
+            <ReadFailed
+              compact
+              message="Could not load the tracker alerts. Reload the page to try again."
+            />
+          {:else if trackerNotifications.length === 0}
             <p class="text-sm text-muted-foreground">No active tracker alerts</p>
           {:else}
             <div class="space-y-3">

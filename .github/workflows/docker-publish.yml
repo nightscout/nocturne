@@ -32,7 +32,6 @@ env:
   REGISTRY: ghcr.io
   IMAGE_REPOSITORY: ${{ github.repository }}
   DOTNET_VERSION: "11.0.x"
-  NODE_VERSION: "24"
 
 # A newer merge supersedes main's :develop build; a release always finishes.
 concurrency:
@@ -221,22 +220,10 @@ jobs:
           key: nuget-publish-web-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props') }}
           restore-keys: nuget-publish-
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v5
+      - name: Set up Node and pnpm
+        uses: ./.github/actions/setup-pnpm
         with:
-          package_json_file: src/Web/package.json
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          check-latest: true
-          cache: "pnpm"
-          cache-dependency-path: src/Web/pnpm-lock.yaml
-
-      - name: Install web dependencies
-        working-directory: src/Web
-        run: pnpm install --frozen-lockfile
+          install: src/Web
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -314,7 +301,7 @@ jobs:
           tool: wasm-bindgen-cli@0.2.128
 
       - name: Install binaryen (wasm-opt)
-        run: npm install -g binaryen
+        run: npm install -g binaryen@132.0.0
 
       - name: Build watercolour wasm
         working-directory: src/Web
@@ -516,39 +503,6 @@ jobs:
               echo "- also tagged \`${tag}\`"
             done
           } >> "$GITHUB_STEP_SUMMARY"
-
-  # Disabled until the workflow token can publish to the @nocturne GitHub Packages scope.
-  # publish-charts:
-  #   needs: [dotnet-images, web-image]
-  #   runs-on: ubuntu-latest
-  #   if: github.ref == 'refs/heads/main'
-  #   permissions:
-  #     contents: read
-  #     packages: write
-  #   steps:
-  #     - uses: actions/checkout@v5
-  #     - uses: pnpm/action-setup@v5
-  #       with:
-  #         package_json_file: src/Web/package.json
-  #     - uses: actions/setup-node@v5
-  #       with:
-  #         node-version: ${{ env.NODE_VERSION }}
-  #         registry-url: 'https://npm.pkg.github.com'
-  #         scope: '@nocturne'
-  #     - name: Install dependencies
-  #       run: pnpm install --frozen-lockfile
-  #       working-directory: src/Web
-  #     - name: Publish @nocturne/charts
-  #       working-directory: src/Web/packages/charts
-  #       env:
-  #         NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-  #       run: |
-  #         version=$(node -p "require('./package.json').version")
-  #         if npm view "@nocturne/charts@${version}" version > /dev/null 2>&1; then
-  #           echo "@nocturne/charts@${version} already published; skipping."
-  #         else
-  #           pnpm publish --access public --no-git-checks
-  #         fi
 
   create-release:
     needs: [dotnet-images, web-image]

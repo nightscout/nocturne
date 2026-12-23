@@ -53,7 +53,7 @@ public sealed class PatientTimezoneChangeTests : IDisposable
         var publisher = new RecordChangePublisher(
         [
             new Recorder(_published),
-            new PatientTimezoneChangeSubscriber(_tenantCache.Object, _reresolver.Object),
+            new PatientTimezoneChangeSubscriber(_reresolver.Object),
         ]);
         _repo = new PatientRecordRepository(
             new TestNocturneDbContextFactory(_context), NullLogger<PatientRecordRepository>.Instance, publisher);
@@ -111,9 +111,9 @@ public sealed class PatientTimezoneChangeTests : IDisposable
             await Onboarding().SetAsync(TenantId, OwnerId, "mmol", timezone!);
     }
 
-    private void VerifyReacted(int times)
+    private void VerifyReacted(int times, int patientRecordClears = 0)
     {
-        _tenantCache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.EHbA1c, It.IsAny<CancellationToken>()), Times.Exactly(times));
+        _tenantCache.Verify(c => c.RemoveFamilyAsync(TenantCacheFamily.PatientRecord, It.IsAny<CancellationToken>()), Times.Exactly(patientRecordClears));
         _reresolver.Verify(r => r.AfterProfilesChangedAsync(It.IsAny<CancellationToken>()), Times.Exactly(times));
         _tenantCache.VerifyNoOtherCalls();
     }
@@ -176,7 +176,7 @@ public sealed class PatientTimezoneChangeTests : IDisposable
     [Fact]
     public async Task TheSubscriberReactsToABatchThatHoldsAPatientRecordAmongOtherTypes()
     {
-        await new PatientTimezoneChangeSubscriber(_tenantCache.Object, _reresolver.Object)
+        await new PatientTimezoneChangeSubscriber(_reresolver.Object)
             .OnChangedAsync(RecordsChanged.Written([typeof(TherapySettings), typeof(PatientRecord)]), CancellationToken.None);
 
         VerifyReacted(1);
@@ -185,7 +185,7 @@ public sealed class PatientTimezoneChangeTests : IDisposable
     [Fact]
     public async Task TheSubscriberReactsToNoOtherRecordType()
     {
-        await new PatientTimezoneChangeSubscriber(_tenantCache.Object, _reresolver.Object)
+        await new PatientTimezoneChangeSubscriber(_reresolver.Object)
             .OnChangedAsync(RecordsChanged.Written([typeof(TherapySettings)]), CancellationToken.None);
 
         VerifyReacted(0);
@@ -217,7 +217,7 @@ public sealed class PatientTimezoneChangeTests : IDisposable
 
         await repo.UpdateAsync(record, WriteOrigin.Live);
 
-        VerifyReacted(1);
+        VerifyReacted(1, patientRecordClears: 1);
     }
 
     private async Task StoreAsync(string? timezone)

@@ -38,6 +38,8 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import DeviceNameCombobox from "./DeviceNameCombobox.svelte";
   import { trackerNote } from "./device-catalog";
+  import UsageDateFields from "./UsageDateFields.svelte";
+  import { endsBeforeStart } from "./usage-dates";
   import { plural } from "#lib/utils/plural.js";
 
   interface Props {
@@ -330,7 +332,7 @@
                 name={deviceList.createForm.fields.manufacturer.as("text").name}
                 id="manufacturer"
                 bind:value={inlineManufacturer}
-                placeholder="e.g. Dexcom, Insulet"
+                placeholder="For example, Dexcom, Insulet"
               />
             </div>
 
@@ -458,7 +460,12 @@
                 </Button>
               </div>
             {/if}
-            <Button variant="ghost" size="icon" onclick={() => openDialog(device)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Edit device"
+              onclick={() => openDialog(device)}
+            >
               <Pencil class="h-4 w-4" />
             </Button>
             <Button variant="ghost" size="icon" onclick={() => (deleteId = device.id ?? null)}>
@@ -593,7 +600,7 @@
               name={deviceFields.manufacturer.as("text").name}
               id="device-manufacturer"
               bind:value={deviceManufacturer}
-              placeholder="e.g. Medtronic, Dexcom"
+              placeholder="For example, Medtronic, Dexcom"
             />
           </div>
 
@@ -629,26 +636,13 @@
             />
           </div>
 
-          <div class="grid gap-4 @sm:grid-cols-2">
-            <div class="space-y-2">
-              <Label for="device-start">Start date</Label>
-              <Input
-                name={deviceFields.startDate.as("date").name}
-                id="device-start"
-                type="date"
-                bind:value={deviceStartDate}
-              />
-            </div>
-            <div class="space-y-2">
-              <Label for="device-end">End date</Label>
-              <Input
-                name={deviceFields.endDate.as("date").name}
-                id="device-end"
-                type="date"
-                bind:value={deviceEndDate}
-              />
-            </div>
-          </div>
+          <UsageDateFields
+            idPrefix="device"
+            startName={deviceFields.startDate.as("date").name}
+            endName={deviceFields.endDate.as("date").name}
+            bind:startDate={deviceStartDate}
+            bind:endDate={deviceEndDate}
+          />
 
           <div class="flex items-center gap-2">
             <Checkbox
@@ -679,7 +673,10 @@
           <Button type="button" variant="outline" onclick={() => (dialogOpen = false)}>
             Cancel
           </Button>
-          <Button type="submit" disabled={dialogSaving}>
+          <Button
+            type="submit"
+            disabled={dialogSaving || endsBeforeStart(deviceStartDate, deviceEndDate)}
+          >
             {#if dialogSaving}
               <Loader2 class="mr-2 h-4 w-4 animate-spin" />
             {:else}

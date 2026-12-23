@@ -35,4 +35,25 @@ public class DeviceEventSerializationTests
 
         JsonDocument.Parse(json).RootElement.GetProperty("isInferred").GetBoolean().Should().BeTrue();
     }
+
+    /// <summary>
+    /// Every field a renewing event, the body an upload is answered with, writes. A new one breaks an
+    /// uploader on an older generated SDK, for the reason <see cref="DeviceEvent.IsInferred"/> gives.
+    /// </summary>
+    [Theory]
+    [InlineData(DeviceEventType.SensorStart)]
+    [InlineData(DeviceEventType.SiteChange)]
+    [InlineData(DeviceEventType.ReservoirChange)]
+    [InlineData(DeviceEventType.PumpBatteryChange)]
+    public void RenewingEvent_WritesOnlyTheFieldsOlderUploadersKnow(DeviceEventType type)
+    {
+        var json = JsonSerializer.Serialize(new DeviceEvent { EventType = type }, Options);
+
+        JsonDocument.Parse(json).RootElement.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
+        [
+            "id", "timestamp", "mills", "utcOffset", "device", "app", "dataSource", "correlationId", "legacyId",
+            "createdAt", "modifiedAt", "additionalProperties", "deviceId", "patientDeviceId", "eventType", "notes",
+            "syncIdentifier",
+        ]);
+    }
 }

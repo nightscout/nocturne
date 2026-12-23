@@ -93,7 +93,7 @@ dotnet ef migrations add <Name> -p src/Infrastructure/Nocturne.Infrastructure.Da
 
 Aspire orchestrates everything: PostgreSQL, the API, the SvelteKit frontend, and background services. A YARP gateway is the single external HTTPS endpoint; API and Web run as plain HTTP behind it. The AppHost itself does not run under `dotnet watch` (`features.defaultWatchEnabled` is false); in run mode the `nocturne-api` resource is a `dotnet watch` process (`DotnetWatchExtensions`). Method-body edits hot-reload in place; a rude edit restarts only the API process, and Postgres, Web, the gateway and their ports stay up. Changes under `src/Aspire/` need an Aspire restart. Watch builds skip analyzers, the build server, MSBuild node reuse and the OpenAPI XML comment generator (`dev/msbuild/dev-fast.targets`); CI, the IDE and plain `dotnet build` keep them. The API runs with Workstation GC in dev. Publish mode uses the plain project resource.
 
-The codegen pipeline (NSwag + Zod + remote functions) runs in the API build only when the generated client is missing or older than the API's reference assembly, i.e. when the public surface (controllers, DTOs, attributes) changed, so `aspire start` with an up-to-date client skips it. `dotnet watch` rebuilds during the hot loop always **skip** it. If you change a controller/DTO and need the TS client to catch up, force a regen with `dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true`. If you come across a roadblock from the `.dll`s being in use, just kill the dotnet processes.
+The codegen pipeline runs in the API build, each step only when it is out of date, so `aspire start` with an up-to-date client skips all of it. NSwag reruns when the API's reference assembly changed, i.e. the public surface (controllers, DTOs, attributes), when `nswag.json` or `Directory.Packages.props` (which pins NSwag) changed, or when `openapi.json` or the client is missing; the Zod, known OAuth clients and remote function steps rerun after it. On its own, the Zod step reruns when a file in `src/Web/utils/generateZodSchemas` changed, the known OAuth clients step when one in `src/Web/utils/generateKnownOAuthClients` changed, and the remote function step when `src/Web/remote-codegen.config.ts` or `src/Web/package.json` (which pins `openapi-remote-codegen`) changed; each also reruns when a file it wrote is missing. `dotnet watch` rebuilds during the hot loop always **skip** it. If you change a controller/DTO and need the TS client to catch up, force a regen with `dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true`. If you come across a roadblock from the `.dll`s being in use, just kill the dotnet processes.
 
 ### Generated Files
 
@@ -186,13 +186,14 @@ src/
 
 ### API Client Generation Pipeline
 
-Three-stage pipeline runs as MSBuild post-build targets on the API project:
+Four-stage pipeline runs as MSBuild post-build targets on the API project. The last three read only what NSwag writes:
 
 1. **NSwag** generates OpenAPI spec → TypeScript client interfaces (`nswag.json`)
-2. **Zod schema generator** creates validators from the OpenAPI spec
-3. **openapi-remote-codegen** generates SvelteKit server remote functions from controller endpoints marked with [RemoteQuery], [RemoteCommand], or [RemoteFormData] attributes
+2. **Zod schema generator** creates validators from the OpenAPI spec and the client's enums
+3. **Known OAuth clients generator** writes the list of known clients from the OpenAPI spec
+4. **openapi-remote-codegen** generates SvelteKit server remote functions from controller endpoints marked with [RemoteQuery], [RemoteCommand], or [RemoteFormData] attributes
 
-The NSwag client, OpenAPI document and Zod schemas land in `src/Web/packages/api-client/src/`; the remote functions land in `src/Web/packages/app/src/lib/api/generated/`. The MetadataController exists solely to expose types to NSwag that aren't otherwise reachable through endpoints.
+The NSwag client, OpenAPI document, Zod schemas and known OAuth clients land in `src/Web/packages/api-client/src/`; the remote functions land in `src/Web/packages/app/src/lib/api/generated/`. The MetadataController exists solely to expose types to NSwag that aren't otherwise reachable through endpoints.
 
 ### Timestamp Handling
 
@@ -203,21 +204,24 @@ Domain models use **mills-first** timestamps. `Entry.Mills` (Unix milliseconds) 
 Every sign-in a person makes (passkey, OIDC, TOTP code, invite, creation link, first-run setup)
 completes through `SignInCompletion` (`Services/Auth/SignInCompletion.cs`): admission, the
 second-factor gate, the session, last-login and the `Login` audit row, in that order.
-`ApplySignInAsync` turns its outcome into cookies. `SessionIssueAllowlistTests` pins who else
-may call `IssueSessionAsync` (login handoff, the demo member, the dev-only controllers), who names
-the `Login` code the handoff redeems, who holds the `refresh_tokens` store or writes a row, and who
-mints an access token. `SignInCompletionAllowlistTests` pins who writes last-login, the `Login` row,
-a step-up token or the session cookies, and who builds the attempt, the admissions and the
-second-factor proof the module takes on trust. When one fires, send the new path through
-`SignInCompletion` and allowlist it with its reason: the proof it holds, or why it is not a
-person's sign-in.
+`ApplySignInAsync` turns its outcome into cookies. A first passkey (access request, member invite,
+creation link, first-run setup) is enrolled through `PasskeyEnrolment`, which stores it, runs the
+flow's join, signs in through `SignInCompletion`, makes the first recovery codes and has the cookies
+written, in that order; what it undoes follows from the `EnrolmentStanding` the join answers with,
+never from the flow. `SessionIssueAllowlistTests` pins who else may call `IssueSessionAsync` (login
+handoff, the demo member, the dev-only controllers), who names the `Login` code the handoff redeems,
+who holds the `refresh_tokens` store or writes a row, and who mints an access token.
+`SignInCompletionAllowlistTests` pins who writes last-login, the `Login` row, a step-up token or the
+session cookies, and who builds the attempt, the admissions and the second-factor proof the module
+takes on trust. When one fires, send the new path through `SignInCompletion` and allowlist it with
+its reason: the proof it holds, or why it is not a person's sign-in.
 
 ## Database
 
 - **PostgreSQL** via Entity Framework Core: a squashed baseline plus every migration since the last release (see [Migration baseline](#migration-baseline))
 - Domain models → Database entities via mappers in `Infrastructure.Data/Mappers/`
 - EF migrations live in `Nocturne.Infrastructure.Data.Migrations`, which no project references at compile time; the API loads it at runtime from its output directory (so `dotnet watch` never loads the migration Designer files). `dotnet watch` does not see that directory, so after adding a migration restart the API: `aspire resource nocturne-api restart`
-- Database work before the API serves lives in `DatabaseStartup` (`Services/Database/`), as the steps of a `DatabaseSteps`. `ApplyAsync` is what brings the database up to a build: migrations, the reconcilers derived from code, the configuration check, and the data passes that rewrite rows into the format the build reads. The `migrate` verb runs it alone and exits 1 when any part did not finish. A start runs every part of it in both modes but the migrations, which `PostgreSql:StartupMigrations=Verify` only checks, and under Verify refuses to serve when a data pass did not finish. A database a newer build migrated (an applied migration newer than the build's newest) keeps that build's reconcilers and rows; an applied migration the build lacks that is older than its newest was removed from the code, and is only named in a warning. `StartAsync` adds what belongs to the process (interrupted jobs, under Apply only; OIDC sync). New work that changes the database for a build is a step of `ApplyAsync`; a part that can leave work undone reports it, since a log line saying "the next start" is true only if something runs it then
+- Database work before the API serves lives in `DatabaseStartup` (`Services/Database/`), as the steps of a `DatabaseSteps`. `ApplyAsync` is what brings the database up to a build: migrations, the reconcilers derived from code, the configuration check, and the data passes that rewrite rows into the format the build reads. The `migrate` verb runs it alone and exits 1 when any part did not finish. A start runs every part of it in both modes but the migrations, which `PostgreSql:StartupMigrations=Verify` only checks, and under Verify refuses to serve when a data pass did not finish. A database a newer build migrated (an applied migration newer than the build's newest) keeps that build's reconcilers and rows; an applied migration the build lacks that is older than its newest was removed from the code, and is only named in a warning. `StartAsync` adds what belongs to the process (connector resets an older version left live, under Verify only once they are 6 hours old; OIDC sync). New work that changes the database for a build is a step of `ApplyAsync`; a part that can leave work undone reports it, since a log line saying "the next start" is true only if something runs it then
 - Tables use snake_case (`entries`, `treatments`)
 - UUID v7 for new records; `OriginalId` preserved for MongoDB migration compatibility
 - Row Level Security for multitenancy
@@ -311,8 +315,14 @@ ten rows. On tables without statistics, as after a first large import or a resto
 tens to hundreds of times longer from that tenth run, and a lock that joins its array can pass the
 statement timeout. A transaction that filters by an id list as long as the data (a source's rows, a
 chunk of them, the groups they lead) calls `ArrayFilterPlans.PlanForEachArrayAsync` first, which plans
-the rest of that transaction for its values (`SET LOCAL plan_cache_mode`). The soft delete, the restore
-and the flag repair do. A filter by a handful of values needs nothing: no plan hashes fewer than nine.
+the rest of that transaction for its values (`SET LOCAL plan_cache_mode`). The soft delete, the restore,
+the flag repair, the dedup merges and the prune of single links do. A filter by a handful of values needs
+nothing: no plan hashes fewer than nine. A long read with no transaction goes through
+`ReadPlannedForAsync`, which opens one for it, as the flag audit does for each page.
+The duplicate lookups of a page (`GroupLinksAsync`, `LiveMembersAsync`, `GoneIdentitiesAsync`,
+`ReachedSpansAsync`) open such a transaction themselves, from 100 ids
+(`ArrayFilterPlans.PlannedLookupLength`). `LookUpPlannedForAsync`, which they use, leaves a transaction
+that is already open as it is.
 
 ### Unique indexes over existing data
 
@@ -507,12 +517,17 @@ see only the categories the tenant's Public subject was granted. On top of the
 **RESTRICTIVE FOR SELECT** policy (`share_category_read`) gating reads by category
 and by history window:
 
-    USING ( ( current_setting('app.is_share', true) IS DISTINCT FROM 'true'
-              OR '<governing_scope>' = ANY(string_to_array(current_setting('app.visible_categories', true), ',')) )
-        AND ( "<recency_column>" >= now() - interval '24 hours'
-              OR NOT ( ( current_setting('app.is_share', true) IS NOT DISTINCT FROM 'true'
-                         AND current_setting('app.share_full_history', true) IS DISTINCT FROM 'true' )
-                       OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true' ) ) )
+    USING ( once( current_setting('app.is_share', true) IS DISTINCT FROM 'true'
+                  OR '<governing_scope>' = ANY(string_to_array(current_setting('app.visible_categories', true), ',')) )
+        AND ( once( NOT ( ( current_setting('app.is_share', true) IS NOT DISTINCT FROM 'true'
+                            AND current_setting('app.share_full_history', true) IS DISTINCT FROM 'true' )
+                          OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true' ) )
+              OR "<recency_column>" >= now() - interval '24 hours' ) )
+
+`once(test)` stands for `(SELECT CASE WHEN test THEN true END) IS NOT NULL`, which PostgreSQL evaluates
+once per query (`ShareRlsPolicy.OncePerQuery`). A bare `current_setting` in a policy runs again for every
+row, which made a year's read of sensor glucose four to six times slower. `tenant_isolation` is still
+written bare: with the `tenant_id = …` that every EF tenant query carries, PostgreSQL tests the setting once.
 
 (The recency conjunct appears only on tables with a recency column in
 `ShareDataCategories.RecencyColumns`; catalog tables with no per-row time, e.g.

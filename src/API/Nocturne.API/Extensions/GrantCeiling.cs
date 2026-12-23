@@ -1,6 +1,8 @@
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
+using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.API.Extensions;
 
@@ -19,6 +21,29 @@ public sealed record GrantCeiling(IReadOnlySet<string> Scopes, DateTime? AccessE
     /// nothing: <c>RoleController.GetRoles</c> shows no role as held past such a caller.
     /// </summary>
     public static readonly GrantCeiling Nothing = new(new HashSet<string>(), null, true);
+
+    /// <summary>
+    /// What of <paramref name="held"/> is above this ceiling, so the holder of the ceiling may not take the
+    /// membership away; null when nothing is.
+    /// </summary>
+    public MemberAboveCaller? Exceeding(MemberHeldAccess held) =>
+        HistoryClamped && held.ReadsFullHistory
+            ? MemberAboveCaller.History
+            : Scope.HeldAbove(held.Permissions, Scopes).Count > 0
+                ? MemberAboveCaller.Permissions
+                : null;
+
+    /// <summary>What both this ceiling and <paramref name="other"/> let a caller give.</summary>
+    public GrantCeiling Within(GrantCeiling other) => new(
+        Scope.Common(Scopes, other.Scopes),
+        TimeBounds.Earlier(AccessEndsAt, other.AccessEndsAt),
+        HistoryClamped || other.HistoryClamped);
+
+    /// <summary>Whether a caller held to this ceiling may give everything one held to <paramref name="other"/> may.</summary>
+    public bool Covers(GrantCeiling other) =>
+        other.Scopes.All(scope => Scope.Satisfies(Scopes, scope))
+        && !MembershipLiveness.Outlasts(AccessEndsAt, other.AccessEndsAt)
+        && (!HistoryClamped || other.HistoryClamped);
 
     /// <summary>
     /// What a member may give anyone else: what their direct reason grants, never wider than the sum

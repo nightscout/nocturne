@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { isDrawn, loneRunPoints, markGlucoseRuns, withRunBreaks } from "./glucose-runs.js";
 
 const minute = 60_000;
-const at = (minutes: number, startsRun = false) => ({ time: new Date(minutes * minute), startsRun });
+const at = (minutes: number, startsRun = false) => ({
+  time: new Date(minutes * minute),
+  startsRun,
+});
 
 describe("markGlucoseRuns", () => {
   it("marks a reading more than the limit after the one before it, and not one exactly at it", () => {
@@ -12,7 +15,10 @@ describe("markGlucoseRuns", () => {
   });
 
   it("keeps a mark the server set", () => {
-    expect(markGlucoseRuns([at(0), at(5, true)], 15).map((p) => p.startsRun)).toEqual([false, true]);
+    expect(markGlucoseRuns([at(0), at(5, true)], 15).map((p) => p.startsRun)).toEqual([
+      false,
+      true,
+    ]);
   });
 
   it("marks nothing without a limit", () => {

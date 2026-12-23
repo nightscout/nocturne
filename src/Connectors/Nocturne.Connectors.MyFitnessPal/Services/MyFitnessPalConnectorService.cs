@@ -13,6 +13,8 @@ using Nocturne.Connectors.MyFitnessPal.Configurations;
 using Nocturne.Connectors.MyFitnessPal.Mappers;
 using Nocturne.Connectors.MyFitnessPal.Models;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -30,6 +32,8 @@ public class MyFitnessPalConnectorService
 {
     private readonly IConnectorConfigurationService _configService;
     private readonly MyFitnessPalFoodEntryMapper _mapper;
+    private readonly ITherapySettingsResolver? _therapySettings;
+    private readonly ITimezoneTimelineService? _timezoneTimeline;
 
     private TokenSession? _session;
     private string? _userId;
@@ -42,12 +46,16 @@ public class MyFitnessPalConnectorService
         MyFitnessPalAuthTokenProvider tokenProvider,
         [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
         TimeProvider timeProvider,
-        IConnectorPublisher? publisher = null
+        IConnectorPublisher? publisher = null,
+        ITherapySettingsResolver? therapySettings = null,
+        ITimezoneTimelineService? timezoneTimeline = null
     )
         : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, timeProvider, publisher)
     {
         _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _mapper = new MyFitnessPalFoodEntryMapper(logger);
+        _therapySettings = therapySettings;
+        _timezoneTimeline = timezoneTimeline;
     }
 
     public override string ServiceName => "MyFitnessPal";
@@ -84,6 +92,8 @@ public class MyFitnessPalConnectorService
             return result;
         }
 
+        var clock = await ReadClockAsync(config, cancellationToken);
+
         // The food diary has no stored record to resume from, so a run with neither bound, the
         // scheduled one included, reads the diary's own window. The request carries UTC instants;
         // pin the kind so the window is not reinterpreted as local.
@@ -98,7 +108,7 @@ public class MyFitnessPalConnectorService
             : AsUtc(Clock.GetUtcNow().UtcDateTime.AddDays(1));
 
         var walkToEnd = await IsFullWalkDueAsync(cancellationToken);
-        var read = await FetchDiaryAsync(config, from, walkToEnd, cancellationToken);
+        var read = await FetchDiaryAsync(config, clock, from, walkToEnd, cancellationToken);
         if (read == null)
         {
             result.Success = false;
@@ -106,9 +116,9 @@ public class MyFitnessPalConnectorService
             return result;
         }
 
-        var mealNames = await ResolveMealNamesAsync(read.Entries, from, to, cancellationToken);
+        var mealNames = await ResolveMealNamesAsync(read.Entries, clock, from, to, cancellationToken);
 
-        var foodEntryImports = _mapper.Map(read.Entries, config, from, to, mealNames);
+        var foodEntryImports = _mapper.Map(read.Entries, clock, from, to, mealNames);
 
         await PublishRecordTypeAsync(result, activeTypes, foodEntryImports,
             config, cancellationToken,
@@ -127,6 +137,26 @@ public class MyFitnessPalConnectorService
         }
 
         return result;
+    }
+
+    /// <summary>
+    ///     Reads the clock the diary's times are read with. A zone that cannot be read fails the run:
+    ///     entries read as UTC meanwhile would be stored at the wrong hour.
+    /// </summary>
+    private async Task<MyFitnessPalClock> ReadClockAsync(
+        MyFitnessPalConnectorConfiguration config, CancellationToken cancellationToken)
+    {
+        var tenantZone = MyFitnessPalClock.NeedsTenantZone(config.TimezoneOffset)
+            ? await TenantZone.ReadAsync(_timezoneTimeline, _therapySettings, cancellationToken)
+            : new TenantZone(null, null);
+        var clock = new MyFitnessPalClock(config.TimezoneOffset, tenantZone);
+
+        if (clock.ReadsAsUtc)
+            _logger.LogWarning(
+                "[{ConnectorSource}] No time zone covers some diary times; reading them as UTC", ConnectorSource);
+
+        await RememberTimeZoneAsync(clock.InUseAt(Clock.GetUtcNow().UtcDateTime), cancellationToken);
+        return clock;
     }
 
     private static DateTimeOffset AsUtc(DateTime value) =>
@@ -211,12 +241,12 @@ public class MyFitnessPalConnectorService
     /// </remarks>
     private async Task<DiaryRead?> FetchDiaryAsync(
         MyFitnessPalConnectorConfiguration config,
+        MyFitnessPalClock clock,
         DateTimeOffset from,
         bool walkToEnd,
         CancellationToken cancellationToken)
     {
         var entries = new List<MfpFoodDiaryEntryNode>();
-        var windowStart = DateOnly.FromDateTime(from.UtcDateTime.Date);
         string? before = null;
         var preWindowPages = 0;
 
@@ -279,16 +309,16 @@ public class MyFitnessPalConnectorService
             if (newestOnPage == null)
                 continue;
 
-            preWindowPages = newestOnPage >= windowStart ? 0 : preWindowPages + 1;
+            preWindowPages = clock.EndsBefore(newestOnPage.Value, from) ? preWindowPages + 1 : 0;
             if (preWindowPages >= MyFitnessPalConstants.PreWindowPageLookahead)
                 return new DiaryRead(entries, WalkedEntireDiary: false);
         }
 
         _logger.LogWarning(
-            "[{ConnectorSource}] Stopped after {MaxPages} pages without reaching {WindowStart}",
+            "[{ConnectorSource}] Stopped after {MaxPages} pages without reaching {WindowStart:yyyy-MM-dd}",
             ConnectorSource,
             MyFitnessPalConstants.MaxPagesPerSync,
-            windowStart);
+            from);
 
         return new DiaryRead(entries, WalkedEntireDiary: false);
     }
@@ -354,6 +384,7 @@ public class MyFitnessPalConnectorService
     /// </remarks>
     private async Task<IReadOnlyDictionary<string, string>> ResolveMealNamesAsync(
         List<MfpFoodDiaryEntryNode> entries,
+        MyFitnessPalClock clock,
         DateTimeOffset from,
         DateTimeOffset to,
         CancellationToken cancellationToken)
@@ -361,9 +392,7 @@ public class MyFitnessPalConnectorService
         var resolved = new Dictionary<string, string>();
 
         var days = entries
-            .Where(e => DateOnly.TryParse(e.Date, CultureInfo.InvariantCulture, out var d)
-                        && d >= DateOnly.FromDateTime(from.UtcDateTime.Date)
-                        && d <= DateOnly.FromDateTime(to.UtcDateTime.Date))
+            .Where(e => ParseEntryDate(e.Date) is { } date && clock.Overlaps(date, from, to))
             .GroupBy(e => e.Date!)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
 

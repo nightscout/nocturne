@@ -8,7 +8,7 @@ use crate::text::Text;
 pub const GRAPH_SLOTS: usize = 36;
 
 /// Used only until a phone has said: the server's default stale window.
-pub const DEFAULT_STALE_AFTER: u16 = 25 * 60;
+pub const DEFAULT_STALE_AFTER: u16 = 12 * 60;
 
 /// A reading dated further ahead of the watch clock than this is refused: a wrong uploader clock
 /// would otherwise hold the face on a reading that never ages, since an older one never replaces it.

@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { formatCarbDisplay, formatLocale } from "#lib/utils/formatting.js";
+  import { readGapText } from "#lib/utils/read-gap-text.svelte.js";
   import StatusPill from "./StatusPill.svelte";
-  import { missingTherapySettingCopy } from "#lib/utils/missing-therapy-setting.svelte.js";
+  import { missingSettingInfo } from "#lib/utils/missing-therapy-setting.svelte.js";
+  import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import type { MissingTherapySetting } from "@nocturne/charts";
-  import type { COBPillData, PillInfoItem, AlertLevel } from "#lib/types/status-pills.js";
+  import type { COBPillData, PillInfoItem } from "#lib/types/status-pills.js";
 
   interface COBPillProps {
     data: COBPillData | null;
@@ -16,16 +19,20 @@
   /** Build info items for the popover */
   const info = $derived.by((): PillInfoItem[] => {
     if (!data) {
-      return cobMissingSettings.map((setting) => {
-        const { label, help } = missingTherapySettingCopy(setting);
-        return { label, value: help };
-      });
+      const granted = page.data.effectivePermissions;
+      return missingSettingInfo(
+        cobMissingSettings,
+        granted,
+        activeProfileManager(cobMissingSettings, granted)
+      );
     }
 
     const items: PillInfoItem[] = [];
 
     // Last carbs info
-    if (data.lastCarbs) {
+    if (data.lastCarbs === null) {
+      items.push({ label: "Last carbs", value: readGapText() });
+    } else if (data.lastCarbs) {
       const when = new Date(data.lastCarbs.mills);
       const timeStr = when.toLocaleString(formatLocale(), {
         month: "short",
@@ -35,16 +42,6 @@
       });
       const amount = `${formatCarbDisplay(data.lastCarbs.carbs)}g`;
       items.push({ label: "Last carbs", value: `${amount} @ ${timeStr}` });
-
-      // Food description if available
-      if (data.lastCarbs.food) {
-        items.push({ label: "Food", value: data.lastCarbs.food });
-      }
-
-      // Notes if available
-      if (data.lastCarbs.notes) {
-        items.push({ label: "Notes", value: data.lastCarbs.notes });
-      }
     }
 
     // Source
@@ -55,9 +52,7 @@
     return items;
   });
 
-  const level = $derived<AlertLevel>(data?.level ?? "none");
   const display = $derived(data?.display ?? (cobMissingSettings.length > 0 ? "--" : "---g"));
-  const isStale = $derived(data?.isStale ?? false);
 </script>
 
-<StatusPill value={display} label="COB" {info} {level} {isStale} />
+<StatusPill value={display} label="COB" {info} />

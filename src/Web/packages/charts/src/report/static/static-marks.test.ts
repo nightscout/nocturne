@@ -2,9 +2,18 @@ import { curveMonotoneX } from "d3";
 import { describe, expect, it } from "vitest";
 import { glucoseLinePath } from "./static-marks.js";
 
-const reading = (minute: number, startsRun = false) => ({ time: new Date(minute * 60_000), sgv: 100 + minute, startsRun });
+const reading = (minute: number, startsRun = false) => ({
+  time: new Date(minute * 60_000),
+  sgv: 100 + minute,
+  startsRun,
+});
 const draw = (readings: ReturnType<typeof reading>[]) =>
-  glucoseLinePath(readings, (d) => d.time.getTime() / 60_000, (sgv) => sgv, curveMonotoneX);
+  glucoseLinePath(
+    readings,
+    (d) => d.time.getTime() / 60_000,
+    (sgv) => sgv,
+    curveMonotoneX
+  );
 const subpaths = (path: string) => (path.match(/M/g) ?? []).length;
 
 describe("glucoseLinePath", () => {

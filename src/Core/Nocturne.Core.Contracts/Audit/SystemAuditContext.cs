@@ -7,6 +7,9 @@ namespace Nocturne.Core.Contracts.Audit;
 /// </summary>
 public sealed class SystemAuditContext : IAuditContext
 {
+    /// <summary>The <see cref="AuthType"/> an audit row of a system actor carries.</summary>
+    public const string SystemAuthType = "system";
+
     public Guid? SubjectId => null;
     public string? SubjectName => null;
     public string? AuthType { get; init; }
@@ -22,7 +25,7 @@ public sealed class SystemAuditContext : IAuditContext
     /// <param name="endpoint">Descriptive identifier (e.g. "service:demo-generator", "connector:dexcom")</param>
     public static SystemAuditContext ForService(string endpoint) => new()
     {
-        AuthType = "system",
+        AuthType = SystemAuthType,
         Endpoint = endpoint,
         TraceId = Guid.CreateVersion7().ToString()
     };

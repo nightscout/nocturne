@@ -83,6 +83,9 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
     /// <summary>Finds whose unescaped query this matches never answer, as a request that ran out of time.</summary>
     public Func<string, bool>? TimesOut { get; set; }
 
+    /// <summary>Runs before each find is answered, with its unescaped query and the request's token.</summary>
+    public Func<string, CancellationToken, Task>? BeforeAnswer { get; set; }
+
     /// <summary>The method of every write the upstream was sent, in order.</summary>
     public List<HttpMethod> Writes { get; } = [];
 
@@ -95,6 +98,8 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
 
             Reads.Add(request.RequestUri!);
             var query = Uri.UnescapeDataString(request.RequestUri!.Query.TrimStart('?'));
+            if (BeforeAnswer is { } before)
+                await before(query, ct);
             if (IdReadAnswer is { } answer && NamesAnId(query))
                 return Json(answer, new JsonObject());
             if (TimesOut?.Invoke(query) == true)

@@ -1,6 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { transformChartData } from "./transform";
-import { BasalDeliveryOrigin, DeviceEventType, MissingTherapySetting } from "./enums";
+import {
+  BasalDeliveryOrigin,
+  DeviceEventType,
+  LegacyConsumableKind,
+  MissingTherapySetting,
+} from "./enums";
 
 const noLimits = { maxBasalRate: 0, maxIob: 0, minIob: 0, maxCob: 0 };
 
@@ -43,26 +48,40 @@ describe("transformChartData", () => {
   it("keeps the server's axis limits as sent, with no limit of its own", () => {
     const data = transformChartData({ maxBasalRate: 1.7, maxIob: 4.2, minIob: -0.6, maxCob: 80 });
 
-    expect([data.maxBasalRate, data.maxIob, data.minIob, data.maxCob]).toEqual([1.7, 4.2, -0.6, 80]);
+    expect([data.maxBasalRate, data.maxIob, data.minIob, data.maxCob]).toEqual([
+      1.7, 4.2, -0.6, 80,
+    ]);
   });
 
   it("says why an IOB is unknown only when the server does", () => {
-    expect(transformChartData({ ...noLimits, noInsulinActionTime: true }).noInsulinActionTime).toBe(true);
-    expect(transformChartData({ ...noLimits, noInsulinActionTime: false }).noInsulinActionTime).toBe(false);
+    expect(transformChartData({ ...noLimits, noInsulinActionTime: true }).noInsulinActionTime).toBe(
+      true
+    );
+    expect(
+      transformChartData({ ...noLimits, noInsulinActionTime: false }).noInsulinActionTime
+    ).toBe(false);
     expect(transformChartData(noLimits).noInsulinActionTime).toBe(false);
   });
 
   it("carries every setting the server says an unknown COB lacked, and none when it gives none", () => {
     const missing = [MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate];
-    expect(transformChartData({ ...noLimits, cobMissingSettings: missing }).cobMissingSettings).toEqual(missing);
+    expect(
+      transformChartData({ ...noLimits, cobMissingSettings: missing }).cobMissingSettings
+    ).toEqual(missing);
     expect(transformChartData(noLimits).cobMissingSettings).toEqual([]);
   });
 
   it("keeps an unknown IOB or COB as null so the lane draws a gap, never 0", () => {
     const data = transformChartData({
       ...noLimits,
-      iobSeries: [{ timestamp: 1, value: null }, { timestamp: 2, value: 0 }],
-      cobSeries: [{ timestamp: 1, value: null }, { timestamp: 2, value: 20 }],
+      iobSeries: [
+        { timestamp: 1, value: null },
+        { timestamp: 2, value: 0 },
+      ],
+      cobSeries: [
+        { timestamp: 1, value: null },
+        { timestamp: 2, value: 20 },
+      ],
     });
 
     expect(data.iobSeries.map((p) => p.value)).toEqual([null, 0]);
@@ -73,7 +92,10 @@ describe("transformChartData", () => {
     const data = transformChartData({
       ...noLimits,
       thresholds: { veryLow: 54, low: 80, high: 160, veryHigh: 250 },
-      glucoseData: [{ time: 0, sgv: 75 }, { time: 1, sgv: 170 }],
+      glucoseData: [
+        { time: 0, sgv: 75 },
+        { time: 1, sgv: 170 },
+      ],
     });
 
     expect(data.glucoseData.map((p) => p.color)).toEqual([
@@ -85,8 +107,17 @@ describe("transformChartData", () => {
   it("resolves the API's colour names to custom properties, with defaults", () => {
     const data = transformChartData({
       ...noLimits,
-      basalSeries: [{ timestamp: 0, rate: 0.8, origin: BasalDeliveryOrigin.Algorithm, fillColor: "insulin-temp-basal" }],
-      deviceEventMarkers: [{ time: 0, eventType: DeviceEventType.SiteChange }],
+      basalSeries: [
+        {
+          timestamp: 0,
+          rate: 0.8,
+          origin: BasalDeliveryOrigin.Algorithm,
+          fillColor: "insulin-temp-basal",
+        },
+      ],
+      deviceEventMarkers: [
+        { time: 0, eventType: DeviceEventType.PodChange, renewal: LegacyConsumableKind.Site },
+      ],
       pumpModeSpans: [{ startMills: 0, state: "Automatic", color: "pump-mode-automatic" }],
     });
 
@@ -96,6 +127,7 @@ describe("transformChartData", () => {
       origin: "Algorithm",
     });
     expect(data.deviceEventMarkers[0].color).toBe("var(--muted-foreground)");
+    expect(data.deviceEventMarkers[0].renewal).toBe(LegacyConsumableKind.Site);
     expect(data.pumpModeSpans[0]).toMatchObject({
       startTime: new Date(0),
       endTime: null,
@@ -107,7 +139,14 @@ describe("transformChartData", () => {
     const data = transformChartData({
       ...noLimits,
       temporaryTargetSpans: [
-        { id: "eating-soon", startMills: 0, endMills: 2_700_000, low: 72, high: 72, reason: "Eating Soon" },
+        {
+          id: "eating-soon",
+          startMills: 0,
+          endMills: 2_700_000,
+          low: 72,
+          high: 72,
+          reason: "Eating Soon",
+        },
         { id: "open", startMills: 3_600_000, low: 90, high: 110 },
       ],
     });
@@ -121,7 +160,14 @@ describe("transformChartData", () => {
         high: 72,
         reason: "Eating Soon",
       },
-      { id: "open", startTime: new Date(3_600_000), endTime: null, low: 90, high: 110, reason: null },
+      {
+        id: "open",
+        startTime: new Date(3_600_000),
+        endTime: null,
+        low: 90,
+        high: 110,
+        reason: null,
+      },
     ]);
   });
 
@@ -135,10 +181,13 @@ describe("transformChartData", () => {
     expect(data.lastPumpSyncMills).toBeNull();
   });
 
-  it.each([0, 0.45, 6.2])("scales the basal axis to the server's maximum rate, %s U/h", (maxBasalRate) => {
-    const data = transformChartData({ ...noLimits, maxBasalRate });
+  it.each([0, 0.45, 6.2])(
+    "scales the basal axis to the server's maximum rate, %s U/h",
+    (maxBasalRate) => {
+      const data = transformChartData({ ...noLimits, maxBasalRate });
 
-    expect(data.maxBasalRate).toBe(maxBasalRate);
-    expect(data).not.toHaveProperty("defaultBasalRate");
-  });
+      expect(data.maxBasalRate).toBe(maxBasalRate);
+      expect(data).not.toHaveProperty("defaultBasalRate");
+    }
+  );
 });

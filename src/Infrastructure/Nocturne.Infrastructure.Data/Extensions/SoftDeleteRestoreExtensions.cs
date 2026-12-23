@@ -27,13 +27,20 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// The glucose readings the restore made canonical in a bucket, and stamped
 /// (<see cref="GlucoseStreamFlags"/>); empty for any other type.
 /// </param>
+/// <param name="Demoted">The live rows a restored one took the group back from, now hidden copies.</param>
+/// <param name="Settled">
+/// The state spans whose end the restore wrote (<see cref="StateSpanSupersessionExtensions.SupersedeByArrivedAsync"/>),
+/// the restored ones included, read back as <paramref name="Promoted"/> are; empty for any other type.
+/// </param>
 public sealed record GroupRestore<TEntity>(
     IReadOnlyList<TEntity> Restored,
     IReadOnlyList<Guid> Conflicts,
     IReadOnlyList<TEntity> Copies,
     IReadOnlyList<Guid> Promoted,
     IReadOnlyList<Guid> Reidentified,
-    IReadOnlyList<Guid> StreamPromoted);
+    IReadOnlyList<Guid> StreamPromoted,
+    IReadOnlyList<Guid> Demoted,
+    IReadOnlyList<Guid> Settled);
 
 /// <summary>
 /// Restore and trash-listing over <see cref="ISoftDeletable.DeletedAt"/>, for every tenant-scoped
@@ -203,10 +210,13 @@ public static class SoftDeleteRestoreExtensions
             await ctx.SaveRestoreAsync(recordType, token);
             List<Guid> restoredIds = [.. restoring.Concat(copies).Concat(hidden).Select(ctx.IdOf)];
             await ctx.RestoreHiddenAsync(hidden, recordType, token);
+            List<Guid> settled = [];
             if (typeof(TEntity) == typeof(StateSpanEntity))
-                ctx.AcceptWrittenEnds(
-                    await ctx.SupersedeByArrivedAsync(restoredIds, asGiven: false, token),
-                    restoring.Concat(copies).OfType<StateSpanEntity>());
+            {
+                var ends = await ctx.SupersedeByArrivedAsync(restoredIds, asGiven: false, token);
+                ctx.AcceptWrittenEnds(ends, restoring.Concat(copies).OfType<StateSpanEntity>());
+                settled = [.. ends.Keys];
+            }
 
             var repoint = dedup is { } restoredType && restoring.Count > 0
                 ? await DuplicateGroupPrimaries.RepointRestoredGroupsAsync(
@@ -218,7 +228,8 @@ public static class SoftDeleteRestoreExtensions
                 : [];
 
             return new GroupRestore<TEntity>(
-                restoring, conflicts, copies, repoint.Promoted, repoint.Reidentified, [.. repoint.StreamPromoted.Union(streamPromoted)]);
+                restoring, conflicts, copies, repoint.Promoted, repoint.Reidentified, [.. repoint.StreamPromoted.Union(streamPromoted)],
+                repoint.Demoted, settled);
         }, ct: ct);
 
     /// <summary>

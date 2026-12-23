@@ -14,10 +14,10 @@
 </script>
 
 <div class="callout {type}" role="note">
-  {#each paragraphs as paragraph, index}
+  {#each paragraphs as paragraph, index (index)}
     <p>
       {#if index === 0}<strong class="label">{LABELS[type]}:</strong>{/if}
-      {#each paragraph as token}
+      {#each paragraph as token, position (position)}
         {#if token.kind === 'code'}<code>{token.text}</code>
         {:else if token.kind === 'strong'}<strong>{token.text}</strong>
         {:else if token.kind === 'link'}<a href={token.href}>{token.text}</a>

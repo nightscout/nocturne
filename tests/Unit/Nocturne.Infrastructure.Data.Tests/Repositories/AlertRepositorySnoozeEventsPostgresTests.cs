@@ -41,18 +41,33 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
         await using var db = Context(tenant);
         db.AlertRules.Add(new AlertRuleEntity
         {
-            Id = rule, TenantId = tenant, Name = "Low", ConditionType = AlertConditionType.Threshold,
-            ConditionParams = """{"schema_version":2,"operator":"<","value":70}""", Severity = AlertRuleSeverity.Warning,
-            ScopeClass = RuleScopeClass.Low, IsEnabled = true, CreatedAt = Lapsed.AddHours(-1), UpdatedAt = Lapsed.AddHours(-1),
+            Id = rule,
+            TenantId = tenant,
+            Name = "Low",
+            ConditionType = AlertConditionType.Threshold,
+            ConditionParams = """{"schema_version":2,"operator":"<","value":70}""",
+            Severity = AlertRuleSeverity.Warning,
+            ScopeClass = RuleScopeClass.Low,
+            IsEnabled = true,
+            CreatedAt = Lapsed.AddHours(-1),
+            UpdatedAt = Lapsed.AddHours(-1),
         });
         db.AlertExcursions.Add(new AlertExcursionEntity
         {
-            Id = excursion, TenantId = tenant, AlertRuleId = rule, StartedAt = Lapsed.AddMinutes(-30),
+            Id = excursion,
+            TenantId = tenant,
+            AlertRuleId = rule,
+            StartedAt = Lapsed.AddMinutes(-30),
         });
         db.AlertInstances.Add(new AlertInstanceEntity
         {
-            Id = instance, TenantId = tenant, AlertExcursionId = excursion, Status = "triggered",
-            TriggeredAt = Lapsed.AddMinutes(-30), SnoozedUntil = Lapsed, SnoozeCount = 1,
+            Id = instance,
+            TenantId = tenant,
+            AlertExcursionId = excursion,
+            Status = "triggered",
+            TriggeredAt = Lapsed.AddMinutes(-30),
+            SnoozedUntil = Lapsed,
+            SnoozeCount = 1,
         });
         await db.SaveChangesAsync();
         return (tenant, excursion, instance);
@@ -166,6 +181,59 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
     {
         await using var db = Context(tenant);
         return await db.AlertInstances.AsNoTracking().SingleAsync(i => i.Id == instance);
+    }
+
+    public enum Renotification { SnoozeLapse, Release, Repeat }
+
+    private async Task<QuietEnd> RenotifyAsync(
+        Renotification kind, Guid tenant, Guid excursion, Guid instance, DateTime? renotifyAt)
+    {
+        var repository = Repository(tenant);
+        switch (kind)
+        {
+            case Renotification.SnoozeLapse:
+                return await repository.EndLapsedSnoozeAsync(
+                    instance, Lapsed, silencedAt: null, renotifyAt, level: 0, renotifyFrom: null, CancellationToken.None);
+            case Renotification.Release:
+                (await repository.SilenceExcursionAsync(excursion, Lapsed, CancellationToken.None)).Should().BeTrue();
+                return await repository.EndSilenceAsync(
+                    excursion, Lapsed, hysteresisStartedAt: null, renotifyAt, level: 0, renotifyFrom: null, CancellationToken.None);
+            default:
+                var read = new RepeatCandidate(excursion, Guid.NewGuid(), instance, "5m", null, null, 0, null, Lapsed, 1);
+                return await repository.RecordRepeatAsync(
+                    read, count: 1, level: 0, renotifyAt!.Value, renotifyFrom: renotifyAt.Value, CancellationToken.None);
+        }
+    }
+
+    private async Task SuppressAsync(Guid tenant, Guid instance) =>
+        await Repository(tenant).MarkInstanceSuppressedAsync(instance, "dnd:all", CancellationToken.None);
+
+    [Theory]
+    [InlineData(Renotification.SnoozeLapse)]
+    [InlineData(Renotification.Release)]
+    [InlineData(Renotification.Repeat)]
+    public async Task A_recorded_re_notification_clears_the_mark_of_a_silenced_opening(Renotification kind)
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+        await SuppressAsync(tenant, instance);
+
+        (await RenotifyAsync(kind, tenant, excursion, instance, Lapsed.AddMinutes(1)))
+            .Should().Be(QuietEnd.EndedHoldingOpening);
+
+        (await InstanceAsync(tenant, instance)).SuppressionReason.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(Renotification.SnoozeLapse)]
+    [InlineData(Renotification.Release)]
+    public async Task A_quiet_that_ends_without_a_send_keeps_the_mark_of_a_silenced_opening(Renotification kind)
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+        await SuppressAsync(tenant, instance);
+
+        (await RenotifyAsync(kind, tenant, excursion, instance, renotifyAt: null)).Should().Be(QuietEnd.Ended);
+
+        (await InstanceAsync(tenant, instance)).SuppressionReason.Should().Be("dnd:all");
     }
 
     [Fact]

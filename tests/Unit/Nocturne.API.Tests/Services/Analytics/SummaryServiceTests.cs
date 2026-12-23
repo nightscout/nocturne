@@ -790,6 +790,44 @@ public class SummaryServiceTests
     }
 
     [Fact]
+    public void ProcessTempBasals_TempOfUnknownRate_IsNotASuspension()
+    {
+        var profile = new ProfileData
+        {
+            Basal = new List<TimeValue> { new() { Time = "00:00", Value = 0.6 } },
+        };
+        var start = DateTimeOffset.UtcNow.AddMinutes(-40).ToUnixTimeMilliseconds();
+        var temps = new List<Treatment> { new() { EventType = "Temp Basal", Mills = start, Duration = 30 } };
+
+        var result = _service.ProcessTempBasals(profile, temps, start - 1);
+
+        result.Should().NotContain(t => t.Absolute == 0);
+    }
+
+    [Theory]
+    [InlineData("loop", 10)]
+    [InlineData("mirror", 50)]
+    public void ProcessTempBasals_TempOfUnknownRate_EndsTheTempBeforeItOfItsUploader(string unknownUploader, int minutes)
+    {
+        var profile = new ProfileData
+        {
+            Basal = new List<TimeValue> { new() { Time = "00:00", Value = 0.6 } },
+        };
+        var start = DateTimeOffset.UtcNow.AddMinutes(-60).ToUnixTimeMilliseconds();
+        var temps = new List<Treatment>
+        {
+            new() { EventType = "Temp Basal", Mills = start, Duration = 50, Absolute = 2.0, EnteredBy = "loop" },
+            new() { EventType = "Temp Basal", Mills = start + 10 * 60 * 1000, Duration = 30, EnteredBy = unknownUploader },
+        };
+
+        var result = _service.ProcessTempBasals(profile, temps, start - 1);
+
+        var known = result.Single(t => t.Absolute == 2.0);
+        (known.Start, known.Duration).Should().Be((start, minutes * 60));
+        result.Should().Contain(t => t.Absolute == 0.6).And.NotContain(t => t.Absolute == 0);
+    }
+
+    [Fact]
     public void ProcessTempBasals_PercentTempOfUnknownRate_LeavesTheProfileBasal()
     {
         var profile = new ProfileData

@@ -1,6 +1,5 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
-using Nocturne.Connectors.MyFitnessPal.Configurations;
 using Nocturne.Connectors.MyFitnessPal.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
@@ -17,13 +16,14 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     /// <summary>
     ///     Maps the entries consumed within the requested window; entries outside it are dropped.
     /// </summary>
+    /// <param name="clock">What the entries' local dates and times are read with.</param>
     /// <param name="mealNames">
     ///     Entry id to meal name, from <see cref="MyFitnessPalMealAttributor"/>. Entries missing
     ///     from it are imported without a meal name.
     /// </param>
     public List<ConnectorFoodEntryImport> Map(
         IEnumerable<MfpFoodDiaryEntryNode> entries,
-        MyFitnessPalConnectorConfiguration config,
+        MyFitnessPalClock clock,
         DateTimeOffset from,
         DateTimeOffset to,
         IReadOnlyDictionary<string, string>? mealNames = null)
@@ -39,7 +39,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
             }
 
             var mealName = mealNames?.GetValueOrDefault(entry.Id);
-            var (consumedAt, isTimeInferred) = ResolveConsumedAt(entry, date, mealName, config);
+            var (consumedAt, isTimeInferred) = ResolveConsumedAt(entry, date, mealName, clock);
             if (consumedAt < from || consumedAt > to)
                 continue;
 
@@ -113,14 +113,10 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
         MfpFoodDiaryEntryNode entry,
         DateOnly date,
         string? mealName,
-        MyFitnessPalConnectorConfiguration config)
+        MyFitnessPalClock clock)
     {
-        // DateTimeOffset rejects an offset that is not a whole number of minutes, and
-        // TimezoneOffset is a double validated only against a range, so round before using it.
-        var offset = TimeSpan.FromMinutes(Math.Round(config.TimezoneOffset * 60));
-
         if (TryParseLocalTimeOfDay(entry.ConsumedAt, out var timeOfDay))
-            return (new DateTimeOffset(date.ToDateTime(timeOfDay), offset).ToUniversalTime(), false);
+            return (clock.ToInstant(date, timeOfDay), false);
 
         // Not the shape production sends, but honour a full instant if it ever does.
         if (entry.ConsumedAt != null
@@ -136,8 +132,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
             _ => 12,
         };
 
-        var dateTime = date.ToDateTime(new TimeOnly(mealHour, 0));
-        return (new DateTimeOffset(dateTime, offset).ToUniversalTime(), true);
+        return (clock.ToInstant(date, new TimeOnly(mealHour, 0)), true);
     }
 
     /// <summary>

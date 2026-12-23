@@ -67,6 +67,60 @@ public class PumpSnapshotRepositoryTests : IDisposable
         await _context.SaveChangesAsync();
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(null, false)]
+    public async Task GetArrivalsAsync_names_a_snapshot_delivering_only_when_it_says_so(bool? suspended, bool delivering)
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        _context.PumpSnapshots.Add(new PumpSnapshotEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantA,
+            Timestamp = t,
+            Suspended = suspended,
+            SysCreatedAt = t,
+            SysUpdatedAt = t,
+        });
+        await _context.SaveChangesAsync();
+
+        (await _repository.GetArrivalsAsync(t, null, 10)).Should().ContainSingle().Which.Delivering.Should().Be(delivering);
+    }
+
+    [Fact]
+    public async Task GetPageAfterAsync_reads_each_snapshot_once_by_date_then_id_through_the_bound()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        await SeedAsync(TenantA,
+            (t.AddHours(-1), 1), (t, 2), (t.AddMinutes(5), 3), (t.AddMinutes(5), 4), (t.AddMinutes(10), 5), (t.AddMinutes(15), 6));
+
+        var read = new List<(DateTime At, int? Battery)>();
+        var after = (At: t, Id: Guid.Empty);
+        while (await _repository.GetPageAfterAsync(after, t.AddMinutes(10), 2) is { Count: > 0 } page)
+        {
+            page.Count.Should().BeLessThanOrEqualTo(2);
+            read.AddRange(page.Select(p => (p.Timestamp, p.BatteryPercent)));
+            after = (page[^1].Timestamp, page[^1].Id);
+        }
+
+        read.Select(r => r.Battery).Should().BeEquivalentTo(new int?[] { 2, 3, 4, 5 });
+        read.Select(r => r.At).Should().BeInAscendingOrder();
+    }
+
+    [Fact]
+    public async Task GetPageAfterAsync_reads_only_the_snapshots_stored_by_the_bound()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedStoredAsync(
+            (t, t.AddMinutes(1)), (t.AddMinutes(5), t.AddMinutes(30)), (t.AddMinutes(10), t.AddMinutes(20)),
+            (t.AddMinutes(15), t.AddMinutes(21)));
+
+        var read = await _repository.GetPageAfterAsync((t, Guid.Empty), t.AddMinutes(15), 9, storedBy: t.AddMinutes(20));
+
+        read.Select(p => p.Id).Should().Equal(ids[0], ids[2]);
+    }
+
     [Fact]
     public async Task GetTimelineAsync_reads_the_window_with_the_newest_before_it_and_the_first_after_it()
     {

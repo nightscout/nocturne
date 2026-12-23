@@ -35,7 +35,7 @@ internal sealed partial class LoopAnalysisService
     private async Task<LoopHealthLoaded> LoadLoopHealthAsync(Window window, TimeZoneInfo zone, long now, CancellationToken ct)
     {
         var to = window.To;
-        var cyclesTask = apsSnapshotRepository.GetLoopCyclesAsync(
+        var cyclesTask = apsSnapshotRepository.GetSuggestedLoopCyclesAsync(
             (window.From - LoopHealthCalculator.TempLookbackMs - LoopHealthCalculator.SetterWindowMs).ToUtcDateTime(), to.ToUtcDateTime(), ct);
         var commonTask = LoadCommonAsync(window, ct);
         await Task.WhenAll(cyclesTask, commonTask);

@@ -346,7 +346,8 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
     /// <summary>
     /// Projects V4 snapshots into a legacy <see cref="DeviceStatus"/> document, identified by the first
     /// of <paramref name="aps"/>, <paramref name="pump"/>, <paramref name="uploader"/> and
-    /// <paramref name="extras"/> present. At least one must be.
+    /// <paramref name="extras"/> present. At least one must be. Its <c>srvModified</c> is the newest change to
+    /// any of them, as a group's <see cref="DeviceStatusGroup.ModifiedAt"/> is.
     /// </summary>
     internal static DeviceStatus ProjectFromSnapshots(
         ApsSnapshot? aps,
@@ -359,11 +360,13 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         var anchor = (IV4Record?)aps ?? (IV4Record?)pump ?? uploader;
         var ds = anchor is not null
             ? NewStatus(anchor.LegacyId ?? anchor.Id.ToString(), anchor.Timestamp, anchor.CreatedAt,
-                anchor.ModifiedAt, anchor.UtcOffset, anchor.Device)
+                anchor.UtcOffset, anchor.Device)
             : extras is not null
-                ? NewStatus(extras.Id.ToString(), extras.Timestamp, extras.CreatedAt, extras.ModifiedAt,
+                ? NewStatus(extras.Id.ToString(), extras.Timestamp, extras.CreatedAt,
                     utcOffset: null, device: null)
                 : throw new ArgumentException("At least one snapshot must be non-null");
+
+        ds.SrvModified = new[] { aps?.ModifiedAt, pump?.ModifiedAt, uploader?.ModifiedAt, extras?.ModifiedAt }.Max()!.Value.ToMills();
 
         // Project APS data
         if (aps != null)
@@ -406,7 +409,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
     }
 
     private static DeviceStatus NewStatus(
-        string id, DateTime timestamp, DateTime createdAt, DateTime modifiedAt, int? utcOffset, string? device)
+        string id, DateTime timestamp, DateTime createdAt, int? utcOffset, string? device)
     {
         var mills = timestamp.ToMills();
         return new DeviceStatus
@@ -414,7 +417,6 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             Id = id,
             Mills = mills,
             Date = mills,
-            SrvModified = modifiedAt.ToMills(),
             SrvCreated = createdAt.ToMills(),
             // Nightscout clients place a status on the timeline by created_at, so it is the event
             // time; the server clock is srvCreated.
@@ -635,7 +637,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             (!o.EndTimestamp.HasValue || o.EndTimestamp.Value > timestamp));
     }
 
-    private static T? DeserializeOrNull<T>(string? json, ILogger? logger = null) where T : class
+    internal static T? DeserializeOrNull<T>(string? json, ILogger? logger = null) where T : class
     {
         if (string.IsNullOrEmpty(json))
             return null;

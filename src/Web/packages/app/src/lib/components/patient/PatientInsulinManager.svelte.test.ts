@@ -536,6 +536,47 @@ describe("PatientInsulinManager", () => {
     });
   });
 
+  describe("usage dates", () => {
+    const reason = "The end date is before the start date.";
+
+    it("shows the reason at the end date and offers no save until it is corrected", async () => {
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      const save = page.getByRole("button", { name: "Add Insulin", exact: true });
+      const end = page.getByLabelText("End date");
+      await page.getByLabelText("Start date").fill("2026-03-10");
+      await expect.element(save).toBeEnabled();
+
+      await end.fill("2026-03-09");
+      await expect.element(page.getByText(reason)).toBeVisible();
+      await expect.element(end).toHaveAttribute("aria-invalid", "true");
+      await expect.element(end).toHaveAccessibleDescription(reason);
+      await expect.element(save).toBeDisabled();
+
+      await end.fill("2026-03-10");
+      await expect.element(page.getByText(reason)).not.toBeInTheDocument();
+      await expect.element(save).toBeEnabled();
+    });
+
+    it("opens a stored insulin that ends before it starts, and lets the person correct it", async () => {
+      insulinsCurrent = [
+        { id: "i1", name: "Fiasp", startDate: "2026-03-10", endDate: "2026-03-09" },
+      ];
+      render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Edit insulin" }).click();
+      const save = page.getByRole("button", { name: "Update Insulin", exact: true });
+      await expect.element(page.getByLabelText("End date")).toHaveValue("2026-03-09");
+      await expect.element(page.getByText(reason)).toBeVisible();
+      await expect.element(save).toBeDisabled();
+
+      await page.getByLabelText("End date").fill("");
+      await expect.element(page.getByText(reason)).not.toBeInTheDocument();
+      await expect.element(save).toBeEnabled();
+    });
+  });
+
   describe("dialog variant", () => {
     it("opens an add dialog with the extended fields", async () => {
       render(PatientInsulinManager, { variant: "dialog" });

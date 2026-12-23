@@ -123,6 +123,34 @@ public class RefreshTokenRotationPersistenceTests : IDisposable
         (await service.RotateRefreshTokenAsync(presented)).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("session-a")]
+    [InlineData(null)]
+    public async Task Ending_a_presented_tokens_session_ends_the_successor_a_refresh_stored_after_the_read(string? sessionId)
+    {
+        var service = Service(_db.Options);
+        var presented = await service.CreateRefreshTokenAsync(_subjectId, sessionId);
+        string? successor = null;
+        var stored = Repository(_db.Options);
+        var racing = new Mock<IFirstPartyTokenRepository>(MockBehavior.Strict);
+        racing.Setup(r => r.FindByHashAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string hash, CancellationToken ct) =>
+            {
+                var read = await stored.FindByHashAsync(hash, ct);
+                successor = await service.RotateRefreshTokenAsync(presented);
+                return read;
+            });
+        racing.Setup(r => r.RevokeSessionForSubjectAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid subject, string session, string reason, CancellationToken ct) =>
+                stored.RevokeSessionForSubjectAsync(subject, session, reason, ct));
+
+        (await Service(racing.Object).RevokeRefreshTokenAsync(presented, "Subject inactive")).Should().BeTrue();
+
+        successor.Should().NotBeNull();
+        (await service.ValidateRefreshTokenAsync(successor!)).Should().BeNull();
+    }
+
     [Fact]
     public async Task A_grace_replay_of_an_expired_successor_is_refused()
     {
@@ -189,9 +217,14 @@ public class RefreshTokenRotationPersistenceTests : IDisposable
             .AddInterceptors(fault)
             .Options;
 
-    private RefreshTokenService Service(DbContextOptions<NocturneDbContext> options) =>
+    private static EfFirstPartyTokenRepository Repository(DbContextOptions<NocturneDbContext> options) =>
+        new(TestDbContextFactory.ForOptions(options));
+
+    private RefreshTokenService Service(DbContextOptions<NocturneDbContext> options) => Service(Repository(options));
+
+    private RefreshTokenService Service(IFirstPartyTokenRepository repository) =>
         new(
-            new EfFirstPartyTokenRepository(TestDbContextFactory.ForOptions(options)),
+            repository,
             _jwtService.Object,
             _successorCache,
             Options.Create(new JwtOptions { RefreshTokenLifetimeDays = 7 }),

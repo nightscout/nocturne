@@ -518,7 +518,7 @@
         <Input
           id="provider-icon"
           bind:value={providerIcon}
-          placeholder="google, apple, microsoft, github, or a URL"
+          placeholder={/* @wc-include */ "google, apple, microsoft, github, or a URL"}
         />
       </div>
 

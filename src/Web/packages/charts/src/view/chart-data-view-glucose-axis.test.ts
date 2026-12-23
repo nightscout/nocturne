@@ -73,11 +73,8 @@ describe("the glucose axis of a view", () => {
 });
 
 describe("the glucose line at the edge of the window", () => {
-  const over = (
-    glucoseData: ReturnType<typeof reading>[],
-    from: number,
-    to: number
-  ) => view({ glucoseData }).glucoseAxisMaxOver(window(from, to));
+  const over = (glucoseData: ReturnType<typeof reading>[], from: number, to: number) =>
+    view({ glucoseData }).glucoseAxisMaxOver(window(from, to));
 
   it("counts the line coming down from a peak just outside the left edge", () => {
     expect(over([reading(-5, 400), reading(10, 250)], 0, 60)).toBeCloseTo(350 * 1.05);
@@ -150,7 +147,9 @@ describe("whether a view's data is loaded", () => {
   it("is true for a payload with no readings, an error, or readings alone", () => {
     expect(view({}).dataLoaded).toBe(true);
     expect(source({ chartDataError: "Not allowed." }).dataLoaded).toBe(true);
-    expect(source({ glucoseData: view({ glucoseData: [reading(10, 120)] }).glucoseData }).dataLoaded).toBe(true);
+    expect(
+      source({ glucoseData: view({ glucoseData: [reading(10, 120)] }).glucoseData }).dataLoaded
+    ).toBe(true);
     expect(source({ dataLoaded: true }).dataLoaded).toBe(true);
   });
 });

@@ -1,75 +1,212 @@
 import { resolve } from "$app/paths";
 import { MissingTherapySetting as ChartMissingTherapySetting } from "@nocturne/charts/core";
 import type { MissingTherapySetting, TherapyCalculation } from "#lib/api/index.js";
+import { satisfiesScope } from "#lib/authorization/scopes.js";
+import type { PillInfoItem } from "#lib/types/status-pills.js";
 
 /** A missing setting by its wire value, so the API client's enum and the chart package's both fit. */
 export type MissingTherapySettingValue = `${MissingTherapySetting}`;
 
-export interface MissingTherapySettingCopy {
-  /** What is missing, for a label or a one-line value. */
-  label: string;
-  /** What is missing, as it reads inside a sentence: "Forecast off: {phrase} set". */
-  phrase: string;
+interface TherapySettingFix {
   /** What to set and where. */
   help: string;
   /** The page where it is set. */
   href: string;
 }
 
-/** The copy for a therapy setting the server says a calculation lacked. */
+/** The app that manages the therapy profile, which makes the profile read-only here. */
+export interface ProfileManager {
+  /** Null when the profile does not say. */
+  app: string | null;
+  profileName: string | null;
+}
+
+/**
+ * How a component learns who manages the profile: `activeProfileManager` in the app, which asks the
+ * server. A component that the browser extension also renders takes it as a prop, because the
+ * extension has no remote functions.
+ */
+export type ProfileManagerReader = (
+  settings: readonly MissingTherapySettingValue[],
+  granted: readonly string[] | undefined
+) => ProfileManager | null | undefined;
+
+interface ProfileView {
+  text: string;
+  href: string;
+}
+
+export interface MissingTherapySettingCopy {
+  /** What is missing, for a label or a one-line value. */
+  label: string;
+  /** The sentence for a forecast this setting turns off. */
+  forecastOff: string;
+  /** Null for a reader who cannot set it, and unless the setting is known to be set here. */
+  fix: TherapySettingFix | null;
+  /** That another app manages the profile and did not send the setting; null unless that is known. */
+  managed: string | null;
+  /**
+   * Where a reader who can change therapy settings looks at the profile, when there is no `fix` for
+   * a setting of it. It promises nothing about who sets the value.
+   */
+  view: ProfileView | null;
+}
+
+/**
+ * The copy for a therapy setting the server says a calculation lacked, for a reader with the
+ * `granted` scopes (`page.data.effectivePermissions`). Unknown scopes read as none. `manager` is
+ * the answer of `activeProfileManager`: null for a profile that is set here, undefined while that
+ * is not known.
+ */
 export function missingTherapySettingCopy(
-  setting: MissingTherapySettingValue
+  setting: MissingTherapySettingValue,
+  granted: readonly string[] | undefined,
+  manager: ProfileManager | null | undefined
 ): MissingTherapySettingCopy {
-  const profile = resolve("/(authenticated)/settings/profile");
+  const words = missingSettingWords(setting);
+  const scopes = granted ?? [];
+  if (isProfileSetting(setting) && manager !== null) {
+    return {
+      ...words,
+      fix: null,
+      managed: manager ? notSent(setting, manager.app) : null,
+      view: satisfiesScope(scopes, "therapy.readwrite") ? profileView(manager?.profileName) : null,
+    };
+  }
+  return { ...words, fix: therapySettingFix(setting, scopes), managed: null, view: null };
+}
+
+type ProfileSetting = Exclude<
+  MissingTherapySettingValue,
+  "insulin_action_time" | "absorption_rate"
+>;
+
+/**
+ * Whether only the therapy profile holds the setting. The server falls back to the primary insulin
+ * for the action time and to the patient record for the carbs absorbed per hour, so a person can
+ * set those two here whoever manages the profile.
+ */
+export function isProfileSetting(setting: MissingTherapySettingValue): setting is ProfileSetting {
+  return setting !== "insulin_action_time" && setting !== "absorption_rate";
+}
+
+function missingSettingWords(
+  setting: MissingTherapySettingValue
+): Pick<MissingTherapySettingCopy, "label" | "forecastOff"> {
   switch (setting) {
     case "insulin_action_time":
       return {
         label: "No insulin action time",
-        phrase: "no insulin action time",
-        help: "Set a rapid-acting insulin and its action time in Devices.",
-        href: resolve("/(unauthenticated)/setup/(guided)/devices"),
+        forecastOff: "Forecast off: no insulin action time set.",
       };
     case "carb_ratio":
-      return {
-        label: "No carb ratio",
-        phrase: "no carb ratio",
-        help: "Set a carb ratio in the therapy profile.",
-        href: profile,
-      };
+      return { label: "No carb ratio", forecastOff: "Forecast off: no carb ratio set." };
     case "absorption_rate":
       return {
         label: "No carbs absorbed per hour",
-        phrase: "no carbs absorbed per hour",
-        help: "Set the carbs absorbed per hour in the patient record.",
-        href: `${resolve("/(authenticated)/settings/patient")}#carb-absorption-rate`,
+        forecastOff: "Forecast off: no carbs absorbed per hour set.",
       };
     case "sensitivity":
       return {
         label: "No insulin sensitivity",
-        phrase: "no insulin sensitivity",
-        help: "Set the insulin sensitivity in the therapy profile.",
-        href: profile,
+        forecastOff: "Forecast off: no insulin sensitivity set.",
       };
     case "basal_schedule":
-      return {
-        label: "No basal rates",
-        phrase: "no basal rates",
-        help: "Set the basal rates in the therapy profile.",
-        href: profile,
-      };
+      return { label: "No basal rates", forecastOff: "Forecast off: no basal rates set." };
     case "targets":
+      return { label: "No target range", forecastOff: "Forecast off: no target range set." };
+  }
+}
+
+function profileView(profileName: string | null | undefined): ProfileView {
+  const profile = resolve("/(authenticated)/settings/profile");
+  return {
+    text: "View the therapy profile.",
+    href: profileName ? `${profile}?name=${encodeURIComponent(profileName)}` : profile,
+  };
+}
+
+/**
+ * Says only what is known. A connector can manage a profile and never send a setting (MyLife sends
+ * basal rates only), or pass on what a pump holds, so no text says where to set the value.
+ */
+function notSent(setting: ProfileSetting, app: string | null): string {
+  switch (setting) {
+    case "carb_ratio":
+      return app
+        ? `${app} manages this profile and did not send a carb ratio.`
+        : "Another app manages this profile and did not send a carb ratio.";
+    case "sensitivity":
+      return app
+        ? `${app} manages this profile and did not send an insulin sensitivity.`
+        : "Another app manages this profile and did not send an insulin sensitivity.";
+    case "basal_schedule":
+      return app
+        ? `${app} manages this profile and did not send basal rates.`
+        : "Another app manages this profile and did not send basal rates.";
+    case "targets":
+      return app
+        ? `${app} manages this profile and did not send a target range.`
+        : "Another app manages this profile and did not send a target range.";
+  }
+}
+
+/**
+ * The server takes every one of these settings under `therapy.readwrite`. Devices is a guided setup
+ * page, which opens only for full access, so any other writer sets the insulin in the patient
+ * record.
+ */
+function therapySettingFix(
+  setting: MissingTherapySettingValue,
+  granted: readonly string[]
+): TherapySettingFix | null {
+  if (!satisfiesScope(granted, "therapy.readwrite")) return null;
+
+  const profile = resolve("/(authenticated)/settings/profile");
+  const patient = resolve("/(authenticated)/settings/patient");
+  switch (setting) {
+    case "insulin_action_time":
+      return satisfiesScope(granted, "*")
+        ? {
+            help: "Set a rapid-acting insulin and its action time in Devices.",
+            href: resolve("/(unauthenticated)/setup/(guided)/devices"),
+          }
+        : {
+            help: "Set a rapid-acting insulin and its action time in the patient record.",
+            href: patient,
+          };
+    case "carb_ratio":
+      return { help: "Set a carb ratio in the therapy profile.", href: profile };
+    case "absorption_rate":
       return {
-        label: "No target range",
-        phrase: "no target range",
-        help: "Set the target range in the therapy profile.",
-        href: profile,
+        help: "Set the carbs absorbed per hour in the patient record.",
+        href: `${patient}#carb-absorption-rate`,
       };
+    case "sensitivity":
+      return { help: "Set the insulin sensitivity in the therapy profile.", href: profile };
+    case "basal_schedule":
+      return { help: "Set the basal rates in the therapy profile.", href: profile };
+    case "targets":
+      return { help: "Set the target range in the therapy profile.", href: profile };
   }
 }
 
 /** The labels of several missing settings, as one line. */
 export function missingSettingLabels(settings: readonly MissingTherapySettingValue[]): string {
-  return settings.map((setting) => missingTherapySettingCopy(setting).label).join("; ");
+  return settings.map((setting) => missingSettingWords(setting).label).join("; ");
+}
+
+/** A status pill's rows for the settings its value lacks, as a reader with `granted` sees them. */
+export function missingSettingInfo(
+  settings: readonly MissingTherapySettingValue[],
+  granted: readonly string[] | undefined,
+  manager: ProfileManager | null | undefined
+): PillInfoItem[] {
+  return settings.map((setting) => {
+    const { label, fix, managed, view } = missingTherapySettingCopy(setting, granted, manager);
+    if (!managed && view) return { label, value: view.text, href: view.href };
+    return { label, value: managed ?? fix?.help ?? "" };
+  });
 }
 
 /** The settings missing from either window, in the server's order. */

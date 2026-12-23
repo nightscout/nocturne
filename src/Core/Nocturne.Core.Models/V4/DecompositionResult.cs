@@ -47,4 +47,21 @@ public class DecompositionResult
     /// sensor reading, meter reading or calibration, or one <see cref="FutureDatedReadings"/> refuses.
     /// </summary>
     public int SkippedUnsupported { get; set; }
+
+    /// <summary>
+    /// Doses read from a Nightscout site that name neither insulin nor carbohydrates and nothing else to store.
+    /// </summary>
+    public int SkippedEmptyDoses { get; set; }
+
+    /// <summary>
+    /// Treatments read from a Nightscout site with nothing else to store than a dose that could not be read
+    /// (<see cref="Treatment.UnreadDoses"/>). Counted here and under no other reason.
+    /// </summary>
+    public int SkippedUnreadDoses { get; set; }
+
+    /// <summary>
+    /// Legacy records an import did not write because they carry no time of their own. An upload
+    /// is dated by its receipt instead.
+    /// </summary>
+    public int SkippedUndated { get; set; }
 }

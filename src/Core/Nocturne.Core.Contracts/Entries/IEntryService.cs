@@ -32,19 +32,6 @@ public interface IEntryService
         CancellationToken cancellationToken = default
     );
 
-    /// <summary>
-    /// Get entries with type filtering and pagination
-    /// </summary>
-    /// <param name="type">Entry type filter (e.g., "sgv", "mbg", "cal")</param>
-    /// <param name="count">Maximum number of entries to return</param>
-    /// <param name="skip">Number of entries to skip for pagination</param>
-    Task<IEnumerable<Entry>> GetEntriesAsync(
-        string? type,
-        int count,
-        int skip,
-        CancellationToken cancellationToken
-    );
-
     /// <returns>Entry if found, null otherwise</returns>
     Task<Entry?> GetEntryByIdAsync(string id, CancellationToken cancellationToken = default);
 

@@ -121,7 +121,7 @@ public class ClockFaceAlertsController(
     /// that the face saw it.
     /// </summary>
     [HttpPost("{excursionId:guid}/seen")]
-    [RemoteCommand(Invalidates = [nameof(GetClockAlerts)])]
+    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> MarkClockAlertSeen([CredentialRouteValue] Guid id, Guid excursionId)
@@ -142,7 +142,7 @@ public class ClockFaceAlertsController(
     /// </summary>
     [HttpPost("{excursionId:guid}/acknowledge")]
     [EnableRateLimiting(ServiceRegistrationExtensions.ClockAlertActionsRateLimitPolicy)]
-    [RemoteCommand(Invalidates = [nameof(GetClockAlerts)])]
+    [RemoteCommand]
     [RequestSizeLimit(ClockFacesController.MaxBodyBytes)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -164,7 +164,7 @@ public class ClockFaceAlertsController(
     /// </summary>
     [HttpPost("{excursionId:guid}/snooze")]
     [EnableRateLimiting(ServiceRegistrationExtensions.ClockAlertActionsRateLimitPolicy)]
-    [RemoteCommand(Invalidates = [nameof(GetClockAlerts)])]
+    [RemoteCommand]
     [RequestSizeLimit(ClockFacesController.MaxBodyBytes)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

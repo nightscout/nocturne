@@ -24,9 +24,11 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         if (records.Count == 0)
             return new DeduplicationBatchResult(0, 0, 0, 0);
 
+        var started = new HashSet<Guid>();
+
         // Small batches go straight through; only large backfill batches pay the sort.
         if (records.Count <= DedupChunkSize)
-            return await DeduplicateChunkAsync(recordType, records, ct);
+            return await DeduplicateChunkAsync(recordType, records, started, ct);
 
         // Sort by event time and process in chunks so each chunk's matching-window query
         // spans only a narrow range. Chunks run in time order and each is persisted before
@@ -38,41 +40,62 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         var groupsCreated = 0;
         var recordsLinked = 0;
         var duplicateGroups = 0;
+        var hidden = new HashSet<Guid>();
+        var promoted = new HashSet<Guid>();
+        var joined = new List<Guid>();
 
         foreach (var chunk in TimeOrderedChunks(records, r => r.Mills))
         {
-            var result = await DeduplicateChunkAsync(recordType, chunk, ct);
+            var result = await DeduplicateChunkAsync(recordType, chunk, started, ct);
             processed += result.Processed;
             groupsCreated += result.GroupsCreated;
             recordsLinked += result.RecordsLinked;
             duplicateGroups += result.DuplicateGroups;
+            // A later chunk can move a primary an earlier one set.
+            hidden.ExceptWith(result.Promoted);
+            promoted.ExceptWith(result.Hidden);
+            hidden.UnionWith(result.Hidden);
+            promoted.UnionWith(result.Promoted);
+            joined.AddRange(result.Joined);
         }
 
-        return new DeduplicationBatchResult(processed, groupsCreated, recordsLinked, duplicateGroups);
+        return new DeduplicationBatchResult(processed, groupsCreated, recordsLinked, duplicateGroups)
+        {
+            Hidden = [.. hidden],
+            Promoted = [.. promoted.Except(records.Select(r => r.RecordId))],
+            Joined = joined,
+        };
     }
 
     /// <summary>
     /// Links a single bounded chunk of records to canonical groups in one matching-window query.
     /// Callers must keep <paramref name="records"/> within <see cref="DuplicateMatching.DedupChunkSize"/> and time
     /// contiguous; <see cref="DeduplicateBatchAsync"/> is the entry point that enforces both.
+    /// <paramref name="started"/> holds the groups the batch's chunks started, and takes this one's
+    /// (<see cref="DeduplicationBatchResult.Joined"/>).
     /// </summary>
     private async Task<DeduplicationBatchResult> DeduplicateChunkAsync(
         RecordType recordType,
         IReadOnlyList<DeduplicationInput> records,
+        HashSet<Guid> started,
         CancellationToken ct)
     {
         if (records.Count == 0)
             return new DeduplicationBatchResult(0, 0, 0, 0);
 
         await using var db = await contexts.CreateAsync(ct);
-        return await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
+        var (result, startedByNow) = await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
         {
             await db.PlanForEachArrayAsync(records.Count, token);
             // The stream lock before the first glucose link is written: the order GlucoseStreamFlags states.
             if (recordType == RecordType.SensorGlucose)
                 await GlucoseStreamFlags.LockAsync(db, token);
-            return await LinkChunkAsync(db, recordType, records, token);
+            // A copy per attempt: a retry judges again the groups an attempt that rolled back started.
+            var attempt = new HashSet<Guid>(started);
+            return (await LinkChunkAsync(db, recordType, records, attempt, token), attempt);
         }, ct);
+        started.UnionWith(startedByNow);
+        return result;
     }
 
     /// <summary>The body of <see cref="DeduplicateChunkAsync"/>, run under its write lock.</summary>
@@ -80,8 +103,10 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         NocturneDbContext db,
         RecordType recordType,
         IReadOnlyList<DeduplicationInput> records,
+        HashSet<Guid> started,
         CancellationToken ct)
     {
+        var joined = new List<Guid>();
         var recordTypeStr = RecordTypeKeys.Key(recordType);
         var wideEligible = WideMatchableTypes.Contains(recordType);
         var deviceEvents = recordType == RecordType.DeviceEvent;
@@ -144,6 +169,11 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             groupMembers.TryGetValue(canonical, out var members)
                 ? SourcesHeldAgainst(members, new LinkedRecordTypes.GroupMember(record.RecordId, record.DataSource), info)
                 : null;
+
+        // A member outside the window is not in info, so it counts as one that is served.
+        bool HoldsServedRecord(Guid canonical) =>
+            !groupMembers.TryGetValue(canonical, out var members)
+            || members.Any(m => !info.TryGetValue(m.RecordId, out var member) || !(member.IsDeleted || member.NeverServed));
 
         bool Refused(Guid canonical, DeduplicationInput record) =>
             RefusesTightJoin(
@@ -363,6 +393,11 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 repickCanonicals.Add(canonicalId.Value);
             }
 
+            if (isNewCanonical || !HoldsServedRecord(canonicalId.Value))
+                started.Add(canonicalId.Value);
+            else if (!started.Contains(canonicalId.Value))
+                joined.Add(record.RecordId);
+
             // IsPrimary iff this is the first link this batch creates for a not-already-existing canonical.
             var isPrimary = !existingCanonicals.Contains(canonicalId.Value)
                             && newCanonicalsSeen.Add(canonicalId.Value);
@@ -427,13 +462,19 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         //    displays would depend on which connector synced first. A state span joined on the tight
         //    path is re-derived too, since a copy can supersede the primary (see PickSurvivor), and so
         //    is a record that outranks the primary. Other tight joins keep their first primary.
-        if (repickCanonicals.Count > 0)
-            await DuplicateGroupPrimaries.RepickAsync(db, recordType, repickCanonicals.ToArray(), ct);
+        var repicked = repickCanonicals.Count > 0
+            ? await DuplicateGroupPrimaries.RepickWithStreamsAsync(db, recordType, repickCanonicals.ToArray(), ct)
+            : Repicked.None;
 
         return new DeduplicationBatchResult(
             Processed: records.Count,
             GroupsCreated: groupsCreated,
             RecordsLinked: newLinks.Count - restoredLinks,
-            DuplicateGroups: duplicateGroups);
+            DuplicateGroups: duplicateGroups)
+        {
+            Hidden = [.. newLinks.Where(l => !l.IsPrimary).Select(l => l.RecordId).Union(repicked.Demoted).Except(repicked.Live)],
+            Promoted = [.. repicked.Live.Except(inputIds)],
+            Joined = joined,
+        };
     }
 }

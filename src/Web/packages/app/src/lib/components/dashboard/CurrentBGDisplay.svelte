@@ -5,7 +5,7 @@
   import { Badge } from "#lib/components/ui/badge/index.js";
   import StatusRail from "#lib/components/status-pills/StatusRail.svelte";
   import { effectiveRail } from "#lib/components/status-pills/rail.js";
-  import { GlucoseValueIndicator } from "#lib/components/shared/index.js";
+  import { GlucoseUnavailable, GlucoseValueIndicator } from "#lib/components/shared/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import {
     dashboardRail,
@@ -25,7 +25,6 @@
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import { getGlucoseStatusClass } from "#lib/utils/glucose-status.js";
   import { getUiSettings } from "#lib/api/ui-settings.remote.js";
-  import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import {
     formatGlucoseDelta,
     bgLabel,
@@ -34,8 +33,13 @@
     prefersHour12,
     bgText,
   } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import Clock from "@lucide/svelte/icons/clock";
-  import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
+  import {
+    displayedGlucose,
+    isCurrentReadingStale,
+  } from "#lib/stores/current-glucose-status.svelte.js";
+  import { statusPills } from "#lib/stores/status-pills.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
@@ -58,6 +62,7 @@
   let { showPills = true, layout = "default" }: ComponentProps = $props();
 
   const realtimeStore = getRealtimeStore();
+  const pills = $derived(statusPills(realtimeStore, realtimeStore.now));
   const uiSettingsQuery = getUiSettings();
 
   // Trackers show only while the tenant's tracker pill switch is on.
@@ -89,14 +94,18 @@
   const currentTime = $derived(new Date(realtimeStore.now));
 
   // Stale and connection status
-  const isStale = $derived(currentTime.getTime() - lastUpdated > STALE_THRESHOLD_MS);
+  const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
 
   const isLoading = $derived(value === null && !realtimeStore.currentReadingLoaded);
   // The mobile header speaks the reading below this width, so the dashboard stays silent there.
   const isMobile = new IsMobile();
   const readingText = $derived(
-    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
+    glucoseReadingText(
+      glucose,
+      units,
+      realtimeStore.currentReadingLoaded && !isStale && !isDisconnected
+    )
   );
   const announcement = $derived(isMobile.current ? "" : readingText.announcement);
   // Over the flat range fill, so the tile reads the same until it arrives.
@@ -141,7 +150,7 @@
     isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status)
   );
   const minutesAgo = $derived(
-    lastUpdated > 0 ? Math.max(0, Math.floor((currentTime.getTime() - lastUpdated) / 60000)) : null
+    lastUpdated ? Math.max(0, Math.floor((currentTime.getTime() - lastUpdated) / 60000)) : null
   );
   const legacyFallbacks = $derived(
     visibleLegacyFallbacks(realtimeStore.legacyFallbacks, hiddenLegacyFallbacks.current)
@@ -186,7 +195,7 @@
 
 {#if layout === "nightscout"}
   <h1 class="sr-only">Nocturne</h1>
-  <div class="ns-header @container" data-testid="nightscout-status">
+  <div class="first-reading ns-header @container" data-testid="nightscout-status">
     <div class="ns-primary">
       <div class="ns-bg-status">
         <div class="ns-bg-button {readingTone}" class:ns-stale={isStale} title={statusTooltip}>
@@ -197,22 +206,18 @@
           >{announcement}</span
         >
         <div class="ns-major-pills">
-          <span data-pill-flip class="contents">
-            <StatusPill value={displayBgDelta} label={bgLabel(units)} showPopover={false} />
-          </span>
+          {#if displayBgDelta}
+            <span data-pill-flip class="contents">
+              <StatusPill value={displayBgDelta} label={bgLabel(units)} showPopover={false} />
+            </span>
+          {/if}
           {#if railItems.includes(RailItemId.Iob)}
-            <IOBPill
-              data={realtimeStore.pillsData.iob}
-              noInsulinActionTime={realtimeStore.noInsulinActionTime}
-            />
+            <IOBPill data={pills.iob} noInsulinActionTime={pills.noInsulinActionTime} />
           {/if}
         </div>
         <div class="ns-minor-pills">
           {#if railItems.includes(RailItemId.Cob)}
-            <COBPill
-              data={realtimeStore.pillsData.cob}
-              cobMissingSettings={realtimeStore.cobMissingSettings}
-            />
+            <COBPill data={pills.cob} cobMissingSettings={pills.cobMissingSettings} />
           {/if}
           {#if railItems.includes(RailItemId.Trackers)}
             <TrackerPillBar
@@ -225,7 +230,7 @@
             />
           {/if}
           {#if railItems.includes(RailItemId.Basal)}
-            <BasalPill data={realtimeStore.pillsData.basal} />
+            <BasalPill data={pills.basal} />
           {/if}
         </div>
       </div>
@@ -240,14 +245,11 @@
         <div class="ns-clock tabular-nums">{formattedLocalTime}</div>
         <div class="ns-status-pills">
           {#if minutesAgo !== null}
-            <span data-pill-flip class="contents">
-              <StatusPill
-                value={String(minutesAgo)}
-                label="min ago"
-                level={isStale || isDisconnected ? "urgent" : "none"}
-                showPopover={false}
-              />
-            </span>
+            <StatusPill
+              value={plural(minutesAgo, ["# min ago", "# min ago"])}
+              level={isStale || isDisconnected ? "urgent" : "none"}
+              showPopover={false}
+            />
           {/if}
           {#if railItems.includes(RailItemId.Reservoir) && realtimeStore.currentReservoir !== null}
             <StatusPill
@@ -257,7 +259,7 @@
             />
           {/if}
           {#if railItems.includes(RailItemId.Loop)}
-            <LoopPill data={realtimeStore.pillsData.loop} variant="nightscout" />
+            <LoopPill data={pills.loop} variant="nightscout" />
           {/if}
         </div>
         <div class="ns-focus-range" data-ns-focus-range>
@@ -290,9 +292,13 @@
     <h1 class="sr-only">Nocturne</h1>
     <div class="hidden @md:flex flex-wrap items-center gap-x-6 gap-y-3">
       {#if !readingInWidget}
-        <div class="flex shrink-0 items-center gap-3">
+        <div class="first-reading flex shrink-0 items-center gap-3">
           {#if value === null && !isLoading}
-            <span class="sr-only">No glucose reading</span>
+            <GlucoseUnavailable
+              class="sr-only"
+              failed={glucose.readFailed}
+              empty="No glucose reading"
+            />
           {/if}
           <GlucoseValueIndicator
             displayValue={displayCurrentBG}

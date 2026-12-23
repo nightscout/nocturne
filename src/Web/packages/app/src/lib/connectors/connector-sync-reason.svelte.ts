@@ -1,5 +1,9 @@
 import { ConnectorSyncReason } from "#lib/api/index.js";
 
+/**
+ * Read this only inside a function. A copy made while the module loads is made before the
+ * translations load, and shows `[i18n-404:n]` for good.
+ */
 const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.Failed]: "The last sync failed. Try again, or check the connector settings.",
   [ConnectorSyncReason.TurnedOff]: "The connector is turned off.",
@@ -44,6 +48,22 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.ConnectorUnavailable]:
     "This connector is not configured, or it is turned off.",
   [ConnectorSyncReason.InvalidRange]: "The date range is not valid. Choose a different range.",
+  [ConnectorSyncReason.GlookoInsulinHeld]:
+    "Insulin from Glooko is not arriving. IOB can be too low. Nocturne tries again at each sync.",
+  [ConnectorSyncReason.GlookoTimeZonesUnreadable]:
+    "Nocturne cannot read the time zones that it saved for Glooko, so it stored no data. Delete the Glooko data and select Allow re-import.",
+  [ConnectorSyncReason.GlookoTimeZoneUnknown]:
+    "Glooko did not give the time zone of the account. Set the time zone in the profile settings, then sync again.",
+  [ConnectorSyncReason.GlookoGlucoseUnitUnknown]:
+    "Glooko did not give the glucose unit of some CGM readings. Nocturne did not store these readings.",
+  [ConnectorSyncReason.EversenseFollowsNobody]:
+    "This account does not follow anyone in Eversense NOW. Nocturne needs an account that follows the person who wears the sensor. That person can send an invitation from their Eversense app. Accept it in Eversense NOW, then sync again.",
+  [ConnectorSyncReason.EversenseFollowsSeveral]:
+    "This account follows more than one person in Eversense NOW, and Nocturne does not know which one to use. In the connector settings, set Patient username to the email address of the person whose data you want.",
+  [ConnectorSyncReason.TwiistFollowsNobody]:
+    "Nobody shares Twiist data with this account. In the Twiist app, share the data with this account, or use the account that already gets the data. Then sync again.",
+  [ConnectorSyncReason.TwiistFollowsSeveral]:
+    "This account gets Twiist data from more than one person, and Nocturne cannot choose one. Use an account that gets data only from the person whose data you want.",
   [ConnectorSyncReason.GoogleHealthNotConnected]: "Connect Google Health first.",
   [ConnectorSyncReason.GoogleHealthNoClient]:
     "Google Health is not enabled on this Nocturne server.",
@@ -106,7 +126,9 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Google Health is connected, but Nocturne could not finish the set-up. Imports continue. Check the server log if this message stays.",
 };
 
-const reasonMessageByName: ReadonlyMap<string, string> = new Map(Object.entries(reasonMessages));
+function isSyncReason(reason: string): reason is ConnectorSyncReason {
+  return Object.hasOwn(reasonMessages, reason);
+}
 
 /**
  * The sentence for a reason the server stored, or the generic failed line for none or an unknown
@@ -119,5 +141,5 @@ export function syncReasonText(reason: ConnectorSyncReason | string | null | und
 export function knownSyncReasonText(
   reason: ConnectorSyncReason | string | null | undefined
 ): string | undefined {
-  return reason ? reasonMessageByName.get(reason) : undefined;
+  return reason && isSyncReason(reason) ? reasonMessages[reason] : undefined;
 }

@@ -163,8 +163,11 @@ describe("ImportProgress", () => {
           collectionName: "entries",
           isComplete: true,
           totalDocuments: 4210,
-          documentsMigrated: 4209,
+          documentsMigrated: 4207,
           documentsSkippedUnsupported: 1,
+          documentsSkippedEmptyDose: 2,
+          dosesNotTaken: 5,
+          documentsSkippedUndated: 3,
           recordsSkippedDeleted: 412,
         },
       },
@@ -175,6 +178,11 @@ describe("ImportProgress", () => {
     await expect.element(page.getByText(/412 records were not added again/)).toBeVisible();
     await expect
       .element(page.getByText(/1 record was not added because Nocturne does not store/))
+      .toBeVisible();
+    await expect.element(page.getByText(/2 doses were not added/)).toBeVisible();
+    await expect.element(page.getByText(/5 doses were left out/)).toBeVisible();
+    await expect
+      .element(page.getByText(/3 records were not added because they have no date/))
       .toBeVisible();
   });
 

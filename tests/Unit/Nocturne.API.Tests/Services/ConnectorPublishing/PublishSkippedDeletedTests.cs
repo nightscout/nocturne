@@ -171,7 +171,7 @@ public class PublishSkippedDeletedTests : IDisposable
         var ctxFactory = new TestNocturneDbContextFactory(_context);
         var audit = new TestAuditActor();
         var sensorGlucose = new SensorGlucoseRepository(
-            ctxFactory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance);
+            ctxFactory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
         var meterGlucose = new MeterGlucoseRepository(ctxFactory, audit, NullLogger<MeterGlucoseRepository>.Instance);
         var calibration = new CalibrationRepository(ctxFactory, audit, NullLogger<CalibrationRepository>.Instance);
 

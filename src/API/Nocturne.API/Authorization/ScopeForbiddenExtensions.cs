@@ -12,5 +12,10 @@ internal static class ScopeForbiddenExtensions
     /// <param name="controller">The controller producing the response.</param>
     /// <param name="scope">The scope the caller is missing.</param>
     public static ScopeForbiddenResult ForbiddenForScope(this ControllerBase controller, string scope) =>
-        new ScopeForbiddenResult([scope]).WithBody(controller.ProblemDetailsFactory, controller.HttpContext);
+        controller.ForbiddenForAnyScope([scope]);
+
+    /// <param name="controller">The controller producing the response.</param>
+    /// <param name="scopes">The scopes of which the caller holds none.</param>
+    public static ScopeForbiddenResult ForbiddenForAnyScope(this ControllerBase controller, IReadOnlyList<string> scopes) =>
+        new ScopeForbiddenResult(scopes).WithBody(controller.ProblemDetailsFactory, controller.HttpContext);
 }

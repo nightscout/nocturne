@@ -102,13 +102,11 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
         new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
         new MemberInviteRepository(contexts),
         new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
-        contexts,
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
         new FakeTimeProvider(Now),
         NullLogger<MemberInviteService>.Instance,
-        AccountLinkRoutes.Off,
-        Revocation(), InertTeamStaff.Announcer());
+        TestDirectMembership.Build(contexts, new FakeTimeProvider(Now)));
 
     private static ITenantRoleService GrantsEverything() =>
         Mock.Of<ITenantRoleService>(r => r.ValidateRoleGrantAsync(
@@ -171,9 +169,9 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
             new FakeTimeProvider(Now),
             NullLogger<MembershipRequestService>.Instance,
             AccountLinkRoutes.Off,
-            Revocation(), InertTeamStaff.Announcer());
+            TestDirectMembership.Build(contexts, new FakeTimeProvider(Now)));
 
-        (await service.ApproveRequestAsync(request, s.Tenant, [s.CaretakerRole], s.Manager, [Scope.FullAccess], accessEndsAt: null))
+        (await service.ApproveRequestAsync(request, s.Tenant, [s.CaretakerRole], s.Manager, [Scope.FullAccess], accessEndsAt: null, caller: null))
             .Error.Should().BeNull();
 
         var rows = await RowsAsync(s.Tenant, s.Person);
@@ -191,14 +189,13 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
         var contexts = Contexts(s.Tenant, s.Manager);
         var service = new AccessRequestService(
             new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
-            contexts,
+            new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
             GrantsEverything(),
             new FakeTimeProvider(Now),
             NullLogger<AccessRequestService>.Instance,
-            AccountLinkRoutes.Off,
-            new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
+            TestDirectMembership.Build(contexts, new FakeTimeProvider(Now)));
 
-        (await service.ApproveAsync(pending, s.Tenant, [s.CaretakerRole], null, false, [Scope.FullAccess], s.Manager))
+        (await service.ApproveAsync(pending, s.Tenant, [s.CaretakerRole], null, false, null, [Scope.FullAccess], s.Manager, caller: null))
             .Outcome.Should().Be(ApproveAccessRequestOutcome.Approved);
 
         var rows = await RowsAsync(s.Tenant, pending);
@@ -211,7 +208,7 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
     {
         var s = await SeedAsync("direct");
 
-        (await TenantService(Contexts(s.Tenant, s.Manager)).AddMemberAsync(s.Tenant, s.Person, [s.CaretakerRole])).Should().BeTrue();
+        (await TenantService(Contexts(s.Tenant, s.Manager)).AddMemberAsync(s.Tenant, s.Person, [s.CaretakerRole], caller: null)).Should().BeTrue();
 
         var rows = await RowsAsync(s.Tenant, s.Person);
         rows.Select(r => r.EventType).Should().Equal(AuthAuditEventType.MemberJoined, AuthAuditEventType.RoleAssigned);
@@ -239,10 +236,10 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
     public async Task AManagerRemovingAMemberWritesTheRemovedRowLastWithTheManagerAsTheActor()
     {
         var s = await SeedAsync("removed");
-        await TenantService(Contexts(s.Tenant)).AddMemberAsync(s.Tenant, s.Person, [s.CaretakerRole], [Scope.TreatmentsRead]);
+        await TenantService(Contexts(s.Tenant)).AddMemberAsync(s.Tenant, s.Person, [s.CaretakerRole], caller: null, [Scope.TreatmentsRead]);
         await GuestLinkAsync(s);
 
-        (await TenantService(Contexts(s.Tenant, s.Manager)).RemoveMemberAsync(s.Tenant, s.Person)).Ok.Should().BeTrue();
+        (await TenantService(Contexts(s.Tenant, s.Manager)).RemoveMemberAsync(s.Tenant, s.Person, allows: null, caller: null)).Ok.Should().BeTrue();
 
         var rows = (await RowsAsync(s.Tenant, s.Person)).Skip(3).ToList();
         rows.Select(r => r.EventType).Should().Equal(
@@ -255,9 +252,9 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
     public async Task AMemberWhoRemovesTheirOwnMembershipLeft()
     {
         var s = await SeedAsync("left");
-        await TenantService(Contexts(s.Tenant)).AddMemberAsync(s.Tenant, s.Person, [s.CaretakerRole]);
+        await TenantService(Contexts(s.Tenant)).AddMemberAsync(s.Tenant, s.Person, [s.CaretakerRole], caller: null);
 
-        (await TenantService(Contexts(s.Tenant, s.Person)).RemoveMemberAsync(s.Tenant, s.Person)).Ok.Should().BeTrue();
+        (await TenantService(Contexts(s.Tenant, s.Person)).RemoveMemberAsync(s.Tenant, s.Person, allows: null, caller: null)).Ok.Should().BeTrue();
 
         (await RowsAsync(s.Tenant, s.Person))[^1].Should().Match<Row>(r =>
             r.EventType == AuthAuditEventType.MemberRemoved && r.How == "left" && r.Actor == s.Person);
@@ -268,8 +265,8 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
     {
         var s = await SeedAsync("bare");
 
-        (await TenantService(Contexts(s.Tenant, s.Manager)).AddMemberAsync(s.Tenant, s.Person, [])).Should().BeTrue();
-        (await TenantService(Contexts(s.Tenant, s.Manager)).RemoveMemberAsync(s.Tenant, s.Person)).Ok.Should().BeTrue();
+        (await TenantService(Contexts(s.Tenant, s.Manager)).AddMemberAsync(s.Tenant, s.Person, [], caller: null)).Should().BeTrue();
+        (await TenantService(Contexts(s.Tenant, s.Manager)).RemoveMemberAsync(s.Tenant, s.Person, allows: null, caller: null)).Ok.Should().BeTrue();
 
         (await RowsAsync(s.Tenant, s.Person)).Select(r => (r.EventType, r.How)).Should().Equal(
             (AuthAuditEventType.MemberJoined, "direct"), (AuthAuditEventType.MemberRemoved, "removed"));
@@ -315,13 +312,11 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
             new TenantMembershipRepository(contexts, AccountLinkRoutes.Off),
             new StaleInviteReads(contexts),
             new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
-            contexts,
             Mock.Of<IJwtService>(),
             Mock.Of<ITenantRoleService>(),
             new FakeTimeProvider(Now),
             NullLogger<MemberInviteService>.Instance,
-            AccountLinkRoutes.Off,
-            Revocation(), InertTeamStaff.Announcer());
+            TestDirectMembership.Build(contexts, new FakeTimeProvider(Now)));
 
         (await service.AcceptInviteAsync(token, s.Person, s.Tenant)).ErrorCode.Should().Be("exhausted");
 
@@ -340,8 +335,8 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
     {
         var s = await SeedAsync("deleted");
         var other = await SeedAsync("deleted-other");
-        await TenantService(Contexts(s.Tenant)).AddMemberAsync(s.Tenant, s.Person, [s.CaretakerRole]);
-        await TenantService(Contexts(other.Tenant)).AddMemberAsync(other.Tenant, s.Person, []);
+        await TenantService(Contexts(s.Tenant)).AddMemberAsync(s.Tenant, s.Person, [s.CaretakerRole], caller: null);
+        await TenantService(Contexts(other.Tenant)).AddMemberAsync(other.Tenant, s.Person, [], caller: null);
 
         (await SubjectDeletions.DeleteAsync(Contexts(s.Tenant, s.Manager), AccountLinkRoutes.Off, s.Person, Ct))
             .Should().BeOfType<SubjectChange.Changed>();
@@ -425,7 +420,8 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
         }
 
         var createdRows = await RowsAsync(s.Tenant, created);
-        createdRows[^1].Should().Match<Row>(r => r.EventType == AuthAuditEventType.MemberRemoved && r.How == "system");
+        createdRows.Last(r => r.EventType != AuthAuditEventType.SubjectDeleted).Should()
+            .Match<Row>(r => r.EventType == AuthAuditEventType.MemberRemoved && r.How == "system");
         (await RowsAsync(s.Tenant, holder)).Concat(createdRows).Should().NotContain(r => r.How == "replaced",
             "nobody joined again; the membership passed to another subject");
         var history = await new MemberHistoryReader(contexts).GetAsync(s.Tenant, holder, 25, 0, Now.UtcDateTime, Ct);
@@ -438,7 +434,7 @@ public class MemberJoinedRemovedPostgresTests(MemberJoinedRemovedPostgresTests.D
     public async Task ASubjectWhoDeletesTheirOwnAccountKeepsTheDetailsOfTheTeamItDeletes()
     {
         var s = await SeedAsync("team-delete");
-        await TenantService(Contexts(s.Tenant)).AddMemberAsync(s.Tenant, s.Person, [s.CaretakerRole]);
+        await TenantService(Contexts(s.Tenant)).AddMemberAsync(s.Tenant, s.Person, [s.CaretakerRole], caller: null);
         var team = await new TeamRepository(Contexts(s.Tenant)).CreateAsync(s.Person, "Night shift", Ct);
 
         (await SubjectDeletions.DeleteAsync(Contexts(s.Tenant, s.Person), AccountLinkRoutes.Off, s.Person, Ct))

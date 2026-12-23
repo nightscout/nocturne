@@ -74,8 +74,11 @@ The widget signs in with a short code. There are no tokens or passwords to copy.
 4. Once approved, the widget switches to showing your glucose automatically.
 
 The widget asks only for **read-only** access: glucose, treatments (for IOB/COB),
-device status, and therapy settings used for display. It can never change anything
-on your server.
+device status, therapy settings used for display, and alerts. It can never change
+anything on your server.
+
+A widget that you connected before it had access to alerts does not show them. Sign out
+in the **Customize** panel, then connect again.
 
 <Callout type="tip" title="Connecting more than one widget">
 
@@ -94,7 +97,7 @@ on your server.
   predictions, the predicted values as a dashed line on the graph.
 
 When an alert is active, the Medium and Large sizes show its message. When a
-reading is more than 15 minutes old, the widget marks it as stale so you can tell
+reading is more than 12 minutes old, the widget marks it as stale so you can tell
 the number is not current.
 
 ## Refreshing

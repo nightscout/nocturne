@@ -26,7 +26,8 @@ public class V4GlucoseReading
     public double? TrendRate { get; set; }
 
     /// <summary>
-    /// Delta (change) from the previous reading in mg/dL.
+    /// Change in mg/dL. On the current reading it is the server's change over 5 minutes, null when no recent
+    /// reading of the same stream gives one; on history it is the delta the reading carried.
     /// </summary>
     [JsonPropertyName("delta")]
     public double? Delta { get; set; }

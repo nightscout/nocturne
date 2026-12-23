@@ -82,7 +82,7 @@
       <Input
         id="triggerNotesContains"
         bind:value={draft.triggerNotesContains}
-        placeholder="e.g., left"
+        placeholder="For example, left"
       />
       <p class="text-xs text-muted-foreground">
         Use this to keep two trackers that listen for the same event apart, such as a left and a

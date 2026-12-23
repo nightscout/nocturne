@@ -1,29 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import * as stubs from "./remote-resource";
-import { parseTypeScript } from "../test-utils/source-parse";
 import { sourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
+import { typeProgram, type ProgramFile, type TypeProgram } from "../test-utils/type-program";
 
 /**
  * A test stands in for a remote function with the shapes in `remote-resource.ts`, so a change to
- * what the framework hands back is mirrored once. In a file that mocks a `*.remote` module, a query
+ * what the framework hands back is mirrored once. In a file that mocks a remote module, a query
  * built by hand has to be kept in step in every file that wrote one. That is an object with a `get
  * current`, a `current` beside what a query also carries (`loading`, `error`, `ready`, `refresh`,
  * `then`, `set`), or, in the module's factory, a `current` a function hands back. Data with a
  * `current` field, a `$state({ current, error })` holder that no mock hands back, and the mock of a
- * module that answers no query are not queries. `contextResource` answers one, so its module counts
- * as a remote module. A query is also built by hand when a member only a query has (`refresh`,
- * `set`, `withOverride`) is put onto a value, by assignment or by `Object.assign`: a promise given
- * a `refresh` stands in for a query that `remoteQuery` or `deferredQuery` states in one call. A
- * query is also mocked wrongly when a member that the module declares with `query(...)` answers a
- * bare promise (an `async` function, `Promise.resolve(...)`, `mockResolvedValue`, a held promise):
- * a component calls `refresh` and reads `current` on it, which a promise lacks. A command or a form
- * is called for its promise, so those answer one. The module's own source says which a member is; a
- * module whose source is not on disk, as a generated one before the client is built, is not read.
+ * module that answers no query are not queries. A remote module is a `*.remote` module, the module
+ * of `contextResource`, which answers one, or a module that re-exports from one. A query is also
+ * built by hand when a member only a query has (`refresh`, `set`, `withOverride`) is put onto a
+ * value, by assignment or by `Object.assign`: a promise given a `refresh` stands in for a query
+ * that `remoteQuery` or `deferredQuery` states in one call. A query is also mocked wrongly when a
+ * member that the module declares with `query(...)` answers a bare promise (an `async` function,
+ * `Promise.resolve(...)`, `mockResolvedValue`, a held promise): a component calls `refresh` and
+ * reads `current` on it, which a promise lacks. A command or a form is called for its promise, so
+ * those answer one.
+ *
+ * Modules, members and names are what the type checker resolves them to (`type-program.ts`), not
+ * how they are spelt: a mocked module through its specifier, a member through the module's
+ * re-exports to its declaration, and a name in a test through its imports, aliases and hoisted
+ * declarations. A module of the app that a mock names and that does not resolve fails the guard.
  *
  * A `$app/navigation` mock spreads `importOriginal`, which is the stub in `app-navigation.ts`, and
  * overrides only what the test watches. A mock that lists its own exports breaks, with an ESM
@@ -31,6 +35,8 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  */
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 const SELF = "lib/test-stubs/remote-stubs-guard.test.ts";
+/** The shared stubs, whose function arguments answer a value, not a query. */
+const STUBS = join(SRC, "lib/test-stubs/remote-resource.ts").replaceAll("\\", "/");
 
 /** One entry per file: why it cannot follow the rule. */
 const ALLOWED: Record<string, string> = {
@@ -48,8 +54,8 @@ const BARE_PROMISE_ALLOWED: Record<string, string> = {
 };
 const TESTS_A_REMOTE_FUNCTION = /\.remote\.test\.ts$/;
 
-/** The modules whose functions answer a query. */
-const REMOTE_MODULE = /(\.remote|\/resource-context\.svelte)(\.js|\.ts)?$/;
+/** The files whose functions answer a query. */
+const REMOTE_MODULE = /(\.remote|\/resource-context\.svelte)\.(js|ts)$/;
 /** What only a query carries, so that a value given one is a query built by hand. */
 const QUERY_ONLY_MEMBERS = new Set(["refresh", "set", "withOverride"]);
 /** A `current` beside one of these is a query, not a holder of a value. */
@@ -68,33 +74,102 @@ interface Scan {
 
 type Factory = ts.ArrowFunction | ts.FunctionExpression;
 
-/** The module a `vi.mock` or `vi.doMock` call names, as a string or as `import("...")`. */
-function mockedModule(node: ts.Node): string | null {
-  if (!ts.isCallExpression(node)) return null;
-  const callee = node.expression;
-  const isMock =
-    ts.isPropertyAccessExpression(callee) &&
-    ts.isIdentifier(callee.expression) &&
-    callee.expression.text === "vi" &&
-    (callee.name.text === "mock" || callee.name.text === "doMock");
-  const specifier = node.arguments[0];
-  if (!isMock || !specifier) return null;
-  if (ts.isStringLiteralLike(specifier)) return specifier.text;
-  if (
-    ts.isCallExpression(specifier) &&
-    specifier.expression.kind === ts.SyntaxKind.ImportKeyword &&
-    ts.isStringLiteralLike(specifier.arguments[0])
-  ) {
-    return specifier.arguments[0].text;
+/** A function a value can be: one written inline, a hoisted declaration, or a method. */
+type FunctionValue = Factory | ts.FunctionDeclaration | ts.MethodDeclaration;
+
+interface Mock {
+  specifier: ts.StringLiteralLike;
+  factory: ts.Expression | undefined;
+}
+
+/** A scanned file, read through its program. */
+interface Context {
+  program: TypeProgram;
+  file: ts.SourceFile;
+  remote: Map<ts.StringLiteralLike, ts.SourceFile | null>;
+  assigned?: Map<ts.Node, ts.Expression[]>;
+  stubs?: Set<ts.Node>;
+  exports?: Map<ts.SourceFile, ReadonlyMap<string, readonly ts.Declaration[]>>;
+}
+
+/** The exports of a module, read once for each scanned file. */
+function exportsOf(
+  context: Context,
+  module: ts.SourceFile
+): ReadonlyMap<string, readonly ts.Declaration[]> {
+  context.exports ??= new Map();
+  const known = context.exports.get(module);
+  if (known) return known;
+  const exports = context.program.exportsOf(module);
+  context.exports.set(module, exports);
+  return exports;
+}
+
+/** True for a call of `vi.<name>` for one of `names`. */
+function isViCall(node: ts.Node, names: readonly string[]): node is ts.CallExpression {
+  return (
+    ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    ts.isIdentifier(node.expression.expression) &&
+    node.expression.expression.text === "vi" &&
+    names.includes(node.expression.name.text)
+  );
+}
+
+/** A `vi.mock` or `vi.doMock` call, with the module it names as a string or as `import("...")`. */
+function mockOf(node: ts.Node): Mock | null {
+  if (!isViCall(node, ["mock", "doMock"])) return null;
+  const argument = node.arguments[0];
+  if (!argument) return null;
+  const specifier = ts.isStringLiteralLike(argument)
+    ? argument
+    : ts.isCallExpression(argument) &&
+        argument.expression.kind === ts.SyntaxKind.ImportKeyword &&
+        ts.isStringLiteralLike(argument.arguments[0])
+      ? argument.arguments[0]
+      : null;
+  return specifier && { specifier, factory: node.arguments[1] };
+}
+
+/** The specifiers a file mocks, for the program to resolve as it resolves imports. */
+function mockSpecifiers(file: ts.SourceFile): ts.StringLiteralLike[] {
+  const found: ts.StringLiteralLike[] = [];
+  const walk = (node: ts.Node): void => {
+    const mock = mockOf(node);
+    if (mock) found.push(mock.specifier);
+    ts.forEachChild(node, walk);
+  };
+  walk(file);
+  return found;
+}
+
+/** True for a remote module, or a module that re-exports a member of one. */
+function isRemote(program: TypeProgram, module: ts.SourceFile | null): boolean {
+  if (module === null) return false;
+  if (REMOTE_MODULE.test(module.fileName)) return true;
+  return [...program.exportsOf(module).values()].some((declarations) =>
+    declarations.some((declaration) => REMOTE_MODULE.test(declaration.getSourceFile().fileName))
+  );
+}
+
+/** The remote module a mock names, or null when it names another module. */
+function remoteModuleOf(context: Context, mock: Mock): ts.SourceFile | null {
+  if (!context.remote.has(mock.specifier)) {
+    const module = context.program.moduleOf(mock.specifier);
+    context.remote.set(mock.specifier, isRemote(context.program, module) ? module : null);
   }
-  return null;
+  return context.remote.get(mock.specifier) ?? null;
 }
 
 function isFactory(node: ts.Node | undefined): node is Factory {
   return !!node && (ts.isArrowFunction(node) || ts.isFunctionExpression(node));
 }
 
-const unwrap = (node: ts.Expression): ts.Expression =>
+function isFunctionValue(node: ts.Node): node is FunctionValue {
+  return isFactory(node) || ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node);
+}
+
+const unwrap = (node: ts.Node): ts.Node =>
   ts.isParenthesizedExpression(node) ||
   ts.isAsExpression(node) ||
   ts.isSatisfiesExpression(node) ||
@@ -122,34 +197,30 @@ function returnedObjects(factory: Factory): ts.ObjectLiteralExpression[] {
   return found;
 }
 
-function callsOriginal(expression: ts.Expression, original: string): boolean {
+/** True for `await` of a call to the factory's `importOriginal` parameter, under any name. */
+function callsOriginal(context: Context, expression: ts.Node, original: ts.Node): boolean {
   const value = unwrap(expression);
   if (!ts.isAwaitExpression(value)) return false;
   const call = unwrap(value.expression);
   return (
     ts.isCallExpression(call) &&
     ts.isIdentifier(call.expression) &&
-    call.expression.text === original
+    targetsOf(context, call.expression).includes(original)
   );
 }
 
 /** True when the object the factory returns spreads what `importOriginal` gives. */
-function spreadsImportOriginal(factory: Factory): boolean {
-  const first = factory.parameters[0];
-  if (!first || !ts.isIdentifier(first.name)) return false;
-  const original = first.name.text;
+function spreadsImportOriginal(context: Context, factory: Factory): boolean {
+  const original = factory.parameters[0];
+  if (!original || !ts.isIdentifier(original.name)) return false;
 
-  const held = new Set<string>();
+  const held = new Set<ts.Node>();
   if (ts.isBlock(factory.body)) {
     for (const statement of factory.body.statements) {
       if (!ts.isVariableStatement(statement)) continue;
       for (const declaration of statement.declarationList.declarations) {
-        if (
-          ts.isIdentifier(declaration.name) &&
-          declaration.initializer &&
-          callsOriginal(declaration.initializer, original)
-        ) {
-          held.add(declaration.name.text);
+        if (declaration.initializer && callsOriginal(context, declaration.initializer, original)) {
+          held.add(declaration);
         }
       }
     }
@@ -159,7 +230,10 @@ function spreadsImportOriginal(factory: Factory): boolean {
     object.properties.some((property) => {
       if (!ts.isSpreadAssignment(property)) return false;
       const spread = unwrap(property.expression);
-      return callsOriginal(spread, original) || (ts.isIdentifier(spread) && held.has(spread.text));
+      return (
+        callsOriginal(context, spread, original) ||
+        (ts.isIdentifier(spread) && targetsOf(context, spread).some((target) => held.has(target)))
+      );
     })
   );
 }
@@ -189,24 +263,19 @@ function isStateCall(node: ts.Node): boolean {
  * in a variable or in `$state({ ... })` is a holder of a value, unless a remote mock hands the
  * state itself back.
  */
-function handBuiltQueries(file: ts.SourceFile): ts.ObjectLiteralExpression[] {
+function handBuiltQueries(context: Context): ts.ObjectLiteralExpression[] {
   const found: ts.ObjectLiteralExpression[] = [];
-  const handedBack = namesHandedBack(file);
+  const handedBack = declarationsHandedBack(context);
   const isHolder = (object: ts.ObjectLiteralExpression, inRemoteFactory: boolean): boolean => {
     const state = wrapped(object).parent;
     if (!isStateCall(state)) return false;
-    if (inRemoteFactory && isAnswer(state)) return false;
-    const variable = wrapped(state).parent;
-    return !(
-      ts.isVariableDeclaration(variable) &&
-      ts.isIdentifier(variable.name) &&
-      handedBack.has(variable.name.text)
-    );
+    if (inRemoteFactory && isAnswer(context, state)) return false;
+    return !handedBack.has(wrapped(state).parent);
   };
   const walk = (node: ts.Node, inRemoteFactory: boolean): void => {
-    const module = mockedModule(node);
-    if (module !== null) {
-      if (!REMOTE_MODULE.test(module)) return;
+    const mock = mockOf(node);
+    if (mock) {
+      if (!remoteModuleOf(context, mock)) return;
       ts.forEachChild(node, (child) => walk(child, true));
       return;
     }
@@ -217,25 +286,18 @@ function handBuiltQueries(file: ts.SourceFile): ts.ObjectLiteralExpression[] {
       );
       const beside =
         names.includes("current") && names.some((name) => QUERY_SIBLINGS.has(name ?? ""));
-      const answered = inRemoteFactory && names.includes("current") && isAnswer(node);
+      const answered = inRemoteFactory && names.includes("current") && isAnswer(context, node);
       if ((getter || beside || answered) && !isHolder(node, inRemoteFactory)) found.push(node);
     }
     ts.forEachChild(node, (child) => walk(child, inRemoteFactory));
   };
-  walk(file, false);
+  walk(context.file, false);
   return found;
 }
 
 /** A `vi.spyOn` call, which gives nothing a member: what it returns is kept for a later assertion. */
 function isSpy(expression: ts.Expression): boolean {
-  const call = unwrap(expression);
-  return (
-    ts.isCallExpression(call) &&
-    ts.isPropertyAccessExpression(call.expression) &&
-    ts.isIdentifier(call.expression.expression) &&
-    call.expression.expression.text === "vi" &&
-    call.expression.name.text === "spyOn"
-  );
+  return isViCall(unwrap(expression), ["spyOn"]);
 }
 
 const ASSIGNMENTS = new Set([
@@ -255,24 +317,8 @@ function memberOf(target: ts.Expression): { owner: ts.Expression; name: string }
   return null;
 }
 
-/**
- * The initialisers of every variable the file declares by a name: one name may be declared in many
- * scopes.
- */
-function initialisers(file: ts.SourceFile): Map<string, ts.Expression[]> {
-  const found = new Map<string, ts.Expression[]>();
-  const walk = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      found.set(node.name.text, [...(found.get(node.name.text) ?? []), node.initializer]);
-    }
-    ts.forEachChild(node, walk);
-  };
-  walk(file);
-  return found;
-}
-
 /** The object literals a declaration holds: the literal itself, or those a `vi.hoisted` returns. */
-function heldLiterals(initialiser: ts.Expression): ts.ObjectLiteralExpression[] | null {
+function heldLiterals(initialiser: ts.Node): ts.ObjectLiteralExpression[] | null {
   const value = unwrap(initialiser);
   if (ts.isObjectLiteralExpression(value)) return [value];
   if (!ts.isCallExpression(value) || callerName(value) !== "hoisted") return null;
@@ -295,23 +341,25 @@ function isPlainLiteral(literal: ts.ObjectLiteralExpression, member: string | nu
 
 /**
  * The assignments and `Object.assign` calls that give a value a member only a query has. A target
- * is a holder of plain values when every declaration of its name is an object literal, or a
+ * is a holder of plain values when every declaration it resolves to is an object literal, or a
  * `vi.hoisted` that returns one, with no spread, no `current` or `then`, and (for an assignment)
- * the member itself, and when no remote mock hands the name back.
+ * the member itself, and when no remote mock hands it back.
  */
-function queryMembersGiven(file: ts.SourceFile): ts.Node[] {
+function queryMembersGiven(context: Context): ts.Node[] {
   const found: ts.Node[] = [];
-  const declared = initialisers(file);
-  const handedBack = namesHandedBack(file);
+  const handedBack = declarationsHandedBack(context);
   const holder = (owner: ts.Expression, member: string | null): boolean => {
     const target = unwrap(owner);
-    if (!ts.isIdentifier(target) || handedBack.has(target.text)) return false;
-    const declarations = declared.get(target.text);
+    const declarations = ts.isIdentifier(target) ? targetsOf(context, target) : [];
     return (
-      declarations !== undefined &&
+      declarations.length > 0 &&
       declarations.every((declaration) => {
-        const literals = heldLiterals(declaration);
-        return literals !== null && literals.every((literal) => isPlainLiteral(literal, member));
+        const literals =
+          !handedBack.has(declaration) &&
+          ts.isVariableDeclaration(declaration) &&
+          declaration.initializer &&
+          heldLiterals(declaration.initializer);
+        return !!literals && literals.every((literal) => isPlainLiteral(literal, member));
       })
     );
   };
@@ -346,7 +394,7 @@ function queryMembersGiven(file: ts.SourceFile): ts.Node[] {
     }
     ts.forEachChild(node, walk);
   };
-  walk(file);
+  walk(context.file);
   return found;
 }
 
@@ -357,34 +405,48 @@ function isGivenToMock(expression: ts.Node): boolean {
   if (!parent) return false;
   const MOCK = /^mock(Return|Resolved)Value(Once)?$|^mockImplementation(Once)?$/;
   if (ts.isCallExpression(parent)) return MOCK.test(callerName(parent));
-  const fn = ts.isReturnStatement(parent)
+  const fn = handingFunction(node);
+  return !!fn && ts.isCallExpression(fn.parent) && MOCK.test(callerName(fn.parent));
+}
+
+/** The function that hands a node back, by a `return` or as an arrow's body. */
+function handingFunction(node: ts.Node): ts.Node | undefined {
+  const parent = node.parent;
+  return ts.isReturnStatement(parent)
     ? ts.findAncestor(parent, ts.isFunctionLike)
     : ts.isArrowFunction(parent) && parent.body === node
       ? parent
       : undefined;
-  return !!fn && ts.isCallExpression(fn.parent) && MOCK.test(callerName(fn.parent));
 }
 
 /**
- * The variables handed back by name: by the functions and mocks of a remote module's mock, and,
- * anywhere in the file, by a call that sets what a mock answers.
+ * The declarations of the names handed back: by the functions and mocks of a remote module's mock,
+ * and, anywhere in the file, by a call that sets what a mock answers.
  */
-function namesHandedBack(file: ts.SourceFile): Set<string> {
-  const names = new Set<string>();
+function declarationsHandedBack(context: Context): Set<ts.Node> {
+  const declarations = new Set<ts.Node>();
   const walk = (node: ts.Node, inRemoteFactory: boolean): void => {
-    const module = mockedModule(node);
-    const inside = module === null ? inRemoteFactory : REMOTE_MODULE.test(module);
-    if (ts.isIdentifier(node) && ((inside && isAnswer(node)) || isGivenToMock(node))) {
-      names.add(node.text);
+    const mock = mockOf(node);
+    const inside = mock === null ? inRemoteFactory : remoteModuleOf(context, mock) !== null;
+    if (ts.isIdentifier(node) && ((inside && isAnswer(context, node)) || isGivenToMock(node))) {
+      for (const target of targetsOf(context, node)) declarations.add(target);
     }
     ts.forEachChild(node, (child) => walk(child, inside));
   };
-  walk(file, false);
-  return names;
+  walk(context.file, false);
+  return declarations;
 }
 
-/** Callers whose function argument answers a value, not a query: every export of the shared stubs. */
-const VALUE_CALLERS = new Set([...Object.keys(stubs), "hoisted"]);
+/** True for a call whose function argument answers a value: a shared stub, or `vi.hoisted`. */
+function answersValue(context: Context, call: ts.CallExpression): boolean {
+  if (callerName(call) === "hoisted") return true;
+  return targetsOf(context, call.expression).some((target) => {
+    const file = target.getSourceFile();
+    if (file.fileName !== STUBS) return false;
+    context.stubs ??= new Set([...exportsOf(context, file).values()].flat());
+    return context.stubs.has(target);
+  });
+}
 
 function callerName(call: ts.CallExpression): string {
   const callee = call.expression;
@@ -410,73 +472,163 @@ function wrapped(expression: ts.Node): ts.Node {
  * True for an expression a function hands back, or a mock hands back from a call such as
  * `mockReturnValue`, unless the function answers a value to the shared stubs or `vi.hoisted`.
  */
-function isAnswer(expression: ts.Node): boolean {
+function isAnswer(context: Context, expression: ts.Node): boolean {
   const node = wrapped(expression);
   const parent = node.parent;
   if (!parent) return false;
   if (ts.isCallExpression(parent)) {
     return /^mock(Return|Resolved)Value(Once)?$/.test(callerName(parent));
   }
-  const fn = ts.isReturnStatement(parent)
-    ? ts.findAncestor(parent, ts.isFunctionLike)
-    : ts.isArrowFunction(parent) && parent.body === node
-      ? parent
-      : undefined;
+  const fn = handingFunction(node);
   if (!fn) return false;
   const call = fn.parent;
-  return !(ts.isCallExpression(call) && VALUE_CALLERS.has(callerName(call)));
+  return !(ts.isCallExpression(call) && answersValue(context, call));
 }
 
-/** The file a specifier names: a path under `lib` or `routes` by its alias, or a relative one. */
-function resolveModule(fileName: string, specifier: string): string | null {
-  const base = specifier.startsWith("#lib/")
-    ? join(SRC, "lib", specifier.slice("#lib/".length))
-    : specifier.startsWith("#routes/")
-      ? join(SRC, "routes", specifier.slice("#routes/".length))
-      : specifier.startsWith(".")
-        ? join(SRC, dirname(fileName), specifier)
-        : null;
-  return base && `${base.replace(/\.(js|ts)$/, "")}.ts`;
+/** True for a declaration the module makes with `query(...)` or `query.batch(...)` of `$app/server`. */
+function isQueryDeclaration(context: Context, declaration: ts.Declaration): boolean {
+  const init =
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer &&
+    unwrap(declaration.initializer);
+  if (!init || !ts.isCallExpression(init)) return false;
+  const callee = ts.isPropertyAccessExpression(init.expression)
+    ? init.expression.expression
+    : init.expression;
+  const imported = ts.isIdentifier(callee) && context.program.importOf(callee);
+  return !!imported && imported.module === "$app/server" && imported.name === "query";
 }
 
-function moduleSource(fileName: string, specifier: string): string | null {
-  const path = resolveModule(fileName, specifier);
-  return path && existsSync(path) ? readFileSync(path, "utf8") : null;
+/** The exports of a module that resolve to a query, not a `command` or a `form`. */
+function queryExports(
+  context: Context,
+  module: ts.SourceFile
+): Map<string, readonly ts.Declaration[]> {
+  return new Map(
+    [...context.program.exportsOf(module)].filter(([, declarations]) =>
+      declarations.some((declaration) => isQueryDeclaration(context, declaration))
+    )
+  );
 }
 
-const queryExportsCache = new Map<string, Set<string>>();
+/**
+ * The members named `name` of the object literals an expression holds: the literal itself, or those
+ * a `vi.hoisted` returns.
+ */
+function membersNamed(expression: ts.Node, name: string): ts.ObjectLiteralElementLike[] {
+  return (heldLiterals(expression) ?? []).flatMap((literal) =>
+    literal.properties.filter((property) => propertyName(property) === name)
+  );
+}
 
-/** The exports a module declares as `query(...)` or `query.batch(...)`, not `command` or `form`. */
-function queryExports(fileName: string, specifier: string): Set<string> {
-  const text = moduleSource(fileName, specifier);
-  if (text === null) return new Set();
-  const cached = queryExportsCache.get(text);
-  if (cached) return cached;
-  const names = new Set<string>();
-  const file = parseTypeScript("module.ts", text);
-  for (const statement of file.statements) {
-    if (
-      !ts.isVariableStatement(statement) ||
-      !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
-    ) {
-      continue;
-    }
-    for (const declaration of statement.declarationList.declarations) {
-      const init = declaration.initializer && unwrap(declaration.initializer);
-      if (!init || !ts.isCallExpression(init) || !ts.isIdentifier(declaration.name)) continue;
-      const callee = init.expression;
-      if (
-        (ts.isIdentifier(callee) && callee.text === "query") ||
-        (ts.isPropertyAccessExpression(callee) &&
-          ts.isIdentifier(callee.expression) &&
-          callee.expression.text === "query")
-      ) {
-        names.add(declaration.name.text);
+/** The initialiser an object binding destructures, and the member the binding takes from it. */
+function destructured(declaration: ts.Node): { from: ts.Expression; name: string } | null {
+  if (
+    !ts.isBindingElement(declaration) ||
+    !ts.isObjectBindingPattern(declaration.parent) ||
+    !ts.isVariableDeclaration(declaration.parent.parent) ||
+    !declaration.parent.parent.initializer
+  ) {
+    return null;
+  }
+  return {
+    from: declaration.parent.parent.initializer,
+    name: (declaration.propertyName ?? declaration.name).getText(),
+  };
+}
+
+/** The declarations of the export `name` of the module an `import("...")` gives, else null. */
+function importedExport(
+  context: Context,
+  from: ts.Expression | undefined,
+  name: string
+): readonly ts.Node[] | null {
+  const module = from && context.program.dynamicImportOf(unwrap(from));
+  return module ? (exportsOf(context, module).get(name) ?? []) : null;
+}
+
+/** True for a member of a type, which holds no value. */
+const isTypeMember = (node: ts.Node) => ts.isPropertySignature(node) || ts.isMethodSignature(node);
+
+/**
+ * The declarations a name or a chain of members resolves to: the variable, function, import or
+ * binding a name binds to, and the export a binding or a member takes from `import("...")`. For
+ * `holder.member`, the member the checker binds, unless it binds only to members of the holder's
+ * type: then the member of the literal the holder's declaration holds, if it holds one.
+ */
+function targetsOf(context: Context, expression: ts.Node): readonly ts.Node[] {
+  const value = unwrap(expression);
+  if (ts.isIdentifier(value)) {
+    return (context.program.declarationsOf(value) ?? []).flatMap((declaration) => {
+      const binding = destructured(declaration);
+      return (binding && importedExport(context, binding.from, binding.name)) ?? [declaration];
+    });
+  }
+  if (!ts.isPropertyAccessExpression(value) || !ts.isIdentifier(value.name)) return [];
+  const name = value.name.text;
+  const bound = context.program.declarationsOf(value.name);
+  if (bound && !bound.every(isTypeMember)) return bound;
+  const held = targetsOf(context, value.expression).flatMap(
+    (owner) =>
+      (ts.isVariableDeclaration(owner) && importedExport(context, owner.initializer, name)) ||
+      valuesOf(context, owner).flatMap((holder) => membersNamed(holder, name))
+  );
+  return held.length > 0 ? held : (bound ?? []);
+}
+
+/** What the file assigns with `=` to each declaration a target resolves to. */
+function assignments(context: Context): Map<ts.Node, ts.Expression[]> {
+  if (context.assigned) return context.assigned;
+  const assigned = new Map<ts.Node, ts.Expression[]>();
+  const walk = (node: ts.Node): void => {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      for (const target of targetsOf(context, node.left)) {
+        assigned.set(target, [...(assigned.get(target) ?? []), node.right]);
       }
     }
+    ts.forEachChild(node, walk);
+  };
+  context.assigned = assigned;
+  walk(context.file);
+  return assigned;
+}
+
+/**
+ * Every value a declaration gives its name: a variable's or a member's initialiser, the name a
+ * shorthand member takes its value from, the function a declaration is, the member of a held
+ * literal a destructured binding takes, and what the file assigns to it.
+ */
+function valuesOf(context: Context, declaration: ts.Node): ts.Node[] {
+  const values: ts.Node[] = [];
+  if (isFunctionValue(declaration)) values.push(declaration);
+  else if (ts.isShorthandPropertyAssignment(declaration)) values.push(declaration.name);
+  else if (
+    (ts.isVariableDeclaration(declaration) || ts.isPropertyAssignment(declaration)) &&
+    declaration.initializer
+  ) {
+    values.push(declaration.initializer);
+  } else {
+    const binding = destructured(declaration);
+    for (const member of binding ? membersNamed(binding.from, binding.name) : []) {
+      values.push(...valuesOf(context, member));
+    }
   }
-  queryExportsCache.set(text, names);
-  return names;
+  values.push(...(assignments(context).get(declaration) ?? []));
+  return values;
+}
+
+/** True for a name or a chain of members whose declarations give a value `test` accepts. */
+function holdsValue(
+  context: Context,
+  expression: ts.Node,
+  seen: Set<ts.Node>,
+  test: (value: ts.Node) => boolean
+): boolean {
+  return targetsOf(context, expression).some((target) => {
+    if (seen.has(target)) return false;
+    seen.add(target);
+    return valuesOf(context, target).some(test);
+  });
 }
 
 const PROMISE_MOCK = /^mockResolvedValue(Once)?$/;
@@ -485,19 +637,15 @@ const PROMISE_MEMBERS = new Set(["then", "catch", "finally"]);
 
 /**
  * True for an expression that is a promise: `Promise.resolve(...)`, `new Promise(...)`, a chain on
- * one, or a name or a member (`holder.next`) that the file declares or assigns as one.
+ * one, or a name or a member (`holder.next`) declared or assigned as one.
  */
-function isPromise(
-  expression: ts.Expression,
-  file: ts.SourceFile,
-  seen = new Set<string>()
-): boolean {
+function isPromise(context: Context, expression: ts.Node, seen = new Set<ts.Node>()): boolean {
   const value = unwrap(expression);
   if (ts.isNewExpression(value)) {
     return ts.isIdentifier(value.expression) && value.expression.text === "Promise";
   }
   if (ts.isConditionalExpression(value)) {
-    return isPromise(value.whenTrue, file, seen) || isPromise(value.whenFalse, file, seen);
+    return isPromise(context, value.whenTrue, seen) || isPromise(context, value.whenFalse, seen);
   }
   if (ts.isCallExpression(value)) {
     const callee = value.expression;
@@ -506,77 +654,25 @@ function isPromise(
       ((ts.isIdentifier(callee.expression) &&
         callee.expression.text === "Promise" &&
         ["resolve", "reject", "all", "allSettled", "race"].includes(callee.name.text)) ||
-        (PROMISE_MEMBERS.has(callee.name.text) && isPromise(callee.expression, file, seen)))
+        (PROMISE_MEMBERS.has(callee.name.text) && isPromise(context, callee.expression, seen)))
     );
   }
-  const reference = ts.isIdentifier(value)
-    ? value.text
-    : ts.isPropertyAccessExpression(value) && ts.isIdentifier(value.expression)
-      ? `${value.expression.text}.${value.name.text}`
-      : null;
-  if (reference === null || seen.has(reference)) return false;
-  seen.add(reference);
-  return declarationsOf(reference, file).some((declared) => isPromise(declared, file, seen));
+  return holdsValue(context, value, seen, (held) => isPromise(context, held, seen));
 }
 
-/**
- * Every expression the file gives a name or a `holder.member`: a declaration, a property of the
- * literal a declaration or a `vi.hoisted` holds, a binding taken from a `vi.hoisted` literal, or an
- * assignment.
- */
-function declarationsOf(reference: string, file: ts.SourceFile): ts.Expression[] {
-  const [name, member] = reference.split(".");
-  const found: ts.Expression[] = [];
-  const takeFrom = (initialiser: ts.Expression, property: string | undefined) => {
-    for (const literal of heldLiterals(initialiser) ?? []) {
-      for (const entry of literal.properties) {
-        if (propertyName(entry) !== property) continue;
-        if (ts.isPropertyAssignment(entry)) found.push(entry.initializer);
-      }
-    }
-  };
-  const walk = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node) && node.initializer) {
-      if (ts.isIdentifier(node.name) && node.name.text === name) {
-        if (member === undefined) found.push(node.initializer);
-        else takeFrom(node.initializer, member);
-      } else if (ts.isObjectBindingPattern(node.name) && member === undefined) {
-        for (const element of node.name.elements) {
-          const local = ts.isIdentifier(element.name) ? element.name.text : null;
-          if (local === name)
-            takeFrom(node.initializer, (element.propertyName ?? element.name).getText());
-        }
-      }
-    } else if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.EqualsToken
-    ) {
-      const target = unwrap(node.left);
-      const assigned =
-        member === undefined
-          ? ts.isIdentifier(target) && target.text === name
-          : ts.isPropertyAccessExpression(target) &&
-            ts.isIdentifier(target.expression) &&
-            target.expression.text === name &&
-            target.name.text === member;
-      if (assigned) found.push(node.right);
-    }
-    ts.forEachChild(node, walk);
-  };
-  walk(file);
-  return found;
-}
-
-/** True for a function that is `async`, or that returns a promise. */
-function answersPromise(fn: ts.Expression, file: ts.SourceFile): boolean {
+/** True for a function that is `async`, or that returns a promise, or a name declared as one. */
+function answersPromise(context: Context, fn: ts.Node, seen = new Set<ts.Node>()): boolean {
   const value = unwrap(fn);
-  if (!isFactory(value)) return false;
+  if (!isFunctionValue(value)) {
+    return holdsValue(context, value, seen, (held) => answersPromise(context, held, seen));
+  }
   if (value.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) return true;
-  if (!ts.isBlock(value.body)) return isPromise(value.body, file);
+  if (!value.body) return false;
+  if (!ts.isBlock(value.body)) return isPromise(context, value.body);
   let found = false;
   const walk = (node: ts.Node): void => {
     if (ts.isFunctionLike(node)) return;
-    if (ts.isReturnStatement(node) && node.expression && isPromise(node.expression, file)) {
+    if (ts.isReturnStatement(node) && node.expression && isPromise(context, node.expression)) {
       found = true;
     }
     ts.forEachChild(node, walk);
@@ -586,196 +682,162 @@ function answersPromise(fn: ts.Expression, file: ts.SourceFile): boolean {
 }
 
 /** The `vi.fn` or `vi.mocked` call's argument, or the expression itself, with the mock stripped. */
-function spyTarget(expression: ts.Expression): ts.Expression {
+function spyTarget(expression: ts.Expression): ts.Node {
   const value = unwrap(expression);
-  return ts.isCallExpression(value) &&
-    ts.isPropertyAccessExpression(value.expression) &&
-    ts.isIdentifier(value.expression.expression) &&
-    value.expression.expression.text === "vi" &&
-    value.expression.name.text === "mocked" &&
-    value.arguments[0]
-    ? unwrap(value.arguments[0])
-    : value;
+  return isViCall(value, ["mocked"]) && value.arguments[0] ? unwrap(value.arguments[0]) : value;
 }
 
 /**
  * True for a mocked member that answers a bare promise: an `async` function or one that returns a
  * promise, a `vi.fn` of one, or a spy given `mockResolvedValue`, or a promise or such a function by
- * `mockReturnValue` or `mockImplementation`. A name is read through what the file declares for it.
+ * `mockReturnValue` or `mockImplementation`. A name is read through what it is declared as.
  */
 function mockAnswersPromise(
-  expression: ts.Expression,
-  file: ts.SourceFile,
-  seen = new Set<string>()
+  context: Context,
+  expression: ts.Node,
+  seen = new Set<ts.Node>()
 ): boolean {
   const value = unwrap(expression);
-  if (isFactory(value)) return answersPromise(value, file);
-  if (ts.isIdentifier(value)) {
-    if (seen.has(value.text)) return false;
-    seen.add(value.text);
-    return declarationsOf(value.text, file).some((declared) =>
-      mockAnswersPromise(declared, file, seen)
-    );
+  if (isFunctionValue(value)) return answersPromise(context, value);
+  if (ts.isIdentifier(value) || ts.isPropertyAccessExpression(value)) {
+    return holdsValue(context, value, seen, (held) => mockAnswersPromise(context, held, seen));
   }
   if (!ts.isCallExpression(value)) return false;
   const callee = value.expression;
   const name = callerName(value);
-  if (name === "fn") return !!value.arguments[0] && answersPromise(value.arguments[0], file);
+  if (name === "fn") return !!value.arguments[0] && answersPromise(context, value.arguments[0]);
   if (!ts.isPropertyAccessExpression(callee)) return false;
   if (PROMISE_MOCK.test(name)) return true;
   if (FUNCTION_MOCK.test(name)) {
     const given = value.arguments[0];
     return (
-      (!!given && (isPromise(given, file) || answersPromise(given, file))) ||
-      mockAnswersPromise(callee.expression, file, seen)
+      (!!given && (isPromise(context, given) || answersPromise(context, given))) ||
+      mockAnswersPromise(context, callee.expression, seen)
     );
   }
   return false;
 }
 
-/** A name or a chain of members, as `spy` or `mocks.x`. */
-function accessPath(expression: ts.Expression): string | null {
+/**
+ * The spy a member stands for: the name or member it is, or the one it forwards to, as `(...args)
+ * => spy(...args)`.
+ */
+function forwardedSpy(context: Context, expression: ts.Expression): ts.Expression | null {
   const value = unwrap(expression);
-  if (ts.isIdentifier(value)) return value.text;
-  if (!ts.isPropertyAccessExpression(value)) return null;
-  const owner = accessPath(value.expression);
-  return owner && `${owner}.${value.name.text}`;
-}
-
-/** The spy a member forwards to, as `(...args) => spy(...args)`, or names, as `state.spy`. */
-function forwardedSpy(expression: ts.Expression): string | null {
-  const value = unwrap(expression);
-  if (!isFactory(value)) return ts.isPropertyAccessExpression(value) ? accessPath(value) : null;
-  if (ts.isBlock(value.body)) return null;
+  if (ts.isIdentifier(value) || ts.isPropertyAccessExpression(value)) return value;
+  if (!isFactory(value) || ts.isBlock(value.body)) return null;
   const call = unwrap(value.body);
-  const callee = ts.isCallExpression(call) ? accessPath(call.expression) : null;
-  return callee && !VALUE_CALLERS.has(callee) ? callee : null;
+  if (!ts.isCallExpression(call)) return null;
+  return answersValue(context, call) ? null : call.expression;
 }
 
 /**
- * The members of the remote mocks in a file that a query answers as a bare promise, by name or
- * member path: those the mock's factory lists, and the calls later given to a spy of one.
+ * The members of the remote mocks in a file that a query answers as a bare promise: those the
+ * mock's factory lists, and the calls later given to a spy of one, reached by any name that
+ * resolves to the query or to the spy the factory gives it.
  */
-function bareQueryAnswers(
-  fileName: string,
-  file: ts.SourceFile
-): { found: ts.Node[]; generatedQueryMocks: number } {
+function bareQueryAnswers(context: Context): { found: ts.Node[]; generatedQueryMocks: number } {
   const found: ts.Node[] = [];
-  const queries = new Set<string>();
-  const mockedQueryModules = new Set<string>();
-  const mockedQueryPaths = new Set<string>();
+  const queries = new Set<ts.Node>();
+  const mockedQueryModules = new Set<ts.SourceFile>();
   const walkMocks = (node: ts.Node): void => {
-    const module = mockedModule(node);
-    if (module !== null && ts.isCallExpression(node)) {
-      const factory = node.arguments[1];
-      const read = REMOTE_MODULE.test(module) ? queryExports(fileName, module) : new Set<string>();
-      if (read.size > 0) {
-        mockedQueryModules.add(module);
-        mockedQueryPaths.add(resolveModule(fileName, module) ?? module);
-      }
-      if (read.size > 0 && isFactory(factory)) {
-        for (const object of returnedObjects(factory)) {
-          for (const property of object.properties) {
-            const name = propertyName(property);
-            if (name === null || !read.has(name)) continue;
-            queries.add(name);
-            const forwarded =
-              ts.isPropertyAssignment(property) && forwardedSpy(property.initializer);
-            if (forwarded) queries.add(forwarded);
-            const answers = ts.isMethodDeclaration(property)
-              ? !!property.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)
-              : ts.isShorthandPropertyAssignment(property)
-                ? mockAnswersPromise(property.name, file)
-                : ts.isPropertyAssignment(property) &&
-                  mockAnswersPromise(property.initializer, file);
-            if (answers) found.push(property);
-          }
+    const mock = mockOf(node);
+    const module = mock && remoteModuleOf(context, mock);
+    const read = module ? queryExports(context, module) : new Map();
+    if (module && read.size > 0) mockedQueryModules.add(module);
+    const factory = mock?.factory;
+    if (read.size > 0 && isFactory(factory)) {
+      for (const object of returnedObjects(factory)) {
+        for (const property of object.properties) {
+          const declarations = read.get(propertyName(property) ?? "");
+          if (!declarations) continue;
+          for (const declaration of declarations) queries.add(declaration);
+          const spy = ts.isShorthandPropertyAssignment(property)
+            ? property.name
+            : ts.isPropertyAssignment(property) && forwardedSpy(context, property.initializer);
+          for (const target of spy ? targetsOf(context, spy) : []) queries.add(target);
+          const answers = ts.isMethodDeclaration(property)
+            ? !!property.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)
+            : ts.isShorthandPropertyAssignment(property)
+              ? mockAnswersPromise(context, property.name)
+              : ts.isPropertyAssignment(property) &&
+                mockAnswersPromise(context, property.initializer);
+          if (answers) found.push(property);
         }
       }
     }
     ts.forEachChild(node, walkMocks);
   };
-  walkMocks(file);
-  for (const statement of file.statements) {
-    const named =
-      ts.isImportDeclaration(statement) &&
-      ts.isStringLiteralLike(statement.moduleSpecifier) &&
-      mockedQueryPaths.has(
-        resolveModule(fileName, statement.moduleSpecifier.text) ?? statement.moduleSpecifier.text
-      ) &&
-      statement.importClause?.namedBindings;
-    if (!named || !ts.isNamedImports(named)) continue;
-    for (const element of named.elements) {
-      if (queries.has((element.propertyName ?? element.name).text)) queries.add(element.name.text);
-    }
-  }
+  walkMocks(context.file);
 
   const walkCalls = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-      const spied = accessPath(spyTarget(node.expression.expression));
       const method = node.expression.name.text;
       const given = node.arguments[0];
       if (
-        spied !== null &&
-        queries.has(spied) &&
         given &&
         (PROMISE_MOCK.test(method) ||
-          (FUNCTION_MOCK.test(method) && (isPromise(given, file) || answersPromise(given, file))))
+          (FUNCTION_MOCK.test(method) &&
+            (isPromise(context, given) || answersPromise(context, given)))) &&
+        targetsOf(context, spyTarget(node.expression.expression)).some((target) =>
+          queries.has(target)
+        )
       ) {
         found.push(node);
       }
     }
     ts.forEachChild(node, walkCalls);
   };
-  walkCalls(file);
+  if (queries.size > 0) walkCalls(context.file);
   return {
     found,
-    generatedQueryMocks: [...mockedQueryModules].filter((module) => module.includes("/generated/"))
-      .length,
+    generatedQueryMocks: [...mockedQueryModules].filter((module) =>
+      module.fileName.includes("/lib/api/generated/")
+    ).length,
   };
 }
 
-function scan(fileName: string, text: string, honourExemptions = true): Scan {
+/** The scan of one file of `program`, named by its path under `src`. */
+function scanFile(program: TypeProgram, fileName: string, honourExemptions = true): Scan {
   const result: Scan = { navigationMocks: 0, remoteMocks: 0, generatedQueryMocks: 0, problems: [] };
-  const file = parseTypeScript(fileName, text);
+  const file = program.file(join(SRC, fileName));
+  const context: Context = { program, file, remote: new Map() };
 
   const walk = (node: ts.Node): void => {
-    const module = mockedModule(node);
-    if (module !== null && ts.isCallExpression(node)) {
-      const factory = node.arguments[1];
-      if (module === "$app/navigation") {
-        result.navigationMocks++;
-        if (factory && !isFactory(factory) && !ts.isObjectLiteralExpression(factory)) {
-          result.problems.push(
-            `${fileName}: the $app/navigation mock has a factory this guard cannot read, write it inline`
-          );
-        } else if (isFactory(factory) && !spreadsImportOriginal(factory)) {
-          result.problems.push(
-            `${fileName}: the $app/navigation mock does not return an object that spreads importOriginal`
-          );
-        }
-      } else if (REMOTE_MODULE.test(module)) {
-        result.remoteMocks++;
+    const mock = mockOf(node);
+    if (mock?.specifier.text === "$app/navigation") {
+      result.navigationMocks++;
+      const factory = mock.factory;
+      if (factory && !isFactory(factory) && !ts.isObjectLiteralExpression(factory)) {
+        result.problems.push(
+          `${fileName}: the $app/navigation mock has a factory this guard cannot read, write it inline`
+        );
+      } else if (isFactory(factory) && !spreadsImportOriginal(context, factory)) {
+        result.problems.push(
+          `${fileName}: the $app/navigation mock does not return an object that spreads importOriginal`
+        );
       }
+    } else if (mock && remoteModuleOf(context, mock)) {
+      result.remoteMocks++;
     }
     ts.forEachChild(node, walk);
   };
   walk(file);
 
   if (result.remoteMocks > 0) {
-    for (const query of handBuiltQueries(file)) {
+    for (const query of handBuiltQueries(context)) {
       const { line } = file.getLineAndCharacterOfPosition(query.getStart());
       result.problems.push(
         `${fileName}:${line + 1}: a query built by hand in a test that mocks a remote module, use remoteQuery from remote-resource`
       );
     }
-    for (const given of queryMembersGiven(file)) {
+    for (const given of queryMembersGiven(context)) {
       const { line } = file.getLineAndCharacterOfPosition(given.getStart());
       result.problems.push(
         `${fileName}:${line + 1}: a query member given to a value in a test that mocks a remote module, use remoteQuery, deferredQuery or pendingQuery from remote-resource`
       );
     }
-    const bare = bareQueryAnswers(fileName, file);
+    const bare = bareQueryAnswers(context);
     result.generatedQueryMocks = bare.generatedQueryMocks;
     const awaited =
       honourExemptions &&
@@ -790,6 +852,43 @@ function scan(fileName: string, text: string, honourExemptions = true): Scan {
   return result;
 }
 
+const programFile = (fileName: string, text?: string): ProgramFile => ({
+  path: join(SRC, fileName),
+  text,
+});
+
+const QUERY_MODULE = (name: string, query = "query") =>
+  `import { ${query === "query" ? "query" : `query as ${query}`} } from "$app/server";\nexport const ${name} = ${query}(() => 1);`;
+
+/** The modules the self-tests name that the app has no file for. */
+const FIXTURES: ProgramFile[] = [
+  programFile("data.remote.ts", QUERY_MODULE("getY")),
+  programFile("other.remote.ts", QUERY_MODULE("getY")),
+  programFile("lib/data.remote.ts", QUERY_MODULE("getY")),
+  programFile("lib/api/generated/x.generated.remote.ts", QUERY_MODULE("getX")),
+  programFile("lib/api/other.remote.ts", QUERY_MODULE("getChartData")),
+  programFile("lib/api/renamed.remote.ts", QUERY_MODULE("getZ", "read")),
+  programFile(
+    "lib/api/charts.ts",
+    `export { getChartData as loadChart } from "./chart-data.remote.js";`
+  ),
+  programFile(
+    "lib/chart-spies.ts",
+    `import { vi } from "vitest";\nexport const spies = { chart: vi.fn(async () => 1) };`
+  ),
+  programFile("lib/fake-query.ts", `export { query } from "fake-server";`),
+  programFile(
+    "lib/api/faked.remote.ts",
+    `import { query } from "../fake-query.js";\nexport const getF = query(() => 1);`
+  ),
+];
+
+/** The scan of `text` as the file `fileName` under `src`, beside the fixtures. */
+function scan(fileName: string, text: string, honourExemptions = true): Scan {
+  const program = typeProgram([programFile(fileName, text), ...FIXTURES], mockSpecifiers);
+  return scanFile(program, fileName, honourExemptions);
+}
+
 describe("remote and navigation stand-ins", () => {
   it(
     "come from the shared stubs in every test",
@@ -800,10 +899,15 @@ describe("remote and navigation stand-ins", () => {
         generatedQueryMocks: 0,
         problems: [],
       };
-      for (const file of sourceFiles(SRC, { extensions: [".test.ts"] })) {
-        const name = relative(SRC, file).replaceAll("\\", "/");
-        if (name === SELF || name in ALLOWED) continue;
-        const found = scan(name, readFileSync(file, "utf8"));
+      const names = sourceFiles(SRC, { extensions: [".test.ts"] })
+        .map((file) => relative(SRC, file).replaceAll("\\", "/"))
+        .filter((name) => name !== SELF && !(name in ALLOWED));
+      const program = typeProgram(
+        names.map((name) => programFile(name)),
+        mockSpecifiers
+      );
+      for (const name of names) {
+        const found = scanFile(program, name);
         total.navigationMocks += found.navigationMocks;
         total.remoteMocks += found.remoteMocks;
         total.generatedQueryMocks += found.generatedQueryMocks;
@@ -812,8 +916,7 @@ describe("remote and navigation stand-ins", () => {
 
       expect(total.navigationMocks).toBeGreaterThan(0);
       expect(total.remoteMocks).toBeGreaterThan(0);
-      if (existsSync(join(SRC, "lib/api/generated")))
-        expect(total.generatedQueryMocks).toBeGreaterThan(0);
+      expect(total.generatedQueryMocks).toBeGreaterThan(0);
       expect(total.problems).toEqual([]);
     },
     TREE_SCAN_TIMEOUT_MS
@@ -1005,14 +1108,15 @@ describe("remote and navigation stand-ins", () => {
       expect(found.problems[0]).toContain("a query member given to a value");
     });
 
-    it("flags each assignment to a name that one scope declares as a value", () => {
+    it("judges each assignment by the declaration its name resolves to", () => {
       const found = scan(
         "a.test.ts",
         `${REMOTE}
         function a() { const r = { refresh: null }; r.refresh = 1; }
         function b() { const r = Promise.resolve(1); r.refresh = () => {}; }`
       );
-      expect(found.problems).toHaveLength(2);
+      expect(found.problems).toHaveLength(1);
+      expect(found.problems[0]).toMatch(/^a\.test\.ts:3: a query member given to a value/);
     });
 
     it.each([
@@ -1139,11 +1243,36 @@ describe("remote and navigation stand-ins", () => {
       (stub) => {
         expect(
           problemsOf(
-            `vi.mock("./data.remote", () => ({ getY: () => ${stub}(() => ({ current: 1 })) }));`
+            `import { ${stub} } from "#lib/test-stubs/remote-resource.js";
+            vi.mock("./data.remote", () => ({ getY: () => ${stub}(() => ({ current: 1 })) }));`
           )
         ).toEqual([]);
       }
     );
+
+    it.each([
+      [
+        "under another name",
+        `import { remoteQuery as rq } from "#lib/test-stubs/remote-resource.js";
+        vi.mock("./data.remote", () => ({ getY: () => rq(() => ({ current: 1 })) }));`,
+      ],
+      [
+        "as a member of a dynamic import",
+        `vi.mock("./data.remote", async () => {
+          const stubs = await import("#lib/test-stubs/remote-resource.js");
+          return { getY: () => stubs.remoteQuery(() => ({ current: 1 })) };
+        });`,
+      ],
+    ])("reads a query from a shared stub %s as a value", (_name, source) => {
+      expect(problemsOf(source)).toEqual([]);
+    });
+
+    it("reads a function named as a shared stub but declared in the test as no stub", () => {
+      expect(
+        problemsOf(`const remoteQuery = (read) => read();
+        vi.mock("./data.remote", () => ({ getY: () => remoteQuery(() => ({ current: 1 })) }));`)
+      ).toHaveLength(1);
+    });
 
     describe("a query that answers a bare promise", () => {
       const QUERY = `vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: ANSWER }));`;
@@ -1185,6 +1314,36 @@ describe("remote and navigation stand-ins", () => {
       });
 
       it.each([
+        [
+          "a typed holder",
+          `const held: { next: Promise<number> } = { next: Promise.resolve(1) };
+          ${answering("vi.fn(() => held.next)")}`,
+        ],
+        [
+          "a typed hoisted state",
+          `type S = { x: () => Promise<number> };
+          const state: S = vi.hoisted(() => ({ x: vi.fn(async () => 1) }));
+          ${answering("state.x")}`,
+        ],
+      ])("flags a promise held by %s", (_name, source) => {
+        const found = problemsOf(source);
+        expect(found).toHaveLength(1);
+        expect(found[0]).toContain("answers a bare promise");
+      });
+
+      it.each([
+        ["a typed hoisted holder", `vi.hoisted(() => ({ x: vi.fn() }))`],
+        ["a typed holder of no literal", `makeMocks()`],
+      ])("links a spy held as a member of %s to what it is later given", (_name, held) => {
+        const found = problemsOf(`type Spy = { mockResolvedValue(value: number): void };
+          const mocks: { x: Spy } = ${held};
+          ${answering("(...a) => mocks.x(...a)")}
+          mocks.x.mockResolvedValue(1);`);
+        expect(found).toHaveLength(1);
+        expect(found[0]).toContain("answers a bare promise");
+      });
+
+      it.each([
         ["mockResolvedValue", `getChartData.mockResolvedValue(1);`],
         [
           "mockReturnValueOnce of a promise",
@@ -1196,7 +1355,9 @@ describe("remote and navigation stand-ins", () => {
         ],
       ])("flags a spy later given %s", (_name, call) => {
         expect(
-          problemsOf(`${answering("vi.fn(() => remoteQuery(() => 1))")}\n${call}`)
+          problemsOf(
+            `import { getChartData } from "#lib/api/chart-data.remote.js";\n${answering("vi.fn(() => remoteQuery(() => 1))")}\n${call}`
+          )
         ).toHaveLength(1);
       });
 
@@ -1214,18 +1375,51 @@ describe("remote and navigation stand-ins", () => {
       });
 
       it.each([
+        ["an async spy", `vi.fn(async () => 1)`],
+        ["a resolved spy", `vi.fn().mockResolvedValue(1)`],
+      ])("flags a query named as a member of a hoisted object holding %s", (_name, held) => {
+        const found = problemsOf(
+          `const state = vi.hoisted(() => ({ getDiscordConfig: ${held} }));
+          vi.mock("${DISCORD}.remote.js", () => ({ getDiscordConfig: state.getDiscordConfig }));`
+        );
+        expect(found).toHaveLength(1);
+        expect(found[0]).toContain("answers a bare promise");
+      });
+
+      it.each([
+        ["an async spy", `vi.fn(async () => 1)`],
+        ["a resolved spy", `vi.fn().mockResolvedValue(1)`],
+      ])("accepts a command named as a member of a hoisted object holding %s", (_name, held) => {
+        expect(
+          problemsOf(
+            `const state = vi.hoisted(() => ({ initiateDiscordLink: ${held} }));
+            ${mixed("initiateDiscordLink: state.initiateDiscordLink")}`
+          )
+        ).toEqual([]);
+      });
+
+      it("accepts a query named as a member of a hoisted object holding a query stub", () => {
+        expect(
+          problemsOf(
+            `const state = vi.hoisted(() => ({ getDiscordConfig: vi.fn() }));
+            vi.mock("${DISCORD}.remote.js", () => ({ getDiscordConfig: state.getDiscordConfig }));`
+          )
+        ).toEqual([]);
+      });
+
+      it.each([
         ["a command", mixed(`initiateDiscordLink: async () => 1`)],
         [
           "a member that is no export of the module",
           `vi.mock("#lib/api/chart-data.remote.js", () => ({ other: async () => 1 }));`,
         ],
         [
-          "a module whose source is not on disk",
-          `vi.mock("#lib/api/missing.remote.js", () => ({ getChartData: async () => 1 }));`,
-        ],
-        [
           "a mock of a module that is not remote",
           `vi.mock("#lib/api/fresh-query.js", () => ({ getChartData: async () => 1 }));`,
+        ],
+        [
+          "a member made by a query of a module other than $app/server",
+          `vi.mock("#lib/api/faked.remote.js", () => ({ getF: async () => 1 }));`,
         ],
       ])("accepts %s", (_name, source) => {
         expect(problemsOf(source)).toEqual([]);
@@ -1266,7 +1460,10 @@ describe("remote and navigation stand-ins", () => {
         `import { getChartData as load } from "${specifier}";\n${mock}\n${GIVEN}`;
 
       it.each([
-        ["a specifier with no suffix", importing("#lib/api/chart-data.remote")],
+        [
+          "a namespace import",
+          `import * as remote from "#lib/api/chart-data.remote.js";\n${MOCKED}\nvi.mocked(remote.getChartData).mockResolvedValue(1);`,
+        ],
         ["a relative specifier", importing("./api/chart-data.remote.js")],
         ["a relative specifier with no suffix", importing("./api/chart-data.remote")],
         [
@@ -1287,7 +1484,37 @@ describe("remote and navigation stand-ins", () => {
       });
 
       it.each([
-        ["a specifier with no suffix", `${DISCORD}.remote`, "lib/a.test.ts"],
+        [
+          "dynamic import destructured",
+          `const { getChartData } = await import("#lib/api/chart-data.remote.js");
+          vi.mocked(getChartData).mockResolvedValue(1);`,
+        ],
+        [
+          "dynamic import destructured under another name",
+          `const { getChartData: load } = await import("#lib/api/chart-data.remote.js");
+          vi.mocked(load).mockResolvedValue(1);`,
+        ],
+        [
+          "namespace dynamic import",
+          `const mod = await import("#lib/api/chart-data.remote.js");
+          vi.mocked(mod.getChartData).mockResolvedValue(1);`,
+        ],
+      ])("links a query taken by %s to the mocked query", (_name, given) => {
+        const found = problemsOf(`${MOCKED}\n${given}`);
+        expect(found).toHaveLength(1);
+        expect(found[0]).toContain("answers a bare promise");
+      });
+
+      it("keeps a query taken by a dynamic import of another module apart from the mocked query", () => {
+        expect(
+          problemsOf(`${MOCKED}
+          const { getChartData } = await import("#lib/api/other.remote.js");
+          vi.mocked(getChartData).mockResolvedValue(1);`)
+        ).toEqual([]);
+      });
+
+      it.each([
+        ["an alias specifier", `${DISCORD}.remote.js`, "lib/a.test.ts"],
         ["a relative specifier", "./discord.remote.js", `${DISCORD_DIR}/a.test.ts`],
       ])(
         "accepts a command given a promise through an import with %s",
@@ -1332,14 +1559,135 @@ describe("remote and navigation stand-ins", () => {
         ).toHaveLength(1);
       });
 
-      it("reads a query from the module's own source, not from its name", () => {
-        expect(queryExports("a.test.ts", "#lib/api/chart-data.remote.js")).toEqual(
-          new Set(["getChartData"])
+      const queryNames = (specifier: string) => {
+        const program = typeProgram(
+          [programFile("a.test.ts", `vi.mock("${specifier}");`), ...FIXTURES],
+          mockSpecifiers
         );
-        expect(queryExports("a.test.ts", "#lib/api/missing.remote.js")).toEqual(new Set());
-        expect(queryExports("a.test.ts", "#lib/api/user-preferences.remote.js")).not.toContain(
+        const file = program.file(join(SRC, "a.test.ts"));
+        const context: Context = { program, file, remote: new Map() };
+        const mock = mockOf((file.statements[0] as ts.ExpressionStatement).expression);
+        const module = mock && program.moduleOf(mock.specifier);
+        return module ? new Set(queryExports(context, module).keys()) : null;
+      };
+
+      it("reads a query from the declaration the module's export resolves to", () => {
+        expect(queryNames("#lib/api/chart-data.remote.js")).toEqual(new Set(["getChartData"]));
+        expect(queryNames("#lib/api/user-preferences.remote.js")).not.toContain(
           "updateDisplayPreferences"
         );
+        expect(queryNames("#lib/api/renamed.remote.js")).toEqual(new Set(["getZ"]));
+        expect(queryNames("#lib/api/charts.js")).toEqual(new Set(["loadChart"]));
+        expect(queryNames("#routes/(unauthenticated)/setup/setup.remote.js")).toContain(
+          "validateSetupSlug"
+        );
+      });
+
+      it("fails, naming it, on a mock of a module of the app that does not resolve", () => {
+        expect(() =>
+          scan(
+            "a.test.ts",
+            `vi.mock("#lib/api/missing.remote.js", () => ({ getChartData: async () => 1 }));`
+          )
+        ).toThrow(
+          /"#lib\/api\/missing\.remote\.js" names a module of the app that does not resolve/
+        );
+        expect(() => queryNames("./missing.remote")).toThrow(/does not resolve/);
+      });
+
+      it("fails, naming it, on an import of a mocked query that does not bind", () => {
+        expect(() =>
+          scan(
+            "a.test.ts",
+            `import { getChartDta as load } from "#lib/api/chart-data.remote.js";
+            vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: vi.fn() }));
+            vi.mocked(load).mockResolvedValue(1);`
+          )
+        ).toThrow(/"getChartDta" is not an export of "#lib\/api\/chart-data\.remote\.js"/);
+      });
+
+      const SETUP = "#routes/(unauthenticated)/setup/setup.remote.js";
+      const TENANTS = "#lib/api/generated/myTenants.generated.remote.js";
+
+      it.each([
+        [
+          "a member the module re-exports from another",
+          `vi.mock("${SETUP}", () => ({ validateSetupSlug: async () => 1 }));`,
+        ],
+        [
+          "a member of a module that only re-exports a query",
+          `vi.mock("#lib/api/charts.js", () => ({ loadChart: vi.fn().mockResolvedValue(1) }));`,
+        ],
+        [
+          "a query its module makes with query under another name",
+          `vi.mock("#lib/api/renamed.remote.js", () => ({ getZ: async () => 1 }));`,
+        ],
+        [
+          "an aliased import through a re-export",
+          `import { validateSetupSlug as check } from "${SETUP}";
+          vi.mock("${TENANTS}", () => ({ validateSlug: vi.fn() }));
+          vi.mocked(check).mockResolvedValue(1);`,
+        ],
+        [
+          "an aliased import of a module that only re-exports the query",
+          `import { loadChart as load } from "#lib/api/charts.js";
+          vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: vi.fn() }));
+          vi.mocked(load).mockResolvedValue(1);`,
+        ],
+        [
+          "a hoisted helper",
+          `vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: vi.fn(load) }));
+          async function load() { return 1; }`,
+        ],
+        [
+          "a hoisted helper named directly",
+          `vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: load }));
+          function load() { return Promise.resolve(1); }`,
+        ],
+        [
+          "a spy held two members deep",
+          `const state = vi.hoisted(() => ({ chart: { x: vi.fn(async () => 1) } }));
+          vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: state.chart.x }));`,
+        ],
+        [
+          "a spy held as a member of another module",
+          `import { spies } from "#lib/chart-spies.js";
+          vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: spies.chart }));`,
+        ],
+        [
+          "a spy named directly and given a promise later",
+          `const spy = vi.fn();
+          vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: spy }));
+          spy.mockResolvedValue(1);`,
+        ],
+      ])("flags a bare promise given through %s", (_name, source) => {
+        const found = scan("lib/a.test.ts", source).problems;
+        expect(found).toHaveLength(1);
+        expect(found[0]).toContain("answers a bare promise");
+      });
+
+      it.each([
+        [
+          "a module that only re-exports a query",
+          `vi.mock("#lib/api/charts.js", () => ({ loadChart: () => ({ current: 1 }) }));`,
+        ],
+        [
+          "a typed import of a module that only re-exports a query",
+          `vi.mock(import("#lib/api/charts.js"), () => ({ loadChart: () => ({ current: 1 }) }));`,
+        ],
+      ])("flags a query built by hand in the mock of %s", (_name, source) => {
+        const found = scan("lib/a.test.ts", source).problems;
+        expect(found).toHaveLength(1);
+        expect(found[0]).toContain("a query built by hand");
+      });
+
+      it("keeps a command its module re-exports apart from the queries", () => {
+        expect(
+          scan(
+            "lib/a.test.ts",
+            `vi.mock("${SETUP}", () => ({ setupTenant: async () => 1, validateSetupSlug: vi.fn() }));`
+          ).problems
+        ).toEqual([]);
       });
     });
 

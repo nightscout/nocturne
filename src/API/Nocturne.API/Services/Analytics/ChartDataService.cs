@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Clinical.Statistics;
@@ -243,6 +242,7 @@ public class ChartDataService : IChartDataService
                 Notes = e.Notes,
                 TreatmentId = e.LegacyId ?? e.Id.ToString(),
                 Color = ChartColorMapper.FromDeviceEvent(e.EventType),
+                Renewal = DeviceRenewals.KindOf(e.EventType),
                 IsInferred = e.IsInferred,
             })
             .ToList();
@@ -288,7 +288,7 @@ public class ChartDataService : IChartDataService
         List<TempBasal> tempBasals
     )
     {
-        return WithPieceIds(tempBasals.Where(tb => tb.Origin == TempBasalOrigin.Suspended || tb.Rate is not null))
+        return WithPieceIds(tempBasals.Where(tb => tb.DeliveredRate() is not null))
             .Select(piece =>
             {
                 var (tb, id) = piece;
@@ -298,7 +298,7 @@ public class ChartDataService : IChartDataService
                     Id = id,
                     StartMills = tb.StartMills,
                     EndMills = tb.EndMills,
-                    Rate = origin == BasalDeliveryOrigin.Suspended ? 0 : tb.Rate!.Value,
+                    Rate = tb.DeliveredRate()!.Value,
                     Origin = origin,
                     Source = tb.DataSource,
                     FillColor = ChartColorMapper.FillFromBasalOrigin(origin),
@@ -422,44 +422,6 @@ public class ChartDataService : IChartDataService
             })
             .OrderBy(m => m.Time)
             .ToList();
-    }
-
-    internal static (double rate, BasalDeliveryOrigin origin) ExtractBasalDeliveryMetadata(
-        StateSpan span,
-        double defaultRate
-    )
-    {
-        double rate = defaultRate;
-        if (span.Metadata?.TryGetValue("rate", out var rateObj) == true)
-        {
-            rate = rateObj switch
-            {
-                JsonElement jsonElement => jsonElement.GetDouble(),
-                double d => d,
-                _ => Convert.ToDouble(rateObj),
-            };
-        }
-
-        string? originStr = "Scheduled";
-        if (span.Metadata?.TryGetValue("origin", out var originObj) == true)
-        {
-            originStr = originObj switch
-            {
-                JsonElement jsonElement => jsonElement.GetString(),
-                string s => s,
-                _ => originObj?.ToString(),
-            };
-        }
-
-        var origin = originStr?.ToLowerInvariant() switch
-        {
-            "algorithm" => BasalDeliveryOrigin.Algorithm,
-            "manual" => BasalDeliveryOrigin.Manual,
-            "suspended" => BasalDeliveryOrigin.Suspended,
-            _ => BasalDeliveryOrigin.Scheduled,
-        };
-
-        return (rate, origin);
     }
 
     internal static MealPeriod? GetMealPeriod(long mills, TimeZoneInfo? zone)

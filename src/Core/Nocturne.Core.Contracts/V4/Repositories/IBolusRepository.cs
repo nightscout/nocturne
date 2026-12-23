@@ -42,6 +42,13 @@ public interface IBolusRepository
         CancellationToken ct = default
     );
 
+    /// <summary>
+    /// When each <see cref="BolusKind.Algorithm"/> bolus in [<paramref name="from"/>, <paramref name="to"/>] was given,
+    /// oldest first, of <paramref name="dataSources"/> or of all when null.
+    /// </summary>
+    Task<IEnumerable<DateTime>> GetAlgorithmTimesAsync(
+        DateTime from, DateTime to, IReadOnlyCollection<string>? dataSources, CancellationToken ct = default);
+
     // Explicit base-interface bridge — delegates to the extended overload
     Task<IEnumerable<Bolus>> IV4Repository<Bolus>.GetAsync(
         DateTime? from, DateTime? to, string? device, string? source,

@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
@@ -127,7 +128,7 @@ public sealed class MyLifeContext
                 continue;
             if (ev.EventTypeId != MyLifeEventType.CarbCorrection)
                 continue;
-            if (!MyLifeMapperHelpers.TryParseDouble(ev.Value, out var carbValue))
+            if (!SourceNumber.TryParse(ev.Value, out var carbValue))
                 continue;
 
             var time = MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime);

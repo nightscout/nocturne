@@ -87,4 +87,27 @@ public class NightscoutProfileWriteBackSinkTests
     [Fact]
     public async Task An_updated_profile_is_sent_with_its_ranges_as_arrays() =>
         AssertArrays(await SentSettingsAsync(sink => sink.OnUpdatedAsync(LoopProfile())));
+
+    private static Profile Stored(string id) => new() { Id = id, DefaultProfile = "Default" };
+
+    [Fact]
+    public async Task An_updated_profile_whose_id_is_not_an_object_id_is_sent_as_a_put()
+    {
+        var handler = new RecordingHttpMessageHandler();
+
+        await Sink(handler).OnUpdatedAsync(Stored("0194f6a0-7c1e-7d3a-9b2f-5e4d3c2b1a09"));
+
+        handler.Methods.Should().Equal(HttpMethod.Put);
+        handler.Uris.Should().ContainSingle().Which.AbsolutePath.Should().Be("/api/v1/profile");
+    }
+
+    [Fact]
+    public async Task A_created_profile_whose_id_is_not_an_object_id_is_sent_as_a_post()
+    {
+        var handler = new RecordingHttpMessageHandler();
+
+        await Sink(handler).OnCreatedAsync([Stored("0194f6a0-7c1e-7d3a-9b2f-5e4d3c2b1a09")]);
+
+        handler.Methods.Should().Equal(HttpMethod.Post);
+    }
 }

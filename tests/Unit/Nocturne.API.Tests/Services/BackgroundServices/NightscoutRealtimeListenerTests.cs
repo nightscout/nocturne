@@ -1479,6 +1479,7 @@ public class NightscoutRealtimeListenerTests
             http.GetRequiredService<IHttpClientFactory>(),
             http.GetRequiredService<IHttpMessageHandlerFactory>());
 
+        Assert.NotNull(client.Options.Path);
         client.Options.Path.TrimEnd('/').Should().Be("/AGYLdvgzOeq24CB8XwYVaZDkXyxFxPGI/socket.io");
         client.Options.Query!["token"].Should().Be("reader-abc123");
     }

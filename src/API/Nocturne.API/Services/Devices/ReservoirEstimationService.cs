@@ -42,9 +42,8 @@ public interface IReservoirEstimationService
 
 /// <summary>
 /// Anchors on the newest exact reservoir reading (an uploaded level or a manual
-/// reservoir report) and subtracts insulin delivered since: boluses plus temp-basal
-/// segments (clipped per <see cref="StatisticsService.ClipOverlappingTempBasals"/>), and the scheduled
-/// basal over the time no temp basal or suspension covers (<see cref="InsulinDeliveryReader.ScheduledBasalFillAsync"/>).
+/// reservoir report) and subtracts insulin delivered since: boluses plus the basal that left the pump
+/// (<see cref="InsulinDeliveryReader.PumpDeliveredAsync"/>).
 /// A newer capped reading ("50+") acts as a floor: the true level is at least the bound, so a lower
 /// estimate is raised to it and flagged as a lower bound.
 /// </summary>
@@ -56,7 +55,7 @@ public interface IReservoirEstimationService
 /// ignored — depletion drift over longer windows makes the projection meaningless.
 /// </para>
 /// <para>
-/// Time the fill leaves <see cref="ScheduledBasalFill.Uncounted"/> depletes nothing and marks the estimate
+/// Time whose basal is not known (<see cref="PumpDelivered.UncountedTime"/>) depletes nothing and marks the estimate
 /// <see cref="ReservoirEstimate.IsEstimated"/> and <see cref="ReservoirEstimate.IsUpperBound"/>: the true level is at most this.
 /// The alert engine reads it as <see cref="ReservoirEstimate.IsUpperBound"/>, as it reads
 /// <see cref="ReservoirEstimate.IsLowerBound"/>, so a reservoir rule is unknown where the bound cannot decide it.
@@ -176,8 +175,8 @@ internal sealed class ReservoirEstimationService(
     }
 
     /// <returns>
-    /// The insulin delivered over the window, and how much time with no schedule was left uncounted
-    /// (<see cref="ScheduledBasalFill.UncountedTime"/>).
+    /// The insulin delivered over the window, and how much of it has basal that is not known
+    /// (<see cref="PumpDelivered.UncountedTime"/>).
     /// </returns>
     private async Task<(double Delivered, TimeSpan Uncounted)> GetInsulinDeliveredAsync(
         DateTime from, DateTime to, CancellationToken ct)
@@ -195,25 +194,15 @@ internal sealed class ReservoirEstimationService(
                 "records were likely truncated and the reservoir estimate may be skewed",
                 RecordFetchLimit, from, to);
         }
-        var tempBasalReadStart = StatisticsService.TempBasalReadStart(from);
-        var tempBasalRecords = (await tempBasals.GetAsync(
-            from: tempBasalReadStart, to: to, device: null, source: null,
-            limit: RecordFetchLimit, offset: 0, descending: false, ct: ct)).ToList();
-        if (tempBasalRecords.Count == RecordFetchLimit)
+        var basal = await insulinDelivery.PumpDeliveredAsync(from, to, RecordFetchLimit, ct);
+        if (basal.TempBasalsRead == RecordFetchLimit)
         {
             logger.LogWarning(
                 "Temp basal fetch returned exactly the fetch limit ({Limit}) for window {From:o}..{To:o}; " +
                 "records were likely truncated and the reservoir estimate may be skewed",
-                RecordFetchLimit, tempBasalReadStart, to);
+                RecordFetchLimit, StatisticsService.TempBasalReadStart(from), to);
         }
 
-        var toMs = to.ToMills();
-        var suspensions = await insulinDelivery.ReadPumpSuspensionsAsync(from, to, ct);
-        var schedule = await insulinDelivery.ScheduledBasalFillAsync(
-            tempBasalRecords, bolusRecords.Where(b => b.Kind == BolusKind.Algorithm), suspensions, from, to, toMs, ct);
-        var basal = StatisticsService.DeliveredWithin(tempBasalRecords, suspensions, from, toMs)
-            .Concat(schedule.Pieces)
-            .Sum(tb => StatisticsService.GetTempBasalInsulin(tb) ?? 0);
-        return (bolusRecords.Sum(b => b.Insulin) + basal, schedule.UncountedTime);
+        return (bolusRecords.Sum(b => b.Insulin) + basal.BasalUnits, basal.UncountedTime);
     }
 }

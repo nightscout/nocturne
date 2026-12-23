@@ -9,6 +9,9 @@ const hoisted = vi.hoisted(() => ({
   insulinDelivery: vi.fn(),
   dailyBasalBolus: vi.fn(),
   punchCard: vi.fn(),
+  siteChangeImpact: vi.fn(),
+  sensorGlucose: vi.fn(),
+  sensorIntegrity: vi.fn(),
 }));
 
 vi.mock("$app/server", () => ({
@@ -21,10 +24,12 @@ const { getBatteryReportData } = await import("./battery.remote");
 const {
   getBasalAnalysisReport,
   getDailyBasalBolusReport,
+  getDataQualityReport,
   getHourlyDeliveryReport,
   getInsulinDeliveryReport,
   getReportDays,
   getReportRange,
+  getSiteChangeImpactReport,
 } = await import("./reports.remote");
 
 function patientIn(timezone: string | null) {
@@ -35,6 +40,9 @@ function patientIn(timezone: string | null) {
   hoisted.insulinDelivery.mockReset().mockResolvedValue({});
   hoisted.dailyBasalBolus.mockReset().mockResolvedValue({});
   hoisted.punchCard.mockReset().mockResolvedValue({});
+  hoisted.siteChangeImpact.mockReset().mockResolvedValue({});
+  hoisted.sensorGlucose.mockReset().mockResolvedValue({ data: [] });
+  hoisted.sensorIntegrity.mockReset().mockResolvedValue({});
   hoisted.locals = {
     apiClient: {
       patientTimezone: { getPatientTimezone: async () => ({ timezone }) },
@@ -45,7 +53,10 @@ function patientIn(timezone: string | null) {
         getInsulinDeliveryStatistics: hoisted.insulinDelivery,
         getDailyBasalBolusRatios: hoisted.dailyBasalBolus,
         getPunchCardData: hoisted.punchCard,
+        getSiteChangeImpact: hoisted.siteChangeImpact,
       },
+      sensorGlucose: { getAll: hoisted.sensorGlucose },
+      sensorIntegrity: { analyze: hoisted.sensorIntegrity },
       battery: {
         getBatteryStatistics: hoisted.battery,
         getChargeCycles: hoisted.battery,
@@ -194,6 +205,32 @@ describe("report reads of picked days", () => {
           "2025-06-14T23:59:59.999Z",
         ]);
       }
+    });
+  });
+
+  describe("the site change impact report", () => {
+    it("asks for the analysis of the patient's days and moves no reading itself", async () => {
+      hoisted.siteChangeImpact.mockResolvedValue({ siteChangeCount: 4 });
+
+      expect(await getSiteChangeImpactReport(FORTNIGHT)).toEqual({ siteChangeCount: 4 });
+
+      expect(hoisted.siteChangeImpact.mock.calls[0].slice(0, 2)).toEqual([
+        "2025-05-31T23:00:00.000Z",
+        "2025-06-14T22:59:59.999Z",
+      ]);
+      expect(hoisted.sensorGlucose).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the sensor integrity report", () => {
+    it("sends the page only the time and value of each reading", async () => {
+      hoisted.sensorGlucose.mockResolvedValue({
+        data: [{ id: "a", mills: 1, mgdl: 100, device: "cgm", additionalProperties: {} }],
+      });
+
+      const { entries } = await getDataQualityReport(FORTNIGHT);
+
+      expect(entries).toEqual([{ mills: 1, mgdl: 100 }]);
     });
   });
 

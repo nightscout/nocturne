@@ -167,13 +167,13 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpPut("target-group")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteCommand(Invalidates =
-    [
-        "GetTargetGroup",
-        "Statistics_GetRangeAnalytics",
-        "Statistics_GetPeriodComparison",
-        "Statistics_GetMultiPeriodStatistics",
-    ])]
+    [RemoteCommand(
+        Invalidates = [
+            "GetTargetGroup",
+            "Statistics_GetRangeAnalytics",
+            "Statistics_GetMultiPeriodStatistics",
+        ]
+    )]
     [ProducesResponseType(typeof(TargetGroupState), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<TargetGroupState>> SetTargetGroup(
@@ -301,10 +301,14 @@ public class PatientRecordController : ControllerBase
     [RequireScope(Scope.DevicesReadWrite)]
     [RemoteCommand(Invalidates = ["GetDevices"])]
     [ProducesResponseType(typeof(IEnumerable<PatientDevice>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IEnumerable<PatientDevice>>> ReorderDevices(
         [FromBody] IReadOnlyList<DeviceRankAssignment> ranks,
         CancellationToken cancellationToken = default)
     {
+        if (await this.ValidateEachAsync(ranks, "Device rank", cancellationToken) is { } rejected)
+            return rejected;
+
         var changed = await _deviceRepo.ReorderAsync(
             ranks.Select(r => (r.Id, r.Rank)).ToList(), WriteOrigin.Live, cancellationToken);
         return Ok(changed);

@@ -105,8 +105,8 @@ internal sealed class DeviceStatusService(
 
     public Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
         IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
-        CancellationToken cancellationToken = default) =>
-        decomposer.ReplayPumpModesAsync(snapshotIds, origin, cancellationToken);
+        bool moveEndsWithStarts = false, CancellationToken cancellationToken = default) =>
+        decomposer.ReplayPumpModesAsync(snapshotIds, origin, moveEndsWithStarts, cancellationToken);
 
     public Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
         DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken cancellationToken = default) =>
@@ -153,6 +153,12 @@ internal sealed class DeviceStatusService(
         await events.OnDeletedAsync(deleted, cancellationToken);
 
         return true;
+    }
+
+    public async Task<IReadOnlyList<StoredTombstone>> GetErasableRowsAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var status = await store.GetTombstonesAsync(id, cancellationToken);
+        return [.. status, .. await decomposer.GetErasableOverridesAsync(status, cancellationToken)];
     }
 
     public async Task<long> DeleteDeviceStatusesAsync(FindQuery find, CancellationToken cancellationToken = default)

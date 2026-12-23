@@ -40,6 +40,15 @@ export function errorStatus(err: unknown): number | undefined {
 }
 
 /**
+ * Whether a rejection is a refusal (401 or 403): the caller's scopes do not allow the read, which
+ * is an answer for a share or a member without the scope, not a failure.
+ */
+export function isRefusal(err: unknown): boolean {
+  const status = errorStatus(err);
+  return status === 401 || status === 403;
+}
+
+/**
  * The `App.Error` behind a rejection: the `body` of a thrown `HttpError`, or the error itself where
  * SvelteKit hands it over unwrapped, as a query's `error` does.
  */
@@ -122,10 +131,15 @@ export type ProblemCodeMessages = Readonly<Record<string, string>>;
  * one. The codegen's raw fetch path, used for a form-encoded operation, writes "Request failed
  * (NNN)" and carries it to `body.message` whenever the body names no reason of its own.
  *
+ * Any 4xx the codegen's arms do not name is forwarded the same way, so a refusal with no `detail`
+ * carries the status phrase ASP.NET titles it with, or that same "Request failed (NNN)" when the
+ * body holds no reason. ASP.NET has two phrases for a 413: its problem details say "Content Too
+ * Large" and its `ReasonPhrases` "Payload Too Large".
+ *
  * Recognising the synthesized side is the only check that can be complete: these strings are
- * constants of a pinned client, of SvelteKit and of our own codegen, whose 401 and 403 arms fall
- * back to the status phrase. What a server may write is unbounded and so cannot be matched
- * positively.
+ * constants of a pinned client, of SvelteKit, of ASP.NET and of our own codegen, whose 401 and 403
+ * arms fall back to the status phrase. What a server may write is unbounded and so cannot be
+ * matched positively.
  */
 const CLIENT_WRITTEN_REASONS: readonly RegExp[] = [
   /^an unexpected server error occurred\.$/i,
@@ -134,6 +148,7 @@ const CLIENT_WRITTEN_REASONS: readonly RegExp[] = [
   /^unauthorized$/i,
   /^failed to execute remote function$/i,
   /^request failed \(\d{3}\)$/i,
+  /^(method not allowed|request timeout|gone|payload too large|content too large|unsupported media type|unprocessable entity)$/i,
 ];
 
 /** The body, when the server rather than the client wrote it. */

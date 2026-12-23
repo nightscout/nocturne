@@ -482,7 +482,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
         if (await _members.FindRoleIdBySlugAsync(tenantId, DemoRoleSlug, ct) is { } existingRoleId)
         {
             var edited = await TeamReasonWrites.EditRoleAsync(
-                _factory, _grantRevocation, tenantId, existingRoleId, DemoRoleEdit, editorSubjectId: null,
+                _factory, _grantRevocation, tenantId, existingRoleId, DemoRoleEdit, editor: null,
                 _time.GetUtcNow().UtcDateTime, ct);
             if (edited.Outcome != RoleChangeOutcome.Changed)
             {
@@ -501,6 +501,11 @@ public sealed class DemoTenantService : IDemoPersonaReader
 
         await unit.CommitAsync(async t =>
         {
+            var publicMember = await members.FindPublicMemberAsync(tenantId, t);
+            var demoMember = await members.FindMemberByUsernameAsync(tenantId, DemoMemberUsername, t);
+            await unit.LockMembershipsAsync(
+                tenantId, new[] { publicMember, demoMember }.OfType<TenantMemberRecord>().Select(m => m.SubjectId), t);
+
             await tenants.UpdateAsync(tenantId, TenantDefaults(tenant), t);
 
             var demoRoleId = await EnsureDemoRoleAsync(members, tenantId, t);

@@ -156,7 +156,7 @@ public abstract class DecomposerBase
     /// <see cref="ILegacyKeyedRepository{TRecord}.AdoptOwnIdsAsync"/>, as the ids taken and the group of each.
     /// </param>
     /// <param name="PulledOnly">
-    /// Whether only the documents the Nightscout connector pulled are looked up in the table: those of
+    /// Whether only the documents read from Nightscout are looked up in the table: those of
     /// a table whose records no other uploader names but by their legacy id, which the upserts match unaided.
     /// </param>
     protected readonly record struct KeyedTable(
@@ -170,7 +170,7 @@ public abstract class DecomposerBase
 
     /// <summary>
     /// One <see cref="WireForms"/> lookup. <paramref name="PulledOnly"/> keeps it to the ids of
-    /// documents the Nightscout connector pulled, the only ones that carry that form, and gives it
+    /// documents read from Nightscout, the only ones that carry that form, and gives it
     /// the time those documents span (<see cref="PulledWindow"/>); <paramref name="TakesUuids"/>
     /// offers it a canonical uuid besides the ObjectIds every lookup takes.
     /// </summary>
@@ -211,7 +211,7 @@ public abstract class DecomposerBase
     /// </summary>
     protected static KeyedTable Table(StateSpanLegacyKeys spans, WireForms forms)
         => new(
-            spans.GetHeldLegacyIdsAsync,
+            async (ids, ct) => (await spans.GetHeldLegacyIdsAsync(ids, ct)).Held,
             Resolvers(
                 forms,
                 spans.ResolveUuidLegacyIdsAsync,
@@ -325,6 +325,26 @@ public abstract class DecomposerBase
     }
 
     /// <summary>
+    /// Whether the documents under way were read from a Nightscout site, by the connector's pull or by an
+    /// import, rather than uploaded: any of them may be the copy of a record write-back sent there.
+    /// </summary>
+    protected static bool ReadFromNightscout => NightscoutPull.IsUnderWay || NightscoutImport.IsUnderWay;
+
+    /// <summary>
+    /// Whether the write under way removes no stored row, as an import does not, whatever its documents leave
+    /// out or mark invalid. An upstream edit it so applies in part is not recorded as applied, so the next pull
+    /// meets it as an edit again and settles the rest.
+    /// </summary>
+    protected static bool RemovesNothing => NightscoutImport.IsUnderWay;
+
+    /// <summary>
+    /// Whether the write under way leaves out and counts a record that carries no time of its own
+    /// (<see cref="DecompositionResult.SkippedUndated"/>), as an import does: the time it arrives is not the
+    /// record's. An upload or a connector's read is dated by its receipt.
+    /// </summary>
+    protected static bool SkipsUndated => NightscoutImport.IsUnderWay;
+
+    /// <summary>
     /// Points each incoming document at the stored record it came from, before the legacy-id
     /// upserts run: <see cref="PlanStoredIdentitiesAsync"/>, then
     /// <see cref="ApplyStoredIdentitiesAsync"/>.
@@ -359,16 +379,16 @@ public abstract class DecomposerBase
     /// tried the same way; a <c>_id</c> that names nothing stays as it is.
     /// </para>
     /// <para>
-    /// A document the Nightscout connector pulled that names a record write-back may have sent
+    /// A document read from Nightscout (<see cref="ReadFromNightscout"/>) that names a record write-back may have sent
     /// upstream (<see cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync"/>) is
     /// that record's write-back echo when the record keeps no fingerprint of the document it matches
     /// (it was sent before one was kept, or its table keeps none), or when
     /// <paramref name="sentCopy"/> says what it keeps names the document. The caller writes nothing
     /// for an echo: the document is the record as it was when it was sent, so writing it would undo an
-    /// edit made in Nocturne since. A pulled document with any other fingerprint is an edit made
+    /// edit made in Nocturne since. A document with any other fingerprint is an edit made
     /// upstream (<see cref="PlannedIdentity.UpstreamEdit"/>), which the caller applies under the
-    /// record's own data source. Any other record a pulled document names, such as one only a
-    /// Nightscout migration imported, is the upstream's own, and the pull updates it, claiming it when no
+    /// record's own data source. Any other record it names, such as one only a
+    /// Nightscout migration imported, is the upstream's own, and the write updates it, claiming it when no
     /// uploader is named as its source (<c>StoredDataSourceExtensions</c>).
     /// </para>
     /// </remarks>
@@ -378,11 +398,11 @@ public abstract class DecomposerBase
     /// </param>
     /// <param name="sentCopy">
     /// Whether what a row of its record keeps (<see cref="WriteBackSendable.SentFingerprint"/>) names a
-    /// pulled document as one Nocturne may have sent; with none, every pulled copy of a record
+    /// document read from Nightscout as one Nocturne may have sent; with none, every such copy of a record
     /// write-back may have sent is its echo.
     /// </param>
     /// <param name="namesSplitHalf">
-    /// Whether a name a pulled document came back under is one write-back sends only a half of the
+    /// Whether a name a document came back under is one write-back sends only a half of the
     /// record a legacy id names under (<see cref="PlannedIdentity.ChangedSplitHalf"/>).
     /// </param>
     protected static async Task<Dictionary<TDocument, PlannedIdentity>> PlanStoredIdentitiesAsync<TDocument>(
@@ -395,17 +415,17 @@ public abstract class DecomposerBase
         where TDocument : ProcessableDocumentBase
     {
         var all = documents.Distinct<TDocument>(ReferenceEqualityComparer.Instance).ToList();
-        var isPull = NightscoutPull.IsUnderWay;
-        var pulled = isPull ? all : [];
-        if (!isPull)
+        var fromNightscout = ReadFromNightscout;
+        var pulled = fromNightscout ? all : [];
+        if (!fromNightscout)
             tables = [.. tables.Where(t => !t.PulledOnly)];
         var plans = new Dictionary<TDocument, PlannedIdentity>(ReferenceEqualityComparer.Instance);
 
         // Another uploader names a stored record only by the ids a v1 or v3 read serves: its legacy
-        // id, which the upserts match unaided, or its own uuid or that uuid's prefix. A pulled copy
-        // may carry any id write-back sends.
+        // id, which the upserts match unaided, or its own uuid or that uuid's prefix. A copy read
+        // from Nightscout may carry any id write-back sends.
         var names = all.SelectMany(NamesOf)
-            .Where(isPull ? _ => true : uploadedNameCanNameRecord ?? (n => MongoObjectId.TryGetOwnIdRange(n, out _, out _)))
+            .Where(fromNightscout ? _ => true : uploadedNameCanNameRecord ?? (n => MongoObjectId.TryGetOwnIdRange(n, out _, out _)))
             .ToHashSet(StringComparer.Ordinal);
         if (names.Count == 0)
         {
@@ -514,7 +534,7 @@ public abstract class DecomposerBase
 
         PlannedIdentity Sent(PlannedIdentity planned, string name, string key, TDocument document)
         {
-            if (!isPull || !maySend.TryGetValue(key, out var state))
+            if (!fromNightscout || !maySend.TryGetValue(key, out var state))
                 return planned;
             if (sentCopy is null || !state.Kept || state.Matches(stored => sentCopy(document, stored)))
                 return planned with { Echo = true };
@@ -639,14 +659,16 @@ public abstract class DecomposerBase
     /// <summary>
     /// Create-or-update by legacy id: a record whose legacy id is stored updates that row and lands in
     /// <see cref="DecompositionResult.UpdatedRecords"/>, or, when the row already held it, in
-    /// <see cref="DecompositionResult.UnchangedRecords"/>.
+    /// <see cref="DecompositionResult.UnchangedRecords"/>. The rows of <paramref name="replaced"/> go in the
+    /// same transaction (<see cref="IBulkUpsertRepository{TRecord}.BulkUpsertReplacingAsync"/>).
     /// </summary>
     protected static async Task<BulkWrite<TRecord>> BulkUpsertAsync<TRecord>(
         IBulkUpsertRepository<TRecord> repository,
         List<TRecord> records,
         DecompositionResult result,
         WriteOrigin origin,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<ReplacedRecords>? replaced = null)
         where TRecord : class
     {
         if (records.Count == 0)
@@ -655,7 +677,9 @@ public abstract class DecomposerBase
         BulkWrite<TRecord> written;
         try
         {
-            written = await repository.BulkUpsertAsync(records, origin, ct);
+            written = replaced is { Count: > 0 }
+                ? await repository.BulkUpsertReplacingAsync(records, replaced, origin, ct)
+                : await repository.BulkUpsertAsync(records, origin, ct);
         }
         catch (Exception ex) when (CommittedWrite.TryGet<BulkWrite<TRecord>>(ex, out var committed))
         {

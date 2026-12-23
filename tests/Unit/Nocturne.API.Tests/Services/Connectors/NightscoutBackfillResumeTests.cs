@@ -170,6 +170,103 @@ public class NightscoutBackfillResumeTests
             .WhoseValue.Should().Be(page1Bottom, "the gap starts below the last page that stored");
     }
 
+    /// <summary>
+    /// The store can take a part of a page it refuses or is stopped in, and the next catch-up then starts above the
+    /// rest, so a crawl whose first page is not published owes all of its range.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task PublishFailure_OnTheFirstPage_OwesTheWholeRange(bool catchUp, bool cancelled)
+    {
+        var (service, handler, marks, glucose) = CreateService(publishSucceeds: false);
+        using var cancellation = new CancellationTokenSource();
+        if (cancelled)
+            glucose.Setup(p => p.PublishEntriesAsync(
+                    It.IsAny<IEnumerable<Entry>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .Callback(() => cancellation.Cancel())
+                .ThrowsAsync(new OperationCanceledException(cancellation.Token));
+        var from = BaseTime.UtcDateTime.AddDays(-1);
+        handler.Enqueue(JsonResponse(Array.Empty<Entry>())); // auth check
+        handler.Enqueue(JsonResponse(CreateEntries(3, BaseTime)));
+
+        var sync = () => service.SyncDataAsync(
+            GlucoseRequest(from: catchUp ? from : null, to: BaseTime.UtcDateTime), Config(), cancellation.Token);
+
+        if (cancelled)
+            await sync.Should().ThrowAsync<OperationCanceledException>();
+        else
+            (await sync()).Success.Should().BeFalse();
+        marks.Marks.Should().BeEquivalentTo(catchUp
+            ? new Dictionary<string, DateTime> { ["Glucose.GapFrom"] = from, ["Glucose.GapTo"] = BaseTime.UtcDateTime }
+            : new Dictionary<string, DateTime> { ["Glucose"] = BaseTime.UtcDateTime });
+    }
+
+    /// <summary>
+    /// One gap is kept, so what an earlier catch-up owes and a refused first page are joined with the range between them.
+    /// </summary>
+    [Fact]
+    public async Task PublishFailure_OnTheFirstPage_JoinsAnOlderGap()
+    {
+        var (service, handler, marks, _) = CreateService(publishSucceeds: false);
+        var owedFrom = BaseTime.UtcDateTime.AddDays(-60);
+        marks.Marks["Glucose.GapFrom"] = owedFrom;
+        marks.Marks["Glucose.GapTo"] = owedFrom.AddDays(7);
+        handler.Enqueue(JsonResponse(Array.Empty<Entry>())); // auth check
+        handler.Enqueue(JsonResponse(CreateEntries(3, BaseTime)));
+
+        var result = await service.SyncDataAsync(
+            GlucoseRequest(from: BaseTime.UtcDateTime.AddDays(-1), to: BaseTime.UtcDateTime), Config(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        marks.Marks.Should().BeEquivalentTo(new Dictionary<string, DateTime>
+        {
+            ["Glucose.GapFrom"] = owedFrom,
+            ["Glucose.GapTo"] = BaseTime.UtcDateTime,
+        });
+    }
+
+    /// <summary>A full crawl from above a deeper mark raises it, or what lies between them is never read again.</summary>
+    [Fact]
+    public async Task PublishFailure_OnTheFirstPageOfAFullCrawl_RaisesADeeperMark()
+    {
+        var (service, handler, marks, _) = CreateService(publishSucceeds: false);
+        marks.Marks["Glucose"] = BaseTime.UtcDateTime.AddDays(-30);
+        handler.Enqueue(JsonResponse(Array.Empty<Entry>())); // auth check
+        handler.Enqueue(JsonResponse(CreateEntries(3, BaseTime)));
+
+        var result = await service.SyncDataAsync(
+            GlucoseRequest(from: null, to: BaseTime.UtcDateTime), Config(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        marks.Marks["Glucose"].Should().Be(BaseTime.UtcDateTime);
+    }
+
+    /// <summary>A resumed crawl whose first page is refused keeps the mark it started from.</summary>
+    [Fact]
+    public async Task PublishFailure_OnTheFirstPageBelowAMark_KeepsTheMark()
+    {
+        var (service, handler, marks, glucose) = CreateService();
+        var mark = BaseTime.UtcDateTime.AddDays(-10);
+        marks.Marks["Glucose"] = mark;
+        handler.Enqueue(JsonResponse(Array.Empty<Entry>())); // auth check
+        handler.Enqueue(JsonResponse(CreateEntries(2, BaseTime))); // catch-up page
+        handler.Enqueue(JsonResponse(CreateEntries(3, new DateTimeOffset(mark).AddMinutes(-5)))); // resume page
+        var calls = 0;
+        glucose.Setup(p => p.PublishEntriesAsync(
+                It.IsAny<IEnumerable<Entry>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => ++calls == 1);
+
+        var result = await service.SyncDataAsync(
+            GlucoseRequest(from: BaseTime.UtcDateTime.AddHours(-1), to: BaseTime.UtcDateTime),
+            Config(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        marks.Marks["Glucose"].Should().Be(mark);
+    }
+
     [Fact]
     public async Task FetchFailure_MidCrawl_RecordsTheMark_AndFailsTheSync()
     {

@@ -32,11 +32,11 @@ internal sealed class GlucoseStreamRecomputeJob(ILogger<GlucoseStreamRecomputeJo
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var changed = await run.Services.GetRequiredService<ISensorGlucoseRepository>().RecomputeStreamsAsync(stampPromoted: true, ct);
+        var changed = await GlucoseStreamWalk.RunAsync(run, stampPromoted: true, ct);
         if (changed > 0)
             logger.LogInformation(
                 "Recomputed the glucose streams of tenant {TenantSlug}: {Changed} readings changed",
-                run.Tenant.Slug, changed);
+                run.RequiredTenant.Slug, changed);
 
         return JobOutcome.Resume(null, run.StartedAt + Interval);
     }

@@ -345,6 +345,140 @@ public class GoogleHealthConnectorServiceTests
             It.Is<IReadOnlyCollection<string>>(types => types.Single() == "weight"), liveFrom, Now, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    private static readonly TimeSpan CivilMargin = TimeSpan.FromHours(14);
+
+    private const string NutritionPoint =
+        """{"name":"users/me/dataTypes/nutrition-log/dataPoints/NAME","nutritionLog":{"interval":{"startTime":"TIME","startUtcOffset":"0s","endTime":"TIME"},"foodDisplayName":"Oatmeal","mealType":"BREAKFAST","totalCarbohydrate":{"grams":27}}}""";
+
+    /// <summary>A managed sync at <paramref name="now"/> whose nutrition requests are recorded and answered with one log per instant of <paramref name="logs"/> inside the request's window.</summary>
+    private static async Task<(SyncResult Result, List<(DateTimeOffset From, DateTimeOffset To)> Requests, Fixture Fixture)> NutritionSyncAsync(
+        DateTimeOffset now, DateTimeOffset? backfillCursor, int historyDays, params DateTimeOffset[] logs)
+    {
+        var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
+        var requests = new List<(DateTimeOffset From, DateTimeOffset To)>();
+        var fixture = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/token")
+                return Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}""");
+            if (!request.RequestUri.AbsolutePath.Contains("/nutrition-log/"))
+                return Json("{\"dataPoints\":[]}");
+            var (from, to) = FilterWindow(request);
+            requests.Add((from + CivilMargin, to - CivilMargin));
+            var inWindow = logs.Where(at => from <= at && at < to)
+                .Select(at => NutritionPoint.Replace("TIME", at.ToString("O")).Replace("NAME", at.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)));
+            return Json("{\"dataPoints\":[" + string.Join(',', inWindow) + "]}");
+        }, new FakeTimeProvider(now));
+        fixture.SetSession("refresh", scopes);
+        if (backfillCursor is { } cursor)
+        {
+            fixture.State.Resume[GoogleHealthState.BackfillCursor] = cursor.UtcDateTime;
+            fixture.State.Resume[GoogleHealthState.BackfillFloor] = cursor.UtcDateTime.AddDays(-historyDays);
+        }
+        var config = fixture.Configuration();
+        config.SyncBodyWeight = false;
+        config.SyncFood = true;
+        config.SyncHydration = false;
+        config.HistoryDays = historyDays;
+
+        return (await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None), requests, fixture);
+    }
+
+    [Fact]
+    public async Task A_first_managed_sync_just_after_midnight_reads_yesterdays_late_log_once_and_counts_it_once()
+    {
+        var now = new DateTimeOffset(2026, 10, 21, 0, 5, 0, TimeSpan.Zero);
+
+        var (result, requests, _) = await NutritionSyncAsync(now, null, 30, new DateTimeOffset(2026, 10, 20, 23, 55, 0, TimeSpan.Zero));
+
+        Assert.True(result.Success);
+        Assert.Equal(1, result.ItemsSynced[SyncDataType.Food]);
+        var liveLogsFrom = new DateTimeOffset(2026, 10, 19, 0, 0, 0, TimeSpan.Zero);
+        Assert.Equal(
+            [(liveLogsFrom, now), (new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero), liveLogsFrom)],
+            requests);
+    }
+
+    [Fact]
+    public async Task A_log_in_the_backfill_month_before_the_live_log_window_is_still_read_and_counted_once()
+    {
+        var now = new DateTimeOffset(2026, 10, 21, 0, 5, 0, TimeSpan.Zero);
+
+        var (result, _, _) = await NutritionSyncAsync(now, null, 30,
+            new DateTimeOffset(2026, 10, 10, 12, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 10, 18, 23, 59, 0, TimeSpan.Zero));
+
+        Assert.Equal(2, result.ItemsSynced[SyncDataType.Food]);
+    }
+
+    [Fact]
+    public async Task A_backfill_month_ending_where_the_live_logs_start_drops_no_day_and_reads_none_twice()
+    {
+        var now = new DateTimeOffset(2026, 10, 21, 0, 5, 0, TimeSpan.Zero);
+        var liveLogsFrom = new DateTimeOffset(2026, 10, 19, 0, 0, 0, TimeSpan.Zero);
+
+        var (result, requests, _) = await NutritionSyncAsync(now, liveLogsFrom, 30,
+            new DateTimeOffset(2026, 10, 18, 23, 55, 0, TimeSpan.Zero), liveLogsFrom, new DateTimeOffset(2026, 10, 19, 0, 5, 0, TimeSpan.Zero));
+
+        Assert.Equal(3, result.ItemsSynced[SyncDataType.Food]);
+        Assert.Equal(
+            [(liveLogsFrom, now), (new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero), liveLogsFrom)],
+            requests);
+    }
+
+    [Fact]
+    public async Task A_backfill_month_inside_the_live_log_window_requests_no_logs()
+    {
+        var now = new DateTimeOffset(2026, 10, 21, 0, 5, 0, TimeSpan.Zero);
+
+        var (result, requests, fixture) = await NutritionSyncAsync(now, new DateTimeOffset(2026, 10, 21, 0, 0, 0, TimeSpan.Zero), 2,
+            new DateTimeOffset(2026, 10, 20, 12, 0, 0, TimeSpan.Zero));
+
+        Assert.Equal(1, result.ItemsSynced[SyncDataType.Food]);
+        Assert.Equal([(new DateTimeOffset(2026, 10, 19, 0, 0, 0, TimeSpan.Zero), now)], requests);
+        fixture.Coordinator.Verify(value => value.ReportAsync(
+            It.IsAny<Guid>(), GoogleHealthSyncPhase.Reading, "nutrition-log", 1, 1, 0), Times.Once);
+        fixture.Coordinator.Verify(value => value.ReportAsync(
+            It.IsAny<Guid>(), GoogleHealthSyncPhase.Reading, "nutrition-log", 1, 1, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_split_backfill_month_keeps_every_log_window_clear_of_the_live_logs()
+    {
+        var now = new DateTimeOffset(2026, 10, 21, 0, 5, 0, TimeSpan.Zero);
+        var liveLogsFrom = new DateTimeOffset(2026, 10, 19, 0, 0, 0, TimeSpan.Zero);
+        var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}""")
+            : Json("{\"dataPoints\":[]}"), new FakeTimeProvider(now));
+        fixture.SetSession("refresh", scopes);
+        var windows = new List<(DateTimeOffset From, DateTimeOffset To)>();
+        fixture.Writer.Setup(value => value.BeginReconciliationAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTimeOffset>(),
+                It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .Returns<IReadOnlyCollection<string>, DateTimeOffset, DateTimeOffset, CancellationToken>(
+                (_, from, to, _) =>
+                {
+                    windows.Add((from, to));
+                    return from < liveLogsFrom && to - from > TimeSpan.FromDays(1)
+                        ? Task.FromException<Guid>(new GoogleHealthException(
+                            "history_too_large", stage: "native_reconciliation_stage", dataType: "nutrition-log"))
+                        : Task.FromResult(Guid.NewGuid());
+                });
+        var config = fixture.Configuration();
+        config.SyncBodyWeight = false;
+        config.SyncFood = true;
+        config.SyncHydration = false;
+        config.HistoryDays = 30;
+
+        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None);
+
+        Assert.True(result.Success);
+        var backfill = windows.Where(window => window.From < liveLogsFrom).ToList();
+        Assert.Contains(backfill, window => window.To - window.From > TimeSpan.FromDays(1));
+        Assert.True(backfill.Count >= 4);
+        Assert.All(backfill, window => Assert.True(window.To <= liveLogsFrom, $"{window} reaches into the live logs"));
+        Assert.Single(windows, window => window.From == liveLogsFrom);
+    }
+
     [Fact]
     public async Task Successful_sync_persists_its_own_resume_watermark()
     {

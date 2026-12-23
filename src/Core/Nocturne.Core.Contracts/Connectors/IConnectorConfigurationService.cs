@@ -113,9 +113,8 @@ public class ConnectorConfigurationResponse
     public IReadOnlyList<string> LockedKeys { get; set; } = [];
 
     /// <summary>
-    /// The address keys whose stored ciphertext does not decrypt under the current instance key
-    /// (<see cref="StoredConnectorConfiguration.Unreadable"/>). Each reads blank in
-    /// <see cref="Configuration"/>.
+    /// The address keys whose ciphertext is missing or does not decrypt. Plain origins remain readable
+    /// without an encryption key. Each unreadable address reads blank in <see cref="Configuration"/>.
     /// </summary>
     public IReadOnlyList<string> UnreadableAddresses { get; set; } = [];
 }
@@ -151,8 +150,8 @@ public interface IConnectorConfigurationService
     /// The runtime configuration stored in the database, never including secrets; connectors read
     /// those through <see cref="GetSecretsAsync"/>. Each address (a property whose schema marks it
     /// <c>x-address</c>) is in full, decrypted from where a save stored it, so a reader that shows the
-    /// configuration shows each in its shown form. An address that does not decrypt is blank and named
-    /// in <see cref="ConnectorConfigurationResponse.UnreadableAddresses"/>.
+    /// configuration shows each in its shown form. Unreadable addresses are blank and named in
+    /// <see cref="ConnectorConfigurationResponse.UnreadableAddresses"/>.
     /// </summary>
     /// <param name="connectorName">The connector name (e.g., "Dexcom")</param>
     /// <param name="ct">Cancels the operation</param>

@@ -2,6 +2,7 @@
   import { Tooltip, getChartContext } from "layerchart";
   import { cn } from "@nocturne/ui/utils";
   import { profileSpanName } from "./view/profile-activation.js";
+  import { GLUCOSE_NEUTRAL_COLOR } from "./colors.js";
   import { BasalDeliveryOrigin, ChartSpanKind } from "./enums.js";
   import {
     formatCarbDisplay,
@@ -20,9 +21,9 @@
 
   interface Props {
     /**
-     * Optional extra rows rendered after the built-in tooltip items. Receives
-     * the hovered time so callers (e.g. the alert replay simulator) can show
-     * events near that instant without forking the tooltip.
+     * Optional extra rows rendered after the built-in tooltip items. Receives the hovered time so
+     * callers (e.g. the alert replay simulator) can show events near that instant without forking
+     * the tooltip.
      */
     tooltipExtras?: import("svelte").Snippet<[{ time: Date }]>;
     /** Makes the time label a link; the app passes `openDayInReview`. */
@@ -35,12 +36,9 @@
   const chartCtx = getChartContext<GlucosePoint>();
 
   // Finders — bind the generic two-arg finders to their series data
-  const findBasal = (time: Date) =>
-    ctx.view.finders.findBasalValue(ctx.view.basalData, time);
-  const findIob = (time: Date) =>
-    ctx.view.finders.findSeriesValue(ctx.view.iobData, time);
-  const findCob = (time: Date) =>
-    ctx.view.finders.findSeriesValue(ctx.view.cobData, time);
+  const findBasal = (time: Date) => ctx.view.finders.findBasalValue(ctx.view.basalData, time);
+  const findIob = (time: Date) => ctx.view.finders.findSeriesValue(ctx.view.iobData, time);
+  const findCob = (time: Date) => ctx.view.finders.findSeriesValue(ctx.view.cobData, time);
 
   // Single-arg finders from the view
   const {
@@ -118,7 +116,7 @@
         <Tooltip.Item
           label={labels.glucose}
           value={`${glucoseText(data.sgv, ctx.glucoseUnits, ctx.format.locale)} ${glucoseUnitLabel(ctx.glucoseUnits)}`}
-          color="var(--glucose-in-range)"
+          color={ctx.view.thresholds ? "var(--glucose-in-range)" : GLUCOSE_NEUTRAL_COLOR}
           class="text-popover-foreground font-bold"
         />
       {/if}
@@ -164,7 +162,7 @@
       {/if}
       {#if showDeviceEvents && nearbyDeviceEvent}
         <Tooltip.Item
-          label={nearbyDeviceEvent.eventType}
+          label={nearbyDeviceEvent.eventType && labels.deviceEvent(nearbyDeviceEvent.eventType)}
           value={nearbyDeviceEvent.notes || ""}
           color={nearbyDeviceEvent.color}
           class="font-medium"
@@ -204,14 +202,11 @@
             label={basalLabel}
             value={activeBasal.rate}
             format="decimal"
-            color={isAdjusted ||
-            activeBasal.origin === BasalDeliveryOrigin.Suspended
+            color={isAdjusted || activeBasal.origin === BasalDeliveryOrigin.Suspended
               ? "var(--insulin-temp-basal)"
               : "var(--insulin-basal)"}
             class={cn(
-              staleBasalData && data.time >= staleBasalData.start
-                ? "text-warning font-bold"
-                : ""
+              staleBasalData && data.time >= staleBasalData.start ? "text-warning font-bold" : ""
             )}
           />
           {#if isAdjusted && activeBasal.scheduledRate != null}
@@ -239,14 +234,11 @@
             label={basalLabel}
             value={activeBasalDelivery.rate ?? 0}
             format="decimal"
-            color={isAdjusted ||
-            activeBasalDelivery.origin === BasalDeliveryOrigin.Suspended
+            color={isAdjusted || activeBasalDelivery.origin === BasalDeliveryOrigin.Suspended
               ? "var(--insulin-temp-basal)"
               : "var(--insulin-basal)"}
             class={cn(
-              staleBasalData && data.time >= staleBasalData.start
-                ? "text-warning font-bold"
-                : ""
+              staleBasalData && data.time >= staleBasalData.start ? "text-warning font-bold" : ""
             )}
           />
         {:else if activeTempBasal && activeTempBasal.rate != null}
@@ -268,7 +260,7 @@
       {#if showPumpModes && activePumpMode}
         <Tooltip.Item
           label={labels.pumpMode}
-          value={activePumpMode.state}
+          value={activePumpMode.state && labels.spanState(activePumpMode.state)}
           color={activePumpMode.color}
           class="font-medium"
         />
@@ -277,7 +269,9 @@
         {@const value = targetValue(activeTemporaryTarget.low, activeTemporaryTarget.high)}
         <Tooltip.Item
           label={labels.temporaryTarget}
-          value={activeTemporaryTarget.reason ? `${value} · ${activeTemporaryTarget.reason}` : value}
+          value={activeTemporaryTarget.reason
+            ? `${value} · ${activeTemporaryTarget.reason}`
+            : value}
           color="var(--foreground)"
           class="font-medium"
         />
@@ -285,7 +279,7 @@
       {#if showOverrideSpans && activeOverride}
         <Tooltip.Item
           label={labels.override}
-          value={activeOverride.state}
+          value={activeOverride.state && labels.spanState(activeOverride.state)}
           color={activeOverride.color}
           class="font-medium"
         />
@@ -302,8 +296,8 @@
           <Tooltip.Item
             label={activity.kind === ChartSpanKind.Sleep
               ? labels.sleep
-              : (activity.category ?? "")}
-            value={activity.state}
+              : activity.category && labels.spanCategory(activity.category)}
+            value={activity.state && labels.spanState(activity.state)}
             color={activity.color}
             class="font-medium"
           />
@@ -311,7 +305,7 @@
       {/if}
       {#if showAlarms && nearbySystemEvent}
         <Tooltip.Item
-          label={nearbySystemEvent.eventType}
+          label={nearbySystemEvent.eventType && labels.systemEvent(nearbySystemEvent.eventType)}
           value={nearbySystemEvent.description || nearbySystemEvent.code || ""}
           color={nearbySystemEvent.color}
           class="font-medium"

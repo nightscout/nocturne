@@ -12,6 +12,7 @@ import {
   type TenantRoleDto,
   type TenantTeamAccess,
   type TenantTeamStaffBlock,
+  type UpdateMemberRequest,
 } from "@nocturne/api-client";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { accessEndInstant } from "#lib/components/members/access-end.js";
@@ -20,10 +21,7 @@ const mocks = vi.hoisted(() => ({
   getMembers: vi.fn(),
   getRoles: vi.fn(),
   getPendingRequests: vi.fn(),
-  setMemberRoles: vi.fn(),
-  setMemberPermissions: vi.fn(),
-  setMemberLimitTo24Hours: vi.fn(),
-  setMemberAccessEnd: vi.fn(),
+  updateMember: vi.fn(),
   approveRequest: vi.fn(),
   getLockedOutMembers: vi.fn(),
   stopTeamAccess: vi.fn(),
@@ -81,10 +79,7 @@ vi.mock("#lib/api/generated/memberInvites.generated.remote.js", () => ({
   revokeInvite: () => Promise.resolve(),
   createInvite: vi.fn(),
   removeMember: () => Promise.resolve(),
-  setMemberRoles: mocks.setMemberRoles,
-  setMemberPermissions: mocks.setMemberPermissions,
-  setMemberLimitTo24Hours: mocks.setMemberLimitTo24Hours,
-  setMemberAccessEnd: mocks.setMemberAccessEnd,
+  updateMember: mocks.updateMember,
 }));
 vi.mock("#lib/api/generated/roles.generated.remote.js", () => ({
   getRoles: () => {
@@ -133,6 +128,12 @@ const member: TenantMemberDto = {
   limitTo24Hours: false,
 };
 
+function expectOneSave(request: UpdateMemberRequest) {
+  expect(mocks.updateMember.mock.calls).toEqual([
+    [{ id: member.id, request: { clearAccessEnd: false, ...request } }],
+  ]);
+}
+
 async function expandMember() {
   render(MembersPage);
   await browserPage.getByRole("button", { name: "Edit" }).click();
@@ -145,10 +146,20 @@ describe("members page saving a member", () => {
     page.data.effectivePermissions = ["members.manage"];
     page.data.user = { subjectId: "55555555-5555-5555-5555-555555555555" };
     members = [member];
-    mocks.setMemberRoles.mockResolvedValue(undefined);
-    mocks.setMemberPermissions.mockResolvedValue(undefined);
-    mocks.setMemberLimitTo24Hours.mockResolvedValue(undefined);
-    mocks.setMemberAccessEnd.mockResolvedValue(undefined);
+    mocks.updateMember.mockResolvedValue(undefined);
+  });
+
+  it.each([
+    ["members.manage", 1],
+    ["sharing.manage", 0],
+  ])("offers the removal of a member to a caller who holds %s: %i", async (held, shown) => {
+    page.data.effectivePermissions = [held];
+    render(MembersPage);
+
+    await expect.element(browserPage.getByRole("group", { name: "Alex" })).toBeVisible();
+    expect(browserPage.getByRole("button", { name: "Remove member" }).elements()).toHaveLength(
+      shown
+    );
   });
 
   it("saves only the 24-hour limit when that is all that changed", async () => {
@@ -157,47 +168,41 @@ describe("members page saving a member", () => {
     await browserPage.getByRole("button", { name: "Save" }).click();
 
     await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
-    expect(mocks.setMemberLimitTo24Hours).toHaveBeenCalledWith({
-      id: member.id,
-      request: { limitTo24Hours: true },
-    });
-    expect(mocks.setMemberRoles).not.toHaveBeenCalled();
-    expect(mocks.setMemberPermissions).not.toHaveBeenCalled();
+    expectOneSave({ limitTo24Hours: true });
   });
 
-  it("saves roles and permissions together when the access changed", async () => {
+  it("sends the roles and nothing else when only a role changed", async () => {
     await expandMember();
     await browserPage.getByText("Viewer", { exact: true }).last().click();
     await browserPage.getByRole("button", { name: "Save" }).click();
 
     await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
-    expect(mocks.setMemberRoles).toHaveBeenCalledWith({
-      id: member.id,
-      request: { roleIds: [] },
-    });
-    expect(mocks.setMemberPermissions).toHaveBeenCalledWith({
-      id: member.id,
-      request: { directPermissions: [] },
-    });
-    expect(mocks.setMemberLimitTo24Hours).not.toHaveBeenCalled();
+    expectOneSave({ roleIds: [] });
   });
 
-  it("sets the end through the access end command and nothing else when only the end changed", async () => {
+  it("sends the direct permissions and nothing else when only a permission changed", async () => {
+    members = [{ ...member, roles: [], directPermissions: ["glucose.read"] }];
+    await expandMember();
+    await browserPage.getByRole("button", { name: "Direct permissions (advanced)" }).click();
+    await browserPage.getByRole("button", { name: "Read", exact: true }).click();
+    await browserPage.getByRole("option", { name: "Read & write", exact: true }).click();
+    await browserPage.getByRole("button", { name: "Save" }).click();
+
+    await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
+    expectOneSave({ directPermissions: ["glucose.read", "glucose.readwrite"] });
+  });
+
+  it("sends the end and nothing else when only the end changed", async () => {
     render(MembersPage);
     await browserPage.getByRole("button", { name: "Edit" }).click();
     await browserPage.getByLabelText("Access ends (optional)").fill("2099-07-14");
     await browserPage.getByRole("button", { name: "Save" }).click();
 
     await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
-    expect(mocks.setMemberAccessEnd).toHaveBeenCalledWith({
-      id: member.id,
-      request: { accessEndsAt: accessEndInstant("2099-07-14") },
-    });
-    expect(mocks.setMemberRoles).not.toHaveBeenCalled();
-    expect(mocks.setMemberLimitTo24Hours).not.toHaveBeenCalled();
+    expectOneSave({ accessEndsAt: accessEndInstant("2099-07-14") });
   });
 
-  it("removes the end by sending null", async () => {
+  it("removes the end by asking to clear it", async () => {
     members = [{ ...member, accessEndsAt: accessEndInstant("2099-07-14") }];
     render(MembersPage);
     await browserPage.getByRole("button", { name: "Edit" }).click();
@@ -205,14 +210,11 @@ describe("members page saving a member", () => {
     await browserPage.getByRole("button", { name: "Save" }).click();
 
     await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
-    expect(mocks.setMemberAccessEnd).toHaveBeenCalledWith({
-      id: member.id,
-      request: { accessEndsAt: null },
-    });
+    expectOneSave({ clearAccessEnd: true });
   });
 
   it("reports an end the server refused on the card instead of claiming success", async () => {
-    mocks.setMemberAccessEnd.mockImplementation(async () =>
+    mocks.updateMember.mockImplementation(async () =>
       error(
         403,
         "Your access ends on a date, so you cannot give anyone access that lasts longer than yours."
@@ -229,7 +231,7 @@ describe("members page saving a member", () => {
   });
 
   it("reports a failed limit save on the card instead of claiming success", async () => {
-    mocks.setMemberLimitTo24Hours.mockImplementation(async () =>
+    mocks.updateMember.mockImplementation(async () =>
       error(400, "The limit could not be applied.")
     );
 
@@ -245,7 +247,7 @@ describe("members page saving a member", () => {
   });
 
   it("tells a caller who has access only through a team that they cannot give access", async () => {
-    mocks.setMemberLimitTo24Hours.mockImplementation(async () =>
+    mocks.updateMember.mockImplementation(async () =>
       error(409, "Refused.", { code: "caller_access_from_team" })
     );
 
@@ -264,7 +266,7 @@ describe("members page saving a member", () => {
   });
 
   it("tells a caller that the member they change has access only through a team", async () => {
-    mocks.setMemberLimitTo24Hours.mockImplementation(async () =>
+    mocks.updateMember.mockImplementation(async () =>
       error(409, "Refused.", { code: "member_access_from_team" })
     );
 
@@ -283,7 +285,7 @@ describe("members page saving a member", () => {
   });
 
   it("drops a failed save's message when the card is closed and reopened", async () => {
-    mocks.setMemberRoles.mockImplementation(async () => error(400, "Refused."));
+    mocks.updateMember.mockImplementation(async () => error(400, "Refused."));
 
     await expandMember();
     await browserPage.getByText("Viewer", { exact: true }).last().click();
@@ -299,23 +301,20 @@ describe("members page saving a member", () => {
   });
 });
 
-describe("members page ordering the commands of a save", () => {
+describe("members page saving several changes of a member at once", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     page.data.effectivePermissions = ["members.manage"];
     page.data.user = { subjectId: "55555555-5555-5555-5555-555555555555" };
     roles = [viewer, owner];
-    mocks.setMemberRoles.mockResolvedValue(undefined);
-    mocks.setMemberPermissions.mockResolvedValue(undefined);
-    mocks.setMemberLimitTo24Hours.mockResolvedValue(undefined);
-    mocks.setMemberAccessEnd.mockResolvedValue(undefined);
+    mocks.updateMember.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
     roles = [viewer];
   });
 
-  it("removes the end before it makes the member an owner", async () => {
+  it("sends the removed end and the owner role in one request", async () => {
     members = [{ ...member, accessEndsAt: accessEndInstant("2099-07-14") }];
     render(MembersPage);
     await browserPage.getByRole("button", { name: "Edit" }).click();
@@ -324,16 +323,16 @@ describe("members page ordering the commands of a save", () => {
     await browserPage.getByRole("button", { name: "Save" }).click();
 
     await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
-    expect(mocks.setMemberAccessEnd).toHaveBeenCalledWith({
-      id: member.id,
-      request: { accessEndsAt: null },
+    expectOneSave({
+      roleIds: [viewer.id!, owner.id!],
+      clearAccessEnd: true,
     });
-    expect(mocks.setMemberAccessEnd.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.setMemberRoles.mock.invocationCallOrder[0]
-    );
   });
 
-  it("changes the roles before it sets an end on a member who stops being an owner", async () => {
+  it("sends the roles, the limit and the end in one request, and shows why all of it was refused", async () => {
+    mocks.updateMember.mockImplementation(async () =>
+      error(403, "Cannot remove a role you cannot grant.")
+    );
     members = [
       {
         ...member,
@@ -343,17 +342,20 @@ describe("members page ordering the commands of a save", () => {
     render(MembersPage);
     await browserPage.getByRole("button", { name: "Edit" }).click();
     await browserPage.getByRole("checkbox", { name: "Owner" }).click();
+    await browserPage.getByRole("checkbox", { name: "Viewer" }).click();
+    await browserPage.getByText("Only last 24 hours").click();
     await browserPage.getByLabelText("Access ends (optional)").fill("2099-07-14");
     await browserPage.getByRole("button", { name: "Save" }).click();
 
-    await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
-    expect(mocks.setMemberAccessEnd).toHaveBeenCalledWith({
-      id: member.id,
-      request: { accessEndsAt: accessEndInstant("2099-07-14") },
+    await expect
+      .element(browserPage.getByRole("alert"))
+      .toHaveTextContent("Cannot remove a role you cannot grant.");
+    expect(browserPage.getByText("Member updated successfully.").elements()).toHaveLength(0);
+    expectOneSave({
+      roleIds: [viewer.id!],
+      limitTo24Hours: true,
+      accessEndsAt: accessEndInstant("2099-07-14"),
     });
-    expect(mocks.setMemberRoles.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.setMemberAccessEnd.mock.invocationCallOrder[0]
-    );
   });
 });
 

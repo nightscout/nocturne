@@ -467,7 +467,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var tenant = run.Tenant!;
+        var tenant = run.RequiredTenant;
 
         // Waiting for a slot is not the tenant's time, so the timeout starts once one is held.
         using var slot = await AcquireSlotAsync(tenant.Slug, ct);
@@ -523,8 +523,8 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
 
     private async Task<JobOutcome> SyncAsync(JobRun run, CancellationToken shutdownToken, CancellationToken stoppingToken)
     {
-        var tenantId = run.Tenant!.TenantId;
-        var tenantSlug = run.Tenant.Slug;
+        var tenantId = run.RequiredTenant.TenantId;
+        var tenantSlug = run.RequiredTenant.Slug;
         var config = await run.Services.GetRequiredService<IConnectorConfigurationLoader<TConfig>>()
             .LoadForTenantAsync(stoppingToken);
 

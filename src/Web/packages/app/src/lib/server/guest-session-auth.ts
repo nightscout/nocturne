@@ -44,7 +44,7 @@ async function readGuestSession(
   const extraHeaders: Record<string, string> = {
     "X-Forwarded-Proto": getOriginalProto(event.request),
   };
-  const forwardedHost = getEffectiveHost(event.request, event.cookies);
+  const forwardedHost = getEffectiveHost(event.locals);
   if (forwardedHost) extraHeaders["X-Forwarded-Host"] = forwardedHost;
 
   try {

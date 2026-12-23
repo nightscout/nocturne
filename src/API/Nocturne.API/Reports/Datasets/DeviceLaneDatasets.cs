@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 using static Nocturne.API.Reports.Datasets.LaneDataset;
 using static Nocturne.API.Reports.ReportTime;
 
@@ -95,16 +96,21 @@ internal sealed class DeviceEventsDataset : LaneDataset<DeviceEventsParameters>
     };
 
     /// <summary>The lane an event is drawn in, or null for one no lane draws.</summary>
-    internal static ReportDeviceEventGroup? GroupOf(DeviceEventType type) => type switch
+    internal static ReportDeviceEventGroup? GroupOf(DeviceEventType type) => DeviceRenewals.KindOf(type) switch
     {
-        DeviceEventType.SensorStart or DeviceEventType.SensorChange or DeviceEventType.SensorStop
-            or DeviceEventType.TransmitterSensorInsert => ReportDeviceEventGroup.Sensor,
-        DeviceEventType.SiteChange or DeviceEventType.CannulaChange or DeviceEventType.PodChange or DeviceEventType.PodActivated
-            or DeviceEventType.PodDeactivated or DeviceEventType.InsulinChange or DeviceEventType.ReservoirChange or DeviceEventType.Rewind
-            or DeviceEventType.Priming or DeviceEventType.TubePriming or DeviceEventType.NeedlePriming => ReportDeviceEventGroup.Site,
-        DeviceEventType.PumpBatteryChange or DeviceEventType.PumpSuspend or DeviceEventType.PumpResume or DeviceEventType.DateChanged
-            or DeviceEventType.TimeChanged or DeviceEventType.BolusMaxChanged or DeviceEventType.BasalMaxChanged => ReportDeviceEventGroup.Pump,
-        _ => null,
+        LegacyConsumableKind.Sensor => ReportDeviceEventGroup.Sensor,
+        LegacyConsumableKind.Site or LegacyConsumableKind.Reservoir => ReportDeviceEventGroup.Site,
+        LegacyConsumableKind.PumpBattery => ReportDeviceEventGroup.Pump,
+        _ => type switch
+        {
+            DeviceEventType.SensorStop or DeviceEventType.TransmitterSensorInsert => ReportDeviceEventGroup.Sensor,
+            DeviceEventType.PodDeactivated or DeviceEventType.Rewind or DeviceEventType.Priming
+                or DeviceEventType.TubePriming or DeviceEventType.NeedlePriming => ReportDeviceEventGroup.Site,
+            DeviceEventType.PumpSuspend or DeviceEventType.PumpResume or DeviceEventType.DateChanged
+                or DeviceEventType.TimeChanged or DeviceEventType.BolusMaxChanged
+                or DeviceEventType.BasalMaxChanged => ReportDeviceEventGroup.Pump,
+            _ => null,
+        },
     };
 
     internal static string GroupWords(ReportDeviceEventGroup group) => group switch
@@ -139,7 +145,9 @@ internal sealed class DeviceEventsDataset : LaneDataset<DeviceEventsParameters>
         DeviceEventType.TimeChanged => "Pump time change",
         DeviceEventType.BolusMaxChanged => "Maximum bolus change",
         DeviceEventType.BasalMaxChanged => "Maximum basal change",
-        _ => type.ToString(),
+        DeviceEventType.ProfileSwitch => "Profile switch",
+        DeviceEventType.Unknown => "Unknown device event",
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 }
 

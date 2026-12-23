@@ -67,9 +67,9 @@ public class WrappedDataReaderTests
                 .ReturnsAsync(new List<ApsDeviceLastSeen>());
         }
 
-        public WrappedDataReader Reader()
+        public WrappedDataReader Reader(InsulinDeliveryReader? insulin = null)
         {
-            var insulin = new InsulinDeliveryReader(
+            insulin ??= new InsulinDeliveryReader(
                 Boluses.Object, Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITempBasalRepository>(), Injections.Object,
                 StateSpans.Object, Profile.Object, Mock.Of<IStatisticsService>(),
                 new FakeTimeProvider(new DateTimeOffset(To.AddDays(1))));
@@ -146,6 +146,29 @@ public class WrappedDataReaderTests
     }
 
     [Fact]
+    public async Task TheKitReadAsksForTheSensorAndSiteRenewalsOnly()
+    {
+        var harness = new Harness();
+        IReadOnlyCollection<DeviceEventType>? asked = null;
+        harness.DeviceEvents
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<Guid?>(),
+                It.IsAny<IReadOnlyCollection<DeviceEventType>?>(), It.IsAny<CancellationToken>()))
+            .Callback<DateTime?, DateTime?, string?, string?, int, int, bool, Guid?, IReadOnlyCollection<DeviceEventType>?, CancellationToken>(
+                (_, _, _, _, _, _, _, _, types, _) => asked = types)
+            .ReturnsAsync([]);
+
+        await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.DevicesRead));
+
+        asked.Should().BeEquivalentTo(
+        [
+            DeviceEventType.SensorStart, DeviceEventType.SensorChange,
+            DeviceEventType.SiteChange, DeviceEventType.CannulaChange, DeviceEventType.PodChange, DeviceEventType.PodActivated,
+        ]);
+    }
+
+    [Fact]
     public async Task AMemberWhoMayNotListMembersGetsNoCrew()
     {
         var harness = new Harness();
@@ -185,12 +208,27 @@ public class WrappedDataReaderTests
         harness.Injections.Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new BasalInjection { Timestamp = From.AddHours(8), Units = 20 }]);
+            .ReturnsAsync(Enumerable.Range(0, 8)
+                .Select(day => new BasalInjection { Timestamp = From.AddHours(-2).AddDays(day), Units = 20 }).ToList());
 
         var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead));
 
         sources.ScheduledFill.Should().NotBeNull().And.BeEmpty();
         harness.Profile.Invocations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ADoseMissedForLongerThanAnInjectionLastsLeavesTheBasalUnknown()
+    {
+        var harness = new Harness();
+        harness.Injections.Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new BasalInjection { Timestamp = From.AddHours(-2), Units = 20 }]);
+
+        var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead));
+
+        sources.ScheduledFill.Should().BeNull();
     }
 
     [Fact]
@@ -210,6 +248,21 @@ public class WrappedDataReaderTests
         var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead));
 
         sources.ScheduledFill.Should().BeNull("neither the injections nor the pump's schedule covers the whole window");
+    }
+
+    [Fact]
+    public async Task ALoopStartedDuringTheWindowLeavesTheBasalUnknown()
+    {
+        var harness = new Harness();
+        harness.Boluses.Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), BolusKind.Algorithm,
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Bolus { Timestamp = From.AddDays(4), Insulin = 0.4, Automatic = true, Kind = BolusKind.Algorithm }]);
+
+        var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead));
+
+        sources.ScheduledFill.Should().BeNull("no record tells the basal before the loop's first one");
     }
 
     [Fact]

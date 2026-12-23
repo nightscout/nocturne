@@ -178,7 +178,7 @@
                 onUpdateCustomStyle(newKey, value);
               }
             }}
-            placeholder="property"
+            placeholder={/* @wc-include */ "property"}
             class="min-w-0 flex-1"
           />
           <Input
@@ -186,7 +186,7 @@
             {value}
             oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
               onUpdateCustomStyle(key, e.currentTarget.value)}
-            placeholder="value"
+            placeholder={/* @wc-include */ "value"}
             class="min-w-0 flex-1"
           />
           <Button
@@ -204,13 +204,13 @@
     <div class="flex min-w-0 gap-2">
       <Input
         type="text"
-        placeholder="property"
+        placeholder={/* @wc-include */ "property"}
         id="new-css-prop-{element._id}"
         class="min-w-0 flex-1"
       />
       <Input
         type="text"
-        placeholder="value"
+        placeholder={/* @wc-include */ "value"}
         id="new-css-val-{element._id}"
         class="min-w-0 flex-1"
       />

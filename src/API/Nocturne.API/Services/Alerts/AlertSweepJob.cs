@@ -109,8 +109,8 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var tenantId = run.Tenant!.TenantId;
-        if (!run.Tenant.IsActive)
+        var tenantId = run.RequiredTenant.TenantId;
+        if (!run.RequiredTenant.IsActive)
         {
             _wallClock.TryRemove(tenantId, out _);
             _usableLookbacks.TryRemove(tenantId, out _);
@@ -1052,9 +1052,10 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// for behind it (<see cref="AlertReadings.LookBackAsync"/>).
     /// </summary>
     /// <remarks>
-    /// With no canonical reading at all <see cref="UsableReading.At"/> is the tenant's newest
-    /// reading of any source, null for a tenant that has never had one, which <c>signal_loss</c>
-    /// and <c>staleness</c> treat as cold start.
+    /// With no canonical reading at all <see cref="UsableReading.At"/> is the tenant's
+    /// <c>LastReadingAt</c>, from a reading of any source. It is null for a tenant that has never had
+    /// one, or only ones dated past <see cref="DeviceClockSkew.LatestCredible"/>, which
+    /// <c>signal_loss</c> and <c>staleness</c> treat as cold start.
     /// <para>
     /// The look back is kept per tenant (<see cref="_usableLookbacks"/>) until the newest
     /// canonical reading changes, so a usable reading backfilled behind an unchanged newest one

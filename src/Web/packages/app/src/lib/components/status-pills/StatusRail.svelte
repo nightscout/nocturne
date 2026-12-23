@@ -4,6 +4,7 @@
   import { hiddenLegacyFallbacks } from "#lib/stores/appearance-store.svelte.js";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { statusPills } from "#lib/stores/status-pills.svelte.js";
   import { cn } from "#lib/utils/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
@@ -61,6 +62,7 @@
   }: Props = $props();
 
   const realtimeStore = getRealtimeStore();
+  const pills = $derived(statusPills(realtimeStore, realtimeStore.now));
 
   const legacyFallbacks = $derived(
     visibleLegacyFallbacks(realtimeStore.legacyFallbacks, hiddenLegacyFallbacks.current)
@@ -153,19 +155,13 @@
 {#snippet railItem(item: RailItemId)}
   <div class="contents" data-rail-item={item}>
     {#if item === RailItemId.Cob}
-      <COBPill
-        data={realtimeStore.pillsData.cob}
-        cobMissingSettings={realtimeStore.cobMissingSettings}
-      />
+      <COBPill data={pills.cob} cobMissingSettings={pills.cobMissingSettings} />
     {:else if item === RailItemId.Basal}
-      <BasalPill data={realtimeStore.pillsData.basal} />
+      <BasalPill data={pills.basal} />
     {:else if item === RailItemId.Iob}
-      <IOBPill
-        data={realtimeStore.pillsData.iob}
-        noInsulinActionTime={realtimeStore.noInsulinActionTime}
-      />
+      <IOBPill data={pills.iob} noInsulinActionTime={pills.noInsulinActionTime} />
     {:else if item === RailItemId.Loop}
-      <LoopPill data={realtimeStore.pillsData.loop} />
+      <LoopPill data={pills.loop} />
     {:else if item === RailItemId.Reservoir && realtimeStore.currentReservoir !== null}
       <ReservoirPill reservoir={realtimeStore.currentReservoir} />
     {:else if item === RailItemId.LinkBattery && realtimeStore.currentLinkBatteryVoltage !== null}
@@ -187,7 +183,7 @@
 {#if !hideWhenEmpty || renderable.length > 0}
   <div
     class={cn(
-      "min-h-[calc(var(--pill-rows)*2.75rem+(var(--pill-rows)-1)*0.25rem)] min-w-0",
+      "first-reading min-h-[calc(var(--pill-rows)*2.75rem+(var(--pill-rows)-1)*0.25rem)] min-w-0",
       className
     )}
     style:--pill-rows={reservedPillRows}

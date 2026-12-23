@@ -8,6 +8,10 @@ using Nocturne.Infrastructure.Data.Extensions;
 namespace Nocturne.Infrastructure.Data.Services;
 
 /// <summary>An event of an alarm's timeline as a read returns it, its actor named.</summary>
+/// <param name="ExcursionId">The excursion the event belongs to.</param>
+/// <param name="Kind">What happened to the excursion.</param>
+/// <param name="OccurredAt">When it happened.</param>
+/// <param name="ActorKind">Who did it, as a kind of actor.</param>
 /// <param name="ActorId">
 /// The actor as <see cref="AlertActor.Id"/> names it, for matching against the receipts; never
 /// returned to a caller, since a clock face's id is its public link.
@@ -17,6 +21,7 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// link's or app's grant label (an app's client name when the grant has none), the clock face's name
 /// or the credential's fingerprint; null for the public link, a Nightscout client and the system.
 /// </param>
+/// <param name="SnoozedUntil">When a snooze or its extension ends; null for any other event.</param>
 public sealed record AlertExcursionEvent(
     Guid ExcursionId,
     AlertExcursionEventKind Kind,

@@ -1,7 +1,12 @@
 <script lang="ts">
   import { Area, Circle, Spline, getChartContext } from "layerchart";
   import { curveMonotoneX } from "d3";
-  import { drawnForecast, forecastCone, type PredictionCurves, type PredictionData } from "../predictions.js";
+  import {
+    drawnForecast,
+    forecastCone,
+    type PredictionCurves,
+    type PredictionData,
+  } from "../predictions.js";
   import { PredictionDisplayMode } from "../enums.js";
   import type { ChartLabels } from "../labels.js";
 
@@ -16,8 +21,8 @@
     chartXDomain: { from: Date; to: Date };
     glucoseData: { time: Date; sgv: number }[];
     /**
-     * "line" draws each forecast as a dashed curve; "dots" as hollow 2px-stroked dots,
-     * one per forecast step, as cgm-remote-monitor does.
+     * "line" draws each forecast as a dashed curve; "dots" as hollow 2px-stroked dots, one per
+     * forecast step, as cgm-remote-monitor does.
      */
     markStyle?: "line" | "dots";
     /** Radius of a forecast dot. */
@@ -57,7 +62,10 @@
     uam: "stroke-pred-uam",
     cob: "stroke-pred-cob",
   };
-  const CURVE_WEIGHT: Record<CurveWeight, string> = { strong: "stroke-2", faint: "stroke-1 opacity-80" };
+  const CURVE_WEIGHT: Record<CurveWeight, string> = {
+    strong: "stroke-2",
+    faint: "stroke-1 opacity-80",
+  };
   function curveMark(tone: CurveTone, weight: CurveWeight, style: "line" | "dots"): string {
     return `fill-none ${CURVE_TONE[tone]} ${style === "dots" ? "stroke-2" : CURVE_WEIGHT[weight]}`;
   }
@@ -82,7 +90,11 @@
     uamPredictionData,
     cobPredictionData,
   ] = $derived(
-    drawnForecast(predictionData?.curves ?? NO_CURVES, PredictionDisplayMode.Lines, predictionEndTime)
+    drawnForecast(
+      predictionData?.curves ?? NO_CURVES,
+      PredictionDisplayMode.Lines,
+      predictionEndTime
+    )
   );
 
   const predictionConeData = $derived(
@@ -147,12 +159,7 @@
   {/snippet}
 
   {#snippet failed()}
-    <text
-      x={50}
-      y={glucoseTrackTop + 20}
-      dy="-0.355em"
-      class="text-xs fill-destructive"
-    >
+    <text x={50} y={glucoseTrackTop + 20} dy="-0.355em" class="text-xs fill-destructive">
       {failureMessage}
     </text>
   {/snippet}
@@ -206,12 +213,7 @@
     {/if}
   {/if}
   {#if predictionEnabled && predictionError}
-    <text
-      x={50}
-      y={glucoseTrackTop + 20}
-      dy="-0.355em"
-      class="text-xs fill-destructive"
-    >
+    <text x={50} y={glucoseTrackTop + 20} dy="-0.355em" class="text-xs fill-destructive">
       {predictionError}
     </text>
   {/if}

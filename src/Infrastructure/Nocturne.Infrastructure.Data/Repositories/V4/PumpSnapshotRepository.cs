@@ -124,13 +124,28 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<PumpSnapshot>> GetPageAfterAsync(
+        (DateTime At, Guid Id) after, DateTime through, int count, DateTime? storedBy = null, CancellationToken ct = default)
+    {
+        var (at, id) = after;
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var snapshots = ctx.PumpSnapshots.AsNoTracking()
+            .Where(e => e.Timestamp >= at && e.Timestamp <= through && (e.Timestamp > at || e.Id > id));
+        if (storedBy is { } by)
+            snapshots = snapshots.Where(e => e.SysCreatedAt <= by);
+        var entities = await snapshots.OrderBy(e => e.Timestamp).ThenBy(e => e.Id).Take(count).ToListAsync(ct);
+        return [.. entities.Select(PumpSnapshotMapper.ToDomainModel)];
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StoredArrival>> GetArrivalsAsync(
         DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await StoredArrivals.ReadAsync(
             ctx.PumpSnapshots.AsNoTracking().Where(e => e.Timestamp >= from),
-            e => new StoredArrival(e.Id, e.SysCreatedAt, e.Timestamp, e.LegacyId), storedAfter, count, ct);
+            e => new StoredArrival(e.Id, e.SysCreatedAt, e.Timestamp, e.LegacyId) { Delivering = e.Suspended == false },
+            storedAfter, count, ct);
     }
 
     /// <inheritdoc />

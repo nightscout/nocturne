@@ -8,7 +8,9 @@
 		"./published/*": "./published/*"
 	},
 	"scripts": {
-		"build": "pnpm --filter @nocturne/app exec svelte-kit sync && node scripts/build.js",
+		"build:prepare": "node ../app/tools/ensure-check-deps.mjs && pnpm --filter @nocturne/app exec svelte-kit sync",
+		"build": "pnpm run build:prepare && node scripts/build.js",
+		"build:features": "pnpm run build:prepare && node scripts/build.js --features",
 		"capture": "node scripts/capture-fixtures.js",
 		"beats": "node scripts/beats.js",
 		"check": "pnpm run build && node scripts/hyperframes.js check",

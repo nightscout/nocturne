@@ -4,6 +4,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
@@ -52,7 +53,8 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         }
     }
 
-    private SourceOwnedDataRepository Repository(Guid scope) => new(new SuppliedContextFactory(() => Context(scope)), User());
+    private SourceOwnedDataRepository Repository(Guid scope) =>
+        new(new SuppliedContextFactory(() => Context(scope)), User(), Mock.Of<IStatusOverrideKeeper>());
 
     private async Task<Guid> InsertTenantAsync()
     {
@@ -328,7 +330,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             await db.SaveChangesAsync();
         }
         var changes = new RecordingRecordChanges();
-        var repository = new SourceOwnedDataRepository(new SuppliedContextFactory(() => Context(tenant)), User(), changes);
+        var repository = new SourceOwnedDataRepository(new SuppliedContextFactory(() => Context(tenant)), User(), Mock.Of<IStatusOverrideKeeper>(), changes);
 
         await repository.SoftDeleteAsync(RecordSelector.ForSource(OtherSource), CancellationToken.None);
         var untouched = changes.Changes.Select(c => c.RecordType).ToList();
@@ -525,7 +527,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
     {
         var capture = new QueryCapture();
         var repository = new SourceOwnedDataRepository(
-            new SuppliedContextFactory(() => Context(tenant, capture)), User());
+            new SuppliedContextFactory(() => Context(tenant, capture)), User(), Mock.Of<IStatusOverrideKeeper>());
 
         foreach (var source in sources)
         {

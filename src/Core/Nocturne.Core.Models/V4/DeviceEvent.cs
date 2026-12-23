@@ -18,7 +18,7 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="Device"/>
 /// <seealso cref="Note"/>
 [JsonSchemaFlatten]
-public class DeviceEvent : V4RecordBase, IDeviceAttributed
+public class DeviceEvent : V4RecordBase, IDeviceAttributed, ISyncIdentified
 {
     /// <summary>
     /// Foreign key to the <see cref="Device"/> table.
@@ -35,6 +35,13 @@ public class DeviceEvent : V4RecordBase, IDeviceAttributed
     /// <see cref="DeviceEventType.SensorStart"/>).
     /// </summary>
     public DeviceEventType EventType { get; set; }
+
+    /// <summary>
+    /// The kind a stored row holds when <see cref="EventType"/> reads it as <see cref="DeviceEventType.Unknown"/>,
+    /// as stored; null for every other event. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public string? StoredEventType { get; set; }
 
     /// <summary>
     /// Free-text notes about the device event

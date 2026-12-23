@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, expect, it } from "vitest";
+import { restingStyle } from "#lib/test-stubs/resting-style.js";
 import TabsListHarness from "./TabsListHarness.test.svelte";
 
 const PHONE = 360;
@@ -158,8 +159,8 @@ describe("Tabs.List", () => {
       const probe = document.createElement("span");
       probe.className = "text-primary";
       document.body.append(probe);
-      expect(getComputedStyle(active).color).toBe(getComputedStyle(probe).color);
-      expect(getComputedStyle(inactive).color).not.toBe(getComputedStyle(probe).color);
+      expect((await restingStyle(active)).color).toBe(getComputedStyle(probe).color);
+      expect((await restingStyle(inactive)).color).not.toBe(getComputedStyle(probe).color);
       probe.remove();
     } finally {
       document.documentElement.classList.remove("dark");

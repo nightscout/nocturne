@@ -1,7 +1,13 @@
 <script lang="ts">
   import type { Entry } from "#lib/api/index.js";
-  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import {
+    Card,
+    CardAction,
+    CardContent,
+    CardHeader,
+    CardTitle,
+  } from "#lib/components/ui/card/index.js";
+  import { EmptyState, ReadFailed, ReadGapNote } from "#lib/components/shared/index.js";
 
   import { getRealtimeStore, RECENT_READINGS } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -22,6 +28,12 @@
   const displayEntries = $derived(entries ?? realtimeStore.entries);
   const recentEntries = $derived(displayEntries.slice(0, maxEntries));
 
+  // A full card lists nothing older than its last row, so an earlier gap hides nothing from it.
+  const listedSince = $derived(
+    recentEntries.length < maxEntries ? 0 : (recentEntries.at(-1)?.mills ?? 0)
+  );
+  const lacksReadings = $derived(!entries && realtimeStore.lacksRowsSince(listedSince, "glucose"));
+
   // Get units preference
   const units = $derived(glucoseUnits.current);
   const unitLabel = $derived(getUnitLabel(units));
@@ -30,6 +42,9 @@
 <Card class="@container">
   <CardHeader class="px-3 @md:px-6">
     <CardTitle>Recent readings</CardTitle>
+    {#if lacksReadings && recentEntries.length > 0}
+      <CardAction><ReadGapNote /></CardAction>
+    {/if}
   </CardHeader>
   <CardContent class="px-3 @md:px-6">
     {#if recentEntries.length > 0}
@@ -64,6 +79,8 @@
           </li>
         {/each}
       </ul>
+    {:else if !entries && realtimeStore.readFailed("glucose")}
+      <ReadFailed compact message="Could not load the glucose readings." />
     {:else}
       <EmptyState art="clock" size="compact" title="No recent entries" />
     {/if}

@@ -3,6 +3,10 @@ using Nocturne.Core.Contracts.Entries;
 
 namespace Nocturne.Core.Contracts.Analytics;
 
+/// <summary>A caller who may read alerts, for whom the summary's alarm is read.</summary>
+/// <param name="SubjectId">Whose mutes silence the alarm; null for a caller with no account.</param>
+public sealed record SummaryAlarmViewer(Guid? SubjectId);
+
 /// <summary>
 /// Service interface for widget-friendly summary data aggregation.
 /// Provides essential diabetes management data optimized for mobile widgets, watch faces, and other constrained displays.
@@ -13,13 +17,16 @@ public interface IWidgetSummaryService
 {
     /// <summary>
     /// Gets a widget-friendly summary containing current glucose, history, IOB, COB, trackers, alarm state, and optionally predictions.
+    /// For a public share it reads no trackers, alarm or predictions, no schedule, and only the IOB and COB a device reported.
     /// </summary>
     /// <param name="hours">Number of hours of history to include (0 for current reading only)</param>
     /// <param name="includePredictions">Whether to include predicted glucose values</param>
+    /// <param name="alarmViewer">Null when the caller may not read alerts: the alarm is then not read, and is served as unknown.</param>
     /// <returns>A summary response containing aggregated widget data</returns>
     Task<V4SummaryResponse> GetSummaryAsync(
         int hours = 0,
         bool includePredictions = false,
+        SummaryAlarmViewer? alarmViewer = null,
         CancellationToken cancellationToken = default
     );
 }

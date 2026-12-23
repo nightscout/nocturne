@@ -221,4 +221,9 @@ public static class TreatmentTypes
         TempBasalStart,
         TempBasalOneWord,
     ];
+
+    /// <summary>Whether <paramref name="eventType"/> is one of <see cref="TempBasalEventTypes"/>, ignoring case and surrounding spaces.</summary>
+    public static bool IsTempBasal(string? eventType) =>
+        eventType is not null
+        && TempBasalEventTypes.Any(t => string.Equals(eventType.Trim(), t, StringComparison.OrdinalIgnoreCase));
 }

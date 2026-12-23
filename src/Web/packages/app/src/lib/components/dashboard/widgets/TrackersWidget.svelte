@@ -2,7 +2,7 @@
   import WidgetCard from "./WidgetCard.svelte";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadGapNote } from "#lib/components/shared/index.js";
   import { hasShown, reachedUrgency } from "#lib/components/trackers/schedule.js";
   import { severityStyle } from "#lib/utils/severity-style.js";
 
@@ -35,9 +35,14 @@
   });
 
   const hasTrackers = $derived(trackerData.length > 0);
+  const readFailed = $derived(realtimeStore.readFailed("trackers"));
 </script>
 
-<WidgetCard title="Trackers">
+{#snippet gapNote()}
+  <ReadGapNote class="text-right" />
+{/snippet}
+
+<WidgetCard title="Trackers" subtitleSnippet={hasTrackers && readFailed ? gapNote : undefined}>
   {#if hasTrackers}
     <div class="space-y-1.5">
       {#each trackerData as tracker (tracker?.instance.id)}
@@ -57,6 +62,8 @@
         {/if}
       {/each}
     </div>
+  {:else if readFailed}
+    <ReadFailed compact message="Could not load the trackers. Reload the page to try again." />
   {:else}
     <EmptyState art="stopwatch" size="compact" title="No active trackers" />
   {/if}

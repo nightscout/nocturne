@@ -1,5 +1,5 @@
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
-using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Models.V4;
 
@@ -28,7 +28,7 @@ internal sealed class BasalAmountHandler : IMyLifeStateSpanHandler
         // In typical MyLife data, these events happen once per hour or less frequently.
         // The actual rate calculation will need the duration from the next event.
 
-        if (!MyLifeMapperHelpers.TryParseDouble(ev.Value, out var insulin))
+        if (!SourceNumber.TryParse(ev.Value, out var insulin))
             return [];
 
         // Since these are typically hourly delivery amounts, we can estimate the rate

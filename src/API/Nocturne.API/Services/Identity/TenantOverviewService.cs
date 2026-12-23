@@ -672,7 +672,8 @@ public partial class TenantOverviewService : ITenantOverviewService
         TenantOverviewThresholds Thresholds,
         IReadOnlyList<Goal>? Goals,
         DateOnly? Today,
-        decimal? GlucoseRate);
+        decimal? GlucoseRate,
+        double? GlucoseChange);
 
     /// <summary>
     /// The longest a person's goals are kept for the overview (<see cref="KeptGoals"/>). Every goal write clears the
@@ -719,7 +720,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         var canonical = services.GetRequiredService<ICanonicalGlucoseService>();
         // The overview's trace and latest reading cannot mark a reading invalid, so they leave invalid ones out.
         var recent = (await canonical.GetRecentAsync(nowUtc - TraceWindow, ct)).Where(r => r.IsTrusted()).ToList();
-        // The recent read is newest first with no upper bound, so its first reading is the latest whenever it has one.
+        // The recent read is newest first and bounded as GetLatestTrustedAsync is, so its first reading is the latest whenever it has one.
         var latest = recent.Count > 0 ? recent[0] : await canonical.GetLatestTrustedAsync(ct);
 
         await using var db = await services
@@ -784,10 +785,13 @@ public partial class TenantOverviewService : ITenantOverviewService
         var glucoseRate = latest is null || nowUtc - latest.Timestamp > ReadingTrend.MaxGap
             ? null
             : (await ReadingTrend.ForAsync(latest, canonical, ct)).Rate;
+        var glucoseChange = latest is null
+            ? null
+            : await CurrentGlucoseChange.ForAsync(latest, canonical, _logger, ct);
         return new PersonReads(
             nowUtc, latest, recent, activeAlertCount, highestSeverity, activeAlertNames, trackers, activeTrackers, therapy, onBoard, devices, pump,
             thresholds, goals?.All,
-            goals is { Dated: true } ? GoalJudge.TodayIn(goals.Zone, new DateTimeOffset(nowUtc)) : null, glucoseRate);
+            goals is { Dated: true } ? GoalJudge.TodayIn(goals.Zone, new DateTimeOffset(nowUtc)) : null, glucoseRate, glucoseChange);
     }
 
     /// <summary>
@@ -802,7 +806,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         var latest = reads.Latest;
         var reading = latest is null
             ? null
-            : new TenantOverviewReading(latest.Mgdl, latest.Delta, latest.Direction, latest.TrendRate, latest.Timestamp);
+            : new TenantOverviewReading(latest.Mgdl, reads.GlucoseChange, latest.Direction, latest.TrendRate, latest.Timestamp);
 
         // tenant.LastReadingAt is denormalised from glucose rows RLS never sees, so a clamped
         // caller must not read an older reading's time off it.

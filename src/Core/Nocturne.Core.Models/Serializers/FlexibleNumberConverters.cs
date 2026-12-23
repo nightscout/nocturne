@@ -327,6 +327,25 @@ public class FlexibleNullableDoubleConverter : JsonConverter<double?>
 }
 
 /// <summary>
+/// <see cref="FlexibleNullableDoubleConverter"/> for a field where a value that is there and is not a finite
+/// number must be told from one that is not there: the first reads as <see cref="double.NaN"/>, and null and
+/// blank text as null. The setter of the property takes the NaN and never holds it.
+/// </summary>
+public sealed class UnreadableAsNaNConverter : FlexibleNullableDoubleConverter
+{
+    public override double? Read(
+        ref Utf8JsonReader reader,
+        Type typeToConvert,
+        JsonSerializerOptions options
+    )
+    {
+        var absent = reader.TokenType == JsonTokenType.Null
+            || (reader.TokenType == JsonTokenType.String && string.IsNullOrWhiteSpace(reader.GetString()));
+        return FlexibleNumberReader.ReadDouble(ref reader) ?? (absent ? null : double.NaN);
+    }
+}
+
+/// <summary>
 /// Reads a nullable double flexibly (number or string, like <see cref="FlexibleNullableDoubleConverter"/>)
 /// but writes it rounded to a whole number. AAPS types fields such as <c>protein</c> and <c>fat</c> as
 /// integers and throws on a fractional value. Rounding lives here, at serialization, rather than in the

@@ -36,7 +36,7 @@ internal sealed class RetireInvalidTreatmentsJob(ILogger<RetireInvalidTreatments
 
         logger.LogInformation(
             "Deleted {Records} records of {Treatments} treatments stored live with isValid false for tenant {TenantId}",
-            deleted, legacyIds.Count, run.Tenant!.TenantId);
+            deleted, legacyIds.Count, run.RequiredTenant.TenantId);
         return JobOutcome.Done;
     }
 }

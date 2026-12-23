@@ -763,7 +763,7 @@ fn act_rejects_unusable_requests() {
 
 #[test]
 fn the_trend_history_covers_the_freshness_bound_and_the_long_slot() {
-    assert_eq!(nocturne_alerts_snooze_trend_history_ms(), 1_410_000);
+    assert_eq!(nocturne_alerts_snooze_trend_history_ms(), 1_470_000);
 }
 
 fn lifecycle_corpus_dir() -> PathBuf {

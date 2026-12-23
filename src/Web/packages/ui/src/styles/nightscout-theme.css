@@ -26,7 +26,9 @@
 :root.nightscout-theme,
 :root.nightscout-theme.dark,
 .nightscout-theme .dark {
-  color-scheme: dark;
+  /* Beats the inline `color-scheme: light` mode-watcher writes on <html> for a stored light scheme,
+     which watercolour artwork reads as the page's surface. */
+  color-scheme: dark !important;
 
   --background: #000000;
   --foreground: #bdbdbd;
@@ -202,7 +204,7 @@
   color: #ff0000;
 }
 
-/* "Flipped" pills (timeago, delta, battery): value first, then label. */
+/* "Flipped" pills (delta, battery): value first, then label. */
 :root.nightscout-theme [data-pill-flip] [data-pill-value] {
   order: -1;
 }

@@ -74,7 +74,7 @@ public class IobCalculatorTests
             Insulin = 2.0,
         };
 
-        var result = _calculator.CalcBolus(bolus, now);
+        var result = _calculator.CalcBolus(bolus, now).Value();
 
         Assert.True(result.IobContrib > 0, "2U bolus 30 min ago should have non-zero IOB");
         Assert.True(result.IobContrib < 2.0, "IOB should be less than full dose after 30 min");
@@ -91,7 +91,7 @@ public class IobCalculatorTests
             Insulin = 2.0,
         };
 
-        var result = _calculator.CalcBolus(bolus, now);
+        var result = _calculator.CalcBolus(bolus, now).Value();
 
         Assert.Equal(0.0, result.IobContrib);
     }
@@ -116,7 +116,7 @@ public class IobCalculatorTests
             },
         };
 
-        var result = _calculator.CalcBolus(bolus, now);
+        var result = _calculator.CalcBolus(bolus, now).Value();
 
         Assert.True(result.IobContrib > 0, "Bolus 4hrs ago with DIA=6 should still be active");
     }
@@ -131,7 +131,7 @@ public class IobCalculatorTests
             Insulin = 0.0,
         };
 
-        var result = _calculator.CalcBolus(bolus, now);
+        var result = _calculator.CalcBolus(bolus, now).Value();
 
         Assert.Equal(0.0, result.IobContrib);
         Assert.Equal(0.0, result.ActivityContrib);
@@ -163,8 +163,8 @@ public class IobCalculatorTests
             Insulin = 2.5,
         };
 
-        var viaAsync = _calculator.CalcBolus(bolus, now);
-        var viaSnapshot = _calculator.CalcBolus(bolus, MatchingSnapshot(), now);
+        var viaAsync = _calculator.CalcBolus(bolus, now).Value();
+        var viaSnapshot = _calculator.CalcBolus(bolus, MatchingSnapshot(), now).Value();
 
         Assert.Equal(viaAsync.IobContrib, viaSnapshot.IobContrib, 9);
         Assert.Equal(viaAsync.ActivityContrib!.Value, viaSnapshot.ActivityContrib!.Value, 9);
@@ -976,11 +976,11 @@ public class IobCalculatorTests
         // 0.922216 / 6 = 0.153703, and activity 95 / 6 * 30 / 6750 = 0.070370.
         var start = Now - 30 * Minute;
 
-        var temp = NetBasal([Temp(start, start + 5 * Minute, rate: 3.0)]);
+        var temp = NetBasal([Temp(start, start + 5 * Minute, rate: 3.0)]).Value();
         var bolus = _calculator.CalcBolus(
             new Bolus { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(start).UtcDateTime, Insulin = 1.0 / 6 },
             MatchingSnapshot(),
-            Now);
+            Now).Value();
 
         Assert.Equal(0.154, temp.BasalIob);
         Assert.Equal(0.070370, temp.Activity!.Value, 6);
@@ -1310,6 +1310,7 @@ public class IobCalculatorTests
                      _calculator.CalcBolus(bolus, MatchingSnapshot(), Now),
                  })
         {
+            Assert.NotNull(result);
             Assert.Equal(0.922216, result.IobContrib, 12);
             Assert.Equal(95.0 * 30 / 6750, result.ActivityContrib!.Value, 12);
         }
@@ -1326,8 +1327,8 @@ public class IobCalculatorTests
         var bolus = new Bolus { Timestamp = delivered.UtcDateTime, Insulin = 2.0 };
         var atFixedInstant = delivered.AddMinutes(45).ToUnixTimeMilliseconds();
 
-        var first = _calculator.CalcBolus(bolus, atFixedInstant);
-        var second = _calculator.CalcBolus(bolus, atFixedInstant);
+        var first = _calculator.CalcBolus(bolus, atFixedInstant).Value();
+        var second = _calculator.CalcBolus(bolus, atFixedInstant).Value();
 
         Assert.InRange(first.IobContrib, 0.01, 1.99);
         Assert.Equal(first.IobContrib, second.IobContrib);

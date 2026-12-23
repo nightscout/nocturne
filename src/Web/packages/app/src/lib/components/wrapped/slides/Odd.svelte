@@ -1,6 +1,5 @@
 <!-- Oddly specific: favourite numbers, the clock, habits and the year at scale. -->
 <script lang="ts">
-  import { typedPercent } from "#lib/utils/formatting.js";
   import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
   import { countUp } from "../engine/count-up.js";
   import { plot } from "../engine/dot-field.svelte.js";
@@ -27,7 +26,7 @@
     ticksOn,
   } from "../formations/trivia-formations.js";
   import SlideBody from "./SlideBody.svelte";
-  import { landmarkName, routeName, vesselName, zonePlace } from "./names.svelte.js";
+  import { landmarkWords, routeWords, vesselLine, vesselName, zonePlace } from "./names.svelte.js";
   import {
     clockText,
     compactText,
@@ -296,8 +295,6 @@
   {@const units = cup.units ?? 0}
   {@const ml = cup.millilitres ?? 0}
   {@const held = vesselFor(ml)}
-  {@const percent = fillPercent(held.fill)}
-  {@const name = vesselName(held.id)}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
       All year, your insulin came to <em>{numberText(ml, 1)} mL</em>.
@@ -310,7 +307,7 @@
         data-card-labels
         class="brim text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise top-(--top)"
         style:--d="1700ms"
-        style:--top="{VESSEL.top * 100}%">{name}, {numberText(held.ml)} mL</span
+        style:--top="{VESSEL.top * 100}%">{vesselName(held.id)}, {numberText(held.ml)} mL</span
       >
     </div>
     <p
@@ -318,13 +315,7 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1800ms"
     >
-      {#if ml > held.ml}
-        That is more than {name} holds.
-      {:else if percent >= 100}
-        That fills {name}.
-      {:else}
-        That fills about {typedPercent(percent)} of {name}.
-      {/if}
+      {vesselLine(held.id, fillPercent(held.fill), ml > held.ml)}
       It is <span use:countUp={{ to: units, ms: 1800, delay: 300 }}>{numberText(units)}</span> units of
       insulin.
     </p>
@@ -334,19 +325,21 @@
   {@const metres = t.metres ?? 0}
   {@const landmarkMetres = t.landmarkMetres ?? 0}
   {@const top = towerTop(metres, landmarkMetres)}
-  {@const landmark = landmarkName(t.landmark)}
+  {@const landmark = landmarkWords(t.landmark)}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
       Stacked 1 mm each, your readings would stand <em>{towerText(metres)} m</em> tall.
     </p>
     <div class="plot tower" use:plot={{ slide: entry, build: tower(metres, top) }}>
-      <div
-        class="landmark wrapped-rise bottom-(--bottom)"
-        style:--d="1600ms"
-        style:--bottom="{(landmarkMetres / top) * 100}%"
-      >
-        <span>{landmark}, {towerText(landmarkMetres)} m</span>
-      </div>
+      {#if landmark}
+        <div
+          class="landmark wrapped-rise bottom-(--bottom)"
+          style:--d="1600ms"
+          style:--bottom="{(landmarkMetres / top) * 100}%"
+        >
+          <span>{landmark.name}, {towerText(landmarkMetres)} m</span>
+        </div>
+      {/if}
       <div
         class="top wrapped-rise bottom-(--bottom)"
         style:--d="1900ms"
@@ -360,12 +353,13 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="2100ms"
     >
-      That is taller than {landmark}. All {numberText(t.readings ?? 0)} of them, one on top of the next.
+      {landmark?.line}
+      All {numberText(t.readings ?? 0)} of them, one on top of the next.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Steps && slide.steps}
   {@const steps = slide.steps}
-  {@const route = routeName(steps.route)}
+  {@const route = routeWords(steps.route, steps.km ?? 0, steps.routeKm ?? 0)}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
       You walked <em>{compactText(steps.total ?? 0)} steps</em> this year.
@@ -381,10 +375,8 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="2000ms"
     >
-      That is about {numberText(steps.km ?? 0)} km, more than {route.phrase} ({numberText(
-        steps.routeKm ?? 0
-      )} km). Each dot is one day, placed by how far you walked to that day. Larger dots are days with
-      more steps.
+      {route.line}
+      Each dot is one day, placed by how far you walked to that day. Larger dots are days with more steps.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.TimeZones && slide.timeZones}

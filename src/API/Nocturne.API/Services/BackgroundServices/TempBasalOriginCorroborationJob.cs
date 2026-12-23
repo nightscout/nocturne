@@ -42,7 +42,7 @@ internal sealed class TempBasalOriginCorroborationJob(ILogger<TempBasalOriginCor
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var tenantId = run.Tenant!.TenantId;
+        var tenantId = run.RequiredTenant.TenantId;
         var now = run.StartedAt.UtcDateTime;
         var snapshotsWrittenAfter = run.Cursor?.At is { } through
             ? through.UtcDateTime - TempBasalOriginCorroborator.CommitMargin

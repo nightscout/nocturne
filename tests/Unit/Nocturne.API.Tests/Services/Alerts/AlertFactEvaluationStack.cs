@@ -6,7 +6,6 @@ using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Glucose;
-using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Audit;
@@ -97,7 +96,7 @@ internal sealed class AlertFactEvaluationStack : IDisposable
             long? readAt, CancellationToken ct)
         {
             var siteChange = await deviceEvents.GetLatestOfAnyTypeAsync(
-                ConsumableTrackerSpecs.EventTypes(LegacyConsumableKind.Site), null, ct);
+                DeviceRenewals.Site, null, ct);
             passes.TryWrite(new AlertPass(tenant.TenantId, rules, context, siteChange?.Timestamp));
             return AlertPassOutcome.Decided;
         }

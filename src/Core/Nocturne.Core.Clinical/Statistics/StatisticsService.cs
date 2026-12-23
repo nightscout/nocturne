@@ -2431,7 +2431,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// The longest a basal injection's piece runs (<see cref="BasalInjectionPieces"/>): a DIA
     /// recorded longer than this is taken as this.
     /// </summary>
-    private static readonly TimeSpan MaxBasalInjectionDuration = TimeSpan.FromHours(72);
+    public static readonly TimeSpan MaxBasalInjectionDuration = TimeSpan.FromHours(72);
 
     /// <summary>
     /// Where to read basal injections for <see cref="BasalInjectionPieces"/> over a window: from
@@ -2547,7 +2547,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// pump accepts a temp longer than <see cref="TempBasal.MaxDuration"/>, so no record with no end
     /// delivers past it, even where its own stream's next record comes days later after an upload
     /// gap. A mirror whose earlier records are not in the input reads
-    /// as a successor, so a reader fetches with lookback before the window.
+    /// as a successor, so a reader fetches with lookback before the window. A record with no end and no
+    /// rate says neither how much nor how long, so it hides nothing that is known: it also ends where the pump next
+    /// suspends or resumes, and it keeps only the time that no other record and no suspension covers.
     /// </para>
     /// <para>
     /// A patient wears one pump, so where streams overlap only one of them describes its delivery.
@@ -2598,6 +2600,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             .ToList();
         var result = new List<TempBasal>();
         var covered = IntervalSet.Empty;
+        var openUnknown = new List<(TempBasal Temp, long End)>();
         for (var rank = 0; rank < streams.Count; rank++)
         {
             var sorted = streams[rank].Temps;
@@ -2609,8 +2612,17 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 var bound = tb.EndMills is null
                     ? Math.Min(untilMills, OpenEndBound(streams, rank, tb.StartMills))
                     : untilMills;
+                var isOpenUnknown = tb.EndMills is null && tb.DeliveredRate() is null;
+                if (isOpenUnknown)
+                    bound = Math.Min(bound, suspensions.NextRecordedChange(tb.StartMills));
                 var declaredEnd = tb.EndMills ?? Math.Max(bound, tb.StartMills);
                 var end = last ? declaredEnd : Math.Min(declaredEnd, sorted[i + 1].StartMills);
+                if (isOpenUnknown)
+                {
+                    openUnknown.Add((tb, end));
+                    continue;
+                }
+
                 covered.ForEachGap(tb.StartMills, end, (start, stop) => result.Add(tb.WithSpan(start, stop)));
                 own.Add(new MillsInterval(tb.StartMills, end));
             }
@@ -2622,6 +2634,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             var (start, end) = (suspension.StartMills, suspension.EndMills!.Value);
             covered.ForEachGap(start, end, (from, to) => result.Add(suspension.WithSpan(from, to)));
             covered = covered.Union(IntervalSet.Of(start, end));
+        }
+
+        foreach (var (temp, end) in openUnknown)
+        {
+            covered.ForEachGap(temp.StartMills, end, (from, to) => result.Add(temp.WithSpan(from, to)));
+            covered = covered.Union(IntervalSet.Of(temp.StartMills, end));
         }
 
         return [.. result.OrderBy(tb => tb.StartMills)];
@@ -2781,6 +2799,46 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     }
 
     /// <summary>
+    /// The insulin of each piece of <paramref name="delivered"/> (<see cref="DeliveredWithin"/>) on each local day it ran
+    /// in, by the time it ran there. A piece that gave none has no part.
+    /// </summary>
+    public static IEnumerable<DeliveredDayPart> ByLocalDay(IEnumerable<TempBasal> delivered, TimeZoneInfo timeZone)
+    {
+        foreach (var piece in delivered)
+        {
+            var split = DeliveredPieceSplit.Of(piece);
+            if (split.Insulin <= 0)
+                continue;
+
+            var (start, end) = (piece.StartMills, piece.EndMills!.Value);
+            var (_, dayStarts) = LocalSlotBinning.DayStarts(start, end, timeZone);
+            for (var day = 0; day < dayStarts.Length - 1; day++)
+            {
+                var (from, to) = (Math.Max(start, dayStarts[day]), Math.Min(end, dayStarts[day + 1]));
+                if (to <= from)
+                    continue;
+                var share = (double)(to - from) / (end - start);
+                yield return new DeliveredDayPart(
+                    from, split.Basal * share, split.Bolus * share, piece.Device == ScheduledBasalFillDevice);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The average daily total over the days before <paramref name="today"/>. The day in progress is left out of the sum
+    /// and of the count, since part of a day read as a whole one lowers the average. Null when no day is complete, or
+    /// when the complete ones total nothing.
+    /// </summary>
+    /// <param name="days">Every day of the period, one with nothing recorded at 0.</param>
+    /// <param name="today">The person's local date.</param>
+    public static double? CompleteDayAverage(IEnumerable<(DateOnly Day, double Total)> days, DateOnly today)
+    {
+        var complete = days.Where(d => d.Day < today).Select(d => d.Total).ToList();
+        var total = complete.Sum();
+        return total > 0 ? total / complete.Count : null;
+    }
+
+    /// <summary>
     /// Calculate daily basal/bolus ratio breakdown. Algorithm boluses count as bolus, alongside manual boluses.
     /// Each day also carries its carbohydrate total when <paramref name="carbIntakes"/> is given.
     /// A delivered temp basal that runs across local midnight counts to each day it runs in, by the
@@ -2821,21 +2879,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             Accumulate(bolus.Mills, 0, bolus.Insulin, 0);
         }
 
-        foreach (var tb in DeliveredWithin(tempBasals, suspensions, startDate, untilMills))
-        {
-            var split = DeliveredPieceSplit.Of(tb);
-            if (split.Insulin <= 0)
-                continue;
-
-            var (start, end) = (tb.StartMills, tb.EndMills!.Value);
-            var (_, dayStarts) = LocalSlotBinning.DayStarts(start, end, tz);
-            for (var day = 0; day < dayStarts.Length - 1; day++)
-            {
-                var (from, to) = (Math.Max(start, dayStarts[day]), Math.Min(end, dayStarts[day + 1]));
-                var share = (double)(to - from) / (end - start);
-                Accumulate(from, split.Basal * share, split.Bolus * share, 0);
-            }
-        }
+        foreach (var part in ByLocalDay(DeliveredWithin(tempBasals, suspensions, startDate, untilMills), tz))
+            Accumulate(part.StartMills, part.Basal, part.Bolus, 0);
 
         foreach (var ab in algorithmBoluses)
         {
@@ -3554,7 +3599,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             },
             NoiseLevel = 0,
             CalibrationEvents = 0,
-            SensorWarmups = deviceEvents is null ? null : SensorSessionInference.DistinctSessions(deviceEvents).Count,
+            SensorWarmups = deviceEvents is null ? null : DeviceChanges.Of(LegacyConsumableKind.Sensor, deviceEvents).Count,
         };
     }
 
@@ -3660,29 +3705,12 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             BucketSizeMinutes = bucketSizeMinutes,
         };
 
-        // Filter for site changes and pod changes
-        var siteChanges = deviceEvents
-            .Where(e =>
-                e.EventType == DeviceEventType.SiteChange
-                || e.EventType == DeviceEventType.PodChange
-                || e.EventType == DeviceEventType.CannulaChange
-            )
-            .OrderBy(e => e.Mills)
-            .ToList();
+        var siteChanges = DeviceChanges.Of(LegacyConsumableKind.Site, deviceEvents);
 
         result.SiteChangeCount = siteChanges.Count;
 
-        // Calculate average days between site changes
-        if (siteChanges.Count >= 2)
-        {
-            var intervals = new List<double>();
-            for (int i = 1; i < siteChanges.Count; i++)
-            {
-                var daysBetween = (siteChanges[i].Mills - siteChanges[i - 1].Mills) / (1000.0 * 60 * 60 * 24);
-                intervals.Add(daysBetween);
-            }
-            result.AverageDaysBetweenChanges = ScaledRounding.Round(intervals.Average(), 1);
-        }
+        if (DeviceChanges.AverageInterval(siteChanges).AverageDays is { } averageDays)
+            result.AverageDaysBetweenChanges = ScaledRounding.Round(averageDays, 1);
 
         if (siteChanges.Count < 2)
         {
@@ -3725,9 +3753,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var afterWindows = new List<List<SensorGlucose>>();
 
         // For each site change, collect glucose readings into corresponding buckets
-        foreach (var siteChange in siteChanges)
+        foreach (var changeTime in siteChanges)
         {
-            var changeTime = siteChange.Mills;
             if (changeTime == 0)
                 continue;
 
