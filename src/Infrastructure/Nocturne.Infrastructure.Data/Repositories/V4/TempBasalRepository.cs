@@ -180,7 +180,6 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
             && (e.LegacyId == null || !keep.Contains(e.LegacyId)));
     }
 
-    /// <summary>The rows that are part of a dose, which the index on their correlation id covers.</summary>
     public static readonly Expression<Func<TempBasalEntity, bool>> IsExtendedBolus = e => e.ExtendedBolusRate != null;
 
     /// <inheritdoc />

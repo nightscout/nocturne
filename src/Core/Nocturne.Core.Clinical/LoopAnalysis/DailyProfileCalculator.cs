@@ -169,10 +169,10 @@ public static class DailyProfileCalculator
                         acc.BothMs[i] += ms;
                         acc.BothScheduledW[i] += piece.Scheduled!.Value * ms;
                         var delta = (piece.Basal!.Value - piece.Scheduled.Value) * ms;
-                        switch (piece.Origin)
+                        switch (piece.BasalOrigin)
                         {
                             case NetInsulinOrigin.AlgorithmTemp: acc.AlgorithmW[i] += delta; break;
-                            case NetInsulinOrigin.ManualTemp or NetInsulinOrigin.ManualBolus: acc.ManualTempW[i] += delta; break;
+                            case NetInsulinOrigin.ManualTemp: acc.ManualTempW[i] += delta; break;
                             case NetInsulinOrigin.Suspend: acc.SuspendW[i] += delta; break;
                             default: acc.InferredW[i] += delta; break;
                         }

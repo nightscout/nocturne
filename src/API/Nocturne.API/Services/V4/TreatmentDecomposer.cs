@@ -507,7 +507,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         // Unread insulin keeps a temp basal too, and an unread rate a bolus: the document may have changed the kind of
         // the stored dose, and dropping that one would leave nothing in its place.
         HashSet<Type> keeps = [];
-        if ((unread & (UnreadDoses.Insulin | UnreadDoses.Rate)) != UnreadDoses.None)
+        // The rate of a Combo Bolus is that of its extended part alone, so insulin given at once beside it is written.
+        if (unread.HasFlag(UnreadDoses.Rate) && treatment.Insulin is > 0 && ExtendedBolusPart.IsComboBolus(eventType))
+            keeps.Add(typeof(V4Models.TempBasal));
+        else if ((unread & (UnreadDoses.Insulin | UnreadDoses.Rate)) != UnreadDoses.None)
             keeps.UnionWith([typeof(V4Models.Bolus), typeof(V4Models.TempBasal)]);
         if (unread.HasFlag(UnreadDoses.Carbs))
             keeps.Add(typeof(V4Models.CarbIntake));
@@ -3072,7 +3075,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var heldByTempBasal = kinds
             .Where(k => k.Value.Contains(typeof(V4Models.TempBasal)) && !replaceable.Contains(k.Key))
             .Select(k => k.Key)
-            .Except(stored.Of<V4Models.TempBasal>().Where(t => t.ExtendedBolusRate is not null).Select(t => t.LegacyId).OfType<string>())
+            .Except(stored.Group.Where(r => r.IsExtendedBolus).Select(r => r.LegacyId))
             .ToHashSet(StringComparer.Ordinal);
         var last = new Dictionary<string, BatchTreatment>(StringComparer.Ordinal);
         var writing = new List<BatchTreatment>();
@@ -3433,7 +3436,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             ?? [.. records.SelectMany(table => table.Value
                 .Where(r => r.LegacyId is not null)
                 .Select(r => new StoredGroupRow(
-                    table.Key, r.LegacyId!, r.CorrelationId, r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier)))];
+                    table.Key, r.LegacyId!, r.CorrelationId, r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier,
+                    r is V4Models.TempBasal { ExtendedBolusRate: not null })))];
 
         DateTime? clampedAt = lifted is null ? null : _time.GetUtcNow().UtcDateTime;
         return new StoredRows(records, group, clampedAt, spanRows);

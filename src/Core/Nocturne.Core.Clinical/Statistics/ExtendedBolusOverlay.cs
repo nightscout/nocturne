@@ -14,6 +14,10 @@ namespace Nocturne.Core.Clinical.Statistics;
 /// the bolus. A suspended pump gives no bolus either. An extended bolus also reported as the temp basal that
 /// delivered it is the same insulin, so the temp basal stands and the bolus adds nothing. A pump gives one
 /// extended bolus at a time, so of two that overlap the later ends the earlier.
+/// <para>
+/// The piece of both keeps the scheduled rate of the temp basal and names it (<see cref="TempBasal.Beside"/>), since its
+/// basal part is measured and owned by that one.
+/// </para>
 /// </remarks>
 internal static class ExtendedBolusOverlay
 {
@@ -23,7 +27,7 @@ internal static class ExtendedBolusOverlay
     public static List<TempBasal> Over(List<TempBasal> pieces, List<TempBasal> boluses, long untilMills)
     {
         var alsoTemps = pieces.Where(p => p.Origin == TempBasalOrigin.ExtendedBolus).Select(p => p.RecordStartMills).ToList();
-        var running = RunsOf([.. boluses.Where(b => !alsoTemps.Any(start => IsCopy(start, b.StartMills)))], untilMills);
+        var running = RunsOf([.. boluses.Where(b => !alsoTemps.Any(start => IsCopy(start, b.RecordStartMills)))], untilMills);
         var result = new List<TempBasal>(pieces.Count + running.Count);
         var stands = new List<MillsInterval>();
         var under = new List<TempBasal>();
@@ -68,7 +72,8 @@ internal static class ExtendedBolusOverlay
 
                 var both = bolus.WithSpan(from, to);
                 both.Rate = rate + bolus.ExtendedBolusRate;
-                both.ScheduledRate = under[i].ScheduledRate ?? bolus.ScheduledRate;
+                both.ScheduledRate = under[i].ScheduledRate ?? (under[i].Origin == TempBasalOrigin.Scheduled ? rate : null);
+                both.Beside = new TempBasalBeside(under[i], both.ScheduledRate is not null || bolus.ScheduledRate is not null);
                 result.Add(both);
                 cursor = to;
             }
@@ -87,16 +92,21 @@ internal static class ExtendedBolusOverlay
     private static List<(TempBasal Bolus, long Start, long End)> RunsOf(List<TempBasal> boluses, long untilMills)
     {
         var sorted = boluses
-            .OrderBy(b => b.StartMills)
+            .OrderBy(b => b.RecordStartMills)
+            .ThenBy(b => b.StartMills)
             .ThenBy(StatisticsService.TempBasalStreamKey, StringComparer.Ordinal)
             .ThenBy(b => b.Id)
             .ToList();
         for (var i = sorted.Count - 1; i > 0; i--)
         {
-            var bolus = sorted[i];
-            if (sorted.Take(i).Any(b => b.Id != bolus.Id && IsCopy(b.StartMills, bolus.StartMills)
-                && StatisticsService.TempBasalStreamKey(b) != StatisticsService.TempBasalStreamKey(bolus)))
+            for (var j = i - 1; j >= 0 && IsCopy(sorted[j].RecordStartMills, sorted[i].RecordStartMills); j--)
+            {
+                if (sorted[j].Id == sorted[i].Id
+                    || StatisticsService.TempBasalStreamKey(sorted[j]) == StatisticsService.TempBasalStreamKey(sorted[i]))
+                    continue;
                 sorted.RemoveAt(i);
+                break;
+            }
         }
 
         var runs = new List<(TempBasal, long, long)>(sorted.Count);

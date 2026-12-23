@@ -150,7 +150,13 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         Func<string, SourcePosition?>? positionOf = null)
         => PublishAsync(
             records, _repositories.TempBasals, source, origin, cancellationToken,
-            beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, positionOf, cancellationToken));
+            beforeWrite: async recordList =>
+            {
+                // Another server's record may come from before it had a schedule.
+                await new RelativeTempBasalRates(_basalRateResolver).ResolveAsync(
+                    recordList.Where(t => t is { ExtendedBolusRate: not null, ScheduledRate: null }), cancellationToken);
+                await ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, positionOf, cancellationToken);
+            });
 
     public async Task<bool> CompleteTempBasalsAsync(
         IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default,

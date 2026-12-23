@@ -272,11 +272,13 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override async Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
     {
         var rows = Under(db, legacyIds).AsNoTracking();
-        var keyed = IsSyncKeyed
-            ? rows.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, SyncIdentifier = EF.Property<string?>(e, nameof(ISyncDedupable.SyncIdentifier)) })
-            : rows.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, SyncIdentifier = (string?)null });
+        var keyed = rows is IQueryable<TempBasalEntity> temps
+            ? temps.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, e.SyncIdentifier, IsExtendedBolus = e.ExtendedBolusRate != null })
+            : IsSyncKeyed
+            ? rows.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, SyncIdentifier = EF.Property<string?>(e, nameof(ISyncDedupable.SyncIdentifier)), IsExtendedBolus = false })
+            : rows.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, SyncIdentifier = (string?)null, IsExtendedBolus = false });
         return [.. (await keyed.ToListAsync(ct))
-            .Select(e => new StoredGroupRow(Model, e.LegacyId!, e.CorrelationId, e.DataSource, e.SyncIdentifier))];
+            .Select(e => new StoredGroupRow(Model, e.LegacyId!, e.CorrelationId, e.DataSource, e.SyncIdentifier, e.IsExtendedBolus))];
     }
 
     public override Task<int> SoftDeleteInWindowAsync(

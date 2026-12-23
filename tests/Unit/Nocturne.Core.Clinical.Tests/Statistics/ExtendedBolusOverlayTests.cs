@@ -1,5 +1,6 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Clinical.Wrapped;
 using Nocturne.Core.Models.V4;
 
@@ -133,5 +134,65 @@ public class ExtendedBolusOverlayTests
 
         net.ManualBolus.Should().BeApproximately(2, 1e-9);
         net.Total.Should().BeApproximately(2 - 0.8, 1e-9);
+        net.AlgorithmTemp.Should().BeApproximately(-0.8, 1e-9, "the loop withheld the basal, and not the person");
+        net.ManualTemp.Should().BeApproximately(0, 1e-9);
+    }
+
+    /// <summary>AAPS and Loop send a temp basal with no scheduled rate, so the profile's at each instant measures it.</summary>
+    [Fact]
+    public void ATempBasalUnderItIsMeasuredAgainstTheScheduleOfItsOwnTime()
+    {
+        var temp = Temp(11, 12, 1.5);
+        temp.ScheduledRate = null;
+        var pieces = Clip(Bolus(scheduled: 0.5), temp);
+        var schedule = new ScheduledBasal(
+            [new(Mills(0), Mills(11), 0.5, 0.5, "p"), new(Mills(11), Mills(24), 1.5, 1.5, "p")], []);
+
+        pieces.Select(p => p.Rate - schedule.Under(p, p.StartMills)).Should().Equal(1, 1);
+        Day(Bolus(scheduled: 0.5), temp).TotalBolus.Should().Be(2, "the bolus is known where the split of the basal is not");
+    }
+
+    [Fact]
+    public void ALoopThatRanUnderItIsStillTheLoop()
+    {
+        var both = Clip(Bolus(), Temp(10, 12, 0.2)).Should().ContainSingle().Subject;
+
+        (both.Origin, both.Beside!.Temp.Origin).Should().Be((TempBasalOrigin.ExtendedBolus, TempBasalOrigin.Algorithm));
+    }
+
+    /// <summary>Wrapped reads the scheduled rate off the records alone, and a loop's temp basal has none.</summary>
+    [Theory]
+    [InlineData(0.8, 2.0, 0.4)]
+    [InlineData(null, 0.0, 2.4)]
+    public void WrappedTellsTheBolusFromTheLoopsBasalWhereTheBolusKnowsASchedule(double? scheduled, double bolus, double loop)
+    {
+        var temp = Temp(10, 12, 0.2);
+        temp.ScheduledRate = null;
+
+        var insulin = WrappedInsulin.Build([Bolus(scheduled: scheduled), temp], [], Mills(24));
+
+        insulin.Over(Mills(0), Mills(24)).ManualBolus.Should().BeApproximately(bolus, 1e-9);
+        insulin.Pieces.Where(p => p.BasalOrigin == NetInsulinOrigin.AlgorithmTemp)
+            .Sum(p => p.Basal!.Value * (p.End - p.Start) / 3_600_000.0).Should().BeApproximately(loop, 1e-9);
+        Day(Bolus(scheduled: scheduled), temp).TotalBolus.Should().Be(bolus);
+    }
+
+    [Fact]
+    public void ClippingTwiceKeepsABolusNoScheduleIsKnownFor()
+    {
+        var temp = Temp(10.5, 11, 0);
+        temp.ScheduledRate = null;
+        var pieces = Clip(Bolus(scheduled: null), temp);
+
+        Shape(Clip([.. pieces])).Should().Equal(Shape(pieces));
+        pieces.Sum(p => p.Rate * (p.EndMills - p.StartMills) / 3_600_000.0).Should().BeApproximately(2, 1e-9);
+    }
+
+    [Fact]
+    public void ClippingTwiceKeepsTwoBolusesOfTwoSources()
+    {
+        var pieces = Clip(Bolus(), Bolus(11, 12, "relay"), Temp(10.9, 11.1, 0.5));
+
+        Shape(Clip([.. pieces])).Should().Equal(Shape(pieces));
     }
 }

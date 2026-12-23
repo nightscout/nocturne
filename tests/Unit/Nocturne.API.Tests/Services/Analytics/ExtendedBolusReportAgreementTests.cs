@@ -146,24 +146,21 @@ public class ExtendedBolusReportAgreementTests
     }
 
     /// <summary>
-    /// The pump gives 1.5 U/h beside its basal from 10:00 to 12:00, stored before the schedule was, and the loop sets a
-    /// zero temp under the second hour.
+    /// The pump gives 1.5 U/h beside its basal from 10:00 to 12:00, and the loop sets a zero temp under the second hour,
+    /// when the schedule has stepped down.
     /// </summary>
     [Fact]
     public async Task BothReportsGiveABolusBesideTheBasalWhole()
     {
         List<TempBasal> Beside()
         {
-            var bolus = Temp(10, 12, 1.5, TempBasalOrigin.ExtendedBolus);
-            bolus.ExtendedBolusRate = 1.5;
+            var bolus = Temp(10, 12, 2.5, TempBasalOrigin.ExtendedBolus);
+            (bolus.ExtendedBolusRate, bolus.ScheduledRate) = (1.5, 1.0);
             return [.. Day().Where(t => t.Origin != TempBasalOrigin.ExtendedBolus), bolus, Temp(11, 12, 0, TempBasalOrigin.Algorithm)];
         }
 
-        var scheduled = Beside();
-        scheduled.Single(t => t.ExtendedBolusRate is not null).ScheduledRate = 1.0;
-        scheduled.Single(t => t.ExtendedBolusRate is not null).Rate = 2.5;
         var report = await InsulinReportAsync(Schedule, Beside());
-        var profile = await DailyProfileAsync(Schedule, scheduled);
+        var profile = await DailyProfileAsync(Schedule, Beside());
 
         // 11 h at 1.0, one of them under the bolus, and 11 h at 0.6 from 12:00 on, but for the superbolus hour
         report.TotalBasal.Should().Be(17.6);
@@ -173,6 +170,18 @@ public class ExtendedBolusReportAgreementTests
         day.DeliveredBasal.Should().BeApproximately(report.TotalBasal, 0.001);
         day.ManualBolus.Should().BeApproximately(report.ManualBolus, 0.001);
         profile.Slots.Sum(s => s.ManualBoluses!.EventsPerDay).Should().Be(1);
+        profile.Summary.NetLoopCorrectionPerDay.Should().BeApproximately(-0.6, 0.001, "the loop set the zero temp");
+    }
+
+    [Fact]
+    public async Task ABolusStoredBeforeItsScheduleGetsTheScheduleUnderIt()
+    {
+        var bolus = Temp(10, 12, 1.5, TempBasalOrigin.ExtendedBolus);
+        bolus.ExtendedBolusRate = 1.5;
+
+        var report = await InsulinReportAsync(Schedule, [bolus]);
+
+        (report.TotalBasal, report.ManualBolus).Should().Be((2.0, 3.0));
     }
 
     private static async Task<BasalPoint> FirstPointAsync(BasalSegment[] schedule, TempBasal temp, long from) =>

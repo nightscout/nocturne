@@ -127,6 +127,21 @@ public class TreatmentClassificationTests : IDisposable
         }
     }
 
+    [Fact]
+    public void AnUnreadExtendedPartLeavesTheInsulinGivenAtOnce() =>
+        _describe(new Treatment { EventType = "Combo Bolus", Insulin = 3, Carbs = 20, Relative = 1, UnreadDoses = UnreadDoses.Rate })
+            .Should().Be("Bolus+CarbIntake");
+
+    /// <summary>The document may have been the bolus that is stored, and what it says now cannot be read.</summary>
+    [Fact]
+    public void AnUnreadExtendedPartAloneDropsNoStoredBolus()
+    {
+        using var context = TestDbContextFactory.CreateInMemoryContext();
+        TreatmentDecomposerDoubles.Build(context.AsFactory())
+            .ClassifyTreatment(new Treatment { EventType = "Combo Bolus", EnteredInsulin = 3, Duration = 60, UnreadDoses = UnreadDoses.Rate })
+            .Keeps.Should().BeEquivalentTo([typeof(Nocturne.Core.Models.V4.Bolus), typeof(Nocturne.Core.Models.V4.TempBasal)]);
+    }
+
     /// <summary>One stored before its extended part was is read again, and any other keeps what it was stamped with.</summary>
     [Fact]
     public void TheExtendedPartChangesTheUpstreamFingerprint()

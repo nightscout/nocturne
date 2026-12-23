@@ -213,7 +213,7 @@ public static class LoopHealthCalculator
         {
             foreach (var piece in inputs.Insulin.Pieces.Where(p => p.Delivered.HasValue))
             {
-                if (piece.Origin is NetInsulinOrigin.AlgorithmTemp
+                if (piece.BasalOrigin is NetInsulinOrigin.AlgorithmTemp
                     && TempOf(inputs, piece.Start)?.OriginEvidence
                         is TempBasalOriginEvidence.Reported or TempBasalOriginEvidence.Snapshot or TempBasalOriginEvidence.OtherDevice)
                     grid.AddTime(closed, piece.Start, piece.End);
@@ -322,7 +322,7 @@ public static class LoopHealthCalculator
 
         foreach (var piece in inputs.Insulin.Pieces)
         {
-            if (piece.Origin != NetInsulinOrigin.AlgorithmTemp || piece.Delivered is not { } rate)
+            if (piece.BasalOrigin != NetInsulinOrigin.AlgorithmTemp || piece.Basal is not { } rate)
                 continue;
             var analysedMs = grid.AddTime(algorithmTime, piece.Start, piece.End);
             if (analysedMs == 0)
@@ -418,7 +418,7 @@ public static class LoopHealthCalculator
     /// <summary>The temp a delivered piece starting at <paramref name="mills"/> belongs to.</summary>
     private static TempBasal? TempOf(LoopHealthInputs inputs, long mills) =>
         SortedSearch.FirstEndingAfter(inputs.Temps, mills, static t => t.StartMills) - 1 is var i and >= 0
-            ? inputs.Temps[i]
+            ? inputs.Temps[i].Beside?.Temp ?? inputs.Temps[i]
             : null;
 
     /// <summary>

@@ -187,12 +187,13 @@ public class TempBasalController(
 
     /// <summary>
     /// An edit of an extended bolus given beside the basal states the whole rate, as it was served, so what lies above
-    /// the scheduled rate is the bolus. One that names another origin, or leaves no end or nothing above the schedule,
+    /// the scheduled rate is the bolus. One that names another origin, or leaves no length or nothing above the schedule,
     /// makes it a temp basal like any other.
     /// </summary>
     private static TempBasal KeepExtendedBolus(TempBasal model, TempBasal existing)
     {
-        if (existing.ExtendedBolusRate is not { } stored || model.Origin != TempBasalOrigin.ExtendedBolus || model.EndTimestamp is null)
+        if (existing.ExtendedBolusRate is not { } stored || model.Origin != TempBasalOrigin.ExtendedBolus
+            || model.EndTimestamp is not { } end || end <= model.StartTimestamp)
             return model;
 
         var scheduled = model.ScheduledRate ?? existing.ScheduledRate;

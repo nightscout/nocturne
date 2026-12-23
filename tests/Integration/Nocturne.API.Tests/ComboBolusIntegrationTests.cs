@@ -333,6 +333,33 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
     }
 
     [Fact]
+    public async Task An_extended_part_edited_to_no_length_is_a_bolus_no_more()
+    {
+        await UploadAsync("v1", JsonNode.Parse(Aaps)!.AsObject());
+        var part = (await V4Async("insulin/temp-basals")).Single();
+
+        await SendAsync(HttpMethod.Put, $"/api/v4/insulin/temp-basals/{part["id"]}", new { timestamp = Iso(At), durationMinutes = 0, rate = 1 });
+
+        (await ReadAsync("/api/v1/treatments")).Should().ContainSingle()
+            .Which["eventType"]!.GetValue<string>().Should().Be("Temp Basal");
+    }
+
+    [Fact]
+    public async Task A_member_limited_to_the_last_day_sends_an_older_one_again()
+    {
+        var old = With(With(CarePortal, "created_at", Iso(At.AddDays(-2))).ToJsonString(), "_id", Id);
+        await UploadAsync("v1", old.DeepClone().AsObject());
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        old["insulin"] = 1.3;
+
+        var sent = await clamped.PostAsJsonAsync("/api/v1/treatments", old);
+
+        sent.StatusCode.Should().Be(HttpStatusCode.OK, await sent.Content.ReadAsStringAsync());
+        (await V4Async("insulin/boluses")).Should().ContainSingle().Which["insulin"]!.GetValue<double>().Should().Be(1.3);
+        (await V4Async("insulin/temp-basals")).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task A_client_that_follows_history_holds_each_part_once_through_deletes_and_restores()
     {
         await UploadAsync("v1", JsonNode.Parse(CarePortal)!.AsObject());

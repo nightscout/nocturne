@@ -60,7 +60,7 @@ public static class WrappedInsulin
 
             var rate = temp.DeliveredRate();
             if (rate is { } known)
-                delivered.Add(new DeliveredBasalSegment(temp.StartMills, end, known, temp.Origin.ToDeliveryOrigin(), temp.ExtendedBolusRate));
+                delivered.Add(new DeliveredBasalSegment(temp.StartMills, end, known, temp.Origin.ToDeliveryOrigin(), temp.KnownBolusRate, temp.Beside?.Temp.Origin.ToDeliveryOrigin()));
             if (temp.ScheduledRate is { } replaced)
                 scheduled.Add(new RateSegment(temp.StartMills, end, replaced));
             if (previous?.EndMills is not { } last || end > last)
@@ -137,13 +137,12 @@ public static class WrappedLoop
             var end = Math.Min(to, piece.End);
             if (end <= start)
                 continue;
-            var algorithm = piece.Origin == NetInsulinOrigin.AlgorithmTemp;
+            var byLoop = piece.BasalOrigin == NetInsulinOrigin.AlgorithmTemp ? piece.Basal!.Value : 0;
             LocalSlotBinning.Distribute(start, end, zone, 60, (local, ms) =>
             {
                 var units = rate * ms / LocalSlotBinning.HourMs;
                 total[local.Hour] += units;
-                if (algorithm)
-                    loop[local.Hour] += units;
+                loop[local.Hour] += byLoop * ms / LocalSlotBinning.HourMs;
             });
         }
         foreach (var dose in insulin.Doses.Where(d => d.Mills >= from && d.Mills < to))

@@ -101,11 +101,7 @@ public class BasalSeriesBuilderTests
         var startTime = start.ToMills();
         var both = new TempBasal
         {
-            StartTimestamp = start,
-            EndTimestamp = start.AddMinutes(30),
-            Rate = 1,
-            ScheduledRate = 0.8,
-            ExtendedBolusRate = 1,
+            StartTimestamp = start, EndTimestamp = start.AddMinutes(30), Rate = 1, ScheduledRate = 0.8, ExtendedBolusRate = 1,
             Origin = TempBasalOrigin.ExtendedBolus,
         };
         var builder = new BasalSeriesBuilder(FlatSchedule(0.8).Object, NullLogger<BasalSeriesBuilder>.Instance);

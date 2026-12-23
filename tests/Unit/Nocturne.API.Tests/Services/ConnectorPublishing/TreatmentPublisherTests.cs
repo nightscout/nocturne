@@ -478,6 +478,22 @@ public class TreatmentPublisherTests
     }
 
     [Fact]
+    public async Task PublishTempBasalsAsync_GivesAnExtendedBolusWithNoSchedule_TheOneHere()
+    {
+        _mockBasalRateResolver.AnswersBasalRates(_ => 0.7);
+        var bolus = new TempBasal
+        {
+            LegacyId = "b", StartTimestamp = new DateTime(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc),
+            EndTimestamp = new DateTime(2026, 5, 1, 9, 0, 0, DateTimeKind.Utc),
+            Rate = 1, ExtendedBolusRate = 1, Origin = TempBasalOrigin.ExtendedBolus, OriginEvidence = TempBasalOriginEvidence.Reported,
+        };
+
+        await _publisher.PublishTempBasalsAsync([bolus], "nocturne-remote", WriteOrigin.Backfill);
+
+        (bolus.Rate, bolus.ScheduledRate).Should().Be((1.7, 0.7));
+    }
+
+    [Fact]
     public async Task PublishTempBasalsAsync_KeepsScheduledOrigin_WhenRateMatchesProgrammed()
     {
         _mockBasalRateResolver

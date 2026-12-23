@@ -244,6 +244,10 @@ public class BasalPoint
     /// </summary>
     public double? ExtendedBolusRate { get; set; }
     public BasalDeliveryOrigin Origin { get; set; }
+
+    /// <summary>The origin of the temp basal an extended bolus ran over (<see cref="V4.TempBasal.Beside"/>), for the reports that split the basal by who set it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public BasalDeliveryOrigin? BesideOrigin { get; set; }
     public ChartColor FillColor { get; set; }
     public ChartColor StrokeColor { get; set; }
 }

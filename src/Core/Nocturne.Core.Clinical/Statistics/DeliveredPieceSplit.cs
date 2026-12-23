@@ -39,6 +39,10 @@ internal readonly record struct DeliveredPieceSplit(
                 : new(insulin, scheduled, excess, 0, true);
         }
 
+        // The schedule under the temp basal beside it is not known, but the bolus is
+        if (piece.KnownBolusRate is { } known)
+            return new(insulin, 0, 0, Math.Min(insulin, known * (piece.EndMills!.Value - piece.StartMills) / (1000.0 * 60 * 60)), false);
+
         return piece.Origin == TempBasalOrigin.Scheduled
             ? new(insulin, insulin, 0, 0, true)
             : new(insulin, 0, 0, 0, false);

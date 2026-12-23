@@ -2763,7 +2763,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             extendedBolusInsulin += split.Bolus;
             splitKnown &= split.Known;
 
-            if (tb.Origin == TempBasalOrigin.ExtendedBolus && split.Known)
+            if (tb.Origin == TempBasalOrigin.ExtendedBolus && (split.Known || split.Bolus > 0))
                 extendedBoluses.Add((tb.Id, tb.RecordStartMills));
             else if (tb.Device != ScheduledBasalFillDevice)
                 tempBasalCount++;

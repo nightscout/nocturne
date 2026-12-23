@@ -92,9 +92,9 @@ public readonly record struct ExtendedBolusPart(double Rate, long DurationMs)
         var extended = rate * ms / 3_600_000.0;
         var total = Math.Max(treatment.Insulin ?? 0, 0) + extended;
         treatment.EnteredInsulin = ScaledRounding.Round(total, 3);
-        treatment.SplitExt = ScaledRounding.Round(extended / total * 100, 0);
+        treatment.SplitExt = total > 0 ? ScaledRounding.Round(extended / total * 100, 0) : null;
         treatment.SplitNow = 100 - treatment.SplitExt;
-        treatment.Relative = rate;
+        treatment.Relative = ScaledRounding.Round(rate, 3);
     }
 
     /// <summary>The dose of <paramref name="part"/> alone, for <see cref="UploadedRest"/>: its rate over the schedule follows the schedule.</summary>
