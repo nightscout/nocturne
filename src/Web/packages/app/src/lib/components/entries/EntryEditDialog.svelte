@@ -38,42 +38,45 @@
   import Droplet from "@lucide/svelte/icons/droplet";
   import FileText from "@lucide/svelte/icons/file-text";
   import Smartphone from "@lucide/svelte/icons/smartphone";
-  import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
+  import {
+    getDataSourceDisplayName,
+    uploadingAppName,
+  } from "#lib/utils/data-source-display.svelte.js";
   import { toast } from "svelte-sonner";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { canWriteEntryKind } from "./can-log-events";
   import { unreadableNumbers, type NumberFields } from "./unreadable-numbers";
-  import { useToastSubmission } from "#lib/forms/index.js";
+  import {
+    amountOf,
+    deleteEntries,
+    offerUndo,
+    removalText,
+    type StoredEntry,
+  } from "./entry-deletion.svelte";
   import {
     create as createBolusRemote,
     update as updateBolusRemote,
-    remove as deleteBolus,
   } from "#lib/api/generated/bolus.generated.remote.js";
   import {
     create as createCarbIntakeRemote,
     update as updateCarbIntakeRemote,
-    remove as deleteCarbIntake,
   } from "#lib/api/generated/carbIntakes.generated.remote.js";
   import { addCarbIntakeFood } from "#lib/api/generated/nutritions.generated.remote.js";
   import {
     create as createBGCheckRemote,
     update as updateBGCheckRemote,
-    remove as deleteBGCheck,
   } from "#lib/api/generated/bgChecks.generated.remote.js";
   import {
     create as createNoteRemote,
     update as updateNoteRemote,
-    remove as deleteNote,
   } from "#lib/api/generated/notes.generated.remote.js";
   import {
     create as createDeviceEventRemote,
     update as updateDeviceEventRemote,
-    remove as deleteDeviceEvent,
   } from "#lib/api/generated/deviceEvents.generated.remote.js";
   import {
     create as createBasalInjectionRemote,
     update as updateBasalInjectionRemote,
-    remove as deleteBasalInjection,
   } from "#lib/api/generated/basalInjections.generated.remote.js";
 
   const realtimeStore = tryGetRealtimeStore();
@@ -144,12 +147,11 @@
   // The dialog has one time for records that can each have their own, so a stored record moves by what the
   // person changed.
   function timestampOf(kind: EntryCategoryId): string {
-    const stored = [entry, ...correlatedRecords].find((r) => r?.kind === kind)?.data.mills;
+    const stored = openedRecord(kind)?.data.mills;
     const moved = openedMills === null ? 0 : mills - openedMills;
     return new Date(stored === undefined ? mills : stored + moved).toISOString();
   }
 
-  const deletion = useToastSubmission("Failed to delete entry");
   let carbsPendingFoods = $state<PendingFood[]>([]);
 
   // Form element refs for programmatic submission
@@ -162,6 +164,8 @@
 
   let saveError = $state<string | null>(null);
   let isSaving = $state(false);
+  let isDeleting = $state(false);
+  const busy = $derived(isSaving || isDeleting);
 
   let isEditing = $derived(entry != null);
   let sourceDisplayName = $derived(
@@ -189,17 +193,66 @@
       .filter(canWriteEntryKind)
   );
 
-  type StoredRecord = Pick<EntryRecord["data"], "id" | "correlationId"> & Pick<Bolus, "duration">;
+  type StoredRecord = Pick<EntryRecord["data"], "id" | "correlationId"> &
+    Pick<Bolus, "duration"> & { amount?: number };
 
   /** The sections saved since the dialog opened, so that a second save updates them. */
   let savedRecords = $state<Partial<Record<EntryCategoryId, StoredRecord>>>({});
 
+  /** The ids of the records this dialog deleted since it opened. */
+  let deletedIds = $state<string[]>([]);
+
+  /** The kinds whose record the next save deletes. */
+  let removals = $state<EntryCategoryId[]>([]);
+
+  /** What Delete took and no Undo was offered for yet: a delete that failed in part can be repeated. */
+  let taken: StoredEntry[] = [];
+
+  /** The records the dialog opened on that it did not delete. */
+  const openedRecords = $derived(
+    [entry, ...correlatedRecords].filter(
+      (r): r is EntryRecord => r != null && !(r.data.id && deletedIds.includes(r.data.id))
+    )
+  );
+
+  /** The first record of a kind that the dialog opened on, which is the one its section edits. */
+  const openedRecord = (kind: EntryCategoryId) => openedRecords.find((r) => r.kind === kind);
+
   /** The stored record a section edits, or undefined when saving the section creates one. */
   function storedRecord(kind: EntryCategoryId): StoredRecord | undefined {
-    if (savedRecords[kind]) return savedRecords[kind];
-    if (entry?.kind === kind) return entry.data;
-    return correlatedRecords.find((r) => r.kind === kind)?.data;
+    return savedRecords[kind] ?? openedRecord(kind)?.data;
   }
+
+  /**
+   * Every record that is stored now, as last saved: those the dialog opened on and those it
+   * created.
+   */
+  const storedEntries = $derived.by(() => {
+    const saved = Object.keys(savedRecords)
+      .filter(isEntryCategoryId)
+      .flatMap((kind): StoredEntry[] => {
+        const { id, amount } = savedRecords[kind] ?? {};
+        return id ? [{ kind, id, amount }] : [];
+      });
+    const opened = openedRecords.flatMap((record): StoredEntry[] => {
+      const { id } = record.data;
+      if (!id || saved.some((s) => s.id === id)) return [];
+      return [{ kind: record.kind, id, amount: amountOf(record) }];
+    });
+    return [...opened, ...saved];
+  });
+
+  function removedEntry(kind: EntryCategoryId): StoredEntry | undefined {
+    const id = removals.includes(kind) ? openedRecord(kind)?.data.id : undefined;
+    return storedEntries.find((stored) => stored.id === id);
+  }
+
+  /** The apps that uploaded a dose or carbs of this entry, which they count from their own copy. */
+  const countingApps = $derived.by(() => {
+    const doses = openedRecords.filter((r) => amountOf(r) !== undefined);
+    const names = doses.map((r) => uploadingAppName(r.data.dataSource ?? r.data.device));
+    return [...new Set(names.filter((name) => name !== null))];
+  });
 
   // Determine which form to use per section (create vs update)
   const existingBolus = $derived(storedRecord("bolus"));
@@ -327,7 +380,14 @@
       return true;
     })
   );
-  const nothingToSave = $derived(sectionsToSave.length === 0);
+  const nothingToSave = $derived(sectionsToSave.length === 0 && removals.length === 0);
+
+  /** The sections to show, a removed one as the line that says what the save deletes. */
+  const shownKeys = $derived(
+    Object.keys(sections)
+      .filter(isEntryCategoryId)
+      .filter((k) => sections[k] != null || removals.includes(k))
+  );
 
   // Aggregate pending state across all forms
   const formsPending = $derived(
@@ -359,6 +419,10 @@
     if (!open) return;
 
     savedRecords = {};
+    savedAs = {};
+    deletedIds = [];
+    removals = [];
+    taken = [];
     saveError = null;
     if (entry) {
       // Reset all sections
@@ -425,7 +489,8 @@
 
   /** Adds a section, with the stored values when the dialog opened on a record of its kind. */
   function addSection(key: EntryCategoryId) {
-    const stored = [entry, ...correlatedRecords].find((record) => record?.kind === key);
+    const stored = openedRecord(key);
+    removals = removals.filter((kind) => kind !== key);
     if (stored) populateSection(sections, stored);
     else sections[key] = {};
   }
@@ -436,6 +501,7 @@
   function removeSection(key: EntryCategoryId) {
     if (!canRemoveSection(key)) return;
     sections[key] = null;
+    if (openedRecord(key)?.data.id) removals = [...removals, key];
   }
 
   function millsToInputValue(ms: number): string {
@@ -483,8 +549,22 @@
     basalInjection: basalInjectionFormRef,
   });
 
-  /** Settles the section being submitted with the record it stored, if it stored one. */
-  let finishSection: (stored: StoredRecord | undefined) => void = () => {};
+  /**
+   * Settles the section being submitted with the record it stored, if it stored one, and whether
+   * all of it worked.
+   */
+  let finishSection: (stored: StoredRecord | undefined, complete: boolean) => void = () => {};
+
+  /** What each section held when all of it was saved, so that a second save skips it. */
+  let savedAs: Partial<Record<EntryCategoryId, string>> = {};
+
+  const contentOf = (key: EntryCategoryId) => JSON.stringify([timestampOf(key), sections[key]]);
+
+  /** Whether a section is stored as it is shown, in the group of the other sections. */
+  function isStored(key: EntryCategoryId): boolean {
+    const grouped = GROUPED_KINDS.find((kind) => kind === key);
+    return savedAs[key] === contentOf(key) && !(grouped && correlationIdToSend(grouped));
+  }
 
   /** Whether a record was stored since the last refresh of the page. */
   let wroteRecord = false;
@@ -493,6 +573,7 @@
     isSaving = true;
     try {
       await saveSections();
+      if (!saveError) await deleteRemoved();
       if (saveError) {
         toast.error(saveError);
         return;
@@ -514,25 +595,56 @@
       ...sectionsToSave.filter((key) => !isCreate(key)),
     ];
     for (const key of keys) {
+      if (isStored(key)) continue;
       await tick();
       const form = formRefs[key];
       if (!form) {
         saveError ??= "Nocturne did not save all sections.";
         continue;
       }
-      const stored = await new Promise<StoredRecord | undefined>((resolve) => {
-        finishSection = resolve;
-        form.requestSubmit();
-      });
+      const content = contentOf(key);
+      const [stored, complete] = await new Promise<[StoredRecord | undefined, boolean]>(
+        (resolve) => {
+          finishSection = (...result) => resolve(result);
+          form.requestSubmit();
+        }
+      );
       if (stored) savedRecords[key] = stored;
+      if (complete) savedAs[key] = content;
     }
+  }
+
+  /**
+   * Deletes the records of the removed sections. Runs last, so that a save that fails deletes
+   * nothing.
+   */
+  async function deleteRemoved() {
+    const records = removals.map(removedEntry).filter((record) => record !== undefined);
+    const { done, already, error } = await deleteEntries(records);
+    noteDeleted([...done, ...already]);
+    saveError = error;
+  }
+
+  /** Takes deleted records out of the dialog, so that no later save writes to them. */
+  function noteDeleted(records: StoredEntry[]) {
+    if (records.length === 0) return;
+    const ids = records.map((record) => record.id);
+    for (const { kind, id } of records) {
+      if (storedRecord(kind)?.id === id) sections[kind] = null;
+      if (savedRecords[kind]?.id === id) delete savedRecords[kind];
+      delete savedAs[kind];
+      if (openedRecord(kind)?.data.id === id) removals = removals.filter((k) => k !== kind);
+    }
+    deletedIds = [...deletedIds, ...ids];
+    wroteRecord = true;
+    realtimeStore?.noteTreatmentWrite();
   }
 
   // One refresh once the dialog is closed, however it was closed, and no save is still running. A
   // refresh that cannot reach the server makes SvelteKit reload the page or show its error page,
   // which in an open dialog would lose the sections not saved yet.
   $effect(() => {
-    if (open || isSaving || !wroteRecord) return;
+    if (open || busy || !wroteRecord) return;
     wroteRecord = false;
     void refreshPage();
   });
@@ -553,21 +665,29 @@
   }
 
   /**
-   * Opens or closes the dialog. It stays open during a save: its parent drops the entry when it
-   * closes, and a section still to be saved would then create a record instead of updating one.
+   * Opens or closes the dialog. It stays open during a save or a delete: its parent drops the entry
+   * when it closes, and a section still to be saved would then create a record instead of updating
+   * one.
    */
   function setOpen(next: boolean) {
-    if (isSaving) return;
+    if (busy) return;
     open = next;
-    if (!next) onClose();
+    if (next) return;
+    onClose();
+    if (taken.length === 0) return;
+    offerUndo(taken, () => {
+      realtimeStore?.noteTreatmentWrite();
+      void refreshPage();
+    });
+    taken = [];
   }
 
-  const bolusSubmission = useSubmission();
-  const carbsSubmission = useSubmission();
-  const bgCheckSubmission = useSubmission();
-  const noteSubmission = useSubmission();
-  const deviceEventSubmission = useSubmission();
-  const basalInjectionSubmission = useSubmission();
+  const bolusSubmission = useSubmission({ fallback: "Failed to save bolus" });
+  const carbsSubmission = useSubmission({ fallback: "Failed to save carb intake" });
+  const bgCheckSubmission = useSubmission({ fallback: "Failed to save BG check" });
+  const noteSubmission = useSubmission({ fallback: "Failed to save note" });
+  const deviceEventSubmission = useSubmission({ fallback: "Failed to save device event" });
+  const basalInjectionSubmission = useSubmission({ fallback: "Failed to save basal injection" });
 
   async function saveSection(
     section: Submission,
@@ -577,6 +697,7 @@
     onSaved?: (id: string) => void | Promise<void>
   ) {
     let stored: StoredRecord | undefined;
+    let complete = false;
     try {
       let saved: unknown;
       await section.run(
@@ -588,83 +709,44 @@
           realtimeStore?.noteTreatmentWrite();
           const id = isRecord(saved) ? nonEmptyString(saved.id) : undefined;
           if (!isRecord(saved) || !id) return;
+          const amount = saved.insulin ?? saved.carbs ?? saved.units;
           stored = {
             id,
+            amount: typeof amount === "number" ? amount : undefined,
             correlationId: nonEmptyString(saved.correlationId),
             duration: typeof saved.duration === "number" ? saved.duration : undefined,
           };
           await onSaved?.(id);
         }
       );
-      if (section.error || !saved) saveError ??= section.error ?? failure;
+      complete = !section.error && stored !== undefined;
+      if (section.error || !saved) {
+        const reason = section.error ?? failure;
+        saveError = saveError ? `${saveError} ${reason}` : reason;
+      }
     } finally {
-      finishSection(stored);
+      finishSection(stored, complete);
     }
   }
 
   async function handleDelete() {
-    const target = entry;
-    const targetId = target?.data.id;
-    if (!targetId) return;
-
-    await deletion.run(async () => {
-      const promises: Promise<unknown>[] = [];
-
-      // Delete primary entry
-      switch (target.kind) {
-        case "bolus":
-          promises.push(deleteBolus(targetId));
-          break;
-        case "carbs":
-          promises.push(deleteCarbIntake(targetId));
-          break;
-        case "bgCheck":
-          promises.push(deleteBGCheck(targetId));
-          break;
-        case "note":
-          promises.push(deleteNote(targetId));
-          break;
-        case "deviceEvent":
-          promises.push(deleteDeviceEvent(targetId));
-          break;
-        case "basalInjection":
-          promises.push(deleteBasalInjection(targetId));
-          break;
-      }
-
-      // Delete correlated records
-      for (const record of correlatedRecords) {
-        if (!record.data.id) continue;
-        switch (record.kind) {
-          case "bolus":
-            promises.push(deleteBolus(record.data.id));
-            break;
-          case "carbs":
-            promises.push(deleteCarbIntake(record.data.id));
-            break;
-          case "bgCheck":
-            promises.push(deleteBGCheck(record.data.id));
-            break;
-          case "note":
-            promises.push(deleteNote(record.data.id));
-            break;
-          case "deviceEvent":
-            promises.push(deleteDeviceEvent(record.data.id));
-            break;
-          case "basalInjection":
-            promises.push(deleteBasalInjection(record.data.id));
-            break;
-        }
-      }
-
-      const settled = await Promise.allSettled(promises);
-      if (settled.some((r) => r.status === "fulfilled")) realtimeStore?.noteTreatmentWrite();
-      const failed = settled.find((r) => r.status === "rejected");
-      if (failed) throw failed.reason;
-      toast.success("Entry deleted");
-      open = false;
-      onClose();
-    });
+    if (busy) return;
+    isDeleting = true;
+    let error: string | null;
+    try {
+      const outcome = await deleteEntries(storedEntries);
+      taken.push(...outcome.done);
+      noteDeleted([...outcome.done, ...outcome.already]);
+      error = outcome.error;
+    } finally {
+      isDeleting = false;
+    }
+    if (error) {
+      toast.error(error);
+      return;
+    }
+    if (taken.length === 0) toast.success("This entry was already deleted.");
+    setOpen(false);
   }
 </script>
 
@@ -892,7 +974,7 @@
 
   <div class="space-y-4">
     <!-- A change made during a save would not be in it. The forms that are sent are outside. -->
-    <div class="space-y-4" inert={isSaving}>
+    <div class="space-y-4" inert={busy}>
       <!-- Shared Timestamp -->
       <div class="space-y-1.5">
         <Label for="entry-timestamp">Date & time</Label>
@@ -917,57 +999,67 @@
       <Separator />
 
       <!-- Active Sections -->
-      {#each activeSectionKeys as key, i (key)}
+      {#each shownKeys as key, i (key)}
+        {@const removed = removedEntry(key)}
         {#if i > 0}
           <Separator />
         {/if}
 
-        <div
-          class="space-y-4"
-          {@attach unreadableNumbers((fields) => (numberFields[key] = fields))}
-        >
-          {#if key === "bolus" && sections.bolus != null}
-            <BolusSection
-              bind:bolus={sections.bolus}
-              onRemove={canRemoveSection("bolus") ? () => removeSection("bolus") : undefined}
-            />
-          {:else if key === "carbs" && sections.carbs != null}
-            <CarbIntakeSection
-              bind:carbIntake={sections.carbs}
-              carbIntakeId={carbsPendingFoods.length > 0 ? undefined : existingCarbs?.id}
-              bind:pendingFoods={carbsPendingFoods}
-              onRemove={canRemoveSection("carbs") ? () => removeSection("carbs") : undefined}
-            />
-          {:else if key === "bgCheck" && sections.bgCheck != null}
-            <BGCheckSection
-              bind:bgCheck={sections.bgCheck}
-              onRemove={canRemoveSection("bgCheck") ? () => removeSection("bgCheck") : undefined}
-            />
-          {:else if key === "note" && sections.note != null}
-            <NoteSection
-              bind:note={sections.note}
-              onRemove={canRemoveSection("note") ? () => removeSection("note") : undefined}
-            />
-          {:else if key === "deviceEvent" && sections.deviceEvent != null}
-            <DeviceEventSection
-              bind:deviceEvent={sections.deviceEvent}
-              onRemove={
-                canRemoveSection("deviceEvent") ? () => removeSection("deviceEvent") : undefined
-              }
-            />
-          {:else if key === "basalInjection" && sections.basalInjection != null}
-            <BasalInjectionSection
-              bind:injection={sections.basalInjection}
-              onRemove={
-                canRemoveSection("basalInjection")
-                  ? () => removeSection("basalInjection")
-                  : undefined
-              }
-            />
-          {/if}
-          <!-- An alert is announced each time it appears, so it waits until the field is left. -->
-          <FormError issues={numberFields[key]?.typing ? undefined : heldReason(key)} />
-        </div>
+        {#if removed}
+          <div class="flex items-center justify-between gap-2 text-sm">
+            <p role="status">{removalText(removed)}</p>
+            <Button type="button" variant="outline" size="sm" onclick={() => addSection(key)}>
+              Keep
+            </Button>
+          </div>
+        {:else}
+          <div
+            class="space-y-4"
+            {@attach unreadableNumbers((fields) => (numberFields[key] = fields))}
+          >
+            {#if key === "bolus" && sections.bolus != null}
+              <BolusSection
+                bind:bolus={sections.bolus}
+                onRemove={canRemoveSection("bolus") ? () => removeSection("bolus") : undefined}
+              />
+            {:else if key === "carbs" && sections.carbs != null}
+              <CarbIntakeSection
+                bind:carbIntake={sections.carbs}
+                carbIntakeId={carbsPendingFoods.length > 0 ? undefined : existingCarbs?.id}
+                bind:pendingFoods={carbsPendingFoods}
+                onRemove={canRemoveSection("carbs") ? () => removeSection("carbs") : undefined}
+              />
+            {:else if key === "bgCheck" && sections.bgCheck != null}
+              <BGCheckSection
+                bind:bgCheck={sections.bgCheck}
+                onRemove={canRemoveSection("bgCheck") ? () => removeSection("bgCheck") : undefined}
+              />
+            {:else if key === "note" && sections.note != null}
+              <NoteSection
+                bind:note={sections.note}
+                onRemove={canRemoveSection("note") ? () => removeSection("note") : undefined}
+              />
+            {:else if key === "deviceEvent" && sections.deviceEvent != null}
+              <DeviceEventSection
+                bind:deviceEvent={sections.deviceEvent}
+                onRemove={
+                  canRemoveSection("deviceEvent") ? () => removeSection("deviceEvent") : undefined
+                }
+              />
+            {:else if key === "basalInjection" && sections.basalInjection != null}
+              <BasalInjectionSection
+                bind:injection={sections.basalInjection}
+                onRemove={
+                  canRemoveSection("basalInjection")
+                    ? () => removeSection("basalInjection")
+                    : undefined
+                }
+              />
+            {/if}
+            <!-- An alert is announced each time it appears, so it waits until the field is left. -->
+            <FormError issues={numberFields[key]?.typing ? undefined : heldReason(key)} />
+          </div>
+        {/if}
       {/each}
 
       <!-- Add Section Dropdown -->
@@ -996,23 +1088,29 @@
 
     {#if saveError && Object.keys(savedRecords).length > 0}
       <p role="status" class="text-sm text-muted-foreground">
-        Nocturne saved some of these sections. Save again to save the rest.
+        Nocturne saved some of these sections. Save again to finish.
       </p>
     {:else if nothingToSave && !deviceEventLocked && !saveHeld}
       <p class="text-sm text-muted-foreground">Enter an amount to save.</p>
     {/if}
 
+    {#each countingApps as app (app)}
+      <p class="text-sm text-muted-foreground">
+        {app} still counts a dose or carbs that you delete here.
+      </p>
+    {/each}
+
     <!-- Footer -->
     <Dialog.Footer class="gap-2">
-      {#if isEditing && entry?.data.id}
+      {#if storedEntries.length > 0}
         <Button
           type="button"
           variant="destructive"
           onclick={handleDelete}
-          disabled={isSaving || deletion.busy}
+          disabled={busy}
           class="mr-auto"
         >
-          {#if deletion.busy}
+          {#if isDeleting}
             <Loader2 class="mr-2 h-4 w-4 animate-spin" />
             Deleting...
           {:else}
@@ -1021,18 +1119,13 @@
           {/if}
         </Button>
       {/if}
-      <Button
-        type="button"
-        variant="outline"
-        onclick={() => setOpen(false)}
-        disabled={isSaving || deletion.busy}
-      >
+      <Button type="button" variant="outline" onclick={() => setOpen(false)} disabled={busy}>
         Cancel
       </Button>
       <Button
         type="button"
         onclick={handleSave}
-        disabled={isSaving || deletion.busy || formsPending || nothingToSave || saveHeld}
+        disabled={busy || formsPending || nothingToSave || saveHeld}
       >
         {#if isSaving || formsPending}
           <Loader2 class="mr-2 h-4 w-4 animate-spin" />

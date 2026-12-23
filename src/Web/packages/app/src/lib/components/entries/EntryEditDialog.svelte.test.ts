@@ -3,11 +3,15 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
-import { BolusType, DeviceEventType } from "#lib/api/index.js";
+import { BolusType, DataSourceKind, DeviceEventType } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 
 const toastError = vi.hoisted(() => vi.fn());
-vi.mock("svelte-sonner", () => ({ toast: { success: vi.fn(), error: toastError } }));
+type ToastOptions = { action: { label: string; onClick: () => Promise<void> } };
+const toastSaid = vi.hoisted(() => vi.fn((_message: string, _options: ToastOptions) => {}));
+vi.mock("svelte-sonner", () => ({
+  toast: Object.assign(toastSaid, { success: vi.fn(), error: toastError }),
+}));
 
 const refreshAll = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("$app/navigation", async (importOriginal) => ({
@@ -28,6 +32,17 @@ const handlers = vi.hoisted(() => {
   );
 });
 
+// What each kind's delete and restore was called with, keyed by record kind and `remove` or `restore`.
+const commands = vi.hoisted(() => {
+  const names = ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"];
+  return Object.fromEntries(
+    names.flatMap((name) => [
+      [`${name}.remove`, vi.fn(async (_id: unknown): Promise<unknown> => ({ success: true }))],
+      [`${name}.restore`, vi.fn(async (_id: unknown): Promise<unknown> => ({}))],
+    ])
+  );
+});
+
 // Built with the `form` the generated module imports, so a submission meets the schema as the
 // generated `create` and `update` forms do.
 async function kit() {
@@ -35,13 +50,19 @@ async function kit() {
   const { formCoerce } = await import("#lib/api/generated/form-utils.generated.js");
   const { z } = await import("zod");
   const schemas = await import("@nocturne/api-client/schemas");
-  return { form, formCoerce, z, schemas };
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  const removal = (kind: string) => ({
+    remove: remoteCommand(commands[`${kind}.remove`]),
+    restore: remoteCommand(commands[`${kind}.restore`]),
+  });
+  return { form, formCoerce, z, schemas, removal };
 }
 
 vi.mock("#lib/api/generated/bolus.generated.remote.js", async (importOriginal) => {
-  const { form, formCoerce, z, schemas } = await kit();
+  const { form, formCoerce, z, schemas, removal } = await kit();
   return {
     ...(await importOriginal<object>()),
+    ...removal("bolus"),
     create: form(formCoerce(schemas.CreateBolusRequestSchema), handlers["bolus.create"]),
     update: form(
       formCoerce(z.object({ id: z.string(), request: schemas.UpdateBolusRequestSchema })),
@@ -50,9 +71,10 @@ vi.mock("#lib/api/generated/bolus.generated.remote.js", async (importOriginal) =
   };
 });
 vi.mock("#lib/api/generated/carbIntakes.generated.remote.js", async (importOriginal) => {
-  const { form, formCoerce, z, schemas } = await kit();
+  const { form, formCoerce, z, schemas, removal } = await kit();
   return {
     ...(await importOriginal<object>()),
+    ...removal("carbs"),
     create: form(formCoerce(schemas.CreateCarbIntakeRequestSchema), handlers["carbs.create"]),
     update: form(
       formCoerce(z.object({ id: z.string(), request: schemas.UpdateCarbIntakeRequestSchema })),
@@ -61,9 +83,10 @@ vi.mock("#lib/api/generated/carbIntakes.generated.remote.js", async (importOrigi
   };
 });
 vi.mock("#lib/api/generated/bgChecks.generated.remote.js", async (importOriginal) => {
-  const { form, formCoerce, z, schemas } = await kit();
+  const { form, formCoerce, z, schemas, removal } = await kit();
   return {
     ...(await importOriginal<object>()),
+    ...removal("bgCheck"),
     create: form(formCoerce(schemas.UpsertBGCheckRequestSchema), handlers["bgCheck.create"]),
     update: form(
       formCoerce(z.object({ id: z.string(), request: schemas.UpsertBGCheckRequestSchema })),
@@ -72,9 +95,10 @@ vi.mock("#lib/api/generated/bgChecks.generated.remote.js", async (importOriginal
   };
 });
 vi.mock("#lib/api/generated/notes.generated.remote.js", async (importOriginal) => {
-  const { form, formCoerce, z, schemas } = await kit();
+  const { form, formCoerce, z, schemas, removal } = await kit();
   return {
     ...(await importOriginal<object>()),
+    ...removal("note"),
     create: form(formCoerce(schemas.UpsertNoteRequestSchema), handlers["note.create"]),
     update: form(
       formCoerce(z.object({ id: z.string(), request: schemas.UpsertNoteRequestSchema })),
@@ -83,9 +107,10 @@ vi.mock("#lib/api/generated/notes.generated.remote.js", async (importOriginal) =
   };
 });
 vi.mock("#lib/api/generated/deviceEvents.generated.remote.js", async (importOriginal) => {
-  const { form, formCoerce, z, schemas } = await kit();
+  const { form, formCoerce, z, schemas, removal } = await kit();
   return {
     ...(await importOriginal<object>()),
+    ...removal("deviceEvent"),
     create: form(
       formCoerce(schemas.UpsertDeviceEventRequestSchema),
       handlers["deviceEvent.create"]
@@ -97,9 +122,10 @@ vi.mock("#lib/api/generated/deviceEvents.generated.remote.js", async (importOrig
   };
 });
 vi.mock("#lib/api/generated/basalInjections.generated.remote.js", async (importOriginal) => {
-  const { form, formCoerce, z, schemas } = await kit();
+  const { form, formCoerce, z, schemas, removal } = await kit();
   return {
     ...(await importOriginal<object>()),
+    ...removal("basalInjection"),
     create: form(
       formCoerce(schemas.CreateBasalInjectionRequestSchema),
       handlers["basalInjection.create"]
@@ -169,8 +195,9 @@ const received = (handler: string, call = 0) => handlers[handler].mock.calls[cal
 
 describe("EntryEditDialog saves", () => {
   beforeEach(() => {
-    for (const handler of Object.values(handlers)) handler.mockClear();
+    for (const mock of [...Object.values(handlers), ...Object.values(commands)]) mock.mockClear();
     toastError.mockClear();
+    toastSaid.mockClear();
     refreshAll.mockClear();
     pageState.data = { effectivePermissions: ["*"] };
   });
@@ -258,10 +285,7 @@ describe("EntryEditDialog saves", () => {
       });
 
       const amount = page.getByLabelText("Carbs (g)");
-      let section = amount.element().parentElement;
-      while (section && !section.querySelector("button svg.lucide-x"))
-        section = section.parentElement;
-      section!.querySelector("button svg.lucide-x")!.closest("button")!.click();
+      await page.getByRole("button", { name: "Remove carbs" }).click();
       await expect.element(amount).not.toBeInTheDocument();
       await page.getByRole("button", { name: "Add section" }).click();
       await page.getByRole("menuitem", { name: "Carbs" }).click();
@@ -509,7 +533,7 @@ describe("EntryEditDialog saves", () => {
   });
 
   describe("when a section fails", () => {
-    it("updates the saved bolus on the second save and joins the carbs to it", async () => {
+    it("skips the saved bolus on the second save and joins the carbs to it", async () => {
       handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
       handlers["carbs.create"].mockRejectedValueOnce({
         status: 400,
@@ -530,9 +554,56 @@ describe("EntryEditDialog saves", () => {
 
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(handlers["bolus.create"]).toHaveBeenCalledOnce();
-      expect(received("bolus.update")).toMatchObject({ id: id(1), request: { insulin: 2 } });
-      expect(received("bolus.update")).not.toHaveProperty("request.correlationId");
+      expect(handlers["bolus.update"]).not.toHaveBeenCalled();
       expect(received("carbs.create", 1)).toMatchObject({ carbs: 30, correlationId: GROUP });
+    });
+
+    it("updates the saved bolus on the second save when it was changed since", async () => {
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
+      handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await saveButton().click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await page.getByLabelText("Insulin (U)").fill("3");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(handlers["bolus.create"]).toHaveBeenCalledOnce();
+      expect(received("bolus.update")).toMatchObject({ id: id(1), request: { insulin: 3 } });
+    });
+
+    it("saves an unchanged stored bolus again when only the second save gives it a group", async () => {
+      handlers["carbs.create"]
+        .mockRejectedValueOnce({ status: 500 })
+        .mockResolvedValueOnce({ id: id(2), correlationId: GROUP });
+      handlers["bolus.update"].mockResolvedValueOnce({ id: id(1) });
+      const onClose = vi.fn();
+      const entry: EntryRecord = { kind: "bolus", data: { id: id(1), mills: at, insulin: 2 } };
+      await render(EntryEditDialog, { open: true, entry, onClose });
+
+      await addSection("Carbs");
+      await page.getByLabelText("Carbs (g)").fill("30");
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bolus.update", 1)).toMatchObject({ request: { correlationId: GROUP } });
+    });
+
+    it("names each section that failed", async () => {
+      handlers["bolus.create"].mockRejectedValueOnce({ status: 500 });
+      handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+
+      await enterMeal();
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      expect(toastError.mock.calls[0][0]).toMatch(/bolus.*carb intake/);
     });
 
     it("joins a bolus saved on the second save to the carbs the first one saved", async () => {
@@ -549,6 +620,293 @@ describe("EntryEditDialog saves", () => {
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(handlers["carbs.create"]).toHaveBeenCalledOnce();
       expect(received("bolus.create", 1)).toMatchObject({ correlationId: OTHER_GROUP });
+    });
+  });
+
+  describe("a stored meal", () => {
+    const bolus: EntryRecord = {
+      kind: "bolus",
+      data: { id: id(1), mills: at, insulin: 4, correlationId: GROUP },
+    };
+    const carbs: EntryRecord = {
+      kind: "carbs",
+      data: { id: id(2), mills: at, carbs: 45, correlationId: GROUP },
+    };
+    const note: EntryRecord = {
+      kind: "note",
+      data: { id: id(4), mills: at, text: "Lunch", correlationId: GROUP },
+    };
+    const save = page.getByRole("button", { name: "Save changes" });
+    const deleteButton = page.getByRole("button", { name: "Delete" });
+    const removeCarbs = page.getByRole("button", { name: "Remove carbs" });
+    const carbsGo = page.getByText("Carbs, 45 g, will be deleted when you save.");
+
+    async function open(correlatedRecords: EntryRecord[] = [carbs]) {
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: bolus, correlatedRecords, onClose });
+      return onClose;
+    }
+
+    describe("a removed section", () => {
+      it("is deleted when the dialog saves, after the other half is saved without a new id", async () => {
+        const onClose = await open();
+
+        await removeCarbs.click();
+        await expect.element(carbsGo).toBeVisible();
+        await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+        expect(commands["carbs.remove"]).not.toHaveBeenCalled();
+        await save.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(commands["carbs.remove"].mock.calls).toEqual([[id(2)]]);
+        expect(commands["bolus.remove"]).not.toHaveBeenCalled();
+        expect(handlers["carbs.update"]).not.toHaveBeenCalled();
+        expect(received("bolus.update")).toMatchObject({ id: id(1), request: { insulin: 4 } });
+        expect(received("bolus.update")).not.toHaveProperty("request.correlationId");
+        expect(handlers["bolus.update"].mock.invocationCallOrder[0]).toBeLessThan(
+          commands["carbs.remove"].mock.invocationCallOrder[0]
+        );
+        expect(refreshAll).toHaveBeenCalledOnce();
+      });
+
+      it.each([
+        { way: "Keep", bringBack: () => page.getByRole("button", { name: "Keep" }).click() },
+        { way: "adding it again", bringBack: () => addSection("Carbs") },
+      ])("comes back as it was stored with $way", async ({ bringBack }) => {
+        const onClose = await open();
+
+        await page.getByLabelText("Carbs (g)").fill("60");
+        await removeCarbs.click();
+        await bringBack();
+
+        await expect.element(carbsGo).not.toBeInTheDocument();
+        await expect.element(page.getByLabelText("Carbs (g)")).toHaveValue(45);
+        await save.click();
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(received("carbs.update")).toMatchObject({ id: id(2), request: { carbs: 45 } });
+        expect(commands["carbs.remove"]).not.toHaveBeenCalled();
+      });
+
+      it("is not deleted when the dialog is canceled", async () => {
+        const onClose = await open();
+
+        await removeCarbs.click();
+        await page.getByRole("button", { name: "Cancel" }).click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(commands["carbs.remove"]).not.toHaveBeenCalled();
+      });
+
+      it("is not deleted when a save fails, and is deleted by the retry", async () => {
+        handlers["bolus.update"].mockRejectedValueOnce({ status: 500 });
+        const onClose = await open();
+
+        await removeCarbs.click();
+        await save.click();
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Failed to save bolus"));
+        await expect.element(save).toBeEnabled();
+        expect(commands["carbs.remove"]).not.toHaveBeenCalled();
+        await expect.element(carbsGo).toBeVisible();
+
+        await save.click();
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(commands["carbs.remove"]).toHaveBeenCalledOnce();
+      });
+
+      it("is the only thing left for the retry when just its delete failed", async () => {
+        handlers["bolus.update"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
+        commands["carbs.remove"].mockRejectedValueOnce({ status: 500 });
+        const onClose = await open([carbs, note]);
+
+        await removeCarbs.click();
+        await page.getByRole("button", { name: "Remove note" }).click();
+        await save.click();
+        await vi.waitFor(() =>
+          expect(toastError).toHaveBeenCalledWith("Nocturne did not delete 45 g. Try again.")
+        );
+        await expect.element(carbsGo).toBeVisible();
+        await expect.element(page.getByText("This note will be deleted")).not.toBeInTheDocument();
+        expect(onClose).not.toHaveBeenCalled();
+
+        await save.click();
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(handlers["bolus.update"]).toHaveBeenCalledOnce();
+        expect(commands["note.remove"]).toHaveBeenCalledOnce();
+        expect(commands["carbs.remove"]).toHaveBeenCalledTimes(2);
+      });
+
+      it("counts as deleted when another device deleted it first", async () => {
+        commands["carbs.remove"].mockRejectedValueOnce({ status: 404 });
+        const onClose = await open();
+
+        await removeCarbs.click();
+        await save.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(toastError).not.toHaveBeenCalled();
+      });
+
+      it("makes a new record when it is added again after its delete", async () => {
+        commands["note.remove"].mockRejectedValueOnce({ status: 500 });
+        const onClose = await open([carbs, note]);
+
+        await removeCarbs.click();
+        await page.getByRole("button", { name: "Remove note" }).click();
+        await save.click();
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+        await addSection("Carbs");
+        await expect.element(page.getByLabelText("Carbs (g)")).toHaveValue(null);
+        await page.getByLabelText("Carbs (g)").fill("20");
+        await save.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(received("carbs.create")).toMatchObject({ carbs: 20, correlationId: GROUP });
+        expect(handlers["carbs.update"]).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("Delete", () => {
+      it("names what went, and Undo restores all of it", async () => {
+        const onClose = await open([carbs, note]);
+
+        await deleteButton.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        const [message, { action }] = toastSaid.mock.calls[0];
+        expect(message).toBe("Deleted 4 U, 45 g, and a note");
+        expect(action.label).toBe("Undo");
+        await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
+
+        await action.onClick();
+        expect(commands["bolus.restore"].mock.calls).toEqual([[id(1)]]);
+        expect(commands["carbs.restore"].mock.calls).toEqual([[id(2)]]);
+        expect(commands["note.restore"].mock.calls).toEqual([[id(4)]]);
+        expect(refreshAll).toHaveBeenCalledTimes(2);
+      });
+
+      it("offers what an Undo could not restore again", async () => {
+        commands["carbs.restore"].mockRejectedValueOnce({ status: 500 });
+        await open();
+
+        await deleteButton.click();
+        await vi.waitFor(() => expect(toastSaid).toHaveBeenCalledOnce());
+        await toastSaid.mock.calls[0][1].action.onClick();
+
+        const [message, { action }] = toastError.mock.calls[0];
+        expect(message).toBe("Nocturne did not restore 45 g. Try again.");
+        await action.onClick();
+        expect(commands["carbs.restore"]).toHaveBeenCalledTimes(2);
+        expect(commands["bolus.restore"]).toHaveBeenCalledOnce();
+      });
+
+      it("takes the carbs this dialog created, with the amounts that are stored", async () => {
+        handlers["carbs.create"].mockResolvedValueOnce({ id: id(3), carbs: 20 } as never);
+        handlers["bolus.update"].mockRejectedValueOnce({ status: 500 });
+        const onClose = await open([]);
+
+        await page.getByLabelText("Insulin (U)").fill("5");
+        await addSection("Carbs");
+        await page.getByLabelText("Carbs (g)").fill("20");
+        await save.click();
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+        await deleteButton.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(commands["bolus.remove"].mock.calls).toEqual([[id(1)]]);
+        expect(commands["carbs.remove"].mock.calls).toEqual([[id(3)]]);
+        expect(toastSaid.mock.calls[0][0]).toBe("Deleted 4 U and 20 g");
+      });
+
+      it("stays open when a part fails, and the Undo after the retry restores both parts", async () => {
+        commands["carbs.remove"].mockRejectedValueOnce({ status: 500 });
+        const onClose = await open();
+
+        await deleteButton.click();
+        await vi.waitFor(() =>
+          expect(toastError).toHaveBeenCalledWith("Nocturne did not delete 45 g. Try again.")
+        );
+        expect(onClose).not.toHaveBeenCalled();
+        expect(toastSaid).not.toHaveBeenCalled();
+        await expect.element(page.getByLabelText("Insulin (U)")).not.toBeInTheDocument();
+
+        await deleteButton.click();
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(commands["bolus.remove"]).toHaveBeenCalledOnce();
+        expect(toastSaid.mock.calls[0][0]).toBe("Deleted 4 U and 45 g");
+      });
+
+      it("offers the Undo of the part that went when the dialog is canceled", async () => {
+        commands["carbs.remove"].mockRejectedValueOnce({ status: 500 });
+        await open();
+
+        await deleteButton.click();
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+        await page.getByRole("button", { name: "Cancel" }).click();
+
+        await vi.waitFor(() => expect(toastSaid).toHaveBeenCalledOnce());
+        expect(toastSaid.mock.calls[0][0]).toBe("Deleted 4 U");
+      });
+
+      it("stays open while it deletes", async () => {
+        let answer = (_deleted: unknown) => {};
+        commands["bolus.remove"].mockImplementationOnce(
+          () => new Promise((resolve) => (answer = resolve))
+        );
+        const onClose = await open();
+
+        await deleteButton.click();
+        await vi.waitFor(() => expect(commands["bolus.remove"]).toHaveBeenCalledOnce());
+        await userEvent.keyboard("{Escape}");
+        expect(onClose).not.toHaveBeenCalled();
+
+        answer({ success: true });
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      });
+    });
+
+    describe("the app that uploaded it", () => {
+      const dataSourceLabels = [
+        { id: "loop", brandName: "Loop" },
+        { id: "manual", kind: DataSourceKind.ManualEntry },
+      ];
+      const stillCounts = page.getByText("still counts a dose or carbs that you delete here.");
+
+      it("is named as still counting the dose", async () => {
+        pageState.data = { effectivePermissions: ["*"], dataSourceLabels };
+        const uploaded: EntryRecord = {
+          kind: "bolus",
+          data: { ...bolus.data, dataSource: "loop" },
+        };
+        await render(EntryEditDialog, {
+          open: true,
+          entry: carbs,
+          correlatedRecords: [uploaded],
+          onClose: () => {},
+        });
+
+        await expect
+          .element(page.getByText("Loop still counts a dose or carbs that you delete here."))
+          .toBeVisible();
+        await expect.element(deleteButton).toBeEnabled();
+      });
+
+      it.each<{ what: string; entry: EntryRecord }>([
+        {
+          what: "a person's bolus",
+          entry: { kind: "bolus", data: { ...bolus.data, dataSource: "manual" } },
+        },
+        { what: "a bolus with no source", entry: bolus },
+        {
+          what: "an uploaded note",
+          entry: { kind: "note", data: { ...note.data, dataSource: "loop" } },
+        },
+      ])("is not named for $what", async ({ entry }) => {
+        pageState.data = { effectivePermissions: ["*"], dataSourceLabels };
+        await render(EntryEditDialog, { open: true, entry, onClose: () => {} });
+
+        await expect.element(deleteButton).toBeVisible();
+        await expect.element(stillCounts).not.toBeInTheDocument();
+      });
     });
   });
 
@@ -816,7 +1174,6 @@ describe("EntryEditDialog saves", () => {
         await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
         expect(onClose).toHaveBeenCalledOnce();
         expect(handlers["bolus.create"]).toHaveBeenCalledOnce();
-        expect(received("bolus.update")).toMatchObject({ id: id(1) });
       });
 
       it.each([

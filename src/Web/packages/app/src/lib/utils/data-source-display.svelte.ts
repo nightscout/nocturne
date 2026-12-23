@@ -55,6 +55,18 @@ export function getDataSourceDisplayName(source: string | null | undefined): str
 }
 
 /**
+ * The name of the app that uploaded a record and has a copy of its own, or null for a record that a
+ * person, an import or Nocturne itself made: a source whose served kind is not an API client.
+ */
+export function uploadingAppName(source: string | null | undefined): string | null {
+  const labels: readonly DataSourceLabel[] | undefined = page.data.dataSourceLabels;
+  const id = source?.toLowerCase();
+  const kind = labels?.find((label) => label.id === id)?.kind;
+  if (kind && kind !== DataSourceKind.ApiClient) return null;
+  return getDataSourceDisplayName(source);
+}
+
+/**
  * How a connection's stream reads: its device string, else the label of its kind, else its served
  * name or key.
  */

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DataSourceKind, type DataSourceLabel } from "@nocturne/api-client";
 
 const pageState = vi.hoisted(() => ({ data: {} as { dataSourceLabels?: unknown } }));
@@ -10,6 +10,7 @@ const {
   dataSourceDisplayName,
   dataSourceKindLabel,
   getDataSourceDisplayName,
+  uploadingAppName,
 } = await import("./data-source-display.svelte");
 
 const served: DataSourceLabel[] = [
@@ -103,5 +104,25 @@ describe("connectionStreamName", () => {
     expect(connectionStreamName({ name: "Tandem Source", key: "tconnectsync-connector" })).toBe(
       "Tandem Source"
     );
+  });
+});
+
+describe("uploadingAppName", () => {
+  beforeEach(() => {
+    pageState.data = {
+      dataSourceLabels: [...served, { id: "api-client", kind: DataSourceKind.ApiClient }],
+    };
+  });
+
+  it.each([
+    ["XDrip", "xDrip+"],
+    ["api-client", "API client"],
+    ["some-new-app", "Some New App"],
+  ])("names the app behind %s", (source, name) => {
+    expect(uploadingAppName(source)).toBe(name);
+  });
+
+  it.each(["manual", "MongoDB-Import", null, undefined])("is null for %s", (source) => {
+    expect(uploadingAppName(source)).toBeNull();
   });
 });
