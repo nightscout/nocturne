@@ -794,7 +794,8 @@ public class TreatmentServiceTests
     public async Task UpdateTreatmentAsync_ThatTookOutAHalf_IsKeptFromTheSink(bool tookOut)
     {
         var left = new Treatment { Id = "1", RecordId = Guid.CreateVersion7(), Insulin = 2 };
-        ReadsCopies(fails: false);
+        _mockStore.Setup(x => x.ReadReshapedAsync(It.IsAny<LinkedCopies>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ServedReshape.None);
         var hiddenCopies = new HiddenTreatmentCopies();
         _mockStore.Setup(x => x.UpdateAsync("1", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>()))
             .Returns(async () =>
