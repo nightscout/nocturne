@@ -83,12 +83,15 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// Creates a new record and returns it with a `Location` header pointing to the created resource.
     /// A request with no `Timestamp` is rejected with `400 Bad Request`. A record whose
     /// `(dataSource, syncIdentifier)` is held by a record the owner deleted is refused with
-    /// `409 Conflict`; restore the deleted record instead.
+    /// `409 Conflict`; restore the deleted record instead. Where the request takes a `recordId`, a create whose
+    /// answer was lost can be sent again with the same `recordId` and `isRepeat`, and stores no second record.
     /// </summary>
     /// <param name="request">The data used to create the record.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
     /// On success, responds with `201 Created` and a `Location` header containing the URL of the newly created record.
+    ///
+    /// A `recordId` that a deleted record, or a record the caller cannot reach, holds is refused with `409 Conflict`.
     ///
     /// A record whose `(dataSource, syncIdentifier)` is held by a record the owner deleted is
     /// refused with `409 Conflict` — deleting a record stops that record's source from
@@ -107,6 +110,14 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     public virtual async Task<ActionResult<TModel>> Create([FromBody] TCreateRequest request, CancellationToken ct = default)
     {
         var model = MapCreateToModel(request);
+        var once = request is IRepeatableCreateRequest { RecordId: not null } repeatable ? repeatable : null;
+        TModel? repeated = null;
+        if (once is not null)
+        {
+            model.Id = once.RecordId!.Value;
+            repeated = once.IsRepeat ? await Repository.GetByIdAsync(model.Id, ct) : null;
+            model.CorrelationId ??= repeated?.CorrelationId;
+        }
         await MintGroupsAsync([model], ct);
 
         if (await OnBeforeCreateAsync(model, request, ct) is { } result)
@@ -114,8 +125,14 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
 
         var footprint = TenantCacheWriteFootprint.Of(HttpContext);
         await RecordUpsertTargetsAsync(footprint, [model], ct);
-        var created = await Repository.CreateAsync(model, WriteOrigin.Live, ct);
+        if (repeated is not null)
+            footprint?.Add(repeated.Timestamp);
+        var created = once is null
+            ? await Repository.CreateAsync(model, WriteOrigin.Live, ct)
+            : await ((IRepeatableCreateRepository<TModel>)Repository).CreateOnceAsync(model, once.IsRepeat, WriteOrigin.Live, ct);
         footprint?.Add(created.Timestamp);
+        if (repeated is not null && repeated.CorrelationId != created.CorrelationId)
+            HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.Regrouped(created, repeated.CorrelationId);
         created = await OnAfterCreateAsync(created, ct);
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }
@@ -159,6 +176,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         var naming = BulkNaming;
         if (await this.ValidateBulkAsync(requests, naming.Subject, naming.Plural, ct) is { } invalid)
             return invalid;
+        if (requests.Any(r => r is IRepeatableCreateRequest { RecordId: not null }))
+            return this.BadRequestProblem("An item of a bulk create cannot have a recordId. Use dataSource and syncIdentifier.");
 
         var models = new List<TModel>(requests.Count);
         foreach (var request in requests)

@@ -177,66 +177,6 @@ internal abstract class ConnectorPublisherBase
     }
 
     /// <summary>
-    /// Publishes the records of <paramref name="records"/> that none of <paramref name="heldBy"/>
-    /// holds, under their id or under the <see cref="ProcessableDocumentBase.UpstreamIdentifier"/>
-    /// a written-back copy returns with. Records without an id are dropped: nothing could tell them
-    /// apart from what is stored.
-    /// </summary>
-    /// <param name="records">The candidate records, held or not.</param>
-    /// <param name="publish">Writes the unheld records and returns whether the write succeeded.</param>
-    /// <param name="source">The connector source named in the failure log.</param>
-    /// <param name="heldBy">One lookup per table the record type decomposes into, such as <see cref="HeldAsync"/>.</param>
-    /// <returns>How many were written, or null when a lookup or the write failed.</returns>
-    protected Task<int?> PublishUnheldAsync<TRecord>(
-        IEnumerable<TRecord> records,
-        Func<List<TRecord>, Task<bool>> publish,
-        string source,
-        params Func<IReadOnlyCollection<string>, Task<IReadOnlySet<string>>>[] heldBy)
-        where TRecord : ProcessableDocumentBase
-        => PublishUnheldAsync(
-            records,
-            async unheld => await publish(unheld) ? unheld.Count : (int?)null,
-            source, heldBy);
-
-    /// <summary>
-    /// As the other overload, for a <paramref name="publish"/> that reports how many records it
-    /// wrote, or null when the write failed.
-    /// </summary>
-    protected async Task<int?> PublishUnheldAsync<TRecord>(
-        IEnumerable<TRecord> records,
-        Func<List<TRecord>, Task<int?>> publish,
-        string source,
-        params Func<IReadOnlyCollection<string>, Task<IReadOnlySet<string>>>[] heldBy)
-        where TRecord : ProcessableDocumentBase
-    {
-        List<TRecord> unheld;
-        try
-        {
-            var identified = records.Where(r => r.Id is { Length: > 0 }).ToList();
-            var ids = identified.SelectMany(KeysOf).ToHashSet(StringComparer.Ordinal);
-            var held = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var lookup in heldBy)
-            {
-                if (identified.Any(r => !KeysOf(r).Any(held.Contains)))
-                    held.UnionWith(await lookup(ids));
-            }
-
-            unheld = identified.Where(r => !KeysOf(r).Any(held.Contains)).ToList();
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
-            Logger.LogError(ex, "Failed to compare recent {RecordType} records with what is stored for {Source}",
-                typeof(TRecord).Name, source);
-            return null;
-        }
-
-        if (unheld.Count == 0)
-            return 0;
-
-        return await publish(unheld);
-    }
-
-    /// <summary>
     /// The fingerprint each of <paramref name="records"/> is written under, keyed as
     /// <see cref="Infrastructure.Data.Services.UpstreamFingerprintScope"/> reads it: by the record's
     /// own data source, else <paramref name="source"/>, and its id.
@@ -329,29 +269,6 @@ internal abstract class ConnectorPublisherBase
         yield return record.Id!;
         if (record.UpstreamIdentifier is { Length: > 0 } identifier)
             yield return identifier;
-    }
-
-    /// <summary>
-    /// The ids among <paramref name="ids"/> <paramref name="repository"/> holds as legacy ids, or as
-    /// the 24-hex prefix a held uuid-shaped legacy id is written back under
-    /// (<see cref="ILegacyKeyedRepository{TRecord}.ResolveUuidLegacyIdsAsync"/>).
-    /// </summary>
-    protected static async Task<IReadOnlySet<string>> HeldAsync<TRecord>(
-        ILegacyKeyedRepository<TRecord> repository, IReadOnlyCollection<string> ids, CancellationToken ct)
-        where TRecord : class, IV4Record
-    {
-        var resolved = (await repository.ResolveUuidLegacyIdsAsync(ids, ct)).ToList();
-        var held = new HashSet<string>(
-            (await repository.GetHeldLegacyIdsAsync(
-                ids.Concat(resolved.Select(r => r.LegacyId)).ToHashSet(StringComparer.Ordinal), ct)).Held,
-            StringComparer.Ordinal);
-        foreach (var uuid in resolved)
-        {
-            if (held.Contains(uuid.LegacyId))
-                held.Add(uuid.WireId);
-        }
-
-        return held;
     }
 
     /// <summary>

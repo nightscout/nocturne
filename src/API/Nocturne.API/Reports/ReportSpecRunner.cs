@@ -745,21 +745,14 @@ internal sealed class ReportSpecRunner(IReportDatasetRegistry registry, TimeProv
     internal static IReadOnlyList<ReportMarker> Markers(
         IEnumerable<IReadOnlyDictionary<string, object?>> rows, ReportLayerBindings bindings, IReadOnlyList<ReportField> fields)
     {
-        static double? Number(object? value) => value switch
-        {
-            double d => d,
-            int i => i,
-            long l => l,
-            _ => null,
-        };
         var marked = (bindings.Y ?? []).Select(n => fields.FirstOrDefault(f => f.Name == n)).OfType<ReportField>().Where(f => f.Marker is not null).ToList();
         var markers = new List<ReportMarker>();
         foreach (var row in rows)
         {
-            if (Number(row.GetValueOrDefault(bindings.X!)) is not { } at)
+            if (SourceNumber.Of(row.GetValueOrDefault(bindings.X!)) is not { } at)
                 continue;
             foreach (var field in marked)
-                if (Number(row.GetValueOrDefault(field.Name)) is { } amount and > 0)
+                if (SourceNumber.Of(row.GetValueOrDefault(field.Name)) is { } amount and > 0)
                     markers.Add(new ReportMarker((long)at, field.Marker!.Value, ScaledRounding.Round(amount, 2),
                         Equals(row.GetValueOrDefault(ReportField.AutomaticField), "yes")));
         }

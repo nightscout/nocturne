@@ -89,7 +89,7 @@ internal interface IV4ToLegacyProjectionService
 
     /// <summary>
     /// The treatments reads serve from the rows whose serving a delete or a restore of <paramref name="rows"/> can
-    /// change: the copies of each, live or deleted, the halves of its meal, and the Notes and records of its
+    /// change: the copies of each, live or deleted, the halves of its meal, its calculation, and the Notes and records of its
     /// treatment. The difference from <see cref="GetServedNowAsync"/> after the write is what it changed.
     /// </summary>
     Task<ServedRows> GetServedAroundAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);

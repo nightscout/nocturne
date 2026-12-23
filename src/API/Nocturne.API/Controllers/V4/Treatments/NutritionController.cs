@@ -97,7 +97,8 @@ public class NutritionController : ControllerBase, IWriteScopedController
     }
 
     /// <summary>
-    /// Add a food breakdown entry to a carb intake record.
+    /// Add a food breakdown entry to a carb intake record. A repeat with the same `recordId` updates the
+    /// entry the first request added.
     /// </summary>
     [HttpPost("carbs/{id:guid}/foods")]
     [RequireDeclaredWriteScope]
@@ -105,6 +106,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
     [ProducesResponseType(typeof(TreatmentFoodBreakdown), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TreatmentFoodBreakdown>> AddCarbIntakeFood(
         Guid id,
         [FromBody] CarbIntakeFoodRequest request,
@@ -117,7 +119,10 @@ public class NutritionController : ControllerBase, IWriteScopedController
         if (entry == null)
             return BadRequest();
 
+        entry.Id = request.RecordId ?? Guid.Empty;
         await _treatmentFoodService.AddAsync(entry, ct);
+        if (request is { RecordId: not null, IsRepeat: true })
+            await _treatmentFoodService.UpdateAsync(entry, ct);
         HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.FoodsWritten(id);
 
         var breakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
@@ -434,8 +439,19 @@ public class NutritionController : ControllerBase, IWriteScopedController
 /// <summary>
 /// Request body for adding/updating a food entry on a carb intake record.
 /// </summary>
-public class CarbIntakeFoodRequest
+public class CarbIntakeFoodRequest : IRepeatableCreateRequest
 {
+    /// <summary>
+    /// Optional id for the new entry, chosen by the sender, so that an add whose answer was lost can be sent again.
+    /// </summary>
+    public Guid? RecordId { get; set; }
+
+    /// <summary>
+    /// Set when an add with this <see cref="RecordId"/> was sent before: the stored entry takes the values of this
+    /// request. Without it, an entry that is already stored stays as it is.
+    /// </summary>
+    public bool IsRepeat { get; set; }
+
     public string? FoodId { get; set; }
     public decimal? Portions { get; set; }
     public decimal? Carbs { get; set; }
