@@ -378,20 +378,31 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <summary>
-    /// Settles the device link a write left on <paramref name="written"/>: one that named no device takes
-    /// <paramref name="stored"/>, and <see cref="PatientDeviceIds.None"/> becomes no link.
+    /// Settles the device links a write left on <paramref name="written"/>: one that named no device takes
+    /// the one of <paramref name="stored"/>, and <see cref="PatientDeviceIds.None"/> becomes no link.
     /// </summary>
-    protected static void SettleDeviceLink(TEntity written, Guid? stored = null)
+    protected static void SettleDeviceLinks(TEntity written, DeviceLinks stored = default)
     {
+        if (written is IDeviceLinkedEntity device)
+            device.DeviceId ??= stored.DeviceId;
+
         if (written is not IPatientDeviceLinkedEntity linked)
             return;
 
-        var link = linked.PatientDeviceId ?? stored;
+        var link = linked.PatientDeviceId ?? stored.PatientDeviceId;
         linked.PatientDeviceId = link == PatientDeviceIds.None ? null : link;
     }
 
-    /// <summary>The device link <paramref name="stored"/> holds; null for a type without one.</summary>
-    protected static Guid? DeviceLinkOf(TEntity stored) => (stored as IPatientDeviceLinkedEntity)?.PatientDeviceId;
+    /// <summary>The devices a row links to; null for a link its type does not have.</summary>
+    protected readonly record struct DeviceLinks(Guid? DeviceId, Guid? PatientDeviceId)
+    {
+        internal static DeviceLinks Of(TEntity row) =>
+            new((row as IDeviceLinkedEntity)?.DeviceId, (row as IPatientDeviceLinkedEntity)?.PatientDeviceId);
+
+        /// <summary>These links, with each one they lack taken from <paramref name="earlier"/>.</summary>
+        internal DeviceLinks Or(DeviceLinks earlier) =>
+            new(DeviceId ?? earlier.DeviceId, PatientDeviceId ?? earlier.PatientDeviceId);
+    }
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.IV4Repository{T}.GetAsync" />
     /// <remarks>Reads through <see cref="PagedRead"/>, so it hides the non-primary copies of duplicate groups.</remarks>
@@ -1016,7 +1027,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             throw new RecreationBlockedException(typeof(TModel).Name, RecreationBlockedException.LegacyIdIdentity(entity.LegacyId));
         }
 
-        SettleDeviceLink(entity);
+        SettleDeviceLinks(entity);
         ctx.Set<TEntity>().Add(entity);
         List<Guid> promoted = [];
         await SaveWriteAsync(ctx, entity, null, promoted, ct);
@@ -1066,7 +1077,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     protected TModel AsSent(TEntity sent, TEntity written)
     {
         sent.Id = written.Id;
-        SettleDeviceLink(sent);
+        SettleDeviceLinks(sent);
         return ToDomain(sent);
     }
 
@@ -1110,7 +1121,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             ?? throw new KeyNotFoundException($"{typeof(TModel).Name} {id} not found");
         var before = ToDomain(entity);
         WriteOnto(entity, () => entity.EditKeepingSyncKey(() => ApplyUpdate(entity, model)));
-        SettleDeviceLink(entity);
+        SettleDeviceLinks(entity);
         V4RecordTables.CutRecordTimes(ctx.Entry(entity));
         var materiallyChanged = HasMaterialChange(ctx, entity);
         List<Guid> promoted = [];
@@ -1832,7 +1843,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
                 var split = await SplitUpsertsAsync(
                     ctx, legacy.ToInsert, legacy.UpdatedInPlace.Concat(legacy.Unchanged).Select(e => e.Id).ToHashSet(), token);
-                split.ToInsert.ForEach(entity => SettleDeviceLink(entity));
+                split.ToInsert.ForEach(entity => SettleDeviceLinks(entity));
 
                 // The entity overload, not the key set: each legacy id's first candidate is both the one
                 // InsertUnblockedAsync keeps and the one whose client id the tombstone exemption reads.
@@ -1916,7 +1927,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// lose them.
     /// </summary>
     /// <remarks>
-    /// A re-send that resolved no device keeps the row's link (<see cref="SettleDeviceLink"/>).
+    /// A re-send that resolved no device keeps the row's links (<see cref="SettleDeviceLinks"/>).
     /// A row the history clamp hides keeps its correlation id (<see cref="KeepCorrelationId"/>).
     /// A row keeps its sync key unless the match claims it (<see cref="StoredDataSourceExtensions"/>), and a
     /// claimed row keeps it too when another row holds the new one (<see cref="KeepSyncKeysHeldElsewhereAsync"/>).
@@ -1967,10 +1978,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             record.Id = entity.Id;
             var before = ToDomain(entity);
             var storedCorrelationId = entity.CorrelationId;
-            var storedDeviceLink = DeviceLinkOf(entity);
+            var storedDeviceLinks = DeviceLinks.Of(entity);
             var storedSyncKey = (entity.DataSource, (entity as ISyncDedupable)?.SyncIdentifier);
             WriteOnto(entity, () => entity.UpsertKeepingSyncKey(() => ApplyUpdate(entity, record)));
-            SettleDeviceLink(entity, storedDeviceLink);
+            SettleDeviceLinks(entity, storedDeviceLinks);
             if (sent is not null)
                 KeepCorrelationId(entity, storedCorrelationId);
             applied.Add((entity, before, sent, storedSyncKey));

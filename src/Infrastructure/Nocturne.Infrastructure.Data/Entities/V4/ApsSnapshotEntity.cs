@@ -9,7 +9,7 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.ApsSnapshot
 /// </summary>
 [Table("aps_snapshots")]
-public class ApsSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IPatientDeviceLinkedEntity, IWriteBackTracked
+public class ApsSnapshotEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IPatientDeviceLinkedEntity, IWriteBackTracked
 {
     /// <inheritdoc />
     [AuditIgnored]
