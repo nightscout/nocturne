@@ -141,8 +141,6 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
   return { getInsulins: () => remoteQuery(() => []) };
 });
 
-vi.mock("./can-log-events", () => ({ canWriteEntryKind: () => true }));
-
 // Closing the dialog steps browser history back, which in the test runner leaves the test page.
 // The Back button runs the callback the dialog gave the hook.
 const back = vi.hoisted(() => ({ press: () => {} }));
