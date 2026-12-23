@@ -225,13 +225,11 @@ public class ProfileController : ControllerBase
                 profiles,
                 cancellationToken
             );
-            if (body.ValueKind == System.Text.Json.JsonValueKind.Object && createdProfiles.Count == 0)
+            if (body.ValueKind == System.Text.Json.JsonValueKind.Object && createdProfiles is { Count: 0, Rejected.Count: 0 })
                 return BadRequest(ProfileUpdate.NothingToWriteMessage);
 
-            var result = createdProfiles.ToArray();
-
-            _logger.LogDebug("Created {Count} profiles", result.Length);
-            return Ok(result);
+            _logger.LogDebug("Created {Count} profiles", createdProfiles.Count);
+            return Ok(createdProfiles.Rejected.Count == 0 ? createdProfiles.ToArray() : UploadEcho.InSubmittedOrder(createdProfiles));
         }
         catch (JsonException ex)
         {

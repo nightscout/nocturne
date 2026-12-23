@@ -96,6 +96,9 @@ public static class ColumnLengths
     /// <summary>The string columns of a settings document.</summary>
     public static class Settings
     {
+        public const int Key = 500;
+        public const int CreatedAt = 50;
+
         /// <summary>The <c>app</c>, <c>device</c> and <c>entered_by</c> columns.</summary>
         public const int Provenance = 200;
     }

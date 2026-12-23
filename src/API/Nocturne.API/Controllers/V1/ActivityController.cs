@@ -223,7 +223,7 @@ public class ActivityController : ControllerBase
             );
 
             // Nightscout returns 200 OK for POST, not 201 Created
-            return Ok(result);
+            return Ok(result.Rejected.Count == 0 ? result : UploadEcho.InSubmittedOrder(result));
         }
         catch (JsonException ex)
         {
@@ -350,6 +350,8 @@ public class ActivityController : ControllerBase
                 nameof(Activity), RecreationBlockedException.LegacyIdIdentity(activity.Id!));
 
         var created = await _activityService.CreateActivitiesAsync([activity], WriteOrigin.Live, cancellationToken);
+        if (created.Rejected is [{ Reason: var reason }])
+            throw new InputRefusedException(reason);
         return created.FirstOrDefault() is { } saved
             ? Ok(saved)
             : throw new InvalidOperationException("An error occurred while saving the activity");

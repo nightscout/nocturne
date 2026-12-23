@@ -48,15 +48,25 @@ public sealed class RejectedUploadRecorder(
 
     private static readonly JsonSerializerOptions PayloadOptions = NightscoutJsonOptions.Create();
 
-    public async Task RecordTreatmentsAsync(
+    public Task RecordTreatmentsAsync(
         IReadOnlyList<BulkWriteRejection<Treatment>> refused, CancellationToken ct = default)
     {
         var seenAt = clock.GetUtcNow().UtcDateTime;
+        return KeepAsync(refused.Select(rejection => ToUpload(rejection, seenAt)));
+    }
+
+    public Task RecordAsync(IReadOnlyList<RefusedUpload> refused, CancellationToken ct = default)
+    {
+        var seenAt = clock.GetUtcNow().UtcDateTime;
+        return KeepAsync(refused.Select(upload => ToUpload(upload, seenAt)));
+    }
+
+    private async Task KeepAsync(IEnumerable<RejectedUpload> uploads)
+    {
         var anyNew = false;
 
-        foreach (var rejection in refused)
+        foreach (var upload in uploads)
         {
-            var upload = ToUpload(rejection, seenAt);
             try
             {
                 anyNew |= await store.UpsertAsync(upload, CancellationToken.None);
@@ -95,6 +105,39 @@ public sealed class RejectedUploadRecorder(
         };
     }
 
+    private static RejectedUpload ToUpload(RefusedUpload refused, DateTime seenAt)
+    {
+        var (payload, bytes) = Bounded(NodeOf(refused.Record));
+        return new RejectedUpload
+        {
+            RecordType = refused.RecordType,
+            Identity = Hash(refused.Id is { Length: > 0 } id ? "id:" + id : "payload:" + payload),
+            Payload = payload,
+            PayloadBytes = bytes,
+            Reason = refused.Reason,
+            Origin = Clean(refused.Origin) is { Length: > 0 } origin ? origin : "api",
+            App = Clean(refused.App),
+            Device = Clean(refused.Device),
+            LastSeenAt = seenAt,
+        };
+    }
+
+    /// <summary>
+    /// <paramref name="record"/> as JSON that jsonb can hold, or an empty object when an extension field holds an
+    /// escape for an unpaired surrogate, which cannot be written again.
+    /// </summary>
+    private static JsonNode? NodeOf(object record)
+    {
+        try
+        {
+            return Cleaned(JsonSerializer.SerializeToNode(record, record.GetType(), PayloadOptions));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException or ArgumentException)
+        {
+            return new JsonObject();
+        }
+    }
+
     /// <returns>The payload to keep, and the size in bytes of the record before it was bounded.</returns>
     internal static (string Payload, int Bytes) BoundedPayload(Treatment treatment)
     {
@@ -110,6 +153,11 @@ public sealed class RejectedUploadRecorder(
             treatment.AdditionalProperties = received;
         }
 
+        return Bounded(node);
+    }
+
+    private static (string Payload, int Bytes) Bounded(JsonNode? node)
+    {
         var whole = node?.ToJsonString() ?? "null";
         var bytes = Encoding.UTF8.GetByteCount(whole);
 

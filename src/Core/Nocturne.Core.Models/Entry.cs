@@ -404,6 +404,12 @@ public class Entry : ProcessableDocumentBase
     public string? Subject { get; set; }
 
     /// <summary>
+    /// Why an uploaded entry was not stored, which only the v1 reply to its upload serves; null for every other entry.
+    /// </summary>
+    [JsonIgnore]
+    public string? Refusal { get; set; }
+
+    /// <summary>
     /// Catches unknown JSON fields during v1/v3 deserialization so they survive round-trip
     /// through the API (e.g. <c>glucoseProcessing</c>, <c>smoothedMgdl</c>).
     /// </summary>

@@ -101,11 +101,12 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         try
         {
             using var publish = UpstreamFingerprintScope.OpenUnfingerprinted();
-            var skippedDeleted = (await _deviceStatuses.CreateDeviceStatusesAsync(
-                [.. deviceStatuses], source, origin, cancellationToken)).SkippedDeleted;
+            var written = await _deviceStatuses.CreateDeviceStatusesAsync(
+                [.. deviceStatuses], source, origin, cancellationToken);
 
-            Logger.LogSkippedDeleted(nameof(DeviceStatus), skippedDeleted);
-            RecordSkippedDeleted(skippedDeleted);
+            Logger.LogSkippedDeleted(nameof(DeviceStatus), written.SkippedDeleted);
+            RecordSkippedDeleted(written.SkippedDeleted);
+            RecordRefused(written.Rejected.Count);
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))

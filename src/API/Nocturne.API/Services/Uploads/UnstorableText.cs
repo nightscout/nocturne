@@ -1,0 +1,106 @@
+using Nocturne.API.Services.V4;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Uploads;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+
+namespace Nocturne.API.Services.Uploads;
+
+/// <summary>
+/// The texts of an uploaded record that are longer than their column and must not be cut: an identity, which cut
+/// could make two records one, and a text that something looks up or reads whole, such as a profile name or a unit.
+/// A record that holds one is refused alone, before the write, since PostgreSQL would refuse every record beside it.
+/// </summary>
+/// <remarks>
+/// A treatment is not here: its write tells which record of a batch the store refused
+/// (<see cref="Treatments.TreatmentRefusal"/>).
+/// </remarks>
+internal static class UnstorableText
+{
+    /// <returns>Why <paramref name="entry"/> cannot be stored, fit to show the client, or null.</returns>
+    public static string? ReasonFor(Entry entry) =>
+        TooLong("_id", entry.Id, RecordColumnLengths.LegacyId)
+        ?? TooLong("data_source", entry.DataSource, RecordColumnLengths.Provenance);
+
+    /// <inheritdoc cref="ReasonFor(Entry)"/>
+    public static string? ReasonFor(DeviceStatus status) =>
+        TooLong("_id", status.Id, RecordColumnLengths.LegacyId);
+
+    /// <inheritdoc cref="ReasonFor(Entry)"/>
+    /// <remarks>
+    /// A heart rate or step count keeps no id but an ObjectId, and a state span cuts its source, so each is asked
+    /// only for what its table holds.
+    /// </remarks>
+    public static string? ReasonFor(Activity activity) => ActivityRouting.Classify(activity) switch
+    {
+        ActivityDestination.HeartRate or ActivityDestination.StepCount =>
+            TooLong("data_source", activity.DataSource, RecordColumnLengths.Provenance),
+        ActivityDestination.SleepSession => TooLong("_id", activity.Id, ColumnLengths.SleepSession.OriginalId),
+        _ => TooLong("_id", activity.Id, ColumnLengths.StateSpan.LegacyId),
+    };
+
+    /// <inheritdoc cref="ReasonFor(Entry)"/>
+    public static string? ReasonFor(Profile profile) =>
+        TooLong("startDate", RecordTime.FitUploaded(profile.StartDate, ColumnLengths.TherapySettings.StartDate), ColumnLengths.TherapySettings.StartDate)
+        ?? profile.Store
+            .Where(store => !ProfileDecomposer.IsProfileSwitchStoreName(store.Key))
+            .Select(store =>
+                TooLong("profile name", store.Key, RecordColumnLengths.ScheduleProfileName)
+                ?? TooLong("_id with the profile name", LegacyIdCase.DocumentKey(profile.Id ?? "", store.Key), RecordColumnLengths.LegacyId)
+                ?? TooLong("timezone", store.Value.Timezone, ColumnLengths.TherapySettings.Timezone)
+                ?? TooLong("units", store.Value.Units ?? profile.Units, ColumnLengths.TherapySettings.Units))
+            .FirstOrDefault(reason => reason is not null);
+
+    /// <inheritdoc cref="ReasonFor(Entry)"/>
+    public static string? ReasonFor(Food food) =>
+        TooLong("data_source", food.DataSource, ColumnLengths.Food.ExternalSource);
+
+    /// <inheritdoc cref="ReasonFor(Entry)"/>
+    public static string? ReasonFor(Settings settings) =>
+        TooLong("key", settings.Key, ColumnLengths.Settings.Key)
+        ?? TooLong("created_at", settings.CreatedAt, ColumnLengths.Settings.CreatedAt);
+
+    /// <summary>The records of an upload that can be written, and the refused ones by their position in it.</summary>
+    public static (List<T> Storable, IReadOnlyList<BulkWriteRejection<T>> Refused) Split<T>(
+        IReadOnlyList<T> records, Func<T, string?> reasonFor)
+    {
+        var storable = new List<T>(records.Count);
+        var refused = new List<BulkWriteRejection<T>>();
+        for (var i = 0; i < records.Count; i++)
+        {
+            if (reasonFor(records[i]) is { } reason)
+                refused.Add(new BulkWriteRejection<T>(i, records[i], reason));
+            else
+                storable.Add(records[i]);
+        }
+
+        return (storable, refused);
+    }
+
+    /// <summary>Refuses an edit, which holds one record, for <paramref name="reason"/>.</summary>
+    /// <exception cref="InputRefusedException"><paramref name="reason"/> is not null.</exception>
+    public static void ThrowIf(string? reason)
+    {
+        if (reason is not null)
+            throw new InputRefusedException(reason);
+    }
+
+    public static RefusedUpload Of(BulkWriteRejection<Entry> refused) => new(
+        "entry", refused.Record, refused.Reason, refused.Record.Id, refused.Record.DataSource, refused.Record.App, refused.Record.Device);
+
+    public static RefusedUpload Of(BulkWriteRejection<DeviceStatus> refused, string? source) => new(
+        "device status", refused.Record, refused.Reason, refused.Record.Id, source, null, refused.Record.Device);
+
+    public static RefusedUpload Of(BulkWriteRejection<Activity> refused) => new(
+        "activity", refused.Record, refused.Reason, refused.Record.Id, refused.Record.DataSource, refused.Record.EnteredBy, null);
+
+    public static RefusedUpload Of(BulkWriteRejection<Profile> refused) => new(
+        "profile", refused.Record, refused.Reason, refused.Record.Id, refused.Record.DataSource, refused.Record.EnteredBy, null);
+
+    public static RefusedUpload Of(BulkWriteRejection<Food> refused) => new(
+        "food", refused.Record, refused.Reason, refused.Record.Id, refused.Record.DataSource, null, null);
+
+    private static string? TooLong(string field, string? text, int length) =>
+        text?.Length > length ? $"The {field} is longer than Nocturne can store ({length} characters)" : null;
+}

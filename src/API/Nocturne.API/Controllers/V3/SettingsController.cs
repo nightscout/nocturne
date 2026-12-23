@@ -8,6 +8,8 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Uploads;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -315,6 +317,10 @@ public class SettingsController : BaseV3Controller<Settings>
             return refused;
         }
 
+        settings.Key = id;
+        if (UnstorableRefusal(settings) is { } unstorable)
+            return unstorable;
+
         settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var outcome = await _settings.PutSettingsAsync(id, settings, cancellationToken);
         _logger.LogDebug("PUT of settings with ID {Id}: {Outcome}", id, outcome);
@@ -379,6 +385,9 @@ public class SettingsController : BaseV3Controller<Settings>
         }
 
         JsonMergePatch.ApplyClientPatch(settings, WithoutServerFields(patchData));
+
+        if (UnstorableRefusal(settings) is { } unstorable)
+            return unstorable;
 
         settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         settings.IsValid = null;
@@ -489,6 +498,13 @@ public class SettingsController : BaseV3Controller<Settings>
     /// </summary>
     /// <param name="settings">Settings record to process</param>
     /// <returns>The 400 to answer when the record has no key; null otherwise</returns>
+    /// <summary>The refusal of a document that holds a text <see cref="UnstorableText"/> names, or null.</summary>
+    private ActionResult? UnstorableRefusal(Settings settings)
+    {
+        settings.CreatedAt = RecordTime.FitUploaded(settings.CreatedAt, ColumnLengths.Settings.CreatedAt);
+        return UnstorableText.ReasonFor(settings) is { } reason ? CreateV3ErrorResponse(400, reason) : null;
+    }
+
     private ActionResult? ProcessSettingsForCreation(Settings settings)
     {
         // Legacy API v3 behavior: Settings don't have date fallback fields
@@ -511,7 +527,7 @@ public class SettingsController : BaseV3Controller<Settings>
 
         // Ensure key is unique-friendly (no spaces, special chars)
         settings.Key = settings.Key.Trim();
-        return null;
+        return UnstorableRefusal(settings);
     }
 
     /// <summary>

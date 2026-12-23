@@ -391,7 +391,7 @@ public class ActivityControllerTests
             .Returns(Scope.SleepReadWrite);
         _mockActivityService
             .Setup(x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<Activity> { new() { Id = "s1", Type = "sleep" } });
+            .ReturnsAsync(new BulkWrite<Activity>([new() { Id = "s1", Type = "sleep" }], 0));
 
         var jsonElement = JsonSerializer.SerializeToElement(
             new Activity { Type = "sleep", Duration = 480 });
@@ -478,7 +478,7 @@ public class ActivityControllerTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(createdActivities);
+            .ReturnsAsync(new BulkWrite<Activity>(createdActivities, 0));
 
         // Act
         var result = await _controller.CreateActivities(jsonElement, CancellationToken.None);
@@ -741,7 +741,7 @@ public class ActivityControllerTests
             .ReturnsAsync((Activity?)null);
         _mockActivityService
             .Setup(x => x.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Activity> a, WriteOrigin _, CancellationToken _) => a.ToList());
+            .ReturnsAsync((IEnumerable<Activity> a, WriteOrigin _, CancellationToken _) => new BulkWrite<Activity>(a.ToList(), 0));
     }
 
     [Fact]

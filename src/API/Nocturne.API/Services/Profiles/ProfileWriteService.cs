@@ -1,7 +1,9 @@
+using Nocturne.API.Services.Uploads;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -36,6 +38,7 @@ public class ProfileWriteService : IProfileWriteService
     private readonly IDataEventSink<Profile> _events;
     private readonly IDocumentProcessingService _processing;
     private readonly ILogger<ProfileWriteService> _logger;
+    private readonly IRejectedUploadRecorder? _rejected;
 
     public ProfileWriteService(
         IProfileDecomposer decomposer,
@@ -44,7 +47,8 @@ public class ProfileWriteService : IProfileWriteService
         IRecordChangePublisher changes,
         IDataEventSink<Profile> events,
         IDocumentProcessingService processing,
-        ILogger<ProfileWriteService> logger
+        ILogger<ProfileWriteService> logger,
+        IRejectedUploadRecorder? rejected = null
     )
     {
         _decomposer = decomposer;
@@ -54,6 +58,7 @@ public class ProfileWriteService : IProfileWriteService
         _events = events;
         _processing = processing;
         _logger = logger;
+        _rejected = rejected;
     }
 
     /// <inheritdoc />
@@ -88,6 +93,9 @@ public class ProfileWriteService : IProfileWriteService
     {
         var profileList = profiles.ToList();
         _processing.PurifyDocuments(profileList);
+        (profileList, var refused) = UnstorableText.Split(profileList, UnstorableText.ReasonFor);
+        if (refused.Count > 0 && _rejected is not null)
+            await _rejected.RecordAsync([.. refused.Select(UnstorableText.Of)], CancellationToken.None);
 
         if (resolveServedIds)
             await ResolveIdsAsync(profileList, cancellationToken);
@@ -112,6 +120,7 @@ public class ProfileWriteService : IProfileWriteService
         return new BulkWrite<Profile>(profileList.Where(p => !IsUnwritten(p) || result.Refused.Contains(p)).ToList(), result.Refused.Count)
         {
             Invalidated = invalidated,
+            Rejected = refused,
         };
     }
 
@@ -132,6 +141,7 @@ public class ProfileWriteService : IProfileWriteService
 
         profile.Id = id;
         await ResolveIdsAsync([profile], cancellationToken);
+        UnstorableText.ThrowIf(UnstorableText.ReasonFor(profile));
 
         var named = await ReadNamedAsync([profile], cancellationToken);
 

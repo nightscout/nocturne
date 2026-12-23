@@ -4,6 +4,7 @@ using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Connectors;
@@ -135,10 +136,11 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             // documents are, which a registration made here since outranks. Profiles publish as Live on every sync, a
             // first full one included (ConnectorPublishRoutes), so the Backfill branch only guards a caller that says so.
             // Every connector sends each document whole, so a store a document stops carrying is deleted.
-            await _profileWriteService.ReplaceProfilesAsync(
+            var written = await _profileWriteService.ReplaceProfilesAsync(
                 profileList,
                 origin == WriteOrigin.Backfill ? RemoteControlStamp.None : RemoteControlStamp.DocumentTime,
                 cancellationToken);
+            RecordRefused(written.Rejected.Count);
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -169,7 +171,8 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         var foodList = foods.ToList();
         try
         {
-            await _foodService.CreateFoodAsync(foodList, FoodWriteMode.Native, cancellationToken);
+            var written = await _foodService.CreateFoodAsync(foodList, FoodWriteMode.Native, cancellationToken);
+            RecordRefused(written.Rejected.Count);
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -279,7 +282,8 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             using var scope = UpstreamFingerprintScope.Open(
                 FingerprintsOf(activityList, source, a => a.DataSource, ActivityDecomposer.UpstreamFingerprint));
             var written = await _activityService.CreateActivitiesAsync(activityList, origin, cancellationToken);
-            return written.Count();
+            RecordRefused(written.Rejected.Count);
+            return written.Count;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
@@ -465,7 +469,9 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         Purify(systemEventList);
         try
         {
-            await _systemEventRepository.BulkUpsertAsync(systemEventList, cancellationToken);
+            var storable = systemEventList.Where(e => e.OriginalId is not { Length: > ColumnLengths.SystemEvent.OriginalId }).ToList();
+            RecordRefused(systemEventList.Count - storable.Count);
+            await _systemEventRepository.BulkUpsertAsync(storable, cancellationToken);
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))

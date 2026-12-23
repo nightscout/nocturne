@@ -1,7 +1,9 @@
+using Nocturne.API.Services.Uploads;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -20,7 +22,8 @@ internal sealed class DeviceStatusService(
     IRecordChangePublisher changes,
     IDataEventSink<DeviceStatus> events,
     IDocumentProcessingService processing,
-    ILogger<DeviceStatusService> logger) : IDeviceStatusService
+    ILogger<DeviceStatusService> logger,
+    IRejectedUploadRecorder? rejected = null) : IDeviceStatusService
 {
     private const int BulkDeleteLimit = 10_000;
 
@@ -55,6 +58,7 @@ internal sealed class DeviceStatusService(
         CancellationToken cancellationToken = default)
     {
         processing.PurifyDocuments(statuses);
+        (statuses, var refused) = await RefuseUnstorableAsync(statuses, source);
 
         var announce = origin == WriteOrigin.Live;
         var result = new DeviceStatusDecomposition();
@@ -76,6 +80,7 @@ internal sealed class DeviceStatusService(
         return new BulkWrite<DeviceStatus>(announce ? served : statuses, result.SkippedDeleted)
         {
             Invalidated = [.. statuses.Where(result.Invalidated.Contains)],
+            Rejected = refused,
         };
     }
 
@@ -84,7 +89,20 @@ internal sealed class DeviceStatusService(
     {
         processing.PurifyDocuments(statuses);
 
-        return await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
+        (statuses, var refused) = await RefuseUnstorableAsync(statuses, source);
+        var result = await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
+        result.SkippedUnsupported += refused.Count;
+        return result;
+    }
+
+    /// <summary>Leaves out the statuses <see cref="UnstorableText"/> refuses and keeps them in the rejected uploads.</summary>
+    private async Task<(IReadOnlyList<DeviceStatus> Storable, IReadOnlyList<BulkWriteRejection<DeviceStatus>> Refused)>
+        RefuseUnstorableAsync(IReadOnlyList<DeviceStatus> statuses, string? source)
+    {
+        var (storable, refused) = UnstorableText.Split(statuses, UnstorableText.ReasonFor);
+        if (refused.Count > 0 && rejected is not null)
+            await rejected.RecordAsync([.. refused.Select(r => UnstorableText.Of(r, source))], CancellationToken.None);
+        return (storable, refused);
     }
 
     public Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededDeviceStatusesAsync(
@@ -127,6 +145,7 @@ internal sealed class DeviceStatusService(
     public async Task<DeviceStatus?> ReplaceDeviceStatusAsync(
         string id, DeviceStatus status, CancellationToken cancellationToken = default)
     {
+        UnstorableText.ThrowIf(UnstorableText.ReasonFor(status));
         if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId }
             || await decomposer.ReplaceAsync(storedId, status, WriteOrigin.Live, cancellationToken) is null)
             return null;

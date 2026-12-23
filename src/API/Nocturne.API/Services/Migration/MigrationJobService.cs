@@ -6,10 +6,12 @@ using Microsoft.EntityFrameworkCore;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Uploads;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Models;
 using AuthRole = Nocturne.Core.Models.Authorization.Role;
 using Nocturne.Core.Models.Authorization;
@@ -2068,11 +2070,15 @@ internal class MigrationJob
             return async (page, ct) =>
             {
                 processing.PurifyDocuments(page);
-                var copies = await decomposer.PointAtStoredAsync(page, ct);
+                var (storable, refused) = UnstorableText.Split(page, UnstorableText.ReasonFor);
+                await sp.GetRequiredService<IRejectedUploadRecorder>()
+                    .RecordAsync([.. refused.Select(UnstorableText.Of)], ct);
+                var copies = await decomposer.PointAtStoredAsync(storable, ct);
                 var result = await decomposer.DecomposeBatchAsync(
-                    [.. page.Where(a => copies.GetValueOrDefault(a) != PulledCopy.Echo)], WriteOrigin.Backfill, ct);
+                    [.. storable.Where(a => copies.GetValueOrDefault(a) != PulledCopy.Echo)], WriteOrigin.Backfill, ct);
                 await decomposer.RecordAppliedAsync(
-                    [.. page.Where(a => copies.GetValueOrDefault(a) == PulledCopy.UpstreamEdit && !ActivityTime.IsUndated(a))], ct);
+                    [.. storable.Where(a => copies.GetValueOrDefault(a) == PulledCopy.UpstreamEdit && !ActivityTime.IsUndated(a))], ct);
+                result.SkippedUnsupported += refused.Count;
                 return result;
             };
         });

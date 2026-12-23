@@ -13,7 +13,8 @@ namespace Nocturne.API.Tests.Integration;
 
 /// <summary>
 /// One text longer than its column does not refuse an upload: a text that is only read is stored cut, a device's
-/// type or serial names no device, and the other records of the upload are stored.
+/// type or serial names no device, a record whose identity or unit is too long is refused alone and kept in the
+/// rejected uploads, and the other records of the upload are stored.
 /// </summary>
 [Collection(ApiIntegrationShards.Three)]
 [Trait("Category", "Integration")]
@@ -312,5 +313,134 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
 
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.Set<SettingsEntity>().SingleAsync(s => s.Key == "long-text")).Value.Should().Contain("second");
+    }
+
+    private static object Heart(int minutesAgo, string source) =>
+        new { type = "hr-bpm", timeStamp = MillsAt(minutesAgo), bpm = 70, data_source = source };
+
+    private static object Exercise(int minutesAgo, string id) =>
+        new { _id = id, type = "Exercise", created_at = At(minutesAgo), duration = 10, notes = "run" };
+
+    private static object Sleep(int minutesAgo, string id) =>
+        new { _id = id, type = "sleep", created_at = At(minutesAgo), duration = 10 };
+
+    private static object ProfileDocument(string id, string name = "Default", string timezone = "UTC", string units = "mg/dl", string? startDate = null) => new
+    {
+        _id = id,
+        defaultProfile = name,
+        startDate = startDate ?? At(60),
+        units,
+        store = new Dictionary<string, object>
+        {
+            [name] = new { dia = 4, timezone, units, basal = new[] { new { time = "00:00", value = 0.5, timeAsSeconds = 0 } } },
+        },
+    };
+
+    private const string GoodId = "65f0000000000000000000a1";
+    private const string OtherId = "65f0000000000000000000a2";
+
+    public static TheoryData<string, string, object, object, string> RefusedRecords => new()
+    {
+        { "entries", "entry", new { _id = Long('i', 300), type = "sgv", sgv = 120, date = MillsAt(10) }, new { _id = GoodId, type = "sgv", sgv = 125, date = MillsAt(5) }, "_id" },
+        { "entries", "entry", new { _id = OtherId, type = "mbg", mbg = 120, date = MillsAt(10), data_source = Long('s', 300) }, new { _id = GoodId, type = "sgv", sgv = 125, date = MillsAt(5) }, "data_source" },
+        { "devicestatus", "device status", new { _id = Long('i', 300), device = "rig", created_at = At(10), uploader = new { battery = 70 } }, new { _id = GoodId, device = "rig", created_at = At(5), uploader = new { battery = 71 } }, "_id" },
+        { "activity", "activity", Heart(10, Long('s', 300)), Heart(5, "watch"), "data_source" },
+        { "activity", "activity", Exercise(10, Long('i', 300)), Exercise(5, GoodId), "_id" },
+        { "activity", "activity", Sleep(100, Long('i', 300)), Sleep(50, GoodId), "_id" },
+        { "profile", "profile", ProfileDocument(OtherId, name: Long('n', 101)), ProfileDocument(GoodId), "profile name" },
+        { "profile", "profile", ProfileDocument(Long('i', 250)), ProfileDocument(GoodId), "_id with the profile name" },
+        { "profile", "profile", ProfileDocument(OtherId, timezone: Long('z', 65)), ProfileDocument(GoodId), "timezone" },
+        { "profile", "profile", ProfileDocument(OtherId, units: Long('u', 11)), ProfileDocument(GoodId), "units" },
+        { "profile", "profile", ProfileDocument(OtherId, startDate: Long('d', 51)), ProfileDocument(GoodId), "startDate" },
+        { "food", "food", new { type = "food", name = "Rice", data_source = Long('s', 51), carbs = 10 }, new { type = "food", name = "Oats", carbs = 10 }, "data_source" },
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusedRecords))]
+    public async Task A_record_with_a_long_text_that_cannot_be_cut_is_refused_alone_and_kept(
+        string collection, string recordType, object refused, object good, string field)
+    {
+        for (var sent = 0; sent < 2; sent++)
+        {
+            var response = await AuthenticatedClient.PostAsJsonAsync($"/api/v1/{collection}", new[] { refused, good });
+            var body = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            var echo = JsonDocument.Parse(body).RootElement;
+            echo.GetArrayLength().Should().Be(2);
+            echo[0].GetProperty("nocturneError").GetString().Should().StartWith($"The {field} is longer than");
+            echo[1].TryGetProperty("nocturneError", out _).Should().BeFalse();
+        }
+
+        var alone = await AuthenticatedClient.PostAsJsonAsync($"/api/v1/{collection}", new[] { refused });
+        alone.StatusCode.Should().Be(HttpStatusCode.OK, await alone.Content.ReadAsStringAsync());
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var kept = await db.RejectedUploads.SingleAsync();
+        (kept.RecordType, kept.Occurrences).Should().Be((recordType, 3));
+        (collection switch
+        {
+            "entries" => await db.Set<SensorGlucoseEntity>().CountAsync() + await db.Set<MeterGlucoseEntity>().CountAsync(),
+            "devicestatus" => await db.Set<UploaderSnapshotEntity>().CountAsync(),
+            "activity" => await db.Set<HeartRateEntity>().CountAsync() + await db.StateSpans.CountAsync()
+                + await db.Set<SleepSessionEntity>().CountAsync(),
+            "profile" => await db.Set<TherapySettingsEntity>().CountAsync(),
+            _ => await db.Set<FoodEntity>().CountAsync(),
+        }).Should().Be(collection == "food" ? 2 : 1, "only the good record is stored, a food without an id once per upload");
+    }
+
+    public static TheoryData<string, object, string> RefusedV3Documents => new()
+    {
+        { "entries", new { _id = Long('i', 300), type = "sgv", sgv = 120, date = MillsAt(10), device = "rig", app = "app" }, "_id" },
+        { "devicestatus", new { _id = Long('i', 300), date = MillsAt(10), device = "rig", app = "app", uploader = new { battery = 70 } }, "_id" },
+        { "food", new { type = "food", name = "Rice", date = MillsAt(10), data_source = Long('s', 51), app = "app" }, "data_source" },
+        { "settings", new { key = Long('k', 501), date = MillsAt(10), app = "app", value = "x" }, "key" },
+        { "settings", new { key = "k", date = MillsAt(10), created_at = Long('c', 51), app = "app", value = "x" }, "created_at" },
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusedV3Documents))]
+    public async Task A_v3_document_with_a_long_text_that_cannot_be_cut_is_refused_with_its_reason(
+        string collection, object document, string field)
+    {
+        var response = await AuthenticatedClient.PostAsJsonAsync($"/api/v3/{collection}", document);
+
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain($"The {field} is longer than");
+    }
+
+    [Fact]
+    public async Task An_edit_that_names_a_long_unit_is_refused_and_changes_nothing()
+    {
+        await PostAsync("/api/v1/profile", ProfileDocument(GoodId));
+
+        var response = await AuthenticatedClient.PutAsJsonAsync("/api/v1/profile", ProfileDocument(GoodId, units: Long('u', 11)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<TherapySettingsEntity>().Select(t => t.Units).ToListAsync()).Should().Equal("mg/dl");
+    }
+
+    [Fact]
+    public async Task A_heart_rate_keeps_no_long_id_so_it_is_stored()
+    {
+        await PostAsync("/api/v1/activity",
+            new[] { new { _id = Long('i', 300), type = "hr-bpm", timeStamp = MillsAt(10), bpm = 70 } });
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Set<HeartRateEntity>().CountAsync()).Should().Be(1);
+        (await db.RejectedUploads.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_long_start_date_that_names_a_time_keeps_its_time()
+    {
+        const string long_ = "Thu Dec 10 2026 08:00:00 GMT+1100 (Australian Eastern Daylight Time)";
+        await PostAsync("/api/v1/profile", ProfileDocument(GoodId, startDate: long_));
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var stored = await db.Set<TherapySettingsEntity>().SingleAsync();
+        (stored.StartDate, stored.Timestamp).Should().Be(
+            ("2026-12-09T21:00:00.000Z", new DateTime(2026, 12, 9, 21, 0, 0, DateTimeKind.Utc)));
     }
 }

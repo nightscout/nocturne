@@ -12,6 +12,8 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Services.Uploads;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Mappers;
 
@@ -41,6 +43,7 @@ public class ActivityService : IActivityService
     private readonly IHeartRateService _heartRateService;
     private readonly IStepCountService _stepCountService;
     private readonly ILogger<ActivityService> _logger;
+    private readonly IRejectedUploadRecorder? _rejected;
 
     /// <summary>
     /// Upper bound on rows pulled from each source when reads merge the four sources in memory and
@@ -79,7 +82,8 @@ public class ActivityService : IActivityService
         IActivityDecomposer activityDecomposer,
         IHeartRateService heartRateService,
         IStepCountService stepCountService,
-        ILogger<ActivityService> logger
+        ILogger<ActivityService> logger,
+        IRejectedUploadRecorder? rejected = null
     )
     {
         _stateSpanService =
@@ -100,6 +104,7 @@ public class ActivityService : IActivityService
             heartRateService ?? throw new ArgumentNullException(nameof(heartRateService));
         _stepCountService =
             stepCountService ?? throw new ArgumentNullException(nameof(stepCountService));
+        _rejected = rejected;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -268,7 +273,7 @@ public class ActivityService : IActivityService
     }
 
     /// <inheritdoc />
-    public async Task<IEnumerable<Activity>> CreateActivitiesAsync(
+    public async Task<BulkWrite<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
@@ -277,6 +282,9 @@ public class ActivityService : IActivityService
         try
         {
             var processedList = PrepareForStorage(activities);
+            (processedList, var refused) = UnstorableText.Split(processedList, UnstorableText.ReasonFor);
+            if (refused.Count > 0 && _rejected is not null)
+                await _rejected.RecordAsync([.. refused.Select(UnstorableText.Of)], CancellationToken.None);
             _logger.LogDebug("Creating {Count} activity records", processedList.Count);
 
             var copies = await _activityDecomposer.PointAtStoredAsync(processedList, cancellationToken);
@@ -374,7 +382,7 @@ public class ActivityService : IActivityService
                 sleepActivities.Count,
                 regularActivities.Count
             );
-            return results;
+            return new BulkWrite<Activity>(results, 0) { Rejected = refused };
         }
         catch (Exception ex)
         {
@@ -417,6 +425,7 @@ public class ActivityService : IActivityService
             _logger.LogDebug("Updating activity record with ID: {Id}", id);
 
             activity = PrepareForStorage([activity]).Single();
+            UnstorableText.ThrowIf(UnstorableText.ReasonFor(activity));
 
             // Try sleep sessions first: GET projects sleep activities with the session Guid as id
             if (Guid.TryParse(id, out var sleepGuid))
@@ -479,6 +488,10 @@ public class ActivityService : IActivityService
         catch (RecreationBlockedException)
         {
             _logger.LogDebug("Refused update of activity {Id}: the user deleted it", id);
+            throw;
+        }
+        catch (InputRefusedException)
+        {
             throw;
         }
         catch (Exception ex)

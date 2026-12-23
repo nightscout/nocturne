@@ -174,16 +174,16 @@ public class DeviceStatusController : ControllerBase
                 }
             }
 
-            var createdArray = (await _deviceStatuses.CreateDeviceStatusesAsync(
-                deviceStatusEntries, cancellationToken: cancellationToken)).ToArray();
+            var created = await _deviceStatuses.CreateDeviceStatusesAsync(
+                deviceStatusEntries, cancellationToken: cancellationToken);
 
             _logger.LogDebug(
                 "Successfully created {Count} device status entries",
-                createdArray.Length
+                created.Count
             );
 
             // Nightscout returns 200 OK for POST, not 201 Created
-            return Ok(createdArray);
+            return Ok(created.Rejected.Count == 0 ? created.ToArray() : UploadEcho.InSubmittedOrder(created));
         }
         catch (JsonException ex)
         {

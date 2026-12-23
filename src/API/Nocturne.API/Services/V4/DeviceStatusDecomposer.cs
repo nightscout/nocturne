@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
@@ -1662,22 +1661,13 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             Suspended = ds.Pump.ReportedSuspended(),
             PumpStatus = ds.Pump.Status?.Status,
             PumpMode = ds.Pump.PumpMode,
-            Clock = ClockToStore(ds.Pump.Clock),
+            // The folds read the clock back from the stored snapshot.
+            Clock = RecordTime.FitUploaded(ds.Pump.Clock, ColumnLengths.PumpSnapshot.Clock),
             Iob = ds.Pump.Iob?.Iob,
             BolusIob = ds.Pump.Iob?.BolusIob,
             AdditionalProperties = UploadedExtras.OfPump(ds.Pump),
         };
     }
-
-    /// <summary>
-    /// <paramref name="clock"/> as sent, or the time it names when it is longer than its column: the folds read the
-    /// clock back from the stored snapshot, and a cut date string such as JavaScript's with a long zone name does
-    /// not parse.
-    /// </summary>
-    private static string? ClockToStore(string? clock) =>
-        clock?.Length > ColumnLengths.PumpSnapshot.Clock && RecordTime.ParseUploaded(clock) is { } at
-            ? at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)
-            : clock;
 
     /// <remarks>
     /// The battery is <c>uploader.battery</c> when the status sends one, else the flattened <c>uploaderBattery</c>,
