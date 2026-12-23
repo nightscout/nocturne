@@ -150,13 +150,15 @@
     // A save gives every channel a new id, which keeping a channel needs, and one to this device
     // stores none.
     channels = (status.channels ?? []).map(toChannelDef);
+    // The rule page can leave a rule an in-app channel to the owner alone, which reads as this device.
+    elsewhere = !status.toThisDevice;
   }
 
   async function keepChannel(channelId: string) {
     busy = true;
     try {
       status = await keepSetupChannel(channelId);
-      // A test sent before did not reach the channel, so its arrival is not asked about.
+      // A test sent before may not have reached the channel, so its arrival is not asked about.
       answer = null;
       return status.channels;
     } finally {
@@ -357,8 +359,8 @@
         {#if needsClosedChannel}
           <p class="text-sm text-muted-foreground" data-testid="alerts-needs-closed-channel">
             {#if savedChannelToKeep}
-              To finish, keep the channel that stopped or replace it with one that works while
-              Nocturne is closed, then send another test.
+              To finish, keep the channel that stopped, or replace it with one that works while
+              Nocturne is closed. Then send another test.
             {:else}
               To finish, send alerts somewhere that works while Nocturne is closed, then send
               another test.

@@ -459,6 +459,15 @@ describe("alerts guided page", () => {
       expect(keepButton().elements()).toHaveLength(0);
     });
 
+    it("shows this device when a save leaves the alerts only there", async () => {
+      api.save.mockResolvedValue(status({ saved: true }));
+      render(AlertSetup, { status: savedTo(stopped()), voice: self });
+
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      await expect.element(page.getByTestId("this-device")).toBeVisible();
+    });
+
     it("lets no save start while a channel is being kept", async () => {
       let answer: (kept: AlertSetupStatus) => void = () => {};
       api.keep.mockReturnValue(new Promise((resolve) => (answer = resolve)));
@@ -503,7 +512,7 @@ describe("alerts guided page", () => {
       await expect
         .element(wayForward)
         .toHaveTextContent(
-          "To finish, keep the channel that stopped or replace it with one that works while Nocturne is closed, then send another test."
+          "To finish, keep the channel that stopped, or replace it with one that works while Nocturne is closed. Then send another test."
         );
       await expect.element(page.getByRole("button", { name: "Yes" })).toBeDisabled();
 
