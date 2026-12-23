@@ -2433,7 +2433,8 @@ done, unless the opening is already owed, so the sweep finishes a run that dies 
 Its lapsed snooze ends in the same write that owes the opening and records the start of the
 re-notification, and only while the snooze is still the one that lapsed, so of two resumes of one
 lapse one sends. A run that dies before that write leaves the snooze lapsed for the next sweep, which
-decides it again (§6.5.5; a smart snooze may then extend it, only while the lapse it read still stands). Owed delivery is judged per send: a rerun sends
+decides it again (§6.5.5; a smart snooze may then extend it, only while the lapse it read still
+stands and the readings it decided from are still the newest). Owed delivery is judged per send: a rerun sends
 what the instance's latest send, the opening or the latest re-notification, left without an answer,
 counting only the delivery rows written since that send started. So a re-notification the run lost
 is sent again, and a channel that answered it is not. A

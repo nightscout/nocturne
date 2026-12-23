@@ -210,6 +210,14 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         public async Task<AlertReadingSelection> SelectionAsync(CancellationToken ct) =>
             _selection ??= await AlertReadings.SelectAsync(services.GetRequiredService<ICanonicalGlucoseService>(), read.Now, ct);
 
+        /// <summary>Whether <see cref="SelectionAsync"/> is still the reading a run would select.</summary>
+        public async Task<bool> SelectionStandsAsync(CancellationToken ct)
+        {
+            var decided = (await SelectionAsync(ct)).Selected;
+            var stored = (await AlertReadings.SelectAsync(services.GetRequiredService<ICanonicalGlucoseService>(), read.Now, ct)).Selected;
+            return (decided?.Id, decided?.Timestamp, decided?.Mgdl) == (stored?.Id, stored?.Timestamp, stored?.Mgdl);
+        }
+
         /// <summary>What <see cref="SelectionAsync"/> gives an alert context, looked for once per run.</summary>
         public async Task<UsableReading> UsableAsync(CancellationToken ct)
         {
@@ -415,7 +423,9 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// (docs/alerts/engine-semantics.md §6.5): from the rule's snooze policy, the stored count, the
     /// excursion's state and the tenant's recent readings, and, when the engine asks for them, the
     /// rule's snooze conditions evaluated against a context built from the tenant's fresh canonical
-    /// reading. An extension is written only while the snooze still holds the lapse the sweep read.
+    /// reading. An extension is written only while the snooze still holds the lapse the sweep read and
+    /// the readings it was decided from are still the newest (<see cref="ReadingsStandAsync"/>); with
+    /// newer ones it stays lapsed, and the next run decides it from them.
     /// Anything else hands the instance to <see cref="IAlertSnoozeService.ResumeAsync"/>, which ends
     /// the snooze and re-notifies if the alert still stands. A resume that fails before it ends the
     /// snooze leaves it lapsed for the next run, which decides it again.
@@ -429,10 +439,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         logger.LogDebug("Processing {Count} expired snoozed instances", instances.Count);
 
         var lifecycle = sweep.Services.GetRequiredService<ExcursionLifecycle>();
-        var readings = (await LoadRecentReadingsAsync(sweep.Services, sweep.TenantId, now, ct))
-            .Select(r => new RustTrendReading(
-                r.Timestamp, double.IsFinite(r.Mgdl) && AlertReadings.HasValue(r) ? r.Mgdl.ToDecimal() : null))
-            .ToList();
+        var readings = await LoadRecentReadingsAsync(sweep.Services, sweep.TenantId, now, ct);
         Lazy<Task<SensorContext?>> conditionsContext = new(() => BuildSnoozeContextAsync(sweep, instances, ct));
 
         foreach (var instance in instances)
@@ -460,7 +467,8 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// <summary>
     /// Whether the engine extends <paramref name="instance"/>'s lapsed snooze, writing the extension
     /// when the snooze still holds the lapse the sweep read. One another run or a new snooze ended or
-    /// replaced first counts as decided, and is left as it is. An engine or store failure throws, and
+    /// replaced first counts as decided, and is left as it is, as is one whose readings a newer one has
+    /// replaced. An engine or store failure throws, and
     /// the caller leaves the lapse for the next run rather than resume on a decision nobody made
     /// (docs/alerts/engine-semantics.md §6.5.5).
     /// </summary>
@@ -505,6 +513,13 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
         if (response.Transition!.Type == RustLifecycleOutcome.SnoozeExtended)
         {
+            if (!await ReadingsStandAsync(sweep, readings, ct))
+            {
+                logger.LogInformation(
+                    "The readings the extension of alert instance {InstanceId} was decided from are no longer the newest; the next run decides its lapsed snooze",
+                    instance.InstanceId);
+                return true;
+            }
             var post = response.Tracker!;
             if (await sweep.Repository.ExtendLapsedSnoozeAsync(
                     instance.InstanceId, instance.SnoozedUntil, post.SnoozedUntil!.Value, post.SnoozeCount, now, ct))
@@ -555,16 +570,35 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         }
     }
 
-    private async Task<IReadOnlyList<SensorGlucose>> LoadRecentReadingsAsync(
+    /// <summary>
+    /// Whether the readings an extension was decided from, <paramref name="readings"/> for the trend and
+    /// the run's selected one for the snooze conditions, are still what the store gives. It is asked just
+    /// before the extension is written: the pass reads both once for every lapsed snooze, and an alert
+    /// sent for an earlier one can take as long as its slowest channel.
+    /// </summary>
+    private static async Task<bool> ReadingsStandAsync(
+        Sweep sweep, List<RustTrendReading> readings, CancellationToken ct) =>
+        await sweep.SelectionStandsAsync(ct)
+        && (await ReadRecentReadingsAsync(sweep.Services, sweep.Now, ct)).SequenceEqual(readings);
+
+    private static async Task<List<RustTrendReading>> ReadRecentReadingsAsync(
+        IServiceProvider services, DateTime now, CancellationToken ct)
+    {
+        var canonical = services.GetRequiredService<ICanonicalGlucoseService>();
+        var bound = AlertReadings.Bound(now);
+        return (await canonical.GetRecentAsync(now - RustAlertEngine.SnoozeTrendHistory(), ct))
+            .Where(r => r.Timestamp <= bound)
+            .Select(r => new RustTrendReading(
+                r.Timestamp, double.IsFinite(r.Mgdl) && AlertReadings.HasValue(r) ? r.Mgdl.ToDecimal() : null))
+            .ToList();
+    }
+
+    private async Task<List<RustTrendReading>> LoadRecentReadingsAsync(
         IServiceProvider services, Guid tenantId, DateTime now, CancellationToken ct)
     {
         try
         {
-            var canonical = services.GetRequiredService<ICanonicalGlucoseService>();
-            var bound = AlertReadings.Bound(now);
-            return (await canonical.GetRecentAsync(now - RustAlertEngine.SnoozeTrendHistory(), ct))
-                .Where(r => r.Timestamp <= bound)
-                .ToList();
+            return await ReadRecentReadingsAsync(services, now, ct);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
