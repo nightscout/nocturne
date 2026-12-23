@@ -339,18 +339,9 @@ public class ActivityController : ControllerBase
     )
     {
         var hasId = !string.IsNullOrWhiteSpace(activity.Id);
-        if (!hasId && !LegacyDocumentId.IsValid(activity.Id))
-            return LegacyDocumentId.Refusal(activity.Id!);
-
         var toCheck = new List<Activity> { activity };
         if (hasId)
-        {
             toCheck.AddRange(await _activityService.GetStoredActivitiesAsync(activity.Id!, cancellationToken));
-            // One stored under an id of another shape, as a connector gives, stays editable.
-            if (toCheck.Count == 1 && !LegacyDocumentId.IsValid(activity.Id))
-                return LegacyDocumentId.Refusal(activity.Id!);
-        }
-
         var missingScope = ActivityWriteScopeGuard.FindMissingScope(
             toCheck, _activityDecomposer, HttpContext.GetGrantedScopes());
         if (missingScope is not null)
@@ -364,6 +355,10 @@ public class ActivityController : ControllerBase
         if (hasId && await _activityDecomposer.IsDeletedByUserAsync(activity.Id!, cancellationToken))
             throw new RecreationBlockedException(
                 nameof(Activity), RecreationBlockedException.LegacyIdIdentity(activity.Id!));
+
+        // Last, so that one stored under an id of another shape, as a connector gives, stays editable.
+        if (!LegacyDocumentId.IsValid(activity.Id))
+            return LegacyDocumentId.Refusal(activity.Id!);
 
         var created = await _activityService.CreateActivitiesAsync([activity], WriteOrigin.Live, cancellationToken);
         return created.FirstOrDefault() is { } saved
