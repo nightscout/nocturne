@@ -256,6 +256,35 @@ public class GlookoSsv2SyncTests
     }
 
     [Theory]
+    [InlineData("injection_basals", "injectionBasals", "{}", 0, 1)]
+    [InlineData("injection_boluses", "injectionBoluses", "{}", 1, 0)]
+    [InlineData("insulin_events", "insulinEvents", "{\"insulin_type\":\"long_acting\"}", 0, 1)]
+    [InlineData("insulin_events", "insulinEvents", "{\"insulin_type\":\"fast_acting\"}", 1, 0)]
+    [InlineData("extended_boluses", "extendedBoluses", "{}", 1, 0)]
+    [InlineData("extended_boluses", "extendedBoluses", "{\"insulinDelivered\":0}", 0, 0)]
+    public async Task Ssv2_ADoseWithNoAmount_IsCountedUnderItsType(
+        string path, string property, string dose, int asBolus, int asBasal)
+    {
+        (await CountAsync(SyncDataType.Boluses)).Should().Be(asBolus);
+        (await CountAsync(SyncDataType.BasalInjections)).Should().Be(asBasal);
+
+        async Task<int> CountAsync(SyncDataType type)
+        {
+            var config = Config();
+            config.SyncBasalInjections = true;
+            var handler = new RoutingHandler(requested => Json(requested.Contains($"/{path}")
+                ? $"{{\"{property}\":[{dose}],\"lastPage\":true}}"
+                : "{\"lastPage\":true}"));
+
+            var result = await BuildService(handler, new StoringConnectorPublisher())
+                .SyncDataAsync(new SyncRequest { DataTypes = [type] }, config, CancellationToken.None);
+
+            result.Success.Should().BeTrue();
+            return result.DosesUnreadable;
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Ssv2_WhenPublishDoesNotLand_KeepsTheCursorAndRefetchesTheSameRecords(bool publishThrows)
@@ -656,7 +685,8 @@ public class GlookoSsv2SyncTests
             : base(new HttpClient(), new ConnectorTokenCache(TimeProvider.System),
                    new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
                    ResolvedTenant.Accessor(), NullLogger<GlookoAuthTokenProvider>.Instance,
-                   Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System) { }
+                   Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
+        { }
 
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
             GlookoConnectorConfiguration config, CancellationToken cancellationToken)

@@ -270,9 +270,9 @@ public class GlookoV3InsulinDataPoint : GlookoV3DataPointBase
     public bool? Delivered { get; set; }
 
     /// <summary>
-    ///     Gets the insulin dose, preferring Value, then Y.
+    ///     Gets the insulin dose, preferring Value, then Y. Null when Glooko sent neither.
     /// </summary>
-    public double ActualUnits => Value ?? Y ?? 0;
+    public double? ActualUnits => Value ?? Y;
 
     /// <summary>
     ///     Gets the insulin name, preferring Name, then Label.
