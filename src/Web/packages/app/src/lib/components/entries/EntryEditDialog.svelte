@@ -52,8 +52,10 @@
     amountOf,
     deleteEntries,
     lockedText,
+    mayHaveWorked,
     offerUndo,
     removalText,
+    type Deletion,
     type StoredEntry,
   } from "./entry-deletion.svelte";
   import {
@@ -234,6 +236,14 @@
   /** The sections saved since the dialog opened, so that a second save updates them. */
   let savedRecords = $state<Partial<Record<EntryCategoryId, StoredRecord>>>({});
 
+  /**
+   * The records whose create lost its answer, as they were sent. Each may be stored, so a delete
+   * includes it: one that finds nothing means that it never was.
+   */
+  let possibleRecords = $state<
+    Partial<Record<EntryCategoryId, { stored: StoredEntry; sent: EntryRecord }>>
+  >({});
+
   /** The ids of the records this dialog deleted since it opened. */
   let deletedIds = $state<string[]>([]);
 
@@ -280,12 +290,16 @@
     return [...opened, ...saved];
   });
 
-  const deletable = $derived(storedEntries.filter(({ kind }) => canWriteEntryKind(kind)));
+  const deletable = $derived([
+    ...storedEntries.filter(({ kind }) => canWriteEntryKind(kind)),
+    ...Object.values(possibleRecords).flatMap((possible) => possible?.stored ?? []),
+  ]);
   const locked = $derived(storedEntries.filter(({ kind }) => !canWriteEntryKind(kind)));
 
   function removedEntry(kind: EntryCategoryId): StoredEntry | undefined {
-    const id = removals.includes(kind) ? openedRecord(kind)?.data.id : undefined;
-    return storedEntries.find((stored) => stored.id === id);
+    if (!removals.includes(kind)) return undefined;
+    const id = openedRecord(kind)?.data.id;
+    return storedEntries.find((stored) => stored.id === id) ?? possibleRecords[kind]?.stored;
   }
 
   /** The apps that uploaded a dose or carbs of this entry, which they count from their own copy. */
@@ -394,7 +408,7 @@
       return labels.map((label) => `Nocturne cannot read the number in ${label}. Enter it again.`);
     }
     // Every stored record of these kinds has an amount, which a blank would replace with 0.
-    if (storedRecord(key)?.id && lacksAmount(key)) {
+    if ((storedRecord(key)?.id || possibleRecords[key]) && lacksAmount(key)) {
       return "This record is stored with an amount. You cannot save it without one.";
     }
     if (key === "bgCheck" && lacksAmount(key)) {
@@ -462,6 +476,7 @@
     if (!open) return;
 
     savedRecords = {};
+    possibleRecords = {};
     savedAs = {};
     deletedIds = [];
     removals = [];
@@ -531,9 +546,27 @@
     }
   }
 
+  /** A section as the record it is sent as. */
+  function recordOf(source: Sections, kind: EntryCategoryId): EntryRecord | undefined {
+    switch (kind) {
+      case "bolus":
+        return source.bolus ? { kind, data: source.bolus } : undefined;
+      case "carbs":
+        return source.carbs ? { kind, data: source.carbs } : undefined;
+      case "bgCheck":
+        return source.bgCheck ? { kind, data: source.bgCheck } : undefined;
+      case "note":
+        return source.note ? { kind, data: source.note } : undefined;
+      case "deviceEvent":
+        return source.deviceEvent ? { kind, data: source.deviceEvent } : undefined;
+      case "basalInjection":
+        return source.basalInjection ? { kind, data: source.basalInjection } : undefined;
+    }
+  }
+
   /** Adds a section, with the stored values when the dialog opened on a record of its kind. */
   function addSection(key: EntryCategoryId) {
-    const stored = openedRecord(key);
+    const stored = openedRecord(key) ?? possibleRecords[key]?.sent;
     removals = removals.filter((kind) => kind !== key);
     if (stored) populateSection(sections, stored);
     else sections[key] = {};
@@ -546,7 +579,7 @@
   function removeSection(key: EntryCategoryId) {
     if (!canRemoveSection(key)) return;
     sections[key] = null;
-    if (openedRecord(key)?.data.id) removals = [...removals, key];
+    if (openedRecord(key)?.data.id || possibleRecords[key]) removals = [...removals, key];
   }
 
   function millsToInputValue(ms: number): string {
@@ -594,11 +627,17 @@
     basalInjection: basalInjectionFormRef,
   });
 
-  /**
-   * Settles the section being submitted with the record it stored, if it stored one, and whether
-   * all of it worked.
-   */
-  let finishSection: (stored: StoredRecord | undefined, complete: boolean) => void = () => {};
+  interface Submitted {
+    /** The record the section stored, if it stored one. */
+    stored?: StoredRecord;
+    /** Whether all of it worked. */
+    complete: boolean;
+    /** Whether the save failed in a way that can have stored the record all the same. */
+    lost: boolean;
+  }
+
+  /** Settles the section being submitted. */
+  let finishSection: (result: Submitted) => void = () => {};
 
   /** What each section held when all of it was saved, so that a second save skips it. */
   let savedAs: Partial<Record<EntryCategoryId, string>> = {};
@@ -649,13 +688,19 @@
       }
       const content = contentOf(key);
       delete savedAs[key];
-      const [stored, complete] = await new Promise<[StoredRecord | undefined, boolean]>(
-        (resolve) => {
-          finishSection = (...result) => resolve(result);
-          form.requestSubmit();
-        }
-      );
-      if (stored) savedRecords[key] = stored;
+      const creates = !storedRecord(key)?.id;
+      const sent = recordOf($state.snapshot(sections), key);
+      const id = newRecordIds[key];
+      const { stored, complete, lost } = await new Promise<Submitted>((resolve) => {
+        finishSection = resolve;
+        form.requestSubmit();
+      });
+      if (stored) {
+        savedRecords[key] = stored;
+        delete possibleRecords[key];
+      } else if (creates && lost && sent) {
+        possibleRecords[key] = { stored: { kind: key, id, amount: amountOf(sent) }, sent };
+      }
       if (complete) savedAs[key] = content;
     }
   }
@@ -668,23 +713,29 @@
     const records = removals.map(removedEntry).filter((record) => record !== undefined);
     const outcome = await deleteEntries(records, unsure);
     unsure = outcome.unsure;
-    noteDeleted(outcome.gone);
+    noteDeleted(outcome);
     saveError = outcome.error;
   }
 
   /** Takes deleted records out of the dialog, so that no later save writes to them. */
-  function noteDeleted(records: StoredEntry[]) {
+  function noteDeleted({ gone: records, taken }: Deletion) {
     const ids = records.map((record) => record.id);
     for (const { kind, id } of records) {
-      if (storedRecord(kind)?.id === id) sections[kind] = null;
+      const wasPossible = possibleRecords[kind]?.stored.id === id;
+      // One that was never stored keeps its id: its create can still arrive, and a new id would then
+      // store it twice.
+      const wasStored = !wasPossible || taken.some((record) => record.id === id);
+      if (storedRecord(kind)?.id === id || (wasPossible && wasStored)) sections[kind] = null;
+      if (wasPossible && wasStored) delete possibleRecords[kind];
       if (savedRecords[kind]?.id === id) delete savedRecords[kind];
       delete savedAs[kind];
       // The server refuses a create under the id of a deleted record.
-      if (newRecordIds[kind] === id) {
+      if (wasStored && newRecordIds[kind] === id) {
         newRecordIds[kind] = randomUUID();
         attempted = attempted.filter((k) => k !== kind);
       }
-      if (openedRecord(kind)?.data.id === id) removals = removals.filter((k) => k !== kind);
+      if (wasPossible || openedRecord(kind)?.data.id === id)
+        removals = removals.filter((k) => k !== kind);
     }
     deletedIds = [...deletedIds, ...ids];
     // Also for a delete that may have worked, so that the page shows what is stored.
@@ -751,10 +802,18 @@
   ) {
     let stored: StoredRecord | undefined;
     let complete = false;
+    let lost = false;
     try {
       let saved: unknown;
       await section.run(
-        () => submit().updates(),
+        async () => {
+          try {
+            return await submit().updates();
+          } catch (err) {
+            lost = mayHaveWorked(err);
+            throw err;
+          }
+        },
         async () => {
           saved = result();
           if (!saved) return false;
@@ -778,7 +837,7 @@
         saveError = saveError ? `${saveError} ${reason}` : reason;
       }
     } finally {
-      finishSection(stored, complete);
+      finishSection({ stored, complete, lost });
     }
   }
 
@@ -790,7 +849,7 @@
       const outcome = await deleteEntries(deletable, unsure);
       unsure = outcome.unsure;
       taken.push(...outcome.taken);
-      noteDeleted(outcome.gone);
+      noteDeleted(outcome);
       error = outcome.error;
     } finally {
       isDeleting = false;
