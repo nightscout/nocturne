@@ -1943,7 +1943,7 @@ internal static class LegacyTreatmentTables
             Mgdl = bgCheck.Mgdl,
             Mmol = bgCheck.Mmol,
             GlucoseType = bgCheck.GlucoseType?.ToString(),
-            Units = bgCheck.Units == GlucoseUnit.Mmol ? "mmol" : "mg/dl",
+            Units = UploadedGlucoseUnits.Of(bgCheck),
             DataSource = bgCheck.DataSource,
             SyncIdentifier = bgCheck.SyncIdentifier,
             UtcOffset = bgCheck.UtcOffset,
@@ -1955,9 +1955,7 @@ internal static class LegacyTreatmentTables
 
     private static Treatment ProjectNote(Note note)
     {
-        var duration = note.IsAnnouncement
-            ? KeptField.Double(note.AdditionalProperties, StateSpanMetadataExtensions.UploadedDurationKey)
-            : null;
+        var duration = KeptField.Double(note.AdditionalProperties, StateSpanMetadataExtensions.UploadedDurationKey);
         var treatment = new Treatment
         {
             Id = note.Id.ToString(),
@@ -2037,9 +2035,9 @@ internal static class LegacyTreatmentTables
             : null;
         treatment.InsulinRecommendationForCarbs = bc.InsulinRecommendationForCarbs;
         treatment.InsulinProgrammed = bc.InsulinProgrammed;
-        treatment.EnteredInsulin = bc.EnteredInsulin;
-        treatment.SplitNow = bc.SplitNow;
-        treatment.SplitExt = bc.SplitExt;
+        treatment.EnteredInsulin = bc.EnteredInsulin ?? treatment.EnteredInsulin;
+        treatment.SplitNow = bc.SplitNow ?? treatment.SplitNow;
+        treatment.SplitExt = bc.SplitExt ?? treatment.SplitExt;
         treatment.PreBolus ??= bc.PreBolus;
     }
 }

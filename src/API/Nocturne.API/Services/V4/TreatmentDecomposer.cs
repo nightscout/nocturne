@@ -1085,19 +1085,21 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// A bolus is served without its duration and the part given at once, and with its type only when its uploader
-    /// sent one, so an edit that states no other type and no duration keeps how the stored bolus was delivered.
+    /// A bolus is served without the part given at once, and with its type only when its uploader sent one, so an edit
+    /// that states no other type and no other duration keeps how the stored bolus was delivered.
     /// </summary>
     internal static void KeepStoredDelivery(V4Models.Bolus model, Treatment treatment, V4Models.Bolus? stored)
     {
         if (stored is null
-            || treatment.Duration is > 0
+            || (treatment.Duration is > 0 and var minutes && minutes != stored.Duration && minutes != ServedMinutes(stored.Duration))
             || (model.BolusType is not null && model.BolusType != stored.BolusType))
             return;
 
         (model.BolusType, model.Duration, model.ImmediateInsulin) = (stored.BolusType, stored.Duration, stored.ImmediateInsulin);
         if (model.Insulin == stored.Insulin)
             (model.Programmed, model.Delivered) = (model.Programmed ?? stored.Programmed, model.Delivered ?? stored.Delivered);
+
+        static double? ServedMinutes(double? duration) => duration is { } minutes ? Math.Round(minutes) : null;
     }
 
     internal static V4Models.CarbIntake MapToCarbIntake(Treatment treatment, Guid? correlationId, bool keepEventType = true)
@@ -1143,9 +1145,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.BGCheck
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(
-                UploadedAppFields.KeepAll(
-                    TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedGlucoseUnits.AddTo(
+                UploadedPumpFields.KeepWithPumpId(
+                    UploadedAppFields.KeepAll(
+                        TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                        treatment),
                     treatment),
                 treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
@@ -1167,7 +1171,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var fields = UploadedAppFields.KeepAll(
             TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
             treatment);
-        if (isAnnouncement && treatment.HasSetDuration)
+        if (treatment.HasSetDuration)
             fields = KeptField.Add(fields, StateSpanMetadataExtensions.UploadedDurationKey,
                 StateSpanMetadataExtensions.UploadedDurationOf(treatment) ?? treatment.DurationOnWire);
 

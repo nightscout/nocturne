@@ -308,6 +308,8 @@ internal sealed class LegacyTreatmentStore(
             {
                 var servedRecord = servedAs[served++];
                 treatment.Id = servedRecord.Id.ToString();
+                if (record is Bolus or Note)
+                    treatment.DurationIsUploaded = treatment.DurationIsSent;
                 results.Add(new StoredTreatment.Named(treatment, servedRecord.Mills));
             }
         }
