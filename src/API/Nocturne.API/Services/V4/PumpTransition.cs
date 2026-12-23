@@ -66,6 +66,9 @@ internal abstract class PumpTransition(PumpModeSpanClock.Transition clock)
         /// to end then opens one from there.
         /// </summary>
         public Suspend? Prior { get; init; }
+
+        /// <summary>Whether it is a stored record folded again because one of the upload is now its prior.</summary>
+        public bool FoldedAgain { get; init; }
     }
 }
 

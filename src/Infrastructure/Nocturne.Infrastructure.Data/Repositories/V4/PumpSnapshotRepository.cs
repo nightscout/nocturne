@@ -225,6 +225,12 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
             expired = await earlier.AnyAsync(e => e.Timestamp > expiresAt && e.SysCreatedAt > expiresAt, ct);
         }
 
+        var since = first - expiry;
+        var suspendedAt = await earlier.Where(e => e.Timestamp >= since && e.Suspended == true)
+            .MaxAsync(e => (DateTime?)e.Timestamp, ct);
+        // Those read here do not say when the run before them was stored, so all that go on with it count as late.
+        DateTime? lateAfter = suspendedAt is null ? null : DateTime.MinValue;
+
         var changes = new HashSet<Guid>();
         var dated = new List<SnapshotState>();
         var (at, id) = (first, Guid.Empty);
@@ -251,6 +257,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
 
         void Pass()
         {
+            TrackLate();
             changes.UnionWith(dated
                 .Where(e => e.StoredAt <= storedThrough && !(e.StoredAt <= storedAfter) && MayChange(e))
                 .Select(e => e.Id));
@@ -266,12 +273,27 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
             || before.Any(p => p.StoredAt > e.StoredAt || (e.PumpMode is not null && p.PumpMode != e.PumpMode))
             || reported.Any(p => p.StoredAt > e.StoredAt)
             || (e.Suspended is { } suspended
-                ? reported.Count == 0 ? suspended : reported.Any(p => p.Suspended != suspended) || (suspended && (expired || StoredPastExpiry(e)))
+                ? reported.Count == 0 ? suspended : reported.Any(p => p.Suspended != suspended)
+                    || (suspended && (expired || Expires(e) || e.StoredAt > lateAfter))
                 : reported.Any(p => p.Suspended == true) && (before[0].At == reported[0].At || (!expired && Expires(e))));
 
-        bool Expires(SnapshotState e) => StoredPastExpiry(e) && reported.Any(p => p.Suspended == true && e.At > p.At + expiry);
+        // One dated within the expiry of the suspended one before it, and stored past it, may have come after that one
+        // expired. Then so may each that goes on from it, however soon after its prior it was stored.
+        void TrackLate()
+        {
+            var suspended = dated.Where(e => e.Suspended == true).ToList();
+            if (suspended.Count == 0)
+                return;
+            var at = suspended[0].At;
+            if (suspendedAt + expiry is not { } expiresAt || at > expiresAt)
+                lateAfter = null;
+            else if (lateAfter is null && suspended.Any(e => e.StoredAt > expiresAt))
+                lateAfter = expiresAt;
+            suspendedAt = at;
+        }
 
-        bool StoredPastExpiry(SnapshotState e) => reported.Any(p => p.Suspended == true && e.StoredAt > p.At + expiry);
+        bool Expires(SnapshotState e) =>
+            reported.Any(p => p.Suspended == true && e.At > p.At + expiry && e.StoredAt > p.At + expiry);
     }
 
     private const int StatesPage = 10_000;

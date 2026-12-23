@@ -1093,20 +1093,20 @@ public partial class SensorContextEnricherTests
     public async Task A_suspension_after_a_day_of_silence_is_a_new_one_and_the_condition_was_false_before_it()
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var start = now.AddHours(-40);
-        var expired = Closed(PumpSpan("Suspended", start), start.AddHours(24));
-        expired.MarkExpired();
+        async Task<(bool Before, bool After)> SuspendedAgainAsync(DateTime again)
+        {
+            using var fold = new PumpStatusFold();
+            var open = await fold.UploadAsync(now.AddHours(-40), PumpStatusFold.Status(now.AddHours(-40), true));
+            var opened = await fold.UploadAsync(again, PumpStatusFold.Status(again, true));
+            open.Should().ContainSingle();
+            opened.Should().HaveCount(2);
+            return (
+                (await EvaluatedWithSpansAsync(AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, open)).ConditionMet,
+                (await EvaluatedWithSpansAsync(AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, opened)).ConditionMet);
+        }
 
-        var before = await EvaluatedWithSpansAsync(
-            AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, PumpSpan("Suspended", start));
-        var opened = await EvaluatedWithSpansAsync(
-            AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, expired, PumpSpan("Suspended", now));
-        var later = await EvaluatedWithSpansAsync(
-            AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, expired, PumpSpan("Suspended", now.AddMinutes(-6)));
-
-        before.ConditionMet.Should().BeFalse();
-        opened.ConditionMet.Should().BeFalse();
-        later.ConditionMet.Should().BeTrue();
+        (await SuspendedAgainAsync(now)).Should().Be((false, false));
+        (await SuspendedAgainAsync(now.AddMinutes(-6))).Should().Be((false, true));
     }
 
     /// <summary>A backlog shows that a suspension that expired went on: its second part has run for hours already.</summary>
@@ -1114,12 +1114,14 @@ public partial class SensorContextEnricherTests
     public async Task A_suspension_that_continues_an_expired_one_meets_the_condition_at_once()
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        var expired = Closed(PumpSpan("Suspended", now.AddHours(-26)), now.AddHours(-16));
-        expired.MarkExpired();
+        using var fold = new PumpStatusFold();
+        foreach (var (hoursAgo, suspended) in new (int, bool?)[] { (26, true), (16, null) })
+            await fold.UploadAsync(now.AddHours(-hoursAgo), PumpStatusFold.Status(now.AddHours(-hoursAgo), suspended));
+        var expired = await fold.UploadAsync(now.AddHours(-1), PumpStatusFold.Status(now.AddHours(-1), null));
+        var continued = await fold.UploadAsync(now, PumpStatusFold.Status(now.AddHours(-5), true));
 
         var before = await EvaluatedWithSpansAsync(AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, expired);
-        var after = await EvaluatedWithSpansAsync(
-            AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, expired, PumpSpan("Suspended", now.AddHours(-16)));
+        var after = await EvaluatedWithSpansAsync(AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule, continued);
 
         before.ConditionMet.Should().BeFalse();
         after.ConditionMet.Should().BeTrue();

@@ -7,6 +7,7 @@ using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Services;
@@ -192,6 +193,47 @@ public class RefoldOverlappingPumpSuspensionsJobIntegrationTests : PumpModeRefol
         rebuilt.Select(Content).Should().Equal(folded.Select(Content));
         rebuilt.Select(s => s.Id).Should().NotIntersectWith(folded.Select(s => s.Id));
         (await ExpiredEndsAsync(tenant)).Should().Equal(true, false);
+    }
+
+    /// <summary>
+    /// A treatment suspended the pump after the status's suspension could expire, and no treatment resumed it. The status
+    /// that ends the silence ends it, live and in the rebuild.
+    /// </summary>
+    [Fact]
+    public async Task A_status_that_ends_a_silence_ends_the_suspension_of_a_treatment_in_it()
+    {
+        var tenant = await NewTenantAsync();
+        var start = -4000;
+        await StoreStatusesAsync(tenant, Status("b", At(start), suspended: true));
+        await StoreStatusesAsync(tenant, Status("c", At(start + 600), suspended: null));
+        using (var scope = Fixture.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(tenant);
+            await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync(
+                [
+                    new Treatment
+                    {
+                        Id = "suspend" + Guid.NewGuid().ToString("N")[..12],
+                        EventType = "Pump Suspend",
+                        Mills = new DateTimeOffset(At(start + 2100)).ToUnixTimeMilliseconds(),
+                        EnteredBy = "AndroidAPS",
+                    },
+                ],
+                WriteOrigin.Live, default);
+        }
+
+        await StoreStatusesAsync(tenant, Status("d", At(start + 2400), suspended: false));
+        var folded = await SuspensionsAsync(tenant);
+        folded.Select(s => (s.Start, s.End)).Should().Equal(
+            (At(start), At(start + 600)), (At(start + 2100), At(start + 2400)));
+
+        await RunToDoneAsync(
+            new RefoldOverlappingPumpSuspensionsJob(NullLogger<RefoldOverlappingPumpSuspensionsJob>.Instance), tenant,
+            new JobCursor(Page: PumpModeSpanRefold.WholeMinutes(At(start - 10))));
+
+        var rebuilt = await SuspensionsAsync(tenant);
+        rebuilt.Select(Content).Should().Equal(folded.Select(Content));
+        rebuilt.Select(s => s.Id).Should().NotIntersectWith(folded.Select(s => s.Id));
     }
 
     private async Task<List<bool>> ExpiredEndsAsync(TenantContext tenant)

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
@@ -317,7 +318,16 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))}", "0-10 10-open" },
         { $"{ExpiredAtTen} | {Each(string.Join(' ', Said('S', 1, 26).Split(' ').AsEnumerable().Reverse()))}", "0-10 10-25 25-26 26-open" },
         { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27", "0-10 10-27" },
-        { $"{ExpiredAtTen} | 26:30 S5", "0-10 10-open" },
+        { $"{ExpiredAtTen} | 26:30 S5", "0-10" },
+        { $"{ExpiredAtTen} | 26:30 S5 | 26:31 S26", "0-10 10-open" },
+        { $"{ExpiredAtTen} | 26:30 S12", "0-10 10-open" },
+        { $"{ExpiredAtTen} | {Each(Said('S', 1, 1))}", "0-10" },
+        { $"{ExpiredAtTen} | {Each(Said('S', 1, 9))}", "0-10" },
+        { $"{ExpiredAtTen} | {Each(Said('S', 1, 10))}", "0-10 10-open" },
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 7)}", "0-10" },
+        { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D27", "0-10 10-27" },
+        { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D7", "0-7 8-open" },
+        { "0 S0 | 10 U10 | 26 D26 | 26:30 S5", "0-10" },
         { $"{ExpiredAtTen} | 40 U40 | 41 S5", "0-10" },
         { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 6)} D7 {Said('S', 8, 26)}", "0-7 8-open" },
         { $"{ExpiredAtTen} | {Each($"{Said('S', 1, 6)} D7 {Said('S', 8, 26)}")}", "0-7 8-open" },
@@ -328,14 +338,15 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
 
     /// <summary>
     /// The app that says suspended was offline, another app's statuses expired the suspension, and the statuses the first
-    /// one kept then arrive together or one by one.
+    /// one kept then arrive together or one by one. Those dated before the expired end say nothing of the time after it.
     /// </summary>
     [Theory]
     [MemberData(nameof(Backlogs))]
     public async Task TheStatusesAnOfflineAppKept_CorrectTheSuspensionThatExpired(string uploads, string expected) =>
         await LeavesAsync(uploads, expected);
 
-    public static TheoryData<string> Orders()
+    /// <summary>Every order of arrival of each history, all of it after the suspension at 0 could expire.</summary>
+    public static TheoryData<string> LateOrders()
     {
         var data = new TheoryData<string>();
         foreach (var history in new[] { "S0 S5 U10 U40", "S0 U10 S40 D45", "S0 S5 D20 S40", "S0 D7 S8 U40", "S0 S20 S30 D40" })
@@ -347,9 +358,37 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         return data;
     }
 
+    /// <summary>
+    /// Every order of arrival of each history, each status when it is sent or a minute after the one that arrives before
+    /// it, so some arrive before the suspension expired and some after.
+    /// </summary>
+    public static TheoryData<string> OrdersAroundAnExpiry()
+    {
+        var data = new TheoryData<string>();
+        foreach (var history in new[]
+        {
+            "S0 U10 U25 S5", "S0 U10 S12 U25", "S0 S20 U22 D47", "S0 U10 S40 D45", "S0 S5 D20 S40", "S0 S3 U5 S26",
+            "S0 U10 D26 S5", "S0 U10 U25 D7",
+        })
+        {
+            foreach (var order in Permutations(history.Split(' ')))
+            {
+                var arrives = -1;
+                data.Add(string.Join(" | ", order.Select(status =>
+                {
+                    arrives = Math.Max(arrives + 1, Minute(status[1..]));
+                    return $"{arrives / Hour}:{arrives % Hour:00} {status}";
+                })));
+            }
+        }
+
+        return data;
+    }
+
     /// <summary>The rebuild leaves out the uploads that change nothing, so it must find every one that did.</summary>
     [Theory]
-    [MemberData(nameof(Orders))]
+    [MemberData(nameof(LateOrders))]
+    [MemberData(nameof(OrdersAroundAnExpiry))]
     public async Task ARebuild_GivesTheSpansTheUploadsGave_InEveryOrderOfArrival(string uploads)
     {
         await FoldAsync(uploads);
@@ -372,6 +411,46 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
 
         (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
             .First().EndedByExpiry().Should().Be(marked);
+    }
+
+    /// <summary>
+    /// A treatment suspended the pump after the status's suspension expired, and none resumed it: the status that ends the
+    /// silence ends that one at its own time.
+    /// </summary>
+    [Fact]
+    public async Task ADeliveringStatusThatEndsASilence_EndsTheSuspensionATreatmentOpenedInIt()
+    {
+        await FoldAsync("0 S0 | 10 U10");
+        _clock.AdjustTime(new DateTimeOffset(At(35 * Hour)));
+        await _spans.UpsertStateSpanAsync(
+            new StateSpan
+            {
+                Category = StateSpanCategory.PumpMode,
+                State = nameof(PumpModeState.Suspended),
+                StartTimestamp = At(35 * Hour),
+                Source = "openaps",
+                OriginalId = "suspend-treatment",
+            },
+            WriteOrigin.Live);
+
+        await FoldAsync("40 D40");
+
+        Text(await SuspensionsAsync()).Should().Be("0-10 35-40");
+    }
+
+    /// <summary>The time each day from the suspension's start that the readers of the daily dose count as suspended.</summary>
+    [Theory]
+    [InlineData(0, 24)]
+    [InlineData(1, 0)]
+    [InlineData(2, 0)]
+    public async Task AGapOfThreeDays_WithholdsTheBasalOfTheFirstDayOnly(int day, double hours)
+    {
+        await FoldAsync("0 S0 | 72 D72");
+        var spans = await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode);
+
+        StatisticsService.DeliveredWithin(
+                [], PumpSuspensions.Of(spans), At(day * 24 * Hour), Mills((day + 1) * 24 * Hour))
+            .Sum(p => (p.EndMills!.Value - p.StartMills) / 3_600_000.0).Should().Be(hours);
     }
 
     /// <summary>A person set the end, so no status that arrives later moves it.</summary>
@@ -428,10 +507,11 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
             'D' => Said(Minute(status[1..]), false),
             _ => Unsaid(Minute(status[1..])),
         };
-
-        static int Minute(string time) =>
-            time.Split(':') is [var hour, var minute] ? int.Parse(hour) * Hour + int.Parse(minute) : int.Parse(time) * Hour;
     }
+
+    /// <summary>The minute of <paramref name="time"/>, an hour or an hour and minutes.</summary>
+    internal static int Minute(string time) =>
+        time.Split(':') is [var hour, var minute] ? int.Parse(hour) * Hour + int.Parse(minute) : int.Parse(time) * Hour;
 
     /// <summary>A status an hour that says the same, from one hour through another.</summary>
     private static string Said(char what, int from, int through) =>

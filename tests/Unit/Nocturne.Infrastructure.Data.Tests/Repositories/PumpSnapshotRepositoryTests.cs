@@ -273,20 +273,26 @@ public class PumpSnapshotRepositoryTests : IDisposable
     }
 
     /// <summary>
-    /// A status that repeats suspended can expire the one before it, or undo that it expired, only when it was stored
-    /// more than the expiry after that one.
+    /// A repeated suspended status can expire the one before it, or say that a suspension went on after it expired: the
+    /// ones of a backlog stored one by one too, also when a delivering one was stored between them later. One stored in
+    /// time can do neither.
     /// </summary>
     [Fact]
-    public async Task GetStateChangesAsync_names_a_repeated_suspended_status_stored_past_the_expiry()
+    public async Task GetStateChangesAsync_names_the_repeated_suspended_statuses_that_came_after_an_expiry()
     {
         var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
-        var ids = await SeedStoredAsync(
-            (t, true, t), (t.AddHours(5), true, t.AddHours(5)), (t.AddHours(10), true, t.AddHours(30)),
-            (t.AddHours(33), true, t.AddHours(33)), (t.AddHours(60), true, t.AddHours(60)));
+        (double Hours, bool Suspended, double Stored, bool Changes)[] history =
+        [
+            (0, true, 0, true), (1, true, 1, false), (2, true, 26, true), (3, true, 26.1, true), (4, false, 27, true),
+            (5, true, 26.2, true), (6, true, 26.3, true), (31, true, 31, true), (32, true, 32, false),
+        ];
+        var ids = await SeedStoredAsync([.. history.Select(h => (t.AddHours(h.Hours), (bool?)h.Suspended, t.AddHours(h.Stored)))]);
 
         var changes = await _repository.GetStateChangesAsync(t, null, t.AddHours(100), TimeSpan.FromHours(24));
+        var fromTheMiddle = await _repository.GetStateChangesAsync(t, t.AddHours(26.25), t.AddHours(26.5), TimeSpan.FromHours(24));
 
-        changes.Should().BeEquivalentTo([ids[0], ids[2], ids[4]]);
+        changes.Should().BeEquivalentTo(ids.Where((_, i) => history[i].Changes));
+        fromTheMiddle.Should().BeEquivalentTo([ids[6]]);
     }
 
     [Fact]

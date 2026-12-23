@@ -52,9 +52,9 @@ namespace Nocturne.API.Services.V4;
 /// <para>A suspension no status confirmed for longer than <see cref="Expiry"/> has expired
 /// (<see cref="ReportedSuspensions"/>): nobody knows when the pump resumed. The first status after that ends it, whatever
 /// it says, at the first status after the last that said suspended or sooner (<see cref="PumpModeSpanClock"/>). One that
-/// says suspended then opens a new suspension, and one that says delivering adds nothing. A suspension that statuses
-/// confirmed with no such gap keeps its length, and one after a shorter gap ends at the status that says delivering. A
-/// status with no pump part is not stored and does not count.</para>
+/// says suspended then opens a new suspension, and one that says delivering ends only what another kind of record
+/// opened since. A suspension that statuses confirmed with no such gap keeps its length, and one after a shorter gap ends
+/// at the status that says delivering. A status with no pump part is not stored and does not count.</para>
 /// <para>While the span is open the basal pill, insulin on board and <c>pump_suspended</c> read it as suspended for as long as
 /// <see cref="PumpSuspensions"/> lets an open one, which a delivery ends sooner; <c>pump_suspended</c> also needs a recent
 /// pump status, from any app. Once it expired they read the pump as delivering, and the time after its end as
@@ -63,11 +63,15 @@ namespace Nocturne.API.Services.V4;
 /// it. If the pump was in fact suspended for longer, insulin on board, the day's basal and its total dose are too
 /// high and its suspended time too low: the direction <see cref="PumpSuspensions.Until"/> calls the safe one. A
 /// delivery recorded during the suspension ends it for them, before and after it expired
-/// (<see cref="PumpSuspensions.ResumedBy"/>). One recorded during a suspension that a status after a shorter gap ends
-/// does so only while that one is open, so its end lowers insulin on board.</para>
+/// (<see cref="PumpSuspensions.ResumedBy"/>).</para>
+/// <para>A status that says delivering after a gap of <see cref="Expiry"/> or less can lower insulin on board, since the
+/// suspension it closes keeps that end: when a delivery recorded in the gap ended the open one for those readers, and with
+/// none when it ends more than <see cref="Expiry"/> after its start, where they stop reading an open one. Suspended at 0
+/// and 20 and delivering at 44 hours reads as suspended to 24 before the last status, and to 44 after it.</para>
 /// <para>Statuses that say suspended can arrive after the suspension they confirm expired, as an app that was offline
-/// sends them. The first that shows it had not expired opens a suspension at the expired end
-/// (<see cref="PumpTransition.Suspend.ContinuesFrom"/>), so the two hold the time without a gap. A status that says
+/// sends them. The first dated at the expired end or after it opens a suspension at that end
+/// (<see cref="PumpTransition.Suspend.ContinuesFrom"/>), so the two hold the time without a gap. One dated before it
+/// says nothing of the time past it and opens none, so it does not lower insulin on board. A status that says
 /// delivering, dated in the first and arriving after that, ends both, and the suspend after it opens its own.</para>
 /// </remarks>
 internal sealed class PumpSuspensionFold
@@ -370,7 +374,7 @@ internal sealed class PumpSuspensionFold
             var from = expired.EndTimestamp!.Value;
             if (PumpModeSpanClock.CutEnd(expired, resume.Clock, _openerOf(expired)) is not { } end
                 || _pumpModes.FirstOrDefault(s => PumpModeLines.IsSuspension(s.State) && s.StartTimestamp == from
-                    && _ends.EndOf(s) != from && _openerOf(s) is { } opener && opener.At != from) is not { } next)
+                    && _ends.EndOf(s) != from && _openerOf(s) is not null) is not { } next)
                 continue;
 
             var until = _ends.EndOf(next);
@@ -443,6 +447,11 @@ internal sealed class PumpSuspensionFold
         // here, unless one with an end holds the resume, or its span is stored.
         if (_ends.Holds(at) || _pumpModes.Any(s => s.OriginalId == prior.Key)
             || _ends.StartPastEnded(prior.At, prior.Clock, _openerOf) is not var (opensAt, _))
+            return new(resume, ended);
+
+        // Only the suspend is new, and it says nothing of the time past the end of the suspension around it.
+        if (resume.FoldedAgain && _pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && s.EndedByExpiry()
+            && s.EndTimestamp == opensAt && s.StartTimestamp <= prior.At && prior.At < opensAt))
             return new(resume, ended);
         return new(resume, ended, Backfill(prior, opensAt, transition));
     }

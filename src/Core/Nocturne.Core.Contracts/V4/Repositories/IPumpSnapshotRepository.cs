@@ -100,10 +100,11 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     /// date before theirs that was stored after them or whose pump mode, where theirs is set, is not theirs. For
     /// the suspension each is compared with the snapshots at the latest date before it that say whether the pump
     /// is suspended, whichever device sent them: it is among these when one of those was stored after it, when it
-    /// says something else, and when they say suspended and it says suspended after they expired, or was stored more
-    /// than <paramref name="expiry"/> after them: it can expire them, or undo that they expired. One that does
-    /// not say is among these when they say suspended and it is the first after them, or the first dated and
-    /// stored more than <paramref name="expiry"/> after them, which expires them.
+    /// says something else, and when they say suspended and it says suspended after they expired or is the one that
+    /// expires them. One that says suspended is also among these when an earlier suspended one of its run may have
+    /// expired before it was stored: it can say that the suspension went on. One that does not say
+    /// is among these when they say suspended and it is the first after them, or the first dated and stored more than
+    /// <paramref name="expiry"/> after them, which expires them.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetStateChangesAsync(
         DateTime from, DateTime? storedAfter, DateTime storedThrough, TimeSpan expiry, CancellationToken ct = default);

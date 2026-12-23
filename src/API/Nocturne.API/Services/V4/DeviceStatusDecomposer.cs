@@ -1622,7 +1622,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                     Prior = expiry.Delivering is { } delivering ? SuspendOf(expiry.Status, delivering.Device) : null,
                 }))
             .Concat(batch.Concat(successors.Values.Select(s => s.Successor)).Select(pump => new PumpFold(
-                pump, OwnerOf(pump), SuspensionOf(pump, reported.SuspendedBefore(pump.Timestamp), successors.ContainsKey(pump.Id)))
+                pump, OwnerOf(pump),
+                SuspensionOf(pump, reported.SuspendedBefore(pump.Timestamp), successors.ContainsKey(pump.Id))
+                    ?? (reported.EndsASilence(pump) ? new PumpTransition.Resume(TransitionOf(pump)) : null))
             {
                 FoldsMode = ids.Contains(pump.Id) || modeSuccessors.ContainsKey(pump.Id),
             }))
@@ -1783,7 +1785,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         (snapshot.Suspended, suspendedBy) switch
         {
             (true, null) => SuspendOf(snapshot, snapshot.Device, foldedAgain),
-            (false, { } prior) => new PumpTransition.Resume(TransitionOf(snapshot)) { Prior = SuspendOf(prior, snapshot.Device) },
+            (false, { } prior) => new PumpTransition.Resume(TransitionOf(snapshot))
+            {
+                Prior = SuspendOf(prior, snapshot.Device),
+                FoldedAgain = foldedAgain,
+            },
             _ => null,
         };
 
@@ -1921,9 +1927,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     private static bool Holds(StateSpan span, DateTime at) => span.StartTimestamp <= at && !(span.EndTimestamp < at);
 
     /// <summary>
-    /// The snapshots of the batch that show an expired suspension among <paramref name="spans"/> had not expired
-    /// (<see cref="PumpTransition.Suspend.ContinuesFrom"/>), each with the end that one has. None where a stored snapshot
-    /// decides the pump's state at that end, or where the suspension expires again no later.
+    /// The first snapshot of each run of the batch (<see cref="ReportedSuspensions.RunOf"/>) that says an expired
+    /// suspension among <paramref name="spans"/> went on (<see cref="PumpTransition.Suspend.ContinuesFrom"/>), with the
+    /// end that one has: only where one of the run says suspended at that end or after it, since the others say nothing of
+    /// the time past it.
     /// </summary>
     private static List<(V4Models.PumpSnapshot Suspend, DateTime From)> Continuations(ReportedSuspensions reported, SpanState spans)
     {
@@ -1933,15 +1940,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             var at = SaidSuspendedAt(late.Status);
             if (spans[StateSpanCategory.PumpMode]
                     .Where(s => PumpModeLines.IsSuspension(s.State) && s.EndedByExpiry() && Holds(s, at))
-                    .MaxBy(s => s.EndTimestamp) is not { EndTimestamp: { } end } expired
-                || (reported.NextRecordOf(late) is { } next && TransitionOf(next).At <= end))
-                continue;
-
-            if (reported.Expiries.FirstOrDefault(e => e.Status.Timestamp >= late.Next.Timestamp) is { } again
-                && TransitionOf(again) is var expiry && expiry.Limit(expired, expiry.At) <= end)
-                continue;
-
-            continuations.Add((late.Next, end));
+                    .MaxBy(s => s.EndTimestamp) is { EndTimestamp: { } end }
+                && reported.RunOf(late).Any(p => SaidSuspendedAt(p) >= end))
+                continuations.Add((late.Next, end));
         }
 
         return continuations;

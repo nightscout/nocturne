@@ -600,12 +600,13 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     public async Task ASuspensionThatExpired_LeavesTheScheduledBasal()
     {
         Schedule("Default", (0, 0.8));
-        var expired = MockStateSpans.Suspension(NowMills - 72 * Hour, NowMills - 48 * Hour);
-        expired.MarkExpired();
-        _spans = [expired];
+        using var fold = new PumpStatusFold();
+        await fold.UploadAsync(Now.UtcDateTime.AddHours(-72), PumpStatusFold.Status(Now.UtcDateTime.AddHours(-72), true));
+        _spans = await fold.UploadAsync(Now.UtcDateTime, PumpStatusFold.Status(Now.UtcDateTime, false));
 
         var basal = (await SummaryAsync()).Basal!;
 
+        _spans.Should().ContainSingle().Which.EndMills.Should().Be(NowMills - 48 * Hour);
         basal.Rate.Should().Be(0.8);
         basal.Origin.Should().Be(BasalDeliveryOrigin.Scheduled);
     }

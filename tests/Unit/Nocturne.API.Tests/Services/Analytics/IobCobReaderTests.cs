@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Audit;
@@ -727,16 +728,91 @@ public class IobCobReaderTests
     /// <summary>The pump-mode spans <paramref name="statuses"/>, sent in one upload, leave.</summary>
     private static async Task<StateSpan[]> SpansOfAsync(params DeviceStatus[] statuses)
     {
-        using var db = TestDbContextFactory.CreateSqliteWithTenant(Guid.Parse("00000000-0000-0000-0000-000000000001"));
-        await using var context = db.CreateContext();
-        var contexts = new TestNocturneDbContextFactory(context);
-        var audit = new SystemAuditContext();
-        var spans = new StateSpanRepository(contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance);
-        var decomposer = DeviceStatusDecomposerDoubles.Stored(
-            contexts, audit, stateSpans: new StateSpanService(spans, NullLogger<StateSpanService>.Instance));
+        using var fold = new PumpStatusFold();
+        return await fold.UploadAsync(DateTime.UtcNow, statuses);
+    }
 
-        await decomposer.DecomposeBatchAsync([.. statuses], null, WriteOrigin.Live);
-        return [.. await spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)];
+    private static readonly DateTime FirstStatus = new(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>One status arriving, and the basal insulin on board at that time by the spans before it and after it.</summary>
+    /// <param name="InsideAnExpired">Whether it is dated in a suspension that had expired when it arrived.</param>
+    private sealed record Arrival(string Status, bool InsideAnExpired, double Before, double After);
+
+    /// <summary>
+    /// Folds <paramref name="uploads"/>, one status each as <see cref="DeviceStatusDecomposerUnsetSuspendedTests"/>
+    /// writes them, and reads insulin on board around each.
+    /// </summary>
+    private async Task<List<Arrival>> ArriveAsync(string uploads)
+    {
+        using var fold = new PumpStatusFold();
+        var arrivals = new List<Arrival>();
+        StateSpan[] spans = [];
+        foreach (var upload in uploads.Split(" | "))
+        {
+            var (arrives, status) = (At(upload.Split(' ')[0]), upload.Split(' ')[1]);
+            var sent = At(status[1..]);
+            var inside = spans.Any(s => s.EndedByExpiry() && s.StartTimestamp <= sent && sent < s.EndTimestamp);
+            var before = await BasalIobAsync(spans, arrives);
+            spans = await fold.UploadAsync(
+                arrives, PumpStatusFold.Status(sent, status[0] switch { 'S' => true, 'D' => false, _ => null }));
+            arrivals.Add(new(status, inside, before, await BasalIobAsync(spans, arrives)));
+        }
+
+        return arrivals;
+
+        static DateTime At(string time) => FirstStatus.AddMinutes(DeviceStatusDecomposerUnsetSuspendedTests.Minute(time));
+    }
+
+    private async Task<double> BasalIobAsync(StateSpan[] spans, DateTime at)
+    {
+        MockStateSpans.Hold(_stateSpans, spans);
+        return (await NewReader().ReadTotalAsync(new DateTimeOffset(at).ToUnixTimeMilliseconds(), live: false)).Iob.BasalIob ?? 0;
+    }
+
+    /// <summary>
+    /// A status that says suspended, dated before the end at which the suspension expired, says nothing of the time after
+    /// it, so the basal that counted before it arrived still counts.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALateSuspendedStatus_DatedBeforeTheExpiredEnd_LeavesInsulinOnBoard(bool bolusAtEight)
+    {
+        if (bolusAtEight)
+            _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(8), Insulin = 2 });
+
+        var late = (await ArriveAsync("0 S0 | 10 U10 | 25 U25 | 26:30 S5"))[^1];
+
+        late.InsideAnExpired.Should().BeTrue();
+        late.After.Should().Be(late.Before);
+    }
+
+    /// <summary>The first status of a backlog dated at the expired end or later says that the pump is suspended.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ABacklogOneByOne_LowersInsulinOnBoardOnlyFromTheExpiredEndOn(bool bolusAtEight)
+    {
+        if (bolusAtEight)
+            _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(8), Insulin = 2 });
+        var backlog = string.Join(" | ", Enumerable.Range(1, 12).Select(h => $"26:{h:00} S{h}"));
+
+        var arrivals = (await ArriveAsync($"0 S0 | 10 U10 | 25 U25 | {backlog}"))[3..];
+
+        arrivals.Where(a => a.After < a.Before).Select(a => a.Status).Should().Equal("S10");
+    }
+
+    [Theory]
+    [MemberData(
+        nameof(DeviceStatusDecomposerUnsetSuspendedTests.OrdersAroundAnExpiry),
+        MemberType = typeof(DeviceStatusDecomposerUnsetSuspendedTests))]
+    public async Task ASuspendedStatusDatedInAnExpiredSuspension_NeverLowersInsulinOnBoard_InAnyOrderOfArrival(string uploads)
+    {
+        var arrivals = await ArriveAsync(uploads);
+        _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(8), Insulin = 2 });
+        arrivals.AddRange(await ArriveAsync(uploads));
+
+        arrivals.Where(a => a.InsideAnExpired && a.Status[0] == 'S' && a.After < a.Before).Should().BeEmpty();
     }
 
     [Fact]
