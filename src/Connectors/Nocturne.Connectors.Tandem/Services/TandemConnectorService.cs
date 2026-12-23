@@ -75,8 +75,7 @@ public partial class TandemConnectorService
             if (string.IsNullOrEmpty(pumperId))
             {
                 _logger.LogError("[{Source}] Tandem Source authentication failed", ConnectorSource);
-                result.Success = false;
-                result.Errors.Add("Authentication failed");
+                RecordFetchFailure(result, "Authentication failed", ConnectorSyncReason.SignInUnavailable);
                 return result;
             }
 

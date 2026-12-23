@@ -133,6 +133,22 @@ public class AlertRuleRepositoryTests
     }
 
     [Fact]
+    public async Task APresetLinkOverAMoreSevereRuleIsLeftOut()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+
+        var low = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "low"), CancellationToken.None);
+        await repo.CreateAsync(
+            new NewAlertRule(Low() with { Severity = AlertRuleSeverity.Critical }, [], Preset: "urgent_low_soon"),
+            CancellationToken.None);
+        var urgent = await repo.CreateAsync(new NewAlertRule(Low(), [], Preset: "urgent_low"), CancellationToken.None);
+
+        await using var check = Db();
+        (await check.AlertRules.SingleAsync(r => r.Id == urgent)).Supersedes.Should().Equal(low);
+    }
+
+    [Fact]
     public async Task UpdateSetsTheWriteAndStampsUpdatedLeavingTagsAndChannels()
     {
         await using var db = Db();

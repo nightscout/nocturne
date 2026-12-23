@@ -1,11 +1,13 @@
 import { isRedirect } from "@sveltejs/kit";
 import type { RouteId } from "$app/types";
 import { isRefusal } from "#lib/forms/submit-error.js";
-import { DiabetesPopulation, SleepSource } from "#lib/api/index.js";
+import { DiabetesPopulation, SleepSource, type DataOverviewYearsResponse } from "#lib/api/index.js";
 import { getActogramRange } from "#lib/api/actogram.remote.js";
+import { getChartData } from "#lib/api/chart-data.remote.js";
 import { getBatteryReportData } from "#lib/api/battery.remote.js";
 import {
   getAvailableYears,
+  getEHbA1cTimeline,
   getYearSummary,
 } from "#lib/api/generated/dataOverviews.generated.remote.js";
 import {
@@ -17,8 +19,14 @@ import {
   getRecurringEvents,
   getSettingsEvidence,
 } from "#lib/api/generated/loopAnalysis.generated.remote.js";
+import { getAll as getLabResults } from "#lib/api/generated/labHbA1cs.generated.remote.js";
+import { getActiveSchedules } from "#lib/api/generated/profiles.generated.remote.js";
+import { getAll as getSensorGlucose } from "#lib/api/generated/sensorGlucoses.generated.remote.js";
 import {
+  getAidSystemMetrics,
+  getHourlyInsulinDelivery,
   getHourlyPatterns,
+  getInsulinDeliveryStatistics,
   getRangeAnalytics,
   getWeekdayAverages,
 } from "#lib/api/generated/statistics.generated.remote.js";
@@ -32,10 +40,12 @@ import {
   getReadingCount,
   getReportDays,
   getReportRange,
+  getReportsToday,
   getSiteChangeImpactReport,
   getSleepTrends,
 } from "#lib/api/reports.remote.js";
 import { getTreatmentsData } from "#routes/(authenticated)/reports/treatments/data.remote.js";
+import { chartWindow } from "#lib/components/dashboard/glucose-chart/engine/chart-window.js";
 import {
   eventResponseQuery,
   readEventResponse,
@@ -71,6 +81,11 @@ interface ReportReads {
     days: DayRangeStrings,
     search: URLSearchParams
   ) => void;
+  /**
+   * How the page asks for the range: with the name of its default window, or by its two days alone.
+   * Without it, the range is asked for as it was picked.
+   */
+  rangeBy?: "default" | "days";
   /** The reads over the instants the range spans. */
   window?: (send: Send, window: ReportWindow) => void;
 }
@@ -124,6 +139,34 @@ const REPORTS: Partial<Record<RouteId, ReportReads>> = {
         ...window,
         population: DiabetesPopulation.Type1Adult,
       }),
+  },
+  "/(authenticated)/reports/idp": {
+    defaultDays: 14,
+    rangeBy: "default",
+    window: (send, window) => {
+      const between = { from: window.startDate, to: window.endDate };
+      send("getSensorGlucose", getSensorGlucose, {
+        ...between,
+        limit: 1,
+        offset: 0,
+        includeTotal: true,
+      });
+      send("getHourlyInsulinDelivery", getHourlyInsulinDelivery, window);
+      send("getInsulinDeliveryStatistics", getInsulinDeliveryStatistics, window);
+      send("getActiveSchedules", getActiveSchedules, between);
+      send("getRangeAnalytics", getRangeAnalytics, window);
+      send("getAidSystemMetrics", getAidSystemMetrics, window);
+    },
+  },
+  "/(authenticated)/reports/readings": {
+    defaultDays: 7,
+    rangeBy: "days",
+    window: (send, { startDate, endDate }) =>
+      send(
+        "getChartData",
+        getChartData,
+        chartWindow({ from: new Date(startDate), to: new Date(endDate) })
+      ),
   },
   "/(authenticated)/reports/hourly-stats": {
     defaultDays: 14,
@@ -222,6 +265,13 @@ export async function startPageOpening(
   if (routeId === "/(authenticated)/reports/year-overview") {
     send("getAvailableYears", () => getAvailableYears(), {});
     send("getYearSummary", getYearSummary, { year: new Date(servedAt).getFullYear() });
+  } else if (routeId === "/(authenticated)/reports/comparison") {
+    send("getReportsToday", () => getReportsToday(), {});
+  } else if (routeId === "/(authenticated)/reports/ehba1c") {
+    const years = Promise.resolve(getAvailableYears());
+    send("getAvailableYears", () => years, {});
+    send("getLabResults", () => getLabResults(), {});
+    send("getEHbA1cTimelines", () => years.then(readTimelines), {});
   } else {
     const report = REPORTS[routeId];
     if (!report || !satisfiesAllScopes(locals.effectivePermissions ?? [], report.scopes ?? [])) {
@@ -236,6 +286,13 @@ export async function startPageOpening(
   };
 }
 
+/** The timeline of each year with data, or of this year when none has any. */
+function readTimelines({ years }: DataOverviewYearsResponse) {
+  return Promise.all(
+    (years?.length ? years : [new Date().getFullYear()]).map((year) => getEHbA1cTimeline({ year }))
+  );
+}
+
 /** Whether every read of the report has started. */
 async function openReport(report: ReportReads, search: URLSearchParams, send: Send) {
   const timeZone = await orNull(getPatientTimeZone());
@@ -244,8 +301,14 @@ async function openReport(report: ReportReads, search: URLSearchParams, send: Se
   report.range?.(send, input, days, search);
   if (!report.window) return true;
 
-  send("getReportRange", getReportRange, input);
-  const range = await orNull(getReportRange(input));
+  const asked =
+    report.rangeBy === "days"
+      ? days
+      : report.rangeBy === "default"
+        ? { ...input, defaultDays: report.defaultDays }
+        : input;
+  send("getReportRange", getReportRange, asked);
+  const range = await orNull(getReportRange(asked));
   if (range) report.window(send, { startDate: range.startDate, endDate: range.endDate });
   return true;
 }

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { Chart, Svg, Axis, Circle, Path, Rect, Tooltip } from "layerchart";
+  import { page } from "$app/state";
+  import { noBasalScheduleLabel } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
+  import { Chart, Svg, Axis, Circle, Path, Pattern, Rect, Tooltip } from "layerchart";
   import { scaleTime, scaleLinear } from "d3-scale";
   import { timeScale } from "#lib/components/charts/scale-guards.js";
   import { getActogramData } from "#lib/api/actogram.remote.js";
@@ -61,7 +63,9 @@
 
   const basalPoints = $derived.by(() => {
     if (basalQuery.error) return [];
-    return (basalQuery.current?.points ?? [])
+    const points = basalQuery.current?.points ?? [];
+    if (!points.some((p) => p.rate != null)) return [];
+    return points
       .filter((p) => p.timestamp != null)
       .toSorted((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
   });
@@ -203,6 +207,8 @@
     glucose: { sgv: number; color: string } | null;
     stageLane: SleepLane | null;
     basalRate: number | null;
+    /** The time has a basal lane but no known rate. */
+    basalUnknown: boolean;
     scheduledBasalRate: number | null;
   }
 
@@ -225,16 +231,22 @@
     return span ? span.lane : null;
   }
 
-  function basalAt(at: number): { rate: number | null; scheduled: number | null } {
-    if (!hasBasal) return { rate: null, scheduled: null };
+  function basalAt(at: number): {
+    rate: number | null;
+    unknown: boolean;
+    scheduled: number | null;
+  } {
+    if (!hasBasal) return { rate: null, unknown: false, scheduled: null };
     let rate: number | null = null;
+    let unknown = false;
     let scheduled: number | null = null;
     for (const p of basalPoints) {
       if ((p.timestamp ?? 0) > at) break;
-      rate = p.rate ?? 0;
+      rate = p.rate ?? null;
+      unknown = rate === null;
       scheduled = p.scheduledRate ?? null;
     }
-    return { rate, scheduled };
+    return { rate, unknown, scheduled };
   }
 
   function tooltipDataAt(time: Date): TooltipData {
@@ -245,6 +257,7 @@
       glucose: nearestGlucose(at),
       stageLane: stageAt(at),
       basalRate: basal.rate,
+      basalUnknown: basal.unknown,
       scheduledBasalRate: basal.scheduled,
     };
   }
@@ -375,6 +388,24 @@
                 i < basalPoints.length - 1
                   ? new Date(basalPoints[i + 1].timestamp ?? 0)
                   : windowEnd}
+              {#if point.rate == null}
+                {@const x1 = context.xScale(segStart)}
+                <Pattern
+                  size={8}
+                  lines={{ rotate: 45, color: "var(--insulin-basal-unknown)", opacity: 0.6 }}
+                >
+                  {#snippet children({ pattern }: { pattern: string })}
+                    <rect
+                      data-testid="basal-gap"
+                      x={x1}
+                      y={basalTop}
+                      width={Math.max(context.xScale(segEnd) - x1, 1)}
+                      height={BASAL_LANE_HEIGHT}
+                      fill={pattern}
+                    />
+                  {/snippet}
+                </Pattern>
+              {/if}
               {@const h = basalFloor - basalLaneY(point.rate ?? 0, basalAxisMax)}
               {#if h > 0}
                 {@const x1 = context.xScale(segStart)}
@@ -458,6 +489,15 @@
                     <span class="text-muted-foreground">Basal</span>
                     <span class="ml-auto pl-3 font-medium tabular-nums">
                       {d.basalRate.toFixed(2)} U/h
+                    </span>
+                  </div>
+                {/if}
+                {#if d.basalUnknown}
+                  <div class="flex items-center gap-1.5">
+                    <div class="size-2 rounded-full bg-insulin-basal-unknown"></div>
+                    <span class="text-muted-foreground">Basal</span>
+                    <span class="ml-auto pl-3 font-medium">
+                      {noBasalScheduleLabel(!!page.data.isShareHost)}
                     </span>
                   </div>
                 {/if}

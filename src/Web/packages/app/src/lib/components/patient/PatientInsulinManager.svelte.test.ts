@@ -36,6 +36,23 @@ describe("PatientInsulinManager", () => {
     nameMatches = {};
   });
 
+  it.each(["inline", "dialog"] as const)(
+    "deletes an insulin in the %s variant only after the reader confirms its name",
+    async (variant) => {
+      insulinsCurrent = [{ id: "i1", name: "Fiasp", insulinCategory: "RapidActing" }];
+      await render(PatientInsulinManager, { variant });
+
+      await page.getByRole("button", { name: "Delete Fiasp" }).click();
+      const confirm = page.getByRole("alertdialog");
+      await expect.element(confirm).toMatchTextContent("Fiasp");
+      expect(deleteInsulin).not.toHaveBeenCalled();
+      await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+
+      expect(deleteInsulin).toHaveBeenCalledExactlyOnceWith("i1");
+      await expect.element(confirm).not.toBeInTheDocument();
+    }
+  );
+
   describe("inline variant", () => {
     it("names an insulin with no name as unknown", async () => {
       insulinsCurrent = [
