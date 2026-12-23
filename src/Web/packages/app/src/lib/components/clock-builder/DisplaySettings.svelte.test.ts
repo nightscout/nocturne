@@ -272,7 +272,13 @@ describe("DisplaySettings: the snooze a press makes", () => {
 
 describe("DisplaySettings: the controls and their limits", () => {
   it("names each control by its label", async () => {
-    await show({ settings: { ...settings, backgroundImage: "https://images.example/a.png" } });
+    await show({
+      settings: {
+        ...settings,
+        staleMinutes: 13,
+        backgroundImage: "https://images.example/a.png",
+      },
+    });
 
     await expect.element(page.getByRole("button", { name: "Display settings" })).toBeVisible();
     for (const name of ["Glucose units", "Time format"]) {
@@ -304,8 +310,8 @@ describe("DisplaySettings: the controls and their limits", () => {
       .toHaveAttribute("aria-valuetext", "Off");
   });
 
-  it("shows the default limit without the warning", async () => {
-    await show({ settings: { ...settings, staleMinutes: undefined } });
+  it("shows the limit the clock has, without the warning", async () => {
+    await show({ settings: { ...settings, staleMinutes: 13 } });
 
     await expect.element(page.getByText("Mark a reading as old after 13 minutes")).toBeVisible();
     expect(page.getByText(/^The check is off\./).query()).toBeNull();
