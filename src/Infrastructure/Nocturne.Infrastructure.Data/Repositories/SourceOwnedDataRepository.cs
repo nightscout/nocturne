@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
@@ -127,6 +128,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         DateTime windowStart, DateTime last24Hours, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
         var buckets = new List<SourceBucket>();
         foreach (var table in V4RecordTables.All)
             buckets.AddRange(await table.BucketsAsync(db, windowStart, last24Hours, ct));
@@ -138,6 +140,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         DateTime windowStart, DateTime last24Hours, bool shownOnly, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
         var buckets = new List<WriterBucket>();
         foreach (var table in V4RecordTables.All)
             buckets.AddRange(await table.WriterBucketsAsync(db, windowStart, last24Hours, shownOnly, ct));
@@ -145,9 +148,28 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlySet<string>> SourcesSinceAsync(DateTime since, CancellationToken ct)
+    {
+        var sources = (await WriterBucketsAsync(since, since, shownOnly: false, ct))
+            .SelectMany(bucket => new[] { bucket.DataSource, bucket.Device })
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+
+        await using var db = await _contexts.CreateAsync(ct);
+        var from = new DateTimeOffset(DateTime.SpecifyKind(since, DateTimeKind.Utc));
+        sources.UnionWith(await db.ConnectorFoodEntries.AsNoTracking()
+            .Where(e => e.ConsumedAt >= from && e.Status != ConnectorFoodEntryStatus.Deleted)
+            .Select(e => e.ConnectorSource)
+            .Distinct()
+            .ToListAsync(ct));
+        return sources;
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<bool> HoldsRowsByDataSourceAsync(string dataSource, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
         foreach (var table in V4RecordTables.All)
         {
             if (await table.HoldsDataSourceAsync(db, dataSource, ct))
@@ -161,6 +183,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     public virtual async Task<bool> HoldsRowsAsync(string source, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
         foreach (var table in V4RecordTables.All)
         {
             if (await table.HoldsOwnedRowAsync(db, source, ct))
@@ -185,6 +208,8 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         var opened = await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct);
         long openedOverrides = opened.Live.Spans.Count == 0 ? 0 : await _overrides.CountUnheldAsync(opened.Live, selector, ct);
 
+        // Only now: the keeper reads on contexts of its own.
+        await db.HoldConnectionOpenAsync(ct);
         var records = await V4RecordTables.CountRecordsAsync(db, V4RecordTables.All, selector, ct);
         foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))
         {
@@ -204,10 +229,35 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         string source, DateTime last24Hours, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
         var stats = new List<SourceTypeStats>();
         foreach (var table in V4RecordTables.Counted)
             stats.Add(await table.StatsAsync(db, source, last24Hours, ExtentTypes.Contains(table.Table.DataType), ct));
         return stats;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlySet<string>> SourcesWithStatsAsync(
+        IReadOnlyCollection<string> sources, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        string[] asked = [.. sources];
+        var candidate = Expression.Parameter(typeof(AskedSource), "s");
+        var name = Expression.Property(candidate, nameof(AskedSource.Name));
+        var holdsAny = V4RecordTables.Counted
+            .SelectMany(table => table.Table.HoldsOwnedRow(db, name))
+            .Aggregate(Expression.OrElse);
+
+        return await db.Database
+            .SqlQuery<AskedSource>($"SELECT unnest({asked}) AS \"Name\"")
+            .Where(Expression.Lambda<Func<AskedSource, bool>>(holdsAny, candidate))
+            .Select(s => s.Name)
+            .ToHashSetAsync(StringComparer.Ordinal, ct);
+    }
+
+    private sealed class AskedSource
+    {
+        public required string Name { get; init; }
     }
 
     /// <inheritdoc/>
@@ -224,6 +274,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     private async Task<DateTime?> TreatmentTimestampAsync(string source, bool latest, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
         var timestamps = new List<DateTime>();
         foreach (var table in V4RecordTables.Treatments)
         {

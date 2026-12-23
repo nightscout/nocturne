@@ -237,6 +237,13 @@ public class ConnectorFoodEntryImport
     public string? StoredMealName { get; set; }
 
     /// <summary>
+    /// Whether the import corrects the time of an entry already stored, after a change to the time zone history. It
+    /// tells of no new meal, so it raises no match suggestion.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsRecorrection { get; set; }
+
+    /// <summary>
     /// Optional food details for upsert/deduplication of the food item in the Nocturne food database.
     /// When provided, Nocturne will create or update a <see cref="Food"/> record using the external food data.
     /// </summary>

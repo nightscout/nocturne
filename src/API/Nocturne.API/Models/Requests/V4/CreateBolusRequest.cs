@@ -27,7 +27,8 @@ public class CreateBolusRequest : IBulkUpsertRequest
     /// <summary>
     /// Optional reference to the registered <see cref="PatientDevice"/> that delivered the bolus.
     /// Must resolve to one of the caller's registered devices. When omitted, the server attempts
-    /// attribution from <see cref="Device"/> and <see cref="DataSource"/>. Send the empty GUID
+    /// attribution from <see cref="Device"/> and <see cref="DataSource"/>; a create that updates a stored
+    /// bolus keeps its link when the server finds no single device. Send the empty GUID
     /// (<c>00000000-0000-0000-0000-000000000000</c>) to state that the bolus came from no registered
     /// device: the link is cleared and server-side attribution is skipped for this request.
     /// </summary>
@@ -76,9 +77,15 @@ public class CreateBolusRequest : IBulkUpsertRequest
     public bool Automatic { get; set; }
 
     /// <summary>
-    /// Extended/square bolus duration in minutes.
+    /// How long the extended part of a square or dual bolus took to give, in minutes.
     /// </summary>
     public double? Duration { get; set; }
+
+    /// <summary>
+    /// For a dual bolus, the units of <see cref="Insulin"/> given at once; the rest is given evenly over
+    /// <see cref="Duration"/>. Null when it is not known.
+    /// </summary>
+    public double? ImmediateInsulin { get; set; }
 
     /// <summary>
     /// Upstream sync identifier for deduplication, paired with <see cref="DataSource"/>.

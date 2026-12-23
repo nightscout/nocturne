@@ -55,16 +55,14 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     /// </summary>
     /// <remarks>
     /// The match is made from the incoming record alone — the caller never read the stored row, so a
-    /// retry carries no value for server-resolved links (device attribution, resolved insulin context)
+    /// retry carries no value for server-resolved links (pump device, resolved insulin context)
     /// or for identity carried in from an import. Taking the incoming null for those would drop state
-    /// the retry never disputed: a re-upload after a device's usage window moved, or after the device
-    /// was removed, would unattribute a row that back-stamping had already resolved. Fields the request
+    /// the retry never disputed. Fields the request
     /// can carry stay unconditional, so an omitted one still means "clear it".
     /// </remarks>
     protected override void ApplySyncUpsert(TempBasalEntity entity, TempBasal model)
     {
         var deviceId = entity.DeviceId;
-        var patientDeviceId = entity.PatientDeviceId;
         var legacyId = entity.LegacyId;
         var insulinContextJson = entity.InsulinContextJson;
         var additionalPropertiesJson = entity.AdditionalPropertiesJson;
@@ -72,7 +70,6 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         TempBasalMapper.UpdateEntity(entity, model);
 
         entity.DeviceId ??= deviceId;
-        entity.PatientDeviceId ??= patientDeviceId;
         entity.LegacyId ??= legacyId;
         entity.InsulinContextJson ??= insulinContextJson;
         entity.AdditionalPropertiesJson ??= additionalPropertiesJson;
@@ -186,7 +183,7 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var query = ctx.TempBasals.AsNoTracking()
-            .Where(t => t.Percent != null && (t.Rate == null || t.RateFromSchedule));
+            .Where(t => t.Percent != null && (t.Rate == null || t.RateFromSchedule) && t.Origin != Suspended);
         if (from is { } begin)
             query = query.Where(t => t.Timestamp >= begin);
         if (to is { } end)
@@ -202,9 +199,11 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     public async Task<bool> HasScheduleDerivedAsync(CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await ctx.TempBasals.AnyAsync(t => t.Percent != null && (t.Rate == null || t.RateFromSchedule), ct);
+        return await ctx.TempBasals.AnyAsync(
+            t => t.Percent != null && (t.Rate == null || t.RateFromSchedule) && t.Origin != Suspended, ct);
     }
 
+    private const string Suspended = nameof(TempBasalOrigin.Suspended);
     private const string Uncorroborated = nameof(TempBasalOriginEvidence.Uncorroborated);
     private const string Pending = nameof(TempBasalOriginEvidence.Uploader);
 
@@ -238,7 +237,6 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
         if (completed.Count == 0)
             return 0;
 
-        var suspended = nameof(TempBasalOrigin.Suspended);
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var stamp = DateTime.UtcNow;
         var written = await ctx.ExecuteInTransactionJudgedByCommitAsync(
@@ -250,12 +248,12 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
                     var live = ctx.TempBasals.Where(t => t.Id == row.Id && t.DeletedAt == null);
                     var updated = row.Origin == TempBasalOrigin.Suspended
                         ? await live
-                            .Where(t => t.Origin == suspended && t.EndTimestamp == null && t.Timestamp <= row.EndTimestamp)
+                            .Where(t => t.Origin == Suspended && t.EndTimestamp == null && t.Timestamp <= row.EndTimestamp)
                             .ExecuteUpdateAsync(s => s
                                 .SetProperty(t => t.EndTimestamp, row.EndTimestamp)
                                 .SetProperty(t => t.SysUpdatedAt, stamp), token)
                         : await live
-                            .Where(t => t.Origin != suspended
+                            .Where(t => t.Origin != Suspended
                                 && t.Rate == null && t.ScheduledRate == null && t.Percent == null)
                             .ExecuteUpdateAsync(s => s
                                 .SetProperty(t => t.Rate, row.Rate)

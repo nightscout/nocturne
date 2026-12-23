@@ -65,6 +65,7 @@ internal static class PurifyingMetadataPublisher
             activationContext is null
                 ? new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution())
                 : ProfileActivationTestDeps.Writer(activationContext),
+            Mock.Of<IBasalScheduleRepository>(),
             new TestAuditActor(),
             new PublishSkipTally(),
             Processing,

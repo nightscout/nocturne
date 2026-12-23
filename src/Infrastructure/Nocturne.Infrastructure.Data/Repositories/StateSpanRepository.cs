@@ -16,6 +16,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Logging;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -434,7 +435,8 @@ public class StateSpanRepository : IStateSpanRepository
         foreach (var (entity, sent) in mapped)
             settlement.Take(entity, sent, SpanEndBy.Fold);
 
-        var neighbours = await settlement.SaveAsync(db.SaveChangesAsync, cancellationToken);
+        var neighbours = await settlement.SaveAsync(
+            token => db.WriteWithHistoryClampLiftedAsync(db.SaveChangesAsync, token), cancellationToken);
         var changed = updated.OfType<StateSpanEntity>().Distinct().Where(settlement.Wrote);
         IReadOnlyList<StateSpan?> committed = [.. updated.Select(e => e is null ? null : settlement.Answer(e))];
         await PublishCommittedAsync(
@@ -510,6 +512,32 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await ReadAroundAsync(db, category, from, through, followingSources, following, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StateSpan>> GetStateSpansAroundPastClampAsync(
+        StateSpanCategory category,
+        DateTime from,
+        DateTime through,
+        IReadOnlyCollection<string?> followingSources,
+        int following,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.WriteWithHistoryClampLiftedAsync(
+            token => ReadAroundAsync(db, category, from, through, followingSources, following, token), cancellationToken);
+    }
+
+    private static async Task<IReadOnlyList<StateSpan>> ReadAroundAsync(
+        NocturneDbContext db,
+        StateSpanCategory category,
+        DateTime from,
+        DateTime through,
+        IReadOnlyCollection<string?> followingSources,
+        int following,
+        CancellationToken cancellationToken)
+    {
         var spans = FoldRows(db, category);
         var query = spans.OverlapsWindow(
             s => s.StartTimestamp, s => s.EndTimestamp, from, through, open: OpenSpanRule.AlwaysRead);
@@ -541,6 +569,31 @@ public class StateSpanRepository : IStateSpanRepository
         IReadOnlyCollection<DateTime> firstSuspensionAfter,
         CancellationToken cancellationToken = default)
     {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await ReadKeyedOrEndingAsync(db, category, originalIds, endingAt, firstSuspensionAfter, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingPastClampAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.WriteWithHistoryClampLiftedAsync(
+            token => ReadKeyedOrEndingAsync(db, category, originalIds, endingAt, firstSuspensionAfter, token), cancellationToken);
+    }
+
+    private static async Task<IReadOnlyList<StateSpan>> ReadKeyedOrEndingAsync(
+        NocturneDbContext db,
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
+        CancellationToken cancellationToken)
+    {
         if (originalIds.Count == 0 && endingAt.Count == 0 && firstSuspensionAfter.Count == 0)
             return [];
 
@@ -548,7 +601,6 @@ public class StateSpanRepository : IStateSpanRepository
         DateTime? last = endingAt.Count == 0 ? null : endingAt.Max();
         DateTime? from = endingAt.Concat(firstSuspensionAfter).Select(t => (DateTime?)t).Min();
         var keys = LegacyIdCase.LookupForms(originalIds);
-        await using var db = await _contexts.CreateAsync(cancellationToken);
         if (!db.Database.IsNpgsql())
         {
             var candidates = await FoldRows(db, category)
@@ -655,7 +707,9 @@ public class StateSpanRepository : IStateSpanRepository
     /// <remarks>
     /// Each span's end is decided against the rows as the spans before it left them
     /// (<see cref="StateSpanSettlement.Take"/>). Every row the batch moves, inserts or changes then settles
-    /// with its neighbours (<see cref="StateSpanSettlement.SaveAsync"/>), the step the republish takes.
+    /// with its neighbours (<see cref="StateSpanSettlement.SaveAsync"/>), the step the republish takes. A batch
+    /// that leaves a row the writer's history clamp hides inside the window writes nothing
+    /// (<see cref="HistoryClampRefusalException"/>).
     /// </remarks>
     /// <param name="stateSpans">The spans to write.</param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>
@@ -681,6 +735,7 @@ public class StateSpanRepository : IStateSpanRepository
 
         AtRecordTime(stateSpans);
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+        using var untold = UntoldGroups.Watch(origin);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var originalIds = stateSpans
             .Select(s => s.OriginalId)
@@ -778,7 +833,13 @@ public class StateSpanRepository : IStateSpanRepository
             ? await db.SaveChangesAsync(token)
             : await db.WriteWithHistoryClampLiftedAsync(db.SaveChangesAsync, token);
 
-        var neighbours = await settlement.SaveAsync(SaveAsync, cancellationToken);
+        void RefuseMovedIntoWindow()
+        {
+            if (AnyInWindow(hidden, db.Clock.GetUtcNow().UtcDateTime))
+                throw new HistoryClampRefusalException();
+        }
+
+        var neighbours = await settlement.SaveAsync(SaveAsync, cancellationToken, RefuseMovedIntoWindow);
 
         IReadOnlyList<StateSpanUpsert> committed =
             [.. written.Select(w => new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Row, w.Sent) : settlement.Answer(w.Row), w.Outcome, w.Held))];
@@ -1008,6 +1069,13 @@ public class StateSpanRepository : IStateSpanRepository
 
         return hidden;
     }
+
+    /// <summary>
+    /// Whether the history clamp shows any of <paramref name="rows"/> at <paramref name="now"/>, by the rule of its
+    /// policy: a live span still open, or ended at or after the window's start.
+    /// </summary>
+    internal static bool AnyInWindow(IEnumerable<StateSpanEntity> rows, DateTime now) =>
+        rows.Any(row => row.DeletedAt is null && (row.EndTimestamp is not { } end || end >= now - HistoryClamp.Window));
 
     /// <summary>
     /// What an upsert answers for a row the clamp hid before the write: the span <paramref name="sent"/> as it
@@ -1278,7 +1346,7 @@ public class StateSpanRepository : IStateSpanRepository
         return await spans
             .Join(spans, s => s.SupersededById, by => (Guid?)by.Id, (s, by) => new { Span = s, By = by })
             .Where(p => (p.Span.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
-                    || p.Span.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix))
+                    || p.Span.LegacyId!.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix))
                 && p.Span.EndTimestamp == p.By.StartTimestamp
                 && (p.By.EndTimestamp == p.By.StartTimestamp || p.By.StartTimestamp > p.By.CreatedAt + aheadBy))
             .OrderBy(p => p.Span.StartTimestamp)
@@ -1480,7 +1548,7 @@ public class StateSpanRepository : IStateSpanRepository
     {
         string[] keys = [.. opened.Keys.Where(k =>
             k.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal)
-            || k.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix, StringComparison.Ordinal)
+            || k.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix, StringComparison.Ordinal)
             || (spans == PumpFoldSpans.SuspensionsAndLoopModes && k.StartsWith(PumpModeSpanKeys.Prefix, StringComparison.Ordinal)))];
         if (keys.Length == 0)
             return 0;
@@ -1601,7 +1669,7 @@ public class StateSpanRepository : IStateSpanRepository
         Expression.AndAlso,
         StateSpanSuccession.OnLine(PumpModeLine.Suspension),
         s => s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
-            || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix))!;
+            || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix))!;
 
     private static readonly Expression<Func<StateSpanEntity, bool>> FoldedSuspensionOrMode = ObservationWindow.Combine(
         Expression.OrElse, FoldedSuspension, s => s.LegacyId!.StartsWith(PumpModeSpanKeys.Prefix))!;
@@ -1621,7 +1689,7 @@ public class StateSpanRepository : IStateSpanRepository
 
     /// <summary>
     /// The <see cref="Refolded"/> spans opened for a record dated from <paramref name="from"/> on: a pump
-    /// snapshot, or the device event of a Pump Suspend a treatment was decomposed into.
+    /// snapshot, or a Pump Suspend device event the suspension fold reads.
     /// </summary>
     private static IQueryable<StateSpanEntity> KeyedToRecordsFrom(NocturneDbContext db, DateTime from, PumpFoldSpans which)
     {
@@ -1629,22 +1697,23 @@ public class StateSpanRepository : IStateSpanRepository
         var snapshots = db.PumpSnapshots.Where(p => p.Timestamp >= from);
         var statuses = snapshots.Select(p => PumpSuspensionSpanKeys.StatusPrefix + p.Id.ToString());
         var suspends = db.DeviceEvents
-            .Where(e => e.Timestamp >= from && e.EventType == suspend && e.CorrelationId != null && e.LegacyId != null);
-        var treatments = suspends.Select(e => PumpSuspensionSpanKeys.TreatmentPrefix + e.LegacyId);
+            .Where(e => e.Timestamp >= from && e.EventType == suspend)
+            .Where(DeviceEventRepository.ReadByTheSuspensionFold);
+        var events = suspends.Select(e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId);
         // Either side may not be lower-cased yet; in memory, PumpSuspensionSpanKeys.LookupForms.
         var uuids = suspends.Where(e => Regex.IsMatch(e.LegacyId!, LegacyIdCase.UuidShapedPattern));
-        var lowerUuids = uuids.Select(e => PumpSuspensionSpanKeys.TreatmentPrefix + e.LegacyId!.ToLower());
-        var upperUuids = uuids.Select(e => PumpSuspensionSpanKeys.TreatmentPrefix + e.LegacyId!.ToUpper());
+        var lowerUuids = uuids.Select(e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId!.ToLower());
+        var upperUuids = uuids.Select(e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId!.ToUpper());
         if (which == PumpFoldSpans.Suspensions)
         {
             return Refolded(db.StateSpans, which)
-                .Where(s => statuses.Contains(s.LegacyId!) || treatments.Contains(s.LegacyId!)
+                .Where(s => statuses.Contains(s.LegacyId!) || events.Contains(s.LegacyId!)
                     || lowerUuids.Contains(s.LegacyId!) || upperUuids.Contains(s.LegacyId!));
         }
 
         var modes = snapshots.Select(p => PumpModeSpanKeys.Prefix + p.Id.ToString());
         return Refolded(db.StateSpans, which)
-            .Where(s => statuses.Contains(s.LegacyId!) || treatments.Contains(s.LegacyId!)
+            .Where(s => statuses.Contains(s.LegacyId!) || events.Contains(s.LegacyId!)
                 || lowerUuids.Contains(s.LegacyId!) || upperUuids.Contains(s.LegacyId!) || modes.Contains(s.LegacyId!));
     }
 
@@ -2059,7 +2128,8 @@ public class StateSpanRepository : IStateSpanRepository
                         .ToListAsync(cancellationToken);
                     entities.AddRange(newest.Where(s => s.EndTimestamp == null));
                 }
-                else if (StateSpanSuccession.ExclusiveCategories.Contains(category))
+                else if (StateSpanSuccession.ExclusiveCategories.Contains(category)
+                    && !StateSpanSuccessionRule.EndsOnlyAtRunning(category))
                 {
                     var newest = await NewestFirst(before).FirstOrDefaultAsync(cancellationToken);
                     if (newest is { EndTimestamp: null })
@@ -2239,20 +2309,32 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="stateSpans">The collection of activity state spans to create.</param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The activity state spans created or updated.</returns>
+    /// <returns>The activity state spans created or updated, with those the writer's history clamp refused.</returns>
     public async Task<BulkWrite<StateSpan>> CreateActivitiesAsStateSpansAsync(
         IEnumerable<StateSpan> stateSpans,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
     )
     {
-        var upserted = await UpsertBatchAsync(stateSpans.ToList(), origin, keyed: false, activities: true, cancellationToken);
+        var spans = stateSpans.ToList();
+        var rejected = new List<BulkWriteRejection<StateSpan>>();
+        var writes = await StoreRefusal.WriteEachRefusedAloneAsync(
+            spans,
+            batch => UpsertBatchAsync(batch, origin, keyed: false, activities: true, cancellationToken),
+            (span, refusal) =>
+            {
+                _logger.LogRefused(nameof(StateSpan), refusal.Message, span.Source ?? "api", refusal);
+                rejected.Add(new(spans.FindIndex(s => ReferenceEquals(s, span)), span, refusal.Message));
+            },
+            refuses: ex => ex is HistoryClampRefusalException);
+        List<StateSpanUpsert> upserted = [.. writes.SelectMany(w => w)];
         List<StateSpan> Of(Func<UpsertOutcome, bool> outcome) =>
             [.. upserted.Where(w => w.Outcome is { } o && outcome(o)).Select(w => w.Span)];
         return new BulkWrite<StateSpan>(Of(_ => true), upserted.Count(w => w.Outcome is null && !w.HeldByAnotherSource))
         {
             Updated = Of(o => o == UpsertOutcome.Updated),
             Unchanged = Of(o => o == UpsertOutcome.Unchanged),
+            Rejected = rejected,
         };
     }
 

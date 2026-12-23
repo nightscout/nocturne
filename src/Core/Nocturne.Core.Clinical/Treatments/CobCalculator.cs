@@ -168,7 +168,7 @@ public class CobCalculator(
         // Every value comes from the in-memory snapshot, so the tick loop makes no DB round trips.
         // The bolus plus net basal activity the async IOB total gives, computed in-memory.
         InsulinActivity ActivityAt(long t) =>
-            ActivityOf(iobCalculator.FromBoluses(boluses ?? [], snapshot, t))
+            ActivityOf(iobCalculator.FromBoluses(boluses ?? [], snapshot, t, deliveredUntil: time))
             + ActivityOf(iobCalculator.FromTempBasals(tempBasals ?? [], snapshot, scheduledUnder, t, deliveredUntil: time));
 
         var acc = new Accumulator();

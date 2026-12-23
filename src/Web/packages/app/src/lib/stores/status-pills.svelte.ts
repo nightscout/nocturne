@@ -98,6 +98,7 @@ function iobPill(
     source: sourceLabel(iobDetail),
     device: iobDetail.device ?? undefined,
     lastBolus: hidden ? null : last && { mills: last.mills, insulin: last.amount },
+    extendedBolusCountedWhole: iobDetail.extendedBolusCountedWhole === true,
   };
 }
 

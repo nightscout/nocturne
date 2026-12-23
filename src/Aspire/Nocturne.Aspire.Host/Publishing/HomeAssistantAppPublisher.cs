@@ -85,7 +85,7 @@ internal sealed record RenderedHomeAssistantApp(IReadOnlyDictionary<string, stri
 
 /// <summary>
 /// The migration the database baseline is and the release it squashes up to, the oldest one this
-/// build upgrades from (see "Migration baseline" in <c>CLAUDE.md</c>), read from the migrations' source.
+/// build upgrades from (see <c>scripts/squash-migrations.cs</c>), read from the migrations' source.
 /// </summary>
 internal sealed partial record MigrationBaseline(string MigrationId, string Release)
 {

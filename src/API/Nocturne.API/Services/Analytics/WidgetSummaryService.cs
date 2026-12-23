@@ -266,6 +266,7 @@ public class WidgetSummaryService : IWidgetSummaryService
             Delta = entry.Delta,
             Mills = entry.Mills,
             Noise = entry.Noise,
+            OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(entry.OutsideSensorRange),
         };
     }
 
@@ -298,6 +299,7 @@ public class WidgetSummaryService : IWidgetSummaryService
                     reading.Iob.ReportedByDevice, reading.Iob.DeviceAlgorithm, reading.Iob.Device,
                     reading.Iob.DeviceHoldsUntil ?? now + DeviceReportedValues.RecencyThresholdMs);
                 response.IobDetail.BasalIob = reading.Iob.BasalIob is { } basalIob ? OnBoardRounding.Iob(basalIob) : null;
+                response.IobDetail.ExtendedBolusCountedWhole = reading.Iob.ExtendedBolusCountedWhole;
             }
 
             if (response.CobKnown)

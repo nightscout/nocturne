@@ -221,6 +221,29 @@ public class TempBasalPatchRoundTripTests
         TempBasalToTreatmentMapper.ToTreatment(written).Automatic.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("absolute")]
+    [InlineData("rate")]
+    public void A_v1_patch_of_only_the_rate_leaves_a_suspend_with_none(string field)
+    {
+        var written = Patched(StoredSuspendUploadedWith(automatic: false), $$"""{"{{field}}": 1.2}""");
+
+        (written.Origin, written.Rate).Should().Be((TempBasalOrigin.Suspended, 0d));
+    }
+
+    [Theory]
+    [InlineData("""{"basalOrigin": "Manual", "rate": 1.2}""", 1.2, null)]
+    [InlineData("""{"basalOrigin": "Manual", "absolute": 1.2}""", 1.2, null)]
+    [InlineData("""{"basalOrigin": "Manual", "percent": -50}""", null, -50d)]
+    [InlineData("""{"basalOrigin": "Manual"}""", 0d, null)]
+    public void A_v1_patch_that_makes_a_suspend_a_temp_stores_the_rate_or_percent_it_states(
+        string patch, double? rate, double? percent)
+    {
+        var written = Patched(StoredSuspendUploadedWith(automatic: false), patch);
+
+        (written.Origin, written.Rate, written.Percent).Should().Be((TempBasalOrigin.Manual, rate, percent));
+    }
+
     [Fact]
     public void A_v1_patch_naming_an_origin_on_a_suspend_uploaded_with_automatic_changes_it_and_its_flag()
     {
