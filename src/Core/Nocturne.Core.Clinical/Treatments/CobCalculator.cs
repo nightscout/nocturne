@@ -135,12 +135,12 @@ public class CobCalculator(
                         (startActivity + endActivity) / 2.0,
                         sensitivity,
                         carbRatio!.Value,
-                        CarbsPerHour(carbIntake, profileRate),
+                        profileRate,
                         time
                     );
             }
 
-            Finish(acc, carbIntake, cCalc, decaysInHr, CarbsPerHour(carbIntake, profileRate));
+            Finish(acc, carbIntake, cCalc, decaysInHr, profileRate);
         }
 
         if (missing.Count > 0)
@@ -206,12 +206,12 @@ public class CobCalculator(
                         (startActivity + endActivity) / 2.0,
                         sensitivity,
                         carbRatio!.Value,
-                        CarbsPerHour(carbIntake, profileRate),
+                        profileRate,
                         time
                     );
             }
 
-            Finish(acc, carbIntake, cCalc, decaysInHr, CarbsPerHour(carbIntake, profileRate));
+            Finish(acc, carbIntake, cCalc, decaysInHr, profileRate);
         }
 
         if (missing.Count > 0)
@@ -277,13 +277,9 @@ public class CobCalculator(
     private static double HoursUntil(long mills, long time) =>
         (mills - time) / 1000.0 / 60.0 / 60.0;
 
-    /// <summary>
-    /// The one rate an entry is absorbed at, for when it ends, how long insulin holds it back and what is
-    /// left of it: its own when it has an absorption time, else the profile's. Infinite for a time of zero.
-    /// </summary>
     private static double CarbsPerHour(CarbIntake carbIntake, double profileRate) =>
-        carbIntake.AbsorptionTime is >= 0 and var minutes
-            ? carbIntake.Carbs / (minutes / 60.0)
+        carbIntake.AbsorptionTime.HasValue
+            ? carbIntake.Carbs / (carbIntake.AbsorptionTime.Value / 60.0)
             : profileRate;
 
     private static (CobCalcResult Calc, double DecaysInHr)? Begin(
@@ -306,12 +302,12 @@ public class CobCalculator(
         double avgActivity,
         double sens,
         double carbRatio,
-        double carbsPerHour,
+        double profileRate,
         long currentTime
     )
     {
         var delayedCarbs = carbRatio * ((avgActivity * LIVER_SENS_RATIO) / sens);
-        var delayMinutes = Math.Round((delayedCarbs / carbsPerHour) * 60);
+        var delayMinutes = Math.Round((delayedCarbs / profileRate) * 60);
         if (delayMinutes <= 0)
             return decaysInHr;
 
@@ -324,14 +320,14 @@ public class CobCalculator(
         CarbIntake carbIntake,
         CobCalcResult cCalc,
         double decaysInHr,
-        double carbsPerHour
+        double profileRate
     )
     {
         acc.LastDecayedBy = cCalc.DecayedBy.ToUnixTimeMilliseconds();
 
         if (decaysInHr > 0)
         {
-            acc.TotalCob += Math.Min(carbIntake.Carbs, decaysInHr * carbsPerHour);
+            acc.TotalCob += Math.Min(carbIntake.Carbs, decaysInHr * profileRate);
             acc.IsDecaying = cCalc.IsDecaying;
         }
         else
