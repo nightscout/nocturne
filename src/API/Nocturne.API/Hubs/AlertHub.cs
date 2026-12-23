@@ -50,8 +50,8 @@ public class AlertHub : TenantAwareHub
     /// As <see cref="Acknowledge"/>, for a client that also says which app sent it and when the person gave
     /// it. It takes the body of the HTTP endpoint and refuses what that endpoint refuses.
     /// </summary>
-    // Its own method, because a hub method has one signature: an argument more on Acknowledge refuses the
-    // clients that call it with a name alone.
+    // SignalR refuses a call with fewer arguments than the method has, and a hub method cannot be
+    // overloaded, so a second argument on Acknowledge would break the clients that send only a name.
     [HubScope(Scope.AlertsReadWrite)]
     public Task AcknowledgeAll(AcknowledgeRequest request)
     {

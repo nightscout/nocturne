@@ -302,9 +302,9 @@ public class AlertAcknowledgeEndpointTests
     {
         await SeedActiveAlertAsync();
         await SeedActiveAlertAsync();
-        var mutedAt = new DateTime(2026, 9, 3, 3, 25, 0, DateTimeKind.Utc);
-        var givenAt = mutedAt.AddMinutes(-5);
+        var givenAt = DateTime.UtcNow.AddMinutes(-2);
         Guid own;
+        DateTime mutedAt;
         await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
         {
             var ids = await db.AlertExcursions.Select(e => e.Id).ToListAsync();
@@ -312,13 +312,14 @@ public class AlertAcknowledgeEndpointTests
             AlertExcursionMuteEntity Mute(Guid excursionId, Guid subjectId, string app) => new()
             {
                 Id = Guid.NewGuid(), TenantId = _tenantId, AlertExcursionId = excursionId, SubjectId = subjectId,
-                CreatedAt = mutedAt, App = app, GivenAt = givenAt,
+                App = app, GivenAt = givenAt,
             };
             db.AlertExcursionMutes.AddRange(
                 Mute(ids[0], _subjectId, "Phone app"),
                 Mute(ids[0], Guid.NewGuid(), "Another member's app"),
                 Mute(ids[1], Guid.NewGuid(), "Another member's app"));
             await db.SaveChangesAsync();
+            mutedAt = (await db.AlertExcursionMutes.SingleAsync(m => m.SubjectId == _subjectId)).CreatedAt;
         }
 
         var alerts = Active(await CreateController().GetActiveAlerts(CancellationToken.None)).ToDictionary(a => a.Id == own);

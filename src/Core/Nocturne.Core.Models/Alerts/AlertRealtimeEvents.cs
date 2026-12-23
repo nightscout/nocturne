@@ -40,8 +40,8 @@ public record AlertAcknowledgedEvent
     /// <summary>
     /// Every <see cref="AlertExcursion"/> the acknowledgement newly acknowledged: one for a single
     /// acknowledgement, each active excursion of the tenant not yet acknowledged for an
-    /// acknowledge-all, except one that opened after it was given. An excursion already acknowledged keeps its first acknowledgement and is
-    /// not named again.
+    /// acknowledge-all, except one that opened after it was given. An excursion already acknowledged
+    /// keeps its first acknowledgement and is not named again.
     /// </summary>
     public required IReadOnlyList<Guid> ExcursionIds { get; init; }
 
