@@ -49,7 +49,7 @@ public class LoopTargetRangeConverter : JsonConverter<LoopTargetRange?>
             if (reader.TokenType is JsonTokenType.StartArray or JsonTokenType.StartObject)
                 reader.TrySkip();
 
-            values.Add(ReadNullableDouble(ref reader));
+            values.Add(FlexibleNumberReader.ReadDouble(ref reader));
         }
 
         return values is [{ } min, { } max] ? new LoopTargetRange { MinValue = min, MaxValue = max } : null;
@@ -72,10 +72,10 @@ public class LoopTargetRangeConverter : JsonConverter<LoopTargetRange?>
                 switch (propertyName?.ToLowerInvariant())
                 {
                     case "minvalue":
-                        result.MinValue = ReadNullableDouble(ref reader);
+                        result.MinValue = FlexibleNumberReader.ReadDouble(ref reader);
                         break;
                     case "maxvalue":
-                        result.MaxValue = ReadNullableDouble(ref reader);
+                        result.MaxValue = FlexibleNumberReader.ReadDouble(ref reader);
                         break;
                     default:
                         reader.TrySkip(); // Skip unknown properties
@@ -85,17 +85,6 @@ public class LoopTargetRangeConverter : JsonConverter<LoopTargetRange?>
         }
 
         return result;
-    }
-
-    private static double? ReadNullableDouble(ref Utf8JsonReader reader)
-    {
-        return reader.TokenType switch
-        {
-            JsonTokenType.Number => reader.GetDouble(),
-            JsonTokenType.String when double.TryParse(reader.GetString(), out var val) => val,
-            JsonTokenType.Null => null,
-            _ => null
-        };
     }
 
     public override void Write(Utf8JsonWriter writer, LoopTargetRange? value, JsonSerializerOptions options)
