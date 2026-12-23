@@ -77,8 +77,11 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
         object Basal(string sync) => new
         {
-            timestamp = DateTimeOffset.UtcNow.AddHours(-1), endTimestamp = DateTimeOffset.UtcNow.AddMinutes(-40),
-            rate = 0.5, dataSource = "aaps", syncIdentifier = sync,
+            timestamp = DateTimeOffset.UtcNow.AddHours(-1),
+            endTimestamp = DateTimeOffset.UtcNow.AddMinutes(-40),
+            rate = 0.5,
+            dataSource = "aaps",
+            syncIdentifier = sync,
         };
 
         var mixed = await clamped.PostAsJsonAsync("/api/v4/insulin/temp-basals/bulk", new[] { Basal(hidden), Basal(added) });
@@ -108,7 +111,11 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
 
         var response = await clamped.PostAsJsonAsync("/api/v4/nutrition/meals", new
         {
-            timestamp = DateTimeOffset.UtcNow.AddHours(-1), insulin = 3.0, carbs = 30.0, dataSource = "aaps", syncIdentifier = sync,
+            timestamp = DateTimeOffset.UtcNow.AddHours(-1),
+            insulin = 3.0,
+            carbs = 30.0,
+            dataSource = "aaps",
+            syncIdentifier = sync,
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict, await response.Content.ReadAsStringAsync());
@@ -154,7 +161,12 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
         var (hidden, added) = (NewId(), NewId());
         object Entry(string id, DateTime when, int sgv) => new
         {
-            _id = id, type = "sgv", sgv, date = new DateTimeOffset(when).ToUnixTimeMilliseconds(), dateString = Iso(when), device = "move-test",
+            _id = id,
+            type = "sgv",
+            sgv,
+            date = new DateTimeOffset(when).ToUnixTimeMilliseconds(),
+            dateString = Iso(when),
+            device = "move-test",
         };
         await PostAsync(AuthenticatedClient, "/api/v1/entries", new[] { Entry(hidden, at, 110) });
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
@@ -176,8 +188,11 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
         var (hidden, added) = (NewId(), NewId());
         Dictionary<string, object> Status(string id, DateTime when) => new()
         {
-            ["_id"] = id, ["created_at"] = Iso(when), ["mills"] = new DateTimeOffset(when).ToUnixTimeMilliseconds(),
-            ["device"] = "move-test", ["uploader"] = new { battery = 80 },
+            ["_id"] = id,
+            ["created_at"] = Iso(when),
+            ["mills"] = new DateTimeOffset(when).ToUnixTimeMilliseconds(),
+            ["device"] = "move-test",
+            ["uploader"] = new { battery = 80 },
         };
         await PostAsync(AuthenticatedClient, "/api/v1/devicestatus", Status(hidden, at));
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
@@ -263,7 +278,10 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
 
     private static object Bolus(DateTime at, string sync) => new
     {
-        timestamp = new DateTimeOffset(at), insulin = 1.5, dataSource = "aaps", syncIdentifier = sync,
+        timestamp = new DateTimeOffset(at),
+        insulin = 1.5,
+        dataSource = "aaps",
+        syncIdentifier = sync,
     };
 
     private Task SeedBolusAsync(DateTime at, string legacyId, string sync) => ExecuteAsync(

@@ -207,7 +207,9 @@ internal static class StateSpanSupersessionExtensions
         {
             written[span.Id] = written[span.Id] with
             {
-                End = span.EndTimestamp, SupersededById = null, ReopenedIntoWindow = span.ReopenedIntoWindow,
+                End = span.EndTimestamp,
+                SupersededById = null,
+                ReopenedIntoWindow = span.ReopenedIntoWindow,
             };
         }
 
