@@ -7,8 +7,8 @@ namespace Nocturne.Connectors.Nightscout.Services;
 public partial class NightscoutConnectorServiceBase<TConfig>
 {
     /// <summary>
-    ///     The most values a find lists. Nightscout's query parser (<c>qs</c>, <c>arrayLimit</c>) keeps a list up to an
-    ///     index of 20 and makes an object of a longer one, which <c>[$in]</c> refuses.
+    ///     The most values a find lists. Nightscout's query parser (<c>qs</c>, <c>arrayLimit</c>) keeps 20 values as a
+    ///     list on every release and makes an object of a longer one, which <c>[$in]</c> refuses.
     /// </summary>
     private const int ValuesPerList = 20;
 
