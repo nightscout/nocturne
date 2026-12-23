@@ -63,17 +63,31 @@ public class TimeQueryController : ControllerBase
     }
 
     /// <summary>
-    /// /api/v1/times without prefix is not a valid Nightscout endpoint.
-    /// Nightscout returns 404 for this path. We match that behavior for parity, behind the same
-    /// scope the prefixed routes carry so the 404 is not itself readable without a grant.
+    /// The newest entries: a time query that names no time
     /// </summary>
-    /// <returns>404 Not Found to match Nightscout behavior</returns>
+    /// <param name="count">Maximum number of entries to return (default: 10)</param>
+    /// <param name="format">Output format (json, csv, tsv, txt)</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>The newest entries</returns>
+    /// <remarks>
+    /// Nightscout mounts its route at <c>/times/*</c>, so the path without the last slash is a 404 there.
+    /// </remarks>
     [HttpGet("times")]
-    [ApiExplorerSettings(IgnoreApi = true)] // Hide from OpenAPI as it's not a real endpoint
+    [LegacyQuery("entries", Sorts = true)]
+    [NightscoutEndpoint("/api/v1/times/")]
     [RequireScope(Scope.GlucoseRead)]
-    public ActionResult GetTimeBasedEntries()
+    [ProducesResponseType(typeof(Entry[]), 200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult> GetTimeBasedEntries(
+        [FromQuery] int? count = null,
+        [FromQuery] string? format = null,
+        CancellationToken cancellationToken = default
+    )
     {
-        return NotFound();
+        return Request.Path.Value?.EndsWith('/') == true
+            ? await GetTimeBasedEntriesInternal(null, null, count, format, cancellationToken)
+            : NotFound();
     }
 
     /// <summary>
@@ -535,7 +549,9 @@ public class TimeQueryController : ControllerBase
     }
 
     private ActionResult EntriesResult(Entry[] entries, string? format) =>
-        this.EntriesText(entries, format) ?? Ok(entries);
+        (entries.Length > 0 ? this.NotModifiedSinceNewest(entries) : null)
+        ?? this.EntriesText(entries, format)
+        ?? Ok(entries);
 
     /// <summary>
     /// The request's <c>find[...]</c> pairs alone, so no other key (<c>token</c>, <c>secret</c>, a

@@ -83,7 +83,7 @@ public class EntriesController : ControllerBase
         var currentEntry = await _entryService.GetCurrentEntryAsync(cancellationToken);
 
         Entry[] current = currentEntry is null ? [] : [currentEntry];
-        if (NotModifiedSince(current) is { } notModified)
+        if (this.NotModifiedSinceNewest(current) is { } notModified)
         {
             return notModified;
         }
@@ -147,7 +147,7 @@ public class EntriesController : ControllerBase
         {
             var entry = await _entryService.GetEntryByIdAsync(spec, cancellationToken);
             Entry[] found = entry is null ? [] : [entry];
-            if (NotModifiedSince(found) is { } idNotModified)
+            if (this.NotModifiedSinceNewest(found) is { } idNotModified)
             {
                 return idNotModified;
             }
@@ -176,7 +176,7 @@ public class EntriesController : ControllerBase
             return EntriesResult([]);
         }
 
-        if (NotModifiedSince(entriesArray) is { } notModified)
+        if (this.NotModifiedSinceNewest(entriesArray) is { } notModified)
         {
             return notModified;
         }
@@ -242,7 +242,7 @@ public class EntriesController : ControllerBase
             cancellationToken
         );
 
-        if (NotModifiedSince(entriesArray) is { } notModified)
+        if (this.NotModifiedSinceNewest(entriesArray) is { } notModified)
         {
             return notModified;
         }
@@ -271,7 +271,7 @@ public class EntriesController : ControllerBase
         var queryString = (HttpContext?.Request?.QueryString.ToString() ?? string.Empty).TrimStart('?');
         if (type is not null)
         {
-            queryString = WithoutFindType(queryString);
+            queryString = LegacyFindQueryString.WithoutType(queryString);
         }
 
         var findQuery =
@@ -301,57 +301,6 @@ public class EntriesController : ControllerBase
             cancellationToken
         );
         return sort == LegacyReadSort.Default ? entries.ToArray() : entries.NewestFirst();
-    }
-
-    /// <summary>
-    /// Drops every <c>find[type]...</c> parameter: Nightscout's <c>prepReqModel</c> replaces
-    /// <c>find.type</c> wholesale with the path model, operators included.
-    /// </summary>
-    private static string WithoutFindType(string queryString) =>
-        string.Join(
-            '&',
-            queryString
-                .Split('&', StringSplitOptions.RemoveEmptyEntries)
-                .Where(pair =>
-                    !Uri.UnescapeDataString(pair.Split('=', 2)[0])
-                        .StartsWith("find[type]", StringComparison.Ordinal)
-                )
-        );
-
-    /// <summary>
-    /// Stamps <c>Last-Modified</c> from the newest entry and answers a satisfied
-    /// <c>If-Modified-Since</c> with a 304. An empty result is never a 304, as in Nightscout's
-    /// <c>format_entries</c>.
-    /// </summary>
-    /// <returns>The 304 result, or <see langword="null"/> when the body should be sent.</returns>
-    /// <remarks>
-    /// Compared to the millisecond, as Nightscout 15.0.9 compares it, and not to the second as
-    /// <see cref="NotModifiedExtensions.NotModifiedSinceWrite"/> does: the stamp is the reading's own time, not a
-    /// write's. A newest reading at a fraction of a second is therefore sent again to a client that echoes the
-    /// <c>Last-Modified</c> it was sent, which names the start of that second.
-    /// </remarks>
-    private ActionResult? NotModifiedSince(Entry[] entries)
-    {
-        var lastModified =
-            entries.Length > 0
-                ? DateTimeOffset.FromUnixTimeMilliseconds(entries[0].Mills)
-                : DateTimeOffset.UtcNow;
-        Response.Headers["Last-Modified"] = lastModified.ToString("R", CultureInfo.InvariantCulture);
-
-        if (
-            entries.Length > 0
-            && Request.IfModifiedSince() is { } ifModifiedSince
-            && lastModified <= ifModifiedSince
-        )
-        {
-            _logger.LogDebug(
-                "Entries not modified since {IfModifiedSince}, returning 304",
-                ifModifiedSince
-            );
-            return this.NotModified();
-        }
-
-        return null;
     }
 
     /// <summary>
@@ -450,6 +399,37 @@ public class EntriesController : ControllerBase
                 }
             );
         }
+    }
+
+    /// <summary>
+    /// Show the entries of an upload as they are read, and store nothing
+    /// </summary>
+    /// <param name="entryData">Entry data to preview (can be single entry or array)</param>
+    /// <returns>The entries, in the order they were sent</returns>
+    [HttpPost("preview")]
+    [Authorize]
+    [RequireScope(Scope.GlucoseReadWrite)]
+    [NightscoutEndpoint("/api/v1/entries/preview")]
+    [ProducesResponseType(typeof(Entry[]), 200)]
+    [ProducesResponseType(typeof(object), 400)]
+    [ErrorEnvelope]
+    public ActionResult<Entry[]> PreviewEntries([FromBody] JsonElement entryData)
+    {
+        List<Entry>? entries;
+        try
+        {
+            entries = NightscoutJsonBody.ReadObjects<Entry>(entryData);
+        }
+        catch (JsonException ex)
+        {
+            return BadRequest(new { status = 400, message = "Invalid JSON format", type = "client", error = ex.Message });
+        }
+
+        if (entries is null)
+            return BadRequest(new { status = 400, message = "Invalid entry data format", type = "client" });
+
+        _documentProcessingService.PurifyDocuments(entries);
+        return Ok(entries.ToArray().ToV1Responses());
     }
 
     /// <summary>
@@ -793,7 +773,7 @@ public class EntriesController : ControllerBase
     )
     {
         var find = LegacyFindQueryString.Resolve(HttpContext?.Request, null);
-        var withoutType = find is null ? null : WithoutFindType(find);
+        var withoutType = find is null ? null : LegacyFindQueryString.WithoutType(find);
         var typedFind =
             type == LegacyDeleteStatus.AnyId ? withoutType : $"{withoutType}&find[type]={type}";
 
