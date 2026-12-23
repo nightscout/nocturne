@@ -690,6 +690,13 @@ fn a_margin_under_sustained_is_invalid() {
         ),
         reason("sustained[0].sustained[0].threshold")
     );
+    assert_eq!(
+        issues(
+            ConditionKind::Sustained,
+            &under(node("eventual_glucose", low_with_margin()))
+        ),
+        reason("sustained[0].eventual_glucose")
+    );
     let zero = node(
         "threshold",
         json!({ "operator": "<", "value": 70, "clear_margin": 0 }),

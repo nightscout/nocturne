@@ -615,3 +615,93 @@ fn a_tick_whose_alerts_were_not_read_still_reads_the_replay_s_own() {
         .collect();
     assert_eq!(child, vec![Truth::True, Truth::False]);
 }
+
+/// A fact other than glucose moves between readings: the sample opens the rule.
+#[test]
+fn a_sample_evaluates_a_rule_that_reads_glucose_and_another_fact() {
+    let both = json!({ "operator": "and", "conditions": [
+        { "type": "threshold", "threshold": below(70) },
+        { "type": "iob", "iob": { "operator": ">", "value": 2 } },
+    ] });
+    let with_iob = |mut tick: ReplayTick, units: i64| {
+        tick.context.iob_units = Some(Decimal::from(units));
+        tick
+    };
+    let ticks = [with_iob(reading(0, 60), 1), with_iob(sample(3, 0, 60), 3)];
+    let out = replay(
+        &[rule(1, ConditionKind::Composite, both)],
+        ticks,
+        with_ticks(),
+    )
+    .unwrap();
+    assert_eq!(kinds(&out.events), vec![(3, id(1), ReplayEventKind::Fired)]);
+}
+
+/// A parent that auto-resolved is not firing, so a child that waits for it to
+/// fire a while stays quiet.
+#[test]
+fn an_auto_resolved_parent_is_no_longer_firing_for_its_child() {
+    let parent = Rule {
+        auto_resolve_enabled: true,
+        auto_resolve_params: Some(rooted(json!({
+            "type": "threshold", "threshold": { "operator": ">", "value": 60 }
+        }))),
+        ..rule(1, ConditionKind::Threshold, below(70))
+    };
+    let mut fifteen_minutes = firing_of(1);
+    fifteen_minutes["for_minutes"] = json!(15);
+    let child = rule(2, ConditionKind::AlertState, fifteen_minutes);
+    let ticks = [0, 5, 10, 15, 20, 25].map(|m| reading(m, if m == 0 { 55 } else { 65 }));
+    let out = replay(&[parent, child], ticks, with_ticks()).unwrap();
+    assert!(
+        out.events.iter().all(|e| e.rule_id == id(1)),
+        "{:?}",
+        out.events
+    );
+}
+
+/// The outage never ends: the open excursion goes through hysteresis where
+/// the hold reaches its bound, whether or not samples fall in between.
+#[test]
+fn a_hold_closes_its_excursion_at_the_bound_between_ticks() {
+    let day = 24 * 60;
+    let held_from = 5;
+    let without_reading = |minutes| {
+        let mut tick = sample(minutes, 0, 60);
+        tick.context = SensorContext::default();
+        tick.context.last_reading_at = Some(t(0));
+        tick
+    };
+    let sampled: Vec<ReplayTick> = (1..=30)
+        .map(|n| without_reading(held_from + 60 * n))
+        .collect();
+    for samples in [Vec::new(), sampled] {
+        let mut first = without_reading(held_from);
+        first.reading = true;
+        let ticks = [reading(0, 60), first].into_iter().chain(samples);
+        let rules = [rule(1, ConditionKind::Threshold, below(70))];
+        let out = replay(&rules, ticks, until(held_from + 32 * 60)).unwrap();
+        assert_eq!(
+            kinds(&out.events),
+            vec![
+                (0, id(1), ReplayEventKind::Fired),
+                (held_from + day, id(1), ReplayEventKind::HysteresisStarted),
+                (held_from + day, id(1), ReplayEventKind::Closed),
+            ]
+        );
+    }
+}
+
+/// The step limit is one of each stretch between ticks, not of the replay.
+#[test]
+fn a_long_replay_that_steps_between_every_reading_completes() {
+    let stale = |minutes: i64| json!({ "type": "staleness", "staleness": { "operator": ">=", "minutes": minutes } });
+    let body = json!({ "operator": "or", "conditions": [stale(2), stale(4)] });
+    let ticks = (0..12 * 48).map(|n| reading(5 * n, 100));
+    let out = replay(
+        &[rule(1, ConditionKind::Composite, body)],
+        ticks,
+        ReplayOptions::default(),
+    );
+    assert!(out.is_ok(), "{:?}", out.err());
+}

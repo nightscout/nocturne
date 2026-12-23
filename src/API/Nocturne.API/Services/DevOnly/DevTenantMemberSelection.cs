@@ -20,4 +20,11 @@ public static class DevTenantMemberSelection
     public static TenantMemberRecord PickOwnerOrFirst(List<TenantMemberRecord> candidates) =>
         candidates.Where(m => m.IsOwner).OrderBy(m => m.SysCreatedAt).ThenBy(m => m.Id).FirstOrDefault()
         ?? candidates[0];
+
+    /// <summary>The first candidate whose username on the tenant, account username or name is <paramref name="username"/>, ignoring case.</summary>
+    public static TenantMemberRecord? FindByUsername(List<TenantMemberRecord> candidates, string username) =>
+        candidates.FirstOrDefault(m =>
+            string.Equals(m.Username, username, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(m.SubjectUsername, username, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(m.SubjectName, username, StringComparison.OrdinalIgnoreCase));
 }
