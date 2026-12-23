@@ -38,6 +38,19 @@ describe("connector sync reasons", () => {
     expect(text).not.toMatch(/password/i);
   });
 
+  it.each([
+    [ConnectorSyncReason.EversenseFollowsNobody, "does not follow anyone in Eversense NOW"],
+    [ConnectorSyncReason.EversenseFollowsSeveral, "set Patient username"],
+    [ConnectorSyncReason.TwiistFollowsNobody, "Nobody shares Twiist data"],
+    [ConnectorSyncReason.TwiistFollowsSeveral, "from more than one person"],
+  ])("names the follow problem for %s", (reason, words) => {
+    expect(syncReasonText(reason)).toContain(words);
+  });
+
+  it("does not send a person to a Patient username field that Twiist does not have", () => {
+    expect(syncReasonText(ConnectorSyncReason.TwiistFollowsSeveral)).not.toContain("username");
+  });
+
   it("does not echo text the server did not tag as a reason", () => {
     expect(syncReasonText("The Dexcom password was refused.")).toBe(generic);
   });

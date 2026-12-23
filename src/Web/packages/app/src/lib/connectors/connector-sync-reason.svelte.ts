@@ -52,6 +52,14 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Glooko did not give the time zone of the account. Set the time zone in the profile settings, then sync again.",
   [ConnectorSyncReason.GlookoGlucoseUnitUnknown]:
     "Glooko did not give the glucose unit of some CGM readings. Nocturne did not store these readings.",
+  [ConnectorSyncReason.EversenseFollowsNobody]:
+    "This account does not follow anyone in Eversense NOW. Nocturne needs an account that follows the person who wears the sensor. That person can send an invitation from their Eversense app. Accept it in Eversense NOW, then sync again.",
+  [ConnectorSyncReason.EversenseFollowsSeveral]:
+    "This account follows more than one person in Eversense NOW, and Nocturne does not know which one to use. In the connector settings, set Patient username to the email address of the person whose data you want.",
+  [ConnectorSyncReason.TwiistFollowsNobody]:
+    "Nobody shares Twiist data with this account. In the Twiist app, share the data with this account, or use the account that already gets the data. Then sync again.",
+  [ConnectorSyncReason.TwiistFollowsSeveral]:
+    "This account gets Twiist data from more than one person, and Nocturne cannot choose one. Use an account that gets data only from the person whose data you want.",
   [ConnectorSyncReason.GoogleHealthNotConnected]: "Connect Google Health first.",
   [ConnectorSyncReason.GoogleHealthNoClient]:
     "Google Health is not enabled on this Nocturne server.",
