@@ -30,6 +30,7 @@
     RelayChannelRequirement,
   } from "@nocturne/api-client";
   import type {
+    AlertRuleChannelResponse,
     ChannelStatusEntry,
     DeviceCapabilityCatalog,
     InAppRecipientResponse,
@@ -59,8 +60,14 @@
     severity?: AlertRuleSeverity;
     /** Narrows the kinds that may be added to these; every kind the API offers when omitted. */
     kinds?: ChannelType[];
-    /** The stored rule the channels belong to. A channel can be kept only on a stored rule. */
+    /** The stored rule the channels belong to. A stopped channel is kept on it. */
     ruleId?: string;
+    /**
+     * Keeps a stopped channel, by its id, for channels that more than one stored rule shares, and
+     * answers with the channels as they are then. Used in place of `ruleId`. Without either, no
+     * channel can be kept.
+     */
+    onKeep?: (channelId: string) => Promise<AlertRuleChannelResponse[] | undefined>;
     /**
      * The rule's conditions. With them, the server says whether the rule may use only channels on
      * Nocturne Relay, and the menu shows that before a channel is picked.
@@ -78,6 +85,7 @@
     severity = AlertRuleSeverity.Warning,
     kinds,
     ruleId,
+    onKeep,
     condition = null,
     requirement,
   }: Props = $props();
@@ -85,7 +93,7 @@
   const canEdit = $derived(canChangeAlertRules(page.data.effectivePermissions));
 
   const linkedPlatformsQuery = getLinkedPlatforms();
-  const linkedPlatforms = $derived<string[]>(linkedPlatformsQuery.current?.platforms ?? []);
+  const linkedPlatforms = $derived(linkedPlatformsQuery.current?.platforms);
 
   // The API decides which kinds may be added and which of them need a destination
   // typed in; this table only says how to present them.
@@ -153,17 +161,14 @@
   const catalogQuery = getCapabilityCatalog();
   const catalog = $derived<DeviceCapabilityCatalog | null>(catalogQuery.current ?? null);
 
+  /** Until the API has answered, no platform is called not linked. */
   function isLinked(opt: ChannelMetaEntry): boolean {
-    return !opt.platform || linkedPlatforms.includes(opt.platform);
+    return !opt.platform || !linkedPlatforms || linkedPlatforms.includes(opt.platform);
   }
 
-  /**
-   * Whether to say that a channel's platform is not linked. A state from the API says more. A
-   * stored channel without one, as the alerts step of setup sends it, is judged here only for a
-   * person who can change the rule.
-   */
-  function lacksLink(ch: ChannelDef, opt: ChannelMetaEntry): boolean {
-    return ch.state === undefined && (canEdit || ch.id === undefined) && !isLinked(opt);
+  /** The API judges only a stored channel, so a new one is checked against the linked platforms. */
+  function isUnjudged(ch: ChannelDef): boolean {
+    return ch.id === undefined && ch.state === undefined;
   }
 
   /**
@@ -254,7 +259,7 @@
   function canKeep(ch: ChannelDef): boolean {
     return (
       canEdit &&
-      ruleId !== undefined &&
+      (ruleId !== undefined || onKeep !== undefined) &&
       ch.id !== undefined &&
       ch.state === AlertChannelState.Stopped &&
       ch.typedIn === true
@@ -265,13 +270,15 @@
   let keepFailure = $state<{ id: string; message: string } | null>(null);
 
   async function keep(ch: ChannelDef): Promise<void> {
-    if (!ruleId || !ch.id) return;
     const id = ch.id;
+    if (!id) return;
     keeping = id;
     keepFailure = null;
     try {
-      const kept = await keepChannel({ ruleId, channelId: id });
-      const stored = kept.channels?.find((c) => c.id === id);
+      const kept = onKeep
+        ? await onKeep(id)
+        : (await keepChannel({ ruleId: ruleId!, channelId: id })).channels;
+      const stored = kept?.find((c) => c.id === id);
       if (stored) Object.assign(ch, channelStateOf(stored));
     } catch (err) {
       keepFailure = {
@@ -359,7 +366,7 @@
             {#if opt}
               <div class="text-xs text-muted-foreground">{channelDescription(opt.type)}</div>
             {/if}
-            {#if opt?.platform && lacksLink(ch, opt)}
+            {#if opt?.platform && isUnjudged(ch) && !isLinked(opt)}
               <div class="text-xs text-status-warning mt-0.5">
                 {platformLabel(opt.platform)} not linked. Nothing is delivered until it is connected.
               </div>
@@ -480,7 +487,7 @@
                 </p>
               {/if}
             </div>
-          {:else if canEdit && opt && channelDestinationHelper(opt.type) && ch.state === undefined}
+          {:else if canEdit && opt && channelDestinationHelper(opt.type) && isUnjudged(ch)}
             <p class="text-xs text-muted-foreground">{channelDestinationHelper(opt.type)}</p>
           {/if}
           {#if ch.channelType === ChannelType.Webhook}

@@ -11,7 +11,6 @@ using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Alerts.Conditions;
-using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
@@ -543,7 +542,7 @@ public class AlertRulesController : ControllerBase
         var states = await AlertChannelStates.LoadAsync(
             [channel], _tenantAccessor.TenantId, _time.GetUtcNow().UtcDateTime, _members, _contextFactory, _relay, ct);
         if (!states.Of(channel).TypedIn)
-            return this.BadRequestProblem(KeepMemberChannelDetail);
+            return this.BadRequestProblem(AlertRuleChannelWriter.KeepMemberChannelDetail);
 
         if (HttpContext?.GetSubjectId() is not { } subjectId)
             return this.BadRequestProblem(KeepWithoutMemberDetail);
@@ -553,9 +552,6 @@ public class AlertRulesController : ControllerBase
 
         return Ok(await ReadBackAsync(ruleId, ct));
     }
-
-    private const string KeepMemberChannelDetail =
-        "Only a channel with a typed-in destination can be kept. A channel to a member sends again when that member has access.";
 
     private const string KeepWithoutMemberDetail = "Only a member can keep a channel.";
 
@@ -710,72 +706,10 @@ public class AlertRulesController : ControllerBase
         foreach (var channel in judged)
             channel.Response.State = channel.Verdict.State;
 
-        if (HttpContext?.HasScope(Scope.AlertsReadWrite) != true)
-        {
-            return responses;
-        }
-
-        await DescribeChannelPeopleAsync(judged, tenantId, ct);
-
-        var inApp = responses
-            .SelectMany(r => r.Channels)
-            .Where(c => c.ChannelType == ChannelType.InApp)
-            .ToList();
-        if (inApp.Count == 0)
-        {
-            return responses;
-        }
-
-        var recipients = await InAppRecipients.ListAsync(_members, tenantId, now, ct);
-        foreach (var channel in inApp)
-        {
-            Guid? subjectId = Guid.TryParse(channel.Destination, out var parsed) ? parsed : null;
-            string? name = null;
-            var canReceive = subjectId is { } id && recipients.TryGetValue(id, out name);
-            channel.Recipient = new InAppRecipientResponse
-            {
-                SubjectId = subjectId,
-                Name = name,
-                CanReceive = canReceive,
-            };
-        }
+        if (HttpContext?.HasScope(Scope.AlertsReadWrite) == true)
+            await AlertChannelDescriptions.DescribeAsync(judged, tenantId, now, _members, _subjects, ct);
 
         return responses;
-    }
-
-    /// <summary>A stored channel, its response, and whether it delivers.</summary>
-    private sealed record JudgedChannel(
-        AlertRuleChannelSnapshot Channel, AlertRuleChannelResponse Response, AlertChannelVerdict Verdict);
-
-    /// <summary>
-    /// Sets the member a channel without a recipient goes to, and who added a stamped channel and
-    /// when it stops, each named as <see cref="PeopleNames.OfAsync"/> names them.
-    /// </summary>
-    private async Task DescribeChannelPeopleAsync(
-        IReadOnlyList<JudgedChannel> judged,
-        Guid tenantId,
-        CancellationToken ct)
-    {
-        var named = judged
-            .SelectMany(d => new[]
-            {
-                d.Verdict.State == AlertChannelState.NoRecipient ? d.Verdict.MemberSubjectId : null,
-                d.Verdict.TypedIn ? d.Channel.AddedBySubjectId : null,
-            })
-            .OfType<Guid>()
-            .ToHashSet();
-        var names = await PeopleNames.OfAsync(_members, _subjects, tenantId, named, ct);
-
-        foreach (var (channel, response, verdict) in judged)
-        {
-            response.MemberName = verdict is { State: AlertChannelState.NoRecipient, MemberSubjectId: { } member }
-                ? names.GetValueOrDefault(member)
-                : null;
-            response.TypedIn = verdict.TypedIn;
-            if (!verdict.TypedIn) continue;
-            response.AddedByName = channel.AddedBySubjectId is { } adder ? names.GetValueOrDefault(adder) : null;
-            response.StopsAt = channel.StopsAt;
-        }
     }
 
     /// <summary>
