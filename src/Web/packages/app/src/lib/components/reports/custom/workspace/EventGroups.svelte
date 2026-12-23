@@ -357,11 +357,7 @@
                   </Button>
                 {/snippet}
               </DropdownMenu.Trigger>
-              <DropdownMenu.Content
-                align="start"
-                class="w-80"
-                data-testid="anchor-menu"
-              >
+              <DropdownMenu.Content align="start" class="w-80" data-testid="anchor-menu">
                 <DropdownMenu.RadioGroup
                   bind:value={() => moment.what, (what: string) => setAnchor(i, what)}
                 >
