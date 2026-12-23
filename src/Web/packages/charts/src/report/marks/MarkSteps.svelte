@@ -66,7 +66,7 @@
   />
 {/each}
 {#each marks.reached as mark, i (mark.key)}
-  {@const place = wordsWithin(mark.cx, words[i], limit)}
+  {@const place = wordsWithin(mark.cx, words[i], Math.min(limit, (mark.until ?? Infinity) - 4))}
   <Circle
     cx={mark.cx}
     cy={mark.cy}

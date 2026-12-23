@@ -190,7 +190,7 @@ describe("the Goals column of the Review lens", () => {
       page
         .getByTestId("review-row")
         .elements()
-        .map((each) => each.getAttribute("data-person"))
+        .map((each) => each.querySelector("[data-person]")?.getAttribute("data-person"))
     ).toEqual(order);
   });
 

@@ -85,6 +85,10 @@ const FILTERS: PeopleFilter[] = [
   { kind: PeopleFilterKind.SourceDirect },
   { kind: PeopleFilterKind.SourceTeam, teamId: TEAM },
   { kind: PeopleFilterKind.InGroup, groupId: GROUP },
+];
+
+const EVERY_KIND: PeopleFilter[] = [
+  ...FILTERS,
   { kind: PeopleFilterKind.GoalNotMet },
   { kind: PeopleFilterKind.NoGoals },
 ];
@@ -107,6 +111,11 @@ function savedView(overrides: Partial<PeopleView> = {}): PeopleView {
 
 describe("the address encoding", () => {
   it("writes every kind of filter and reads it back", () => {
+    expect(new Set(EVERY_KIND.map((filter) => filter.kind))).toEqual(
+      new Set(Object.values(PeopleFilterKind))
+    );
+    for (const filter of EVERY_KIND)
+      expect(decodeFilters(encodeFilters([filter]))).toEqual([filter]);
     expect(decodeFilters(encodeFilters(FILTERS))).toEqual(FILTERS);
   });
 

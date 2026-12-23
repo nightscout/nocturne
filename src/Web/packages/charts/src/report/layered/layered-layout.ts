@@ -1049,6 +1049,8 @@ export interface ReachedMark {
   cy: number;
   color: string;
   at: number;
+  /** Where the riser to the step after it is, when that step is higher: the words stop before it. */
+  until?: number;
 }
 
 /** About the width of one character of the plot's 10 to 11 px words. */
@@ -1103,8 +1105,16 @@ export function stepMarks(
           color,
         });
       const at = num(row, reachedField);
+      const rises = next && num(next, start) === to && y(num(next, field.name)!) < y(value);
       if (at !== null)
-        reached.push({ key: `${i}-${field.name}`, cx: x(at), cy: y(value), color, at });
+        reached.push({
+          key: `${i}-${field.name}`,
+          cx: x(at),
+          cy: y(value),
+          color,
+          at,
+          until: rises ? x(to) : undefined,
+        });
     });
   }
   return { steps, risers, reached };

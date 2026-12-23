@@ -221,11 +221,15 @@
                   <CardTitle>
                     <h2 class="leading-snug text-balance">{measureName(selectedGoal)}</h2>
                   </CardTitle>
-                  <CardDescription>{trajectoryWindow(selectedGoal.days)}</CardDescription>
+                  <CardDescription class="col-start-1">
+                    {trajectoryWindow(selectedGoal.days)}
+                  </CardDescription>
                   {#if !unchecked}
-                    <CardAction>
+                    <CardAction
+                      class="col-start-1 row-span-1 row-start-3 justify-self-start @lg/card-header:col-start-2 @lg/card-header:row-span-2 @lg/card-header:row-start-1 @lg/card-header:justify-self-end"
+                    >
                       <ul
-                        class="flex flex-wrap justify-end gap-x-4 gap-y-1 text-xs text-muted-foreground"
+                        class="flex flex-wrap gap-x-4 @lg/card-header:justify-end gap-y-1 text-xs text-muted-foreground"
                         aria-label="Key"
                         data-testid="goal-trajectory-key"
                       >

@@ -438,6 +438,8 @@ describe("the Goals page", () => {
 
     await cell(/^CV/).click();
     await expect.element(page.getByRole("heading", { name: "CV", exact: true })).toBeVisible();
+    // The old goal's card is on the page until it has faded out.
+    await expect.poll(() => key.elements().length).toBe(1);
     expect(key.element().textContent).not.toContain("Step reached");
   });
 

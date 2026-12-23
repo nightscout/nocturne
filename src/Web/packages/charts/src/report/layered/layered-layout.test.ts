@@ -1047,8 +1047,22 @@ describe("a steps layer", () => {
       [30, 50, 30],
     ]);
     expect(risers.map((r) => [r.x, r.y1, r.y2])).toEqual([[30, 40, 30]]);
-    expect(marks.map((m) => [m.cx, m.cy, m.at])).toEqual([[25, 40, 250]]);
+    expect(marks.map((m) => [m.cx, m.cy, m.at, m.until])).toEqual([[25, 40, 250, 30]]);
     expect(segments[0].color).toBe("var(--glucose-in-range)");
+  });
+
+  it("keeps a reached mark's words before a riser only where the step after it is higher", () => {
+    const lower = {
+      ...steps,
+      rows: [...steps.rows, { start: 500, end: 600, timeInRangePercent: 65 }],
+    };
+    lower.rows[0] = { ...lower.rows[0], reached: 450 };
+    const { reached: marks } = stepMarks(
+      lower,
+      (raw) => raw / 10,
+      (v) => 100 - v
+    );
+    expect(marks.map((m) => m.until)).toEqual([30, undefined]);
   });
 
   it("lies along its start, puts its values on its axis and is the step under the pointer", () => {
