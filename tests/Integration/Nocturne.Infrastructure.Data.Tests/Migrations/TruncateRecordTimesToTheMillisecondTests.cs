@@ -79,6 +79,7 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
     /// </summary>
     private static readonly (string Table, string Column, string Type)[] LaterColumns =
     [
+        ("boluses", "immediate_insulin", "double precision"),
         ("sensor_glucose", "upstream_fingerprint", "text"),
         ("sensor_glucose", "quality", "character varying(16)"),
         ("sensor_glucose", "sensor_status", "character varying(64)"),
