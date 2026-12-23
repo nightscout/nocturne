@@ -36,7 +36,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// token, and a device is trusted under the same lock while its authenticator is held and its session live
 /// (<see cref="Repositories.TrustedDeviceRepository.CreateAsync"/>). The end of all other sessions removes the other
 /// trusted devices in its own transaction, the removal of an authenticator takes the row <c>FOR UPDATE</c> and removes
-/// every device with it, and a provider's account-deleted notice removes the identity with the sessions, so what each
+/// every device with it, the removal of every trusted device takes it so too, and a provider's account-deleted notice removes the identity with the sessions, so what each
 /// removes cannot start a session or trust a device after it. Setup's adoption is the exception: it is serializable,
 /// so it reads as of before its wait for the row. A refresh that commits during the wait changed the token the
 /// adoption revokes, which fails it as a serialization failure, and its retry reads the successor. A sign-in that
