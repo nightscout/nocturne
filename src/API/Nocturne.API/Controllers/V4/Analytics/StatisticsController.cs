@@ -730,7 +730,10 @@ public class StatisticsController : ControllerBase
                 UntilMills(endDate),
                 clock.Zone);
             if (statistics.InsulinDelivery is { } delivery)
+            {
                 delivery.IsBasalEstimated = basal.IsEstimated;
+                delivery.BasalScheduleMissingHours = basal.ScheduleMissingHours;
+            }
             periodResults.Add((days, statistics));
         }
 
@@ -996,6 +999,7 @@ public class StatisticsController : ControllerBase
         );
         result.TimeZoneUnavailableReason = clock.Reason;
         result.IsBasalEstimated = basal.IsEstimated;
+        result.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         return Ok(result);
     }
 

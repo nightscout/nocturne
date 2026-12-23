@@ -178,6 +178,12 @@ const metadataNumber = (value: unknown): number | undefined =>
 /** A basal series point with its colours resolved to CSS values */
 export type ChartBasalPoint = TransformedChartData["basalSeries"][number];
 
+/** Time inside the basal series with no known rate. */
+export interface BasalGap {
+  start: Date;
+  end: Date;
+}
+
 /** Scheduled basal point for the dotted overlay; no rate where no schedule covers the point. */
 export interface ScheduledBasalPoint {
   timestamp?: number;
@@ -266,6 +272,8 @@ export interface ChartDataView {
   readonly basalData: ChartBasalPoint[];
   readonly scheduledBasalData: ScheduledBasalPoint[];
   readonly hasScheduledBasal: boolean;
+  /** Where the basal track has no rate to draw. */
+  readonly basalGaps: BasalGap[];
   /** The server's axis limits; undefined until it answers. */
   readonly maxIOB: number | undefined;
   readonly minIOB: number | undefined;
@@ -422,7 +430,12 @@ export function createChartDataView(
   const fluidMarkers = $derived(serverChartData?.fluidMarkers ?? []);
   const iobData = $derived(serverChartData?.iobSeries ?? []);
   const cobData = $derived(serverChartData?.cobSeries ?? []);
-  const basalData = $derived(serverChartData?.basalSeries ?? []);
+  // A series with no known rate is one gap: the person has no basal to draw, so there is nothing to
+  // mark a gap in.
+  const basalData = $derived.by(() => {
+    const series = serverChartData?.basalSeries ?? [];
+    return series.some((p) => p.rate != null) ? series : [];
+  });
   const maxIOB = $derived(serverChartData?.maxIob);
   const minIOB = $derived(serverChartData?.minIob);
   const maxCob = $derived(serverChartData?.maxCob);
@@ -445,6 +458,16 @@ export function createChartDataView(
     return points;
   });
   const hasScheduledBasal = $derived(scheduledBasalData.some((d) => d.rate != null));
+  const basalGaps = $derived.by((): BasalGap[] => {
+    // With no rate above 0 the track is not drawn.
+    if (!maxBasalRate) return [];
+    return basalData.flatMap((d, i) => {
+      if (d.rate != null) return [];
+      const start = new Date(d.timestamp ?? 0);
+      const end = new Date(basalData[i + 1]?.timestamp ?? displayDateRange.to);
+      return end > start ? [{ start, end }] : [];
+    });
+  });
 
   // ---- Thresholds ----
   const resolvedThresholds = $derived(
@@ -797,6 +820,9 @@ export function createChartDataView(
     },
     get hasScheduledBasal() {
       return hasScheduledBasal;
+    },
+    get basalGaps() {
+      return basalGaps;
     },
     get maxIOB() {
       return maxIOB;

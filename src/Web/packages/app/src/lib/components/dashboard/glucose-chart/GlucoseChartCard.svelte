@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import { findNearbyEntries } from "./engine/nearby-entries";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
@@ -197,7 +198,8 @@
       basalData: () => engine.basalData,
     },
     () => glucoseUnits,
-    canLogEvents
+    canLogEvents,
+    () => !!page.data.isShareHost
   );
 
   // ===== LEGEND STATE =====
@@ -371,7 +373,7 @@
       {legend}
       glucoseUnits={glucoseUnits ?? glucoseUnitsPreference.current}
       rangePalette={glucoseRangePalette.current}
-      labels={glucoseChartLabels()}
+      labels={glucoseChartLabels(!!page.data.isShareHost)}
       format={chartFormat()}
       printing={print.active}
       padding={chartPadding}
@@ -472,7 +474,7 @@
       overrideState={inspection.context.overrideState}
       profileName={inspection.context.profileName}
       activityStates={inspection.context.activityStates}
-      hasDeliveryContext={inspection.context.basalRate != null}
+      hasDeliveryContext={inspection.context.basalOrigin != null}
       hasTreatmentContext={
         inspection.context.nearbyBolus != null || inspection.context.nearbyCarbs != null
       }
@@ -531,7 +533,7 @@
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       hasGlucoseContext={true}
-      hasDeliveryContext={inspection.context.basalRate != null}
+      hasDeliveryContext={inspection.context.basalOrigin != null}
       onClose={closeAllInspections}
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}

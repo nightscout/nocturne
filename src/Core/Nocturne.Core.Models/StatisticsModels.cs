@@ -1853,6 +1853,12 @@ public class InsulinDeliveryStatistics
     public bool IsBasalEstimated { get; set; }
 
     /// <summary>
+    /// Hours of the window that no basal schedule covers and no record gives a rate for, to one decimal, so
+    /// <see cref="TotalBasal"/> leaves them out. Zero when the caller may not read the schedule.
+    /// </summary>
+    public double BasalScheduleMissingHours { get; set; }
+
+    /// <summary>
     /// The manual boluses that make up <see cref="ManualBolus"/>, one record per counted bolus.
     /// Filled only when the caller asks for them and holds treatments.read; null otherwise.
     /// </summary>
@@ -2087,6 +2093,9 @@ public class BasalAnalysisResponse
 
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for <see cref="BasalStats.TotalDelivered"/> and the rates.</summary>
     public bool IsBasalEstimated { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>.</summary>
+    public double BasalScheduleMissingHours { get; set; }
 
     /// <summary>
     /// Why <see cref="HourlyPercentiles"/> is empty; null when the tenant's timezone resolved. The

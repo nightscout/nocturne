@@ -542,6 +542,25 @@ type XPixel = (raw: number) => number;
 type YPixel = (value: number) => number;
 
 /** A line through the rows' values of one field, in pixels, a step field drawn as steps. */
+/**
+ * The rows of a step field with each run closed where the row after it has no value: a step is
+ * drawn only towards a following point of its own run, so without this the last value before a gap
+ * would end at the row it starts on.
+ */
+function closedRuns(
+  rows: ReportRow[],
+  xName: string,
+  defined: (row: ReportRow) => boolean
+): ReportRow[] {
+  let held: ReportRow | null = null;
+  return rows.flatMap((row) => {
+    if (num(row, xName) === null) return [];
+    const closing = !defined(row) && held ? [{ ...held, [xName]: row[xName] }] : [];
+    held = defined(row) ? row : null;
+    return [...closing, row];
+  });
+}
+
 export function linePath(
   rows: readonly ReportRow[],
   xName: string,
@@ -549,12 +568,16 @@ export function linePath(
   x: XPixel,
   y: YPixel
 ): string {
+  const defined = (r: ReportRow) => num(r, xName) !== null && num(r, field.name) !== null;
+  const sorted = sortedBy(rows, xName);
   return (
     line<ReportRow>()
-      .defined((r) => num(r, xName) !== null && num(r, field.name) !== null)
+      .defined(defined)
       .x((r) => x(num(r, xName)!))
       .y((r) => y(num(r, field.name)!))
-      .curve(field.step ? curveStepAfter : curveMonotoneX)(sortedBy(rows, xName)) ?? ""
+      .curve(field.step ? curveStepAfter : curveMonotoneX)(
+      field.step ? closedRuns(sorted, xName, defined) : sorted
+    ) ?? ""
   );
 }
 
@@ -569,13 +592,18 @@ export function areaPath(
   step = false
 ): string {
   const lowOf = (r: ReportRow) => (typeof low === "number" ? low : num(r, low));
+  const defined = (r: ReportRow) =>
+    num(r, xName) !== null && lowOf(r) !== null && num(r, high) !== null;
+  const sorted = sortedBy(rows, xName);
   return (
     area<ReportRow>()
-      .defined((r) => num(r, xName) !== null && lowOf(r) !== null && num(r, high) !== null)
+      .defined(defined)
       .x((r) => x(num(r, xName)!))
       .y0((r) => y(lowOf(r)!))
       .y1((r) => y(num(r, high)!))
-      .curve(step ? curveStepAfter : curveMonotoneX)(sortedBy(rows, xName)) ?? ""
+      .curve(step ? curveStepAfter : curveMonotoneX)(
+      step ? closedRuns(sorted, xName, defined) : sorted
+    ) ?? ""
   );
 }
 

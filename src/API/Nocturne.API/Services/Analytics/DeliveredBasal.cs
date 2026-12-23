@@ -95,12 +95,16 @@ public sealed class BasalRecords
         var recorded = StatisticsService.DeliveredWithin(TempBasals, Suspensions, From, untilMills);
         var (onInjections, unknown) = BasalRoute(window, untilMills);
         var gaps = window.Subtract(TimeOf(recorded));
-        var uncounted = gaps.Intersect(unknown)
-            .Union(TimeOf(recorded.Where(p => p.DeliveredRate() is null)));
+        var rateNotRecorded = TimeOf(recorded.Where(p => p.DeliveredRate() is null));
+        var uncounted = gaps.Intersect(unknown).Union(rateNotRecorded);
 
         var leftToSchedule = gaps.Subtract(onInjections).Subtract(unknown);
-        var profile = leftToSchedule.IsEmpty ? null : await schedule.ReadAsync(ct);
+        var needsSchedule = leftToSchedule.Union(rateNotRecorded);
+        var profile = needsSchedule.IsEmpty ? null : await schedule.ReadAsync(ct);
         List<TempBasal> fill = profile is null ? [] : Fill(leftToSchedule, profile);
+        var withoutSchedule = profile is null
+            ? IntervalSet.Empty
+            : needsSchedule.Subtract(IntervalSet.Of(profile.Segments.Select(s => new MillsInterval(s.StartMills, s.EndMills))));
 
         return new DeliveredBasal(
             this,
@@ -109,6 +113,7 @@ public sealed class BasalRecords
             window,
             onInjections,
             uncounted.Union(leftToSchedule.Subtract(TimeOf(fill))),
+            withoutSchedule,
             [.. _algorithmBoluses.Select(at => at.ToMills()).Order()],
             [.. Doses().Order()],
             scheduleRead: profile is not null);
@@ -209,6 +214,7 @@ public sealed class DeliveredBasal
     private readonly IntervalSet _pump;
     private readonly IntervalSet _onInjections;
     private readonly IntervalSet _uncounted;
+    private readonly IntervalSet _withoutSchedule;
     private readonly long[] _algorithmBoluses;
     private readonly long[] _doses;
 
@@ -219,6 +225,7 @@ public sealed class DeliveredBasal
         IntervalSet window,
         IntervalSet onInjections,
         IntervalSet uncounted,
+        IntervalSet withoutSchedule,
         long[] algorithmBoluses,
         long[] doses,
         bool scheduleRead)
@@ -227,6 +234,7 @@ public sealed class DeliveredBasal
         _window = window;
         _onInjections = onInjections;
         _uncounted = uncounted;
+        _withoutSchedule = withoutSchedule;
         _algorithmBoluses = algorithmBoluses;
         _doses = doses;
         Fill = fill;
@@ -255,6 +263,19 @@ public sealed class DeliveredBasal
 
     /// <summary>How much of the window has basal that is not known, so that no total counts it.</summary>
     public TimeSpan UncountedTime => TimeSpan.FromMilliseconds(_uncounted.TotalMs);
+
+    /// <summary><see cref="ScheduleMissingHoursWithin"/> over the whole window.</summary>
+    public double ScheduleMissingHours => HoursOf(_withoutSchedule);
+
+    /// <summary>
+    /// How many hours of <c>[fromMills, toMills)</c> no basal schedule covers and no record gives a rate for, to one
+    /// decimal. Zero when the schedule was not read: the caller cannot tell whether there is one.
+    /// </summary>
+    public double ScheduleMissingHoursWithin(long fromMills, long toMills) =>
+        HoursOf(_withoutSchedule.Intersect(IntervalSet.Of(fromMills, toMills)));
+
+    private static double HoursOf(IntervalSet time) =>
+        ScaledRounding.Round(TimeSpan.FromMilliseconds(time.TotalMs).TotalHours, 1);
 
     /// <summary>Whether the profile's basal schedule was read.</summary>
     public bool ScheduleRead { get; }

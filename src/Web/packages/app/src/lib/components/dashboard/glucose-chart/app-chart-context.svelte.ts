@@ -1,3 +1,4 @@
+import { page } from "$app/state";
 import type { GlucoseChartContext } from "@nocturne/charts";
 import { glucoseRangePalette, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { chartFormat } from "#lib/utils/formatting.js";
@@ -12,7 +13,7 @@ type Supplied = Pick<GlucoseChartContext, "view" | "layout"> &
  * preferences for the rest. Pass `supplied` as getters; it is read live.
  */
 export function appChartContext(supplied: Supplied): GlucoseChartContext {
-  const labels = $derived(glucoseChartLabels());
+  const labels = $derived(glucoseChartLabels(!!page.data.isShareHost));
   return {
     get view() {
       return supplied.view;

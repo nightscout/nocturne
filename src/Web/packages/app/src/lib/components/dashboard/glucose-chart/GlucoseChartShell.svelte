@@ -3,6 +3,7 @@
   preferences and print state, so a page composing its own tracks passes only the data.
 -->
 <script lang="ts">
+  import { page } from "$app/state";
   import type { ComponentProps } from "svelte";
   import { GlucoseChartShell, type ChartDataView } from "@nocturne/charts";
   import {
@@ -35,7 +36,7 @@
   view={engine}
   glucoseUnits={units}
   rangePalette={rangePalette ?? glucoseRangePalette.current}
-  labels={glucoseChartLabels()}
+  labels={glucoseChartLabels(!!page.data.isShareHost)}
   format={chartFormat()}
   printing={print.active}
   {...rest}
