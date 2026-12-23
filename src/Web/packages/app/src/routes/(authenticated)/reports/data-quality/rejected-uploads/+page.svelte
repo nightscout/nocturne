@@ -48,6 +48,11 @@
     return typeof value === "string" ? value : JSON.stringify(value, null, 2);
   }
 
+  /** Only a treatment keeps its record. */
+  function keepsRecord(row: RejectedUpload): boolean {
+    return (row.payload ?? "{}") !== "{}";
+  }
+
   function shortened(row: RejectedUpload): boolean {
     return (row.payloadBytes ?? 0) > (row.payload?.length ?? 0);
   }
@@ -110,9 +115,9 @@
         <h1 class="text-xl font-semibold">Rejected uploads</h1>
         <p class="text-sm text-muted-foreground">
           Records an uploader sent that Nocturne answered but could not store, because a value in
-          them could not be stored as sent. Most uploaders treat them as saved, so they are not in
-          your data. Each is listed once, with how many times it was sent. Long text in a record is
-          shortened here.
+          them could not be stored as sent. Most uploaders show them as saved, but they are not in
+          your data. Nocturne keeps a copy of a treatment, with long text made shorter. For other
+          records, Nocturne keeps only the cause and the number of records.
         </p>
       </div>
     </div>
@@ -163,19 +168,23 @@
               <Table.Cell>{source(row)}</Table.Cell>
               <Table.Cell>{row.reason}</Table.Cell>
               <Table.Cell>
-                <details>
-                  <summary class="cursor-pointer text-sm text-muted-foreground">
-                    {row.recordType}
-                  </summary>
-                  {#if shortened(row)}
-                    <p class="mt-2 text-xs text-muted-foreground">
-                      Shortened from {formatNumber(row.payloadBytes ?? 0)} bytes.
-                    </p>
-                  {/if}
-                  <pre class="mt-2 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{
-                    prettyPayload(row.payload)
-                  }</pre>
-                </details>
+                {#if keepsRecord(row)}
+                  <details>
+                    <summary class="cursor-pointer text-sm text-muted-foreground">
+                      {row.recordType}
+                    </summary>
+                    {#if shortened(row)}
+                      <p class="mt-2 text-xs text-muted-foreground">
+                        Shortened from {formatNumber(row.payloadBytes ?? 0)} bytes.
+                      </p>
+                    {/if}
+                    <pre class="mt-2 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{
+                      prettyPayload(row.payload)
+                    }</pre>
+                  </details>
+                {:else}
+                  <span class="text-sm text-muted-foreground">{row.recordType}</span>
+                {/if}
               </Table.Cell>
             </Table.Row>
           {/each}
@@ -217,7 +226,7 @@
 >
   {#snippet description()}
     Remove the {formatNumber(rows.length)} rejected uploads on this page? Export them first to keep
-    a copy. They are not in your data and cannot be recovered once cleared. Uploads not on this page
-    are kept.
+    a copy of what is listed. They are not in your data and cannot be recovered once cleared.
+    Uploads not on this page are kept.
   {/snippet}
 </ConfirmDialog>

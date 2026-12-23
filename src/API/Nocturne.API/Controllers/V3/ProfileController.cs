@@ -258,7 +258,7 @@ public class ProfileController : BaseV3Controller<Profile>
 
         if (profileData.ValueKind == JsonValueKind.Array)
         {
-            return StatusCode(201, UploadEcho.InSubmittedOrder(createdProfiles));
+            return StatusCode(201, createdProfiles.Rejected.Count == 0 ? createdProfiles.ToArray() : UploadEcho.InSubmittedOrder(createdProfiles));
         }
 
         if (createdProfiles.Count == 0)

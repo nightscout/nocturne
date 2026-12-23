@@ -33,8 +33,12 @@ public interface IRejectedUploadStore
 /// <param name="Origin">The connector that fetched it, or null for an upload.</param>
 /// <param name="App">The app that sent it, as the record names it.</param>
 /// <param name="Device">The device that sent it, as the record names it.</param>
+/// <param name="Document">
+/// What names the document, for a type whose every refusal the owner is told of: a profile, since a therapy change
+/// that is not stored must not pass as one more occurrence. Only its hash is kept.
+/// </param>
 public sealed record RefusedUpload(
-    string RecordType, string Reason, string? Origin, string? App, string? Device);
+    string RecordType, string Reason, string? Origin, string? App, string? Device, string? Document = null);
 
 /// <summary>
 /// Keeps refused records in the tenant's rejected uploads and tells the owner about new ones.
@@ -49,7 +53,7 @@ public interface IRejectedUploadRecorder
         IReadOnlyList<BulkWriteRejection<Treatment>> refused, CancellationToken ct = default);
 
     /// <summary>
-    /// Records the causes of <paramref name="refused"/>, one rejected upload for each however many records it refused,
+    /// Records the causes of <paramref name="refused"/>, one rejected upload for each that counts the records it refused,
     /// so an uploader that sends a new record every few minutes neither fills the list nor tells the owner again.
     /// Never throws, as <see cref="RecordTreatmentsAsync"/>.
     /// </summary>

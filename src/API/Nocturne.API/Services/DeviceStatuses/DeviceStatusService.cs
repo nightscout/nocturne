@@ -95,7 +95,7 @@ internal sealed class DeviceStatusService(
         return result;
     }
 
-    /// <summary>Leaves out the statuses <see cref="UnstorableText"/> refuses and keeps them in the rejected uploads.</summary>
+    /// <summary>Leaves out the statuses <see cref="UnstorableText"/> refuses and keeps the cause in the rejected uploads.</summary>
     private async Task<(IReadOnlyList<DeviceStatus> Storable, IReadOnlyList<BulkWriteRejection<DeviceStatus>> Refused)>
         RefuseUnstorableAsync(IReadOnlyList<DeviceStatus> statuses, string? source)
     {
@@ -104,8 +104,9 @@ internal sealed class DeviceStatusService(
         return (storable, refused);
     }
 
+    /// <summary>A status with neither a snapshot nor an override that opens a span stores nothing under its id.</summary>
     private string? ReasonFor(DeviceStatus status) =>
-        decomposer.HasLegacyKeyedSnapshot(status) ? UnstorableText.ReasonFor(status) : null;
+        decomposer.HasLegacyKeyedSnapshot(status) || status.Override is { Active: true } ? UnstorableText.ReasonFor(status) : null;
 
     public Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededDeviceStatusesAsync(
         IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default)

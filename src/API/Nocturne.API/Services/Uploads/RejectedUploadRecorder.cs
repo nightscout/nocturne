@@ -16,9 +16,10 @@ namespace Nocturne.API.Services.Uploads;
 /// <inheritdoc cref="IRejectedUploadRecorder"/>
 /// <remarks>
 /// <para>
-/// A record is the same rejected upload when it carries the same client id, or, without one, the
+/// A treatment is the same rejected upload when it carries the same client id, or, without one, the
 /// same payload, so a resend (a v1 uploader's, a v3 client retrying a 400, a connector re-reading a
-/// page) counts an occurrence instead of adding a row.
+/// page) counts an occurrence instead of adding a row. Of every other record only the cause is kept
+/// (<see cref="RefusedUpload"/>), and one row counts the records it refused.
 /// </para>
 /// <para>
 /// The payload is kept bounded: string values longer than <see cref="MaxStringLength"/> are cut,
@@ -58,7 +59,7 @@ public sealed class RejectedUploadRecorder(
     public Task RecordAsync(IReadOnlyList<RefusedUpload> refused, CancellationToken ct = default)
     {
         var seenAt = clock.GetUtcNow().UtcDateTime;
-        return KeepAsync(refused.Distinct().Select(upload => ToUpload(upload, seenAt)));
+        return KeepAsync(refused.GroupBy(cause => cause).Select(cause => ToUpload(cause.Key, cause.Count(), seenAt)));
     }
 
     private async Task KeepAsync(IEnumerable<RejectedUpload> uploads)
@@ -105,20 +106,21 @@ public sealed class RejectedUploadRecorder(
         };
     }
 
-    private static RejectedUpload ToUpload(RefusedUpload refused, DateTime seenAt)
+    private static RejectedUpload ToUpload(RefusedUpload refused, int occurrences, DateTime seenAt)
     {
         const string noPayload = "{}";
         return new RejectedUpload
         {
             RecordType = refused.RecordType,
             Identity = Hash(JsonSerializer.Serialize(
-                new[] { refused.Reason, refused.Origin, refused.App, refused.Device }.Select(Clean))),
+                new[] { refused.Reason, refused.Origin, refused.App, refused.Device, refused.Document }.Select(Clean))),
             Payload = noPayload,
             PayloadBytes = noPayload.Length,
             Reason = refused.Reason,
             Origin = Clean(refused.Origin) is { Length: > 0 } origin ? origin : "api",
             App = Clean(refused.App),
             Device = Clean(refused.Device),
+            Occurrences = occurrences,
             LastSeenAt = seenAt,
         };
     }

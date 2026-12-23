@@ -24,7 +24,7 @@ internal static class UnstorableText
         ?? TooLong("data_source", entry.DataSource, RecordColumnLengths.Provenance);
 
     /// <inheritdoc cref="ReasonFor(Entry)"/>
-    /// <remarks>Only for a status that stores a snapshot under its id (<see cref="IDeviceStatusService.HasLegacyKeyedSnapshot"/>).</remarks>
+    /// <remarks>Only for a status that stores a snapshot or a span under its id.</remarks>
     public static string? ReasonFor(DeviceStatus status) =>
         TooLong("_id", status.Id, RecordColumnLengths.LegacyId);
 
@@ -122,7 +122,7 @@ internal static class UnstorableText
         new("activity", refused.Reason, refused.Record.DataSource, refused.Record.EnteredBy, null);
 
     public static RefusedUpload Of(BulkWriteRejection<Profile> refused) =>
-        new("profile", refused.Reason, refused.Record.DataSource, refused.Record.EnteredBy, null);
+        new("profile", refused.Reason, refused.Record.DataSource, refused.Record.EnteredBy, null, refused.Record.Id ?? refused.Record.StartDate);
 
     public static RefusedUpload Of(BulkWriteRejection<Food> refused) =>
         new("food", refused.Reason, refused.Record.DataSource, null, null);

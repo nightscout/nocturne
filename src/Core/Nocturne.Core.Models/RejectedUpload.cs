@@ -16,10 +16,11 @@ public class RejectedUpload
     public string Identity { get; set; } = string.Empty;
 
     /// <summary>
-    /// The record as Nocturne received it, as JSON: after the endpoint's own preparation (v1 fills
+    /// The treatment as Nocturne received it, as JSON: after the endpoint's own preparation (v1 fills
     /// a missing <c>eventType</c> and <c>created_at</c>), with long string values shortened and
     /// characters JSON storage cannot hold replaced. <see cref="PayloadBytes"/> is its size before.
     /// </summary>
+    /// <remarks>An empty object for every other record type, whose contents are not kept.</remarks>
     public string Payload { get; set; } = "{}";
 
     public int PayloadBytes { get; set; }

@@ -362,6 +362,7 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         { "entries", "entry", new { _id = Long('i', 300), type = "sgv", sgv = 120, date = MillsAt(10) }, new { _id = GoodId, type = "sgv", sgv = 125, date = MillsAt(5) }, "_id" },
         { "entries", "entry", new { _id = OtherId, type = "mbg", mbg = 120, date = MillsAt(10), data_source = Long('s', 300) }, new { _id = GoodId, type = "sgv", sgv = 125, date = MillsAt(5) }, "data_source" },
         { "devicestatus", "device status", new { _id = Long('i', 300), device = "rig", created_at = At(10), uploader = new { battery = 70 } }, new { _id = GoodId, device = "rig", created_at = At(5), uploader = new { battery = 71 } }, "_id" },
+        { "devicestatus", "device status", new { _id = Long('i', 300), device = "rig", created_at = At(10), @override = new { active = true, name = "Run", timestamp = At(10) } }, new { _id = GoodId, device = "rig", created_at = At(5), uploader = new { battery = 71 } }, "_id" },
         { "activity", "activity", Heart(10, Long('s', 300)), Heart(5, "watch"), "data_source" },
         { "activity", "activity", Exercise(10, Long('i', 300)), Exercise(5, GoodId), "_id" },
         { "activity", "activity", Sleep(100, Long('i', 300)), Sleep(50, GoodId), "_id" },
@@ -396,7 +397,7 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         var kept = await db.RejectedUploads.SingleAsync();
         (kept.RecordType, kept.Occurrences, kept.Payload).Should().Be(
-            (recordType, 3, "{}"), "who reads the list need not be allowed to read the record");
+            (recordType, 5, "{}"), "who reads the list need not be allowed to read the record");
         (collection switch
         {
             "entries" => await db.Set<SensorGlucoseEntity>().CountAsync() + await db.Set<MeterGlucoseEntity>().CountAsync(),
@@ -476,6 +477,16 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
 
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.RejectedUploads.SingleAsync()).Occurrences.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Each_refused_profile_is_a_rejected_upload_of_its_own()
+    {
+        foreach (var id in new[] { GoodId, OtherId, OtherId })
+            await PostAsync("/api/v1/profile", ProfileDocument(id, units: Long('u', 11)));
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.RejectedUploads.Select(r => r.Occurrences).ToListAsync()).Should().BeEquivalentTo([1, 2]);
     }
 
     public static TheoryData<string, object[], int> V3Arrays => new()

@@ -416,7 +416,7 @@ public class FoodController : BaseV3Controller<Food>
 
         if (foodData.ValueKind == JsonValueKind.Array)
         {
-            return StatusCode(201, UploadEcho.InSubmittedOrder(createdRecords));
+            return StatusCode(201, createdRecords.Rejected.Count == 0 ? createdRecords.ToArray() : UploadEcho.InSubmittedOrder(createdRecords));
         }
 
         if (createdRecords.Invalidated is [var invalidated])

@@ -107,7 +107,8 @@ public class FoodService : IFoodService
         var (processed, refused) = await RefuseUnstorableAsync(ProcessFoodDocuments(foodList).ToList());
         if (!processed.Any(f => f.IsValid == false))
             return new BulkWrite<Food>(
-                processed.Count == 0 ? [] : await PersistCreatedAsync(processed, cancellationToken), 0) { Rejected = refused };
+                processed.Count == 0 ? [] : await PersistCreatedAsync(processed, cancellationToken), 0)
+            { Rejected = refused };
 
         var written = await CreateWithInvalidAsync(processed, announce: true, cancellationToken);
         return new BulkWrite<Food>(written, written.SkippedDeleted) { Invalidated = written.Invalidated, Rejected = refused };
@@ -235,7 +236,7 @@ public class FoodService : IFoodService
         return refused.Count;
     }
 
-    /// <summary>Leaves out the foods <see cref="UnstorableText"/> refuses and keeps them in the rejected uploads.</summary>
+    /// <summary>Leaves out the foods <see cref="UnstorableText"/> refuses and keeps the cause in the rejected uploads.</summary>
     private async Task<(List<Food> Storable, IReadOnlyList<BulkWriteRejection<Food>> Refused)> RefuseUnstorableAsync(
         IReadOnlyList<Food> foods)
     {

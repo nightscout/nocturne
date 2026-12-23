@@ -298,7 +298,7 @@ internal class EntryService : IEntryService
             };
     }
 
-    /// <summary>The entries <see cref="UnstorableText"/> refuses, which it keeps in the rejected uploads.</summary>
+    /// <summary>The entries <see cref="UnstorableText"/> refuses, whose cause it keeps in the rejected uploads.</summary>
     private async Task<IReadOnlyList<BulkWriteRejection<Entry>>> RefuseUnstorableAsync(IReadOnlyList<Entry> entries)
     {
         var (_, refused) = UnstorableText.Split(entries, ReasonNotToWrite);
