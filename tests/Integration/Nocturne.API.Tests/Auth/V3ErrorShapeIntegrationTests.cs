@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
 using Xunit.Abstractions;
@@ -55,7 +56,7 @@ public class V3ErrorShapeIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     [Fact]
     public async Task A_missing_credential_keeps_its_answer()
     {
-        using var anonymous = CreateHttpClient(string.Empty);
+        using var anonymous = CreateHttpClient(ServiceNames.NocturneApi);
 
         await ShouldBeAsync(
             await anonymous.GetAsync("/api/v3/entries"), HttpStatusCode.Unauthorized, "Missing or bad access token or JWT");
