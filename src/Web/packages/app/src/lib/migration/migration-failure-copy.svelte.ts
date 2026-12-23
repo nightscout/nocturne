@@ -39,6 +39,8 @@ const failureMessages: Record<MigrationFailureCause, string> = {
   [MigrationFailureCause.Internal]: "Nocturne could not save this data. Start the import again.",
   [MigrationFailureCause.PartialAccess]:
     "Nightscout did not allow this API secret to read this data.",
+  [MigrationFailureCause.StarterRemoved]:
+    "The person who started this import no longer has access. Start the import again.",
   [MigrationFailureCause.Unknown]: "This data was not imported. Start the import again.",
 };
 
@@ -101,6 +103,7 @@ type RunOutcome = {
   state?: MigrationJobState;
   hasFailures?: boolean;
   hasUnimportedCollections?: boolean;
+  collectionProgress?: Record<string, { failureCause?: MigrationFailureCause | undefined }>;
 };
 
 /**
@@ -110,6 +113,12 @@ type RunOutcome = {
 export function migrationRunNote(run: RunOutcome): string | null {
   switch (run.state) {
     case MigrationJobState.Failed:
+      if (
+        Object.values(run.collectionProgress ?? {}).some(
+          (c) => c.failureCause === MigrationFailureCause.StarterRemoved
+        )
+      )
+        return failureMessages[MigrationFailureCause.StarterRemoved];
       return "The import failed. Check the source details, then start it again.";
     case MigrationJobState.Interrupted:
       return "The import stopped because the server restarted. Start it again.";

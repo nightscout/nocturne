@@ -276,7 +276,11 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
 
         await SendAsync(HttpMethod.Put, $"/api/v4/insulin/temp-basals/{part["id"]}", new
         {
-            timestamp = Iso(At), durationMinutes = 30, rate = 1.7, scheduledRate = 0.5, enteredBy = "caregiver",
+            timestamp = Iso(At),
+            durationMinutes = 30,
+            rate = 1.7,
+            scheduledRate = 0.5,
+            enteredBy = "caregiver",
         });
 
         var served = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
@@ -296,7 +300,10 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
 
         await SendAsync(HttpMethod.Put, $"/api/v4/insulin/temp-basals/{part["id"]}", new
         {
-            timestamp = Iso(At), durationMinutes = 60, rate = 0.8, origin = Nocturne.Core.Models.V4.TempBasalOrigin.Manual,
+            timestamp = Iso(At),
+            durationMinutes = 60,
+            rate = 0.8,
+            origin = Nocturne.Core.Models.V4.TempBasalOrigin.Manual,
         });
 
         var served = await ReadAsync("/api/v1/treatments");

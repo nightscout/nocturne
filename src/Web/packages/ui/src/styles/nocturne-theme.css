@@ -99,6 +99,16 @@
   --entry-bg-check: oklch(0.577 0.245 27.325);
   --entry-device-event: oklch(0.5 0.2 320);
 
+  /* The text grade of each glucose range, for a reading, a range name or an icon in a range's colour on
+     the page: the fill of the theme and range palette in force, its lightness limited so that it holds
+     4.5:1 on the page, a card and a popover. The limits differ so that very low and low stay apart.
+     Text on a fill takes --glucose-*-foreground. */
+  --glucose-very-low-text: oklch(from var(--glucose-very-low) min(l, 0.4) c h);
+  --glucose-low-text: oklch(from var(--glucose-low) min(l, 0.52) c h);
+  --glucose-in-range-text: oklch(from var(--glucose-in-range) min(l, 0.46) c h);
+  --glucose-high-text: oklch(from var(--glucose-high) min(l, 0.52) c h);
+  --glucose-very-high-text: oklch(from var(--glucose-very-high) min(l, 0.46) c h);
+
   /* Synthetic demo data, kept apart from every clinical and outcome hue so it is never
      mistaken for a real reading or a real sync state. */
   --demo: oklch(0.558 0.288 302.321);
@@ -153,6 +163,12 @@
   --entry-bg-check: oklch(0.704 0.191 22.216);
   --entry-device-event: oklch(0.76 0.15 320);
 
+  --glucose-very-low-text: oklch(from var(--glucose-very-low) max(l, 0.7) c h);
+  --glucose-low-text: oklch(from var(--glucose-low) max(l, 0.76) c h);
+  --glucose-in-range-text: oklch(from var(--glucose-in-range) max(l, 0.7) c h);
+  --glucose-high-text: oklch(from var(--glucose-high) max(l, 0.76) c h);
+  --glucose-very-high-text: oklch(from var(--glucose-very-high) max(l, 0.7) c h);
+
   --demo: oklch(0.714 0.203 305.504);
 
   --report-overview: oklch(0.809 0.105 251.813);
@@ -199,6 +215,13 @@
   --color-entry-carbs: var(--entry-carbs);
   --color-entry-bg-check: var(--entry-bg-check);
   --color-entry-device-event: var(--entry-device-event);
+
+  /* Glucose ranges as text */
+  --color-glucose-very-low-text: var(--glucose-very-low-text);
+  --color-glucose-low-text: var(--glucose-low-text);
+  --color-glucose-in-range-text: var(--glucose-in-range-text);
+  --color-glucose-high-text: var(--glucose-high-text);
+  --color-glucose-very-high-text: var(--glucose-very-high-text);
 
   --color-demo: var(--demo);
   --color-favorite: var(--favorite);

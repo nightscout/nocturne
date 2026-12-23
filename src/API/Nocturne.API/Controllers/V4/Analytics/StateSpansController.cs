@@ -337,7 +337,8 @@ public class StateSpansController : ControllerBase
     /// <remarks>
     /// A span carrying an `originalId` that a stored span already holds updates it. Over a span of the same
     /// `source` that a person moved to another category, only the start, end and state are written. Over a span
-    /// of another source, nothing is written and the request is refused with `409 Conflict`. A span with no
+    /// of another source, nothing is written and the request is refused with `409 Conflict`. Over a span of a
+    /// category the caller may not write, nothing is written and the request is refused with `403 Forbidden`. A span with no
     /// `startMills` is refused with `400 Bad Request`. A span that ends before it starts is refused with
     /// `400 Bad Request` and the code `state_span_ends_before_start`. A `DataExclusion` span with no `endMills`, or
     /// a span with none that updates one stored as a `DataExclusion`, is refused with `400 Bad Request` and the code
@@ -379,8 +380,13 @@ public class StateSpansController : ControllerBase
 
         try
         {
-            var created = await _stateSpanService.UpsertStateSpanAsync(stateSpan, WriteOrigin.Live, cancellationToken);
+            var created = await _stateSpanService.UpsertStateSpanAsync(
+                stateSpan, StateSpanWriteScopeGuard.WritableCategories(HttpContext.GetGrantedScopes()), WriteOrigin.Live, cancellationToken);
             return CreatedAtAction(nameof(GetStateSpan), new { id = created.Id }, created);
+        }
+        catch (StateSpanCategoryRefusedException refused)
+        {
+            return this.ForbiddenForScope(StateSpanWriteScopeGuard.RequiredWriteScope(refused.Category));
         }
         catch (DataExclusionWithoutEndException)
         {

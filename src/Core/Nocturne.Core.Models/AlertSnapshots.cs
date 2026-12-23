@@ -69,7 +69,7 @@ public sealed record AlertChannelSecret(
 /// A stored <see cref="AlertRule"/>, enabled or not, with what the rule editor reads beside its
 /// evaluated fields.
 /// </summary>
-/// <param name="ReviewReason">The stored review reason, one of <see cref="AlertRuleReviewReasons"/>, or null.</param>
+/// <param name="ReviewReason">The review reasons as stored (<see cref="AlertRuleReviewReasons.Stored"/>), or null.</param>
 /// <param name="Channels">The rule's channels in <see cref="AlertRuleChannelSnapshot.SortOrder"/>.</param>
 /// <param name="Unreadable">The columns <see cref="Rule"/> shows a stand-in for.</param>
 public sealed record AlertRuleRecord(
@@ -82,19 +82,20 @@ public sealed record AlertRuleRecord(
     AlertRuleUnreadableValues Unreadable = AlertRuleUnreadableValues.None)
 {
     /// <summary>
-    /// The review reason the rule's owner is shown: the reason for the stand-in <see cref="Rule"/>
-    /// shows (<see cref="StandInReviewReason"/>), else the stored one.
+    /// Every review reason the rule's owner is shown: one for each stand-in <see cref="Rule"/> shows,
+    /// then the stored ones. The owner's save clears them all, so none may be left out.
     /// </summary>
-    public string? ShownReviewReason => StandInReviewReason(Unreadable) ?? ReviewReason;
+    public IReadOnlyList<string> ShownReviewReasons =>
+        [.. StandInReviewReasons(Unreadable).Concat(AlertRuleReviewReasons.Read(ReviewReason)).Distinct()];
 
-    /// <summary>
-    /// The reason a data repair gives a rule it stores a stand-in for: the condition type's, else
-    /// the severity's. No reason names a scope class.
-    /// </summary>
-    internal static string? StandInReviewReason(AlertRuleUnreadableValues standIns) =>
-        standIns.HasFlag(AlertRuleUnreadableValues.ConditionType) ? AlertRuleReviewReasons.ConditionTypeUnrecognized
-        : standIns.HasFlag(AlertRuleUnreadableValues.Severity) ? AlertRuleReviewReasons.SeverityUnrecognized
-        : null;
+    /// <summary>The reason for each of <paramref name="standIns"/>. No reason names a scope class.</summary>
+    internal static IEnumerable<string> StandInReviewReasons(AlertRuleUnreadableValues standIns)
+    {
+        if (standIns.HasFlag(AlertRuleUnreadableValues.ConditionType))
+            yield return AlertRuleReviewReasons.ConditionTypeUnrecognized;
+        if (standIns.HasFlag(AlertRuleUnreadableValues.Severity))
+            yield return AlertRuleReviewReasons.SeverityUnrecognized;
+    }
 }
 
 /// <summary>

@@ -24,9 +24,6 @@ import { directives, extractable, isDeveloperCall } from "../test-utils/wuchale-
  */
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
-const LABEL_MODULES = "label and copy modules, move to .svelte.ts";
-const SERVER_SENTENCES =
-  "remote function or server route: SvelteKit fixes the file name, needs a design for translating server-sent sentences";
 const NOT_SHOWN =
   "text no person reads: test data, server logs and errors, configuration notes and identifiers";
 
@@ -36,17 +33,6 @@ const NOT_SHOWN =
  */
 const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/audio/alarm-sounds.ts": [NOT_SHOWN, 2],
-  "lib/components/account/totp-errors.ts": [LABEL_MODULES, 8],
-  "lib/components/admin/lockout-override.ts": [LABEL_MODULES, 2],
-  "lib/components/auth/labels.ts": [LABEL_MODULES, 3],
-  "lib/components/auth/passkey-errors.ts": [LABEL_MODULES, 9],
-  "lib/api/guest.remote.ts": [SERVER_SENTENCES, 3],
-  "routes/(authenticated)/oauth/oauth.remote.ts": [SERVER_SENTENCES, 11],
-  "routes/(authenticated)/settings/integrations/chat/discord.remote.ts": [SERVER_SENTENCES, 2],
-  "routes/(unauthenticated)/auth/auth.remote.ts": [SERVER_SENTENCES, 6],
-  "routes/(unauthenticated)/auth/bot/bot.remote.ts": [SERVER_SENTENCES, 2],
-  "routes/(unauthenticated)/auth/bot/discord/callback/+server.ts": [SERVER_SENTENCES, 7],
-  "routes/(unauthenticated)/auth/bot/discord/finalize/finalize.remote.ts": [SERVER_SENTENCES, 2],
   "lib/components/goals/goal-fixtures.ts": [NOT_SHOWN, 17],
   "lib/components/people/flag-rule-fixtures.ts": [NOT_SHOWN, 12],
   "lib/components/reports/goal-fixtures.ts": [NOT_SHOWN, 1],

@@ -484,8 +484,9 @@ msgstr "<0/> Último uso {0}"
 #~ msgid "Maximum of {0} {1} reached."
 #~ msgstr "Se ha alcanzado el máximo de {0} {1}."
 
-#~ msgid "Verification failed. Check the code and try again."
-#~ msgstr ""
+#: src/lib/components/account/totp-errors.svelte.ts
+msgid "Verification failed. Check the code and try again."
+msgstr ""
 
 #~ msgid "Set up authenticator app"
 #~ msgstr "Configurar aplicación de autenticación"
@@ -1618,8 +1619,9 @@ msgstr "O continuar con"
 #~ msgid "Use authenticator app"
 #~ msgstr ""
 
-#~ msgid "Use a recovery code"
-#~ msgstr ""
+#: src/lib/components/auth/labels.svelte.ts
+msgid "Use a recovery code"
+msgstr ""
 
 #: src/lib/components/auth/LoginForm.svelte
 #: src/lib/components/auth/LoginForm.svelte
@@ -9168,33 +9170,26 @@ msgstr "El uso continuado de Nocturne después de los cambios supone la aceptaci
 #~ msgid "Nocturne is released under the <0>GNU Affero General Public License v3.0 (AGPL-3.0)</0>. This means you're free to:"
 #~ msgstr "Nocturne se publica bajo la <0>Licencia Pública General Affero de GNU v3.0 (AGPL-3.0)</0>. Esto significa que puedes:"
 
-#: src/routes/(legal)/terms/+page.svelte
-msgid "Use the software for any purpose"
-msgstr "Utilizar el software para cualquier fin"
+#~ msgid "Use the software for any purpose"
+#~ msgstr "Utilizar el software para cualquier fin"
 
-#: src/routes/(legal)/terms/+page.svelte
-msgid "Study and modify the source code"
-msgstr "Estudiar y modificar el código fuente"
+#~ msgid "Study and modify the source code"
+#~ msgstr "Estudiar y modificar el código fuente"
 
-#: src/routes/(legal)/terms/+page.svelte
-msgid "Distribute copies, provided derivative works are also licensed under AGPL-3.0"
-msgstr "Distribuir copias, siempre que las obras derivadas también se licencien bajo AGPL-3.0"
+#~ msgid "Distribute copies, provided derivative works are also licensed under AGPL-3.0"
+#~ msgstr "Distribuir copias, siempre que las obras derivadas también se licencien bajo AGPL-3.0"
 
-#: src/routes/(legal)/terms/+page.svelte
-msgid "Run the software as a network service, provided users can access the source code"
-msgstr "Ejecutar el software como servicio de red, siempre que los usuarios puedan acceder al código fuente"
+#~ msgid "Run the software as a network service, provided users can access the source code"
+#~ msgstr "Ejecutar el software como servicio de red, siempre que los usuarios puedan acceder al código fuente"
 
-#: src/routes/(legal)/terms/+page.svelte
-msgid "Commercial licensing is available for organizations that need to use Nocturne without AGPL obligations. Contact the maintainers for details."
-msgstr "Hay licencias comerciales disponibles para organizaciones que necesiten utilizar Nocturne sin las obligaciones de la AGPL. Contacta con los mantenedores para obtener más información."
+#~ msgid "Commercial licensing is available for organizations that need to use Nocturne without AGPL obligations. Contact the maintainers for details."
+#~ msgstr "Hay licencias comerciales disponibles para organizaciones que necesiten utilizar Nocturne sin las obligaciones de la AGPL. Contacta con los mantenedores para obtener más información."
 
-#: src/routes/(legal)/terms/+page.svelte
-msgid "The AGPL-3.0 provides the software \"as is\" without warranty. See the LICENSE file in the project repository for full terms."
-msgstr "La AGPL-3.0 proporciona el software \"tal cual\", sin garantía. Consulta el archivo LICENSE del repositorio del proyecto para ver las condiciones completas."
+#~ msgid "The AGPL-3.0 provides the software \"as is\" without warranty. See the LICENSE file in the project repository for full terms."
+#~ msgstr "La AGPL-3.0 proporciona el software \"tal cual\", sin garantía. Consulta el archivo LICENSE del repositorio del proyecto para ver las condiciones completas."
 
-#: src/routes/(legal)/terms/+page.svelte
-msgid "8. Contact"
-msgstr "8. Contacto"
+#~ msgid "8. Contact"
+#~ msgstr "8. Contacto"
 
 #: src/routes/(legal)/terms/+page.svelte
 msgid "Nocturne is an open-source project. For questions, issues, or contributions:"
@@ -9208,9 +9203,8 @@ msgstr "Incidencias: utiliza GitHub Issues para informar de errores y solicitar 
 msgid "Community: Join discussions in GitHub Discussions"
 msgstr "Comunidad: participa en los debates de GitHub Discussions"
 
-#: src/routes/(legal)/terms/+page.svelte
-msgid "These terms are effective as of February 21, 2026."
-msgstr "Estos términos entran en vigor el 21 de febrero de 2026."
+#~ msgid "These terms are effective as of February 21, 2026."
+#~ msgstr "Estos términos entran en vigor el 21 de febrero de 2026."
 
 #~ msgid "<0/> Back to Dashboard"
 #~ msgstr "<0/> Volver al panel"
@@ -12961,13 +12955,11 @@ msgstr "Acerca de Nocturne"
 #~ msgid "API Endpoint"
 #~ msgstr "Endpoint de API"
 
-#: src/routes/(authenticated)/settings/support/+page.svelte
-msgid "License"
-msgstr "Licencia"
+#~ msgid "License"
+#~ msgstr "Licencia"
 
-#: src/routes/(authenticated)/settings/support/+page.svelte
-msgid "AGPL-3.0"
-msgstr "AGPL-3.0"
+#~ msgid "AGPL-3.0"
+#~ msgstr "AGPL-3.0"
 
 #~ msgid "API Compatibility"
 #~ msgstr "Compatibilidad de API"
@@ -16891,7 +16883,6 @@ msgstr "Introduce las unidades que muestra tu bomba o la cantidad que acabas de 
 #~ msgid "Observed At"
 #~ msgstr "Observado a las"
 
-#: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/trackers/ReservoirReportDialog.svelte
 msgid "<0/> Record"
 msgstr "<0/> Registrar"
@@ -18640,11 +18631,9 @@ msgstr "Participa"
 #~ msgid "Made with <0/> by the diabetes community"
 #~ msgstr ""
 
-#. 0: new Date().getFullYear()
-#: ../portal/src/lib/components/SiteFooter.svelte
 #, python-brace-format
-msgid "© {0} Nocturne. Open source under AGPL-3.0."
-msgstr "© {0} Nocturne. Código abierto bajo AGPL-3.0."
+#~ msgid "© {0} Nocturne. Open source under AGPL-3.0."
+#~ msgstr "© {0} Nocturne. Código abierto bajo AGPL-3.0."
 
 #~ msgid "Step-by-step guides for deploying Nocturne with Docker Compose, Portainer, and more."
 #~ msgstr "Guías paso a paso para desplegar Nocturne con Docker Compose, Portainer y más."
@@ -18726,13 +18715,11 @@ msgstr "Paquete"
 msgid "Install"
 msgstr "Instalar"
 
-#: ../portal/src/routes/faq/+page.svelte
-msgid "Nocturne is free and open source under the AGPL-3.0 license. You can self-host it, modify it, and contribute to it at no cost. A commercial license is also available for organisations that need to integrate Nocturne without the AGPL's source-disclosure requirements."
-msgstr "Nocturne es gratuito y de código abierto bajo la licencia AGPL-3.0. Puedes alojarlo tú mismo, modificarlo y contribuir sin coste. También hay una licencia comercial para organizaciones que necesiten integrar Nocturne sin los requisitos de divulgación de código fuente de la AGPL."
+#~ msgid "Nocturne is free and open source under the AGPL-3.0 license. You can self-host it, modify it, and contribute to it at no cost. A commercial license is also available for organisations that need to integrate Nocturne without the AGPL's source-disclosure requirements."
+#~ msgstr "Nocturne es gratuito y de código abierto bajo la licencia AGPL-3.0. Puedes alojarlo tú mismo, modificarlo y contribuir sin coste. También hay una licencia comercial para organizaciones que necesiten integrar Nocturne sin los requisitos de divulgación de código fuente de la AGPL."
 
-#: ../portal/src/routes/faq/+page.svelte
-msgid "How does the licensing work?"
-msgstr "¿Cómo funciona la licencia?"
+#~ msgid "How does the licensing work?"
+#~ msgstr "¿Cómo funciona la licencia?"
 
 #~ msgid "Nocturne is dual-licensed. For individuals and community self-hosters, it is available under the AGPL-3.0 — free to use, modify, and self-host, with the requirement that any modifications you distribute are also open source. For organisations that need to integrate Nocturne into proprietary products or services without those source-disclosure obligations — such as clinics, device manufacturers, or diabetes management platforms — a commercial license is available. This model lets us build a sustainable revenue stream with partnering organisations while fully protecting the rights of individual users and the broader diabetes community."
 #~ msgstr ""
@@ -19128,9 +19115,8 @@ msgstr "Licencia {0}"
 msgid "Server's physical location"
 msgstr "Ubicación física del servidor"
 
-#: ../portal/src/routes/docs/managed-service/+page.svelte
-msgid "AGPL code repository link (if not commercially licensed)"
-msgstr "Enlace al repositorio de código AGPL (si no tiene licencia comercial)"
+#~ msgid "AGPL code repository link (if not commercially licensed)"
+#~ msgstr "Enlace al repositorio de código AGPL (si no tiene licencia comercial)"
 
 #: ../portal/src/routes/docs/managed-service/+page.svelte
 msgid "Link to homepage"
@@ -19596,9 +19582,8 @@ msgstr "Nocturne es un panel de diabetes autoalojado y de código abierto de la 
 msgid "Nocturne is API-compatible with Nightscout (v1, v2, and v3), so your existing apps and devices work once you point them at the new URL. The differences are in what surrounds the data: one install serves many people, connectors pull from Dexcom, Libre, CareLink and others without an uploader app, alarms are rules rather than thresholds, and sign-in uses passkeys instead of a shared secret. Under the hood it stores data in PostgreSQL rather than MongoDB."
 msgstr "Nocturne es compatible con las API de Nightscout (v1, v2 y v3), así que tus aplicaciones y dispositivos actuales funcionan en cuanto los apuntas a la nueva URL. Las diferencias están alrededor de los datos: una instalación da servicio a muchas personas, los conectores obtienen datos de Dexcom, Libre, CareLink y otros sin una aplicación cargadora, las alarmas son reglas en lugar de simples umbrales y el inicio de sesión usa claves de acceso en vez de un secreto compartido. Por debajo, almacena los datos en PostgreSQL en lugar de MongoDB."
 
-#: ../portal/src/routes/faq/+page.svelte
-msgid "Nocturne is dual-licensed. For individuals and community self-hosters, it is available under the AGPL-3.0: free to use, modify, and self-host, with the requirement that any modifications you distribute are also open source. For organisations that need to integrate Nocturne into proprietary products or services without those source-disclosure obligations (clinics, device manufacturers, or diabetes management platforms, for example) a commercial license is available. This model lets us build a sustainable revenue stream with partnering organisations while fully protecting the rights of individual users and the broader diabetes community."
-msgstr "Nocturne tiene doble licencia. Para particulares y autoalojamiento comunitario está disponible bajo AGPL-3.0: se puede usar, modificar y autoalojar gratuitamente, con la condición de que las modificaciones que distribuyas también sean de código abierto. Para organizaciones que necesiten integrar Nocturne en productos o servicios propietarios sin esas obligaciones de divulgación de código fuente (por ejemplo, clínicas, fabricantes de dispositivos o plataformas de gestión de diabetes), hay una licencia comercial. Este modelo permite crear una fuente de ingresos sostenible con organizaciones asociadas protegiendo plenamente los derechos de los usuarios individuales y de la comunidad de diabetes en general."
+#~ msgid "Nocturne is dual-licensed. For individuals and community self-hosters, it is available under the AGPL-3.0: free to use, modify, and self-host, with the requirement that any modifications you distribute are also open source. For organisations that need to integrate Nocturne into proprietary products or services without those source-disclosure obligations (clinics, device manufacturers, or diabetes management platforms, for example) a commercial license is available. This model lets us build a sustainable revenue stream with partnering organisations while fully protecting the rights of individual users and the broader diabetes community."
+#~ msgstr "Nocturne tiene doble licencia. Para particulares y autoalojamiento comunitario está disponible bajo AGPL-3.0: se puede usar, modificar y autoalojar gratuitamente, con la condición de que las modificaciones que distribuyas también sean de código abierto. Para organizaciones que necesiten integrar Nocturne en productos o servicios propietarios sin esas obligaciones de divulgación de código fuente (por ejemplo, clínicas, fabricantes de dispositivos o plataformas de gestión de diabetes), hay una licencia comercial. Este modelo permite crear una fuente de ingresos sostenible con organizaciones asociadas protegiendo plenamente los derechos de los usuarios individuales y de la comunidad de diabetes en general."
 
 #~ msgid "Nocturne runs in Docker, so any system that runs Docker (Linux, Windows, macOS) can host it. For a single user, a small VPS with 1 GB of RAM is enough. For families or several users, 2 GB or more is recommended. You also need a domain name pointed at the server."
 #~ msgstr ""
@@ -19668,9 +19653,8 @@ msgstr "PostgreSQL por debajo, con informes diseñados para consultar años de l
 msgid "Free and open source"
 msgstr "Gratuito y de código abierto"
 
-#: ../portal/src/routes/features/+page.svelte
-msgid "AGPL-3.0 licensed, so you can read it, fork it, and self-host it for nothing. Stewarded by the Nightscout Foundation."
-msgstr "Con licencia AGPL-3.0, para que puedas leerlo, bifurcarlo y autoalojarlo gratis. Tutelado por la Nightscout Foundation."
+#~ msgid "AGPL-3.0 licensed, so you can read it, fork it, and self-host it for nothing. Stewarded by the Nightscout Foundation."
+#~ msgstr "Con licencia AGPL-3.0, para que puedas leerlo, bifurcarlo y autoalojarlo gratis. Tutelado por la Nightscout Foundation."
 
 #: ../portal/src/routes/features/+page.svelte
 msgid "One instance per person"
@@ -25242,6 +25226,7 @@ msgid "Update data"
 msgstr "Actualizar datos"
 
 #: ../cms/src/editor/ContentSidebar.svelte
+#: src/lib/components/ui/disclosure/Harness.test.svelte
 msgid "Content"
 msgstr "Contenido"
 
@@ -25833,6 +25818,7 @@ msgstr "Último envío"
 msgid "Times sent"
 msgstr "Veces enviado"
 
+#: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/goals/GoalsPage.svelte
 #: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
 msgid "Record"
@@ -29666,9 +29652,8 @@ msgstr "Esto es habitual en el software de código abierto. Puedes examinar el c
 msgid "We will announce significant changes in the project's GitHub repository."
 msgstr "Anunciaremos los cambios importantes en el repositorio del proyecto en GitHub."
 
-#: src/routes/(legal)/terms/+page.svelte
-msgid "Nocturne is released under the <0>GNU Affero General Public License v3.0 (AGPL-3.0)</0>. This means you are free to:"
-msgstr "Nocturne se distribuye bajo la <0>Licencia Pública General Affero de GNU, versión 3.0 (AGPL-3.0)</0>. Esto significa que puedes:"
+#~ msgid "Nocturne is released under the <0>GNU Affero General Public License v3.0 (AGPL-3.0)</0>. This means you are free to:"
+#~ msgstr "Nocturne se distribuye bajo la <0>Licencia Pública General Affero de GNU, versión 3.0 (AGPL-3.0)</0>. Esto significa que puedes:"
 
 #: src/lib/components/admin/RoleDialog.svelte
 msgid "Create a role with fine-grained permissions for your subject. After saving, you will return to the subject dialog with this role selected."
@@ -32917,10 +32902,8 @@ msgstr "Todos los datos de salud"
 msgid "Connection error:"
 msgstr "Error de conexión:"
 
-#: src/lib/components/oauth/DeviceCodeApproval.svelte
-#: src/lib/components/oauth/DeviceCodeApproval.svelte
-msgid "Invalid or expired device code. Check the code and try again."
-msgstr "Código de dispositivo no válido o caducado. Comprueba el código e inténtalo de nuevo."
+#~ msgid "Invalid or expired device code. Check the code and try again."
+#~ msgstr "Código de dispositivo no válido o caducado. Comprueba el código e inténtalo de nuevo."
 
 #: src/lib/components/oauth/DeviceCodeApproval.svelte
 msgid "Could not approve the device. The code possibly expired."
@@ -33360,9 +33343,8 @@ msgstr "6. Cambios en estas condiciones"
 msgid "We can update these terms from time to time to reflect changes in the software, legal requirements, or best practices. When we do:"
 msgstr "Podemos actualizar estas condiciones de vez en cuando para reflejar cambios en el software, requisitos legales o buenas prácticas. Cuando lo hagamos:"
 
-#: src/routes/(legal)/terms/+page.svelte
-msgid "7. Open source license"
-msgstr "7. Licencia de código abierto"
+#~ msgid "7. Open source license"
+#~ msgstr "7. Licencia de código abierto"
 
 #: src/routes/(unauthenticated)/join/+page.svelte
 msgid "No invite token provided. Check the link you were given."
@@ -38142,6 +38124,7 @@ msgstr "Empaquetados: {0}"
 msgid "This app can change and delete the data in the categories above."
 msgstr "Esta aplicación puede modificar y eliminar los datos de las categorías anteriores."
 
+#: src/lib/api/sign-in-messages.svelte.ts
 #: src/routes/(authenticated)/oauth/consent/+page.svelte
 msgid "Could not load the details of this app."
 msgstr "No se han podido cargar los detalles de esta aplicación."
@@ -64619,9 +64602,8 @@ msgstr "Solo un administrador de la plataforma puede añadir el bot a un servido
 msgid "Nocturne Relay is busy. Try again in a minute."
 msgstr "Nocturne Relay está ocupado. Inténtalo de nuevo dentro de un minuto."
 
-#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
-msgid "Could not determine tenant slug from current host."
-msgstr "No se ha podido determinar el identificador del espacio de trabajo (tenant slug) a partir del host actual."
+#~ msgid "Could not determine tenant slug from current host."
+#~ msgstr "No se ha podido determinar el identificador del espacio de trabajo (tenant slug) a partir del host actual."
 
 #: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Nocturne Relay could not be reached. Try again later."
@@ -68783,6 +68765,7 @@ msgid "An alert-state condition uses a rule that does not exist."
 msgstr ""
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
+#: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "Choose another rule, or remove the condition."
 msgstr ""
 
@@ -69215,4 +69198,219 @@ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "Nocturne Relay does not send alerts now. To finish, send another test when it sends alerts again, or add a channel that does not use it."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "An alert-state condition uses a rule that does not exist, so this rule cannot alert."
+msgstr ""
+
+#: src/lib/components/ui/disclosure/Harness.test.svelte
+msgid "Inner"
+msgstr ""
+
+#: src/lib/components/ui/disclosure/Harness.test.svelte
+msgid "Outer"
+msgstr ""
+
+#: src/routes/(legal)/+layout.svelte
+msgid "Last updated: December 24, 2026"
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "Enter your username."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "Enter your code."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "Enter the 6-digit code from your authenticator app."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "This username and recovery code do not match."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "Your account is not a member here. Go back to sign in, or request membership."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "The code was not accepted. Type the current code from your app. If this does not work, go back and sign in again."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "Enter the code that you got."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "This code did not work. It is not correct, or it is no longer valid. Ask the person who shared it for a new code."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "Could not check this code. Wait a moment and try again."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "Enter the code from your device."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "This device code is not valid, or it expired. Check the code and try again."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "The authorization request is not valid."
+msgstr ""
+
+#. 0: status
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "The authorization server sent an unexpected response (status {0})."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "The Discord link is not configured on this server."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "Could not tell which Nocturne instance this address belongs to."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "Enter a valid instance name. Use only letters, digits and hyphens."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "The server has no BASE_DOMAIN setting. Ask the operator of the server to set it."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "The answer from Discord is not complete. Start the link again."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "This Discord link is not valid, or it expired. Start the link again."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "The Discord link is not configured. Set the Discord credentials in Platform > Administration > Integrations (or DISCORD_APPLICATION_ID and DISCORD_CLIENT_SECRET), and set BASE_DOMAIN."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "Discord did not complete the sign-in. Start the link again."
+msgstr ""
+
+#: src/lib/api/sign-in-messages.svelte.ts
+msgid "Could not link your Discord account. Start the link again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "This Glooko account shows the data of another person, so Nocturne stored no data. Use the Glooko account of the person whose data you want."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The person who started this import no longer has access. Start the import again."
+msgstr ""
+
+#. 0: new Date().getFullYear()
+#: ../portal/src/lib/components/SiteFooter.svelte
+msgid "© {0} Nocturne."
+msgstr ""
+
+#: ../portal/src/routes/features/+page.svelte
+msgid "The code is public, and you can self-host it for nothing. Stewarded by the Nightscout Foundation."
+msgstr ""
+
+#: ../portal/src/routes/faq/+page.svelte
+msgid "You can self-host Nocturne non-commercially at no cost."
+msgstr ""
+
+#: src/routes/(legal)/terms/+page.svelte
+msgid "7. Contact"
+msgstr ""
+
+#: src/routes/(legal)/terms/+page.svelte
+msgid "These terms are effective as of December 24, 2026."
+msgstr ""
+
+#: src/lib/components/account/totp-errors.svelte.ts
+msgid "The code was not accepted. Type the current code from your app."
+msgstr ""
+
+#: src/lib/components/account/totp-errors.svelte.ts
+msgid "This two-factor setup is no longer valid. Start it again from your security settings."
+msgstr ""
+
+#: src/lib/components/account/totp-errors.svelte.ts
+msgid "This two-factor setup took too long. Start it again from your security settings."
+msgstr ""
+
+#: src/lib/components/account/totp-errors.svelte.ts
+msgid "Add a passkey or link a sign-in provider first. An authenticator app is a second step, not a way in on its own."
+msgstr ""
+
+#: src/lib/components/account/totp-errors.svelte.ts
+msgid "Could not load your account. Sign out, sign in again, and try again."
+msgstr ""
+
+#: src/lib/components/account/totp-errors.svelte.ts
+msgid "Could not start the authenticator setup. Try again."
+msgstr ""
+
+#. 0: providerName
+#: src/lib/components/admin/lockout-override.svelte.ts
+msgid "Some members sign in only through \"{0}\". They will be locked out until an administrator gives them a recovery code. Continue anyway?"
+msgstr ""
+
+#: src/lib/components/admin/lockout-override.svelte.ts
+msgid "Some members will then sign in only through Nocturne Relay. When the relay stops, they cannot sign in until an administrator gives them a recovery code. Continue anyway?"
+msgstr ""
+
+#: src/lib/components/auth/labels.svelte.ts
+msgid "Sign in with passkey"
+msgstr ""
+
+#: src/lib/components/auth/labels.svelte.ts
+msgid "Sign in with username"
+msgstr ""
+
+#: src/lib/components/auth/passkey-messages.svelte.ts
+msgid "No passkey was used. Try again, or sign in with a recovery code or your authenticator app."
+msgstr ""
+
+#: src/lib/components/auth/passkey-messages.svelte.ts
+msgid "No passkey was created. Try again when your device prompts you."
+msgstr ""
+
+#: src/lib/components/auth/passkey-messages.svelte.ts
+msgid "This device already has a passkey for that account. Try signing in with it instead."
+msgstr ""
+
+#: src/lib/components/auth/passkey-messages.svelte.ts
+msgid "You cannot use this passkey here. Use a different sign-in method."
+msgstr ""
+
+#: src/lib/components/auth/passkey-messages.svelte.ts
+msgid "The passkey prompt closed before it finished. Try again."
+msgstr ""
+
+#: src/lib/components/auth/passkey-messages.svelte.ts
+msgid "Your browser blocked the passkey prompt for this address. Make sure that the address is correct, and try again."
+msgstr ""
+
+#: src/lib/components/auth/passkey-messages.svelte.ts
+msgid "This device cannot create a passkey. Use an authenticator app or a recovery code instead."
+msgstr ""
+
+#: src/lib/components/auth/passkey-messages.svelte.ts
+msgid "Could not start the passkey step. Wait a moment and try again."
+msgstr ""
+
+#: src/lib/components/auth/passkey-messages.svelte.ts
+msgid "Could not complete this step. Try again."
+msgstr ""
+
+#: ../portal/src/routes/docs/managed-service/+page.svelte
+msgid "Code repository link (if not commercially licensed)"
 msgstr ""

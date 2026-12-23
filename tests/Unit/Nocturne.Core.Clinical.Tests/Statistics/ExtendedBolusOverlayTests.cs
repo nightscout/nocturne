@@ -31,15 +31,15 @@ public class ExtendedBolusOverlayTests
 
     private static TempBasal Temp(
         double from, double? to, double? rate, TempBasalOrigin origin = TempBasalOrigin.Algorithm, string device = "pump") => new()
-    {
-        Id = Guid.NewGuid(),
-        StartTimestamp = Start.AddHours(from),
-        EndTimestamp = to is { } end ? Start.AddHours(end) : null,
-        Rate = rate,
-        ScheduledRate = 0.8,
-        Origin = origin,
-        Device = device,
-    };
+        {
+            Id = Guid.NewGuid(),
+            StartTimestamp = Start.AddHours(from),
+            EndTimestamp = to is { } end ? Start.AddHours(end) : null,
+            Rate = rate,
+            ScheduledRate = 0.8,
+            Origin = origin,
+            Device = device,
+        };
 
     private static List<TempBasal> Clip(params TempBasal[] temps) =>
         StatisticsService.ClipOverlappingTempBasals(temps, PumpSuspensions.None, Mills(24));
