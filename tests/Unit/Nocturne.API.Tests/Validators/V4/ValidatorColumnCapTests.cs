@@ -168,6 +168,7 @@ public class ValidatorColumnCapTests
         ["RelayDiscordController.ReadRelayDiscordClaim"] = CappedByTheAction,
         ["TenantNotificationsController.Send"] = CappedByTheAction,
         ["TranslationsController.UpsertDrafts"] = CappedByTheAction,
+        ["DevAdminController.AddMember"] = DevelopmentOnly,
         ["DevAdminController.CreateTenant"] = DevelopmentOnly,
         ["DevAdminController.ImportScopedSnapshot"] = DevelopmentOnly,
         ["DevAdminController.ImportSnapshot"] = DevelopmentOnly,

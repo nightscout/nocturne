@@ -1139,6 +1139,7 @@ public class DevAdminController : ControllerBase
     /// the username. 409 when a member of the tenant has the username, which that login picks a member by.
     /// </summary>
     [HttpPost("tenants/{id:guid}/members")]
+    [ErrorEnvelope]
     public async Task<ActionResult<DevAddMemberResponse>> AddMember(
         Guid id,
         [FromBody] DevAddMemberRequest request,
@@ -1149,21 +1150,25 @@ public class DevAdminController : ControllerBase
     {
         var username = request.Username?.Trim();
         if (string.IsNullOrEmpty(username))
-            return BadRequest(new { error = "Send a username." });
+            return Problem(detail: "Send a username.", statusCode: StatusCodes.Status400BadRequest);
 
         await using var db = await _contexts.CreateAsync(ct);
         var tenant = await db.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, ct);
         if (tenant is null)
-            return NotFound(new { error = $"Tenant {id} not found" });
+            return Problem(detail: $"Tenant {id} not found.", statusCode: StatusCodes.Status404NotFound);
 
         var roles = await roleService.GetRolesAsync(tenant.Id, [Scope.FullAccess], ct);
         var role = roles.FirstOrDefault(r => string.Equals(r.Slug, request.Role, StringComparison.OrdinalIgnoreCase));
         if (role is null)
-            return BadRequest(new { error = $"No role '{request.Role}' on tenant '{tenant.Slug}'", roles = roles.Select(r => r.Slug) });
+            return Problem(
+                detail: $"No role '{request.Role}' on tenant '{tenant.Slug}'. Its roles: {string.Join(", ", roles.Select(r => r.Slug))}.",
+                statusCode: StatusCodes.Status400BadRequest);
 
         var candidates = DevTenantMemberSelection.Candidates(await _members.ListMembersAsync(tenant.Id, ct));
         if (DevTenantMemberSelection.FindByUsername(candidates, username) is not null)
-            return Conflict(new { error = $"Tenant '{tenant.Slug}' already has a member '{username}'" });
+            return Problem(
+                detail: $"Tenant '{tenant.Slug}' already has a member '{username}'.",
+                statusCode: StatusCodes.Status409Conflict);
 
         var subject = (await CreateUserAsync(subjectService, username)).Subject;
         await EnsureMemberAsync(tenant.Id, subject.Id, [role.Id], label: null, ct);
