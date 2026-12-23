@@ -386,9 +386,121 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
 
         (await repository.GetHomeAssistantInstancesSentExcursionAsync(seeded.Subject.Excursion, CancellationToken.None))
             .Should().Equal("reached");
+        (await repository.GetInstancesForExcursionAsync(seeded.Subject.Excursion, CancellationToken.None))
+            .Should().ContainSingle().Which.Id.Should().Be(seeded.Subject.Instance);
         (await repository.CountActiveExcursionsAsync(CancellationToken.None)).Should().Be(3, "one of the four has ended");
         (await repository.GetStandingUnevaluableNoticesAsync(null, CancellationToken.None)).Should().BeEmpty("an open alert is no notice");
         (await repository.HadExcursionOpenAtAsync(seeded.Subject.Rule, Now.AddMinutes(-40), CancellationToken.None)).Should().BeFalse();
         (await repository.HadExcursionOpenAtAsync(seeded.Twin.Rule, Now.AddMinutes(-40), CancellationToken.None)).Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A gap ends every mute made up to its bound, and the one the evaluation read however it is dated: a
+    /// clock put back dates it ahead. A mute made inside the gap was made knowing of it, and stands.
+    /// </summary>
+    [Theory]
+    [InlineData(-20, -10, new[] { -20, -15 })]
+    [InlineData(-5, -30, new[] { -20, -15, -5 })]
+    public async Task A_gap_ends_the_mutes_made_before_it_and_the_one_it_read(int readMinutes, int boundMinutes, int[] ended)
+    {
+        var seeded = await SeedAsync(Before.Sounding);
+        var excursion = seeded.Subject.Excursion;
+        await using (var db = Context(seeded.Tenant))
+        {
+            foreach (var minutes in new[] { -15, -5 })
+            {
+                var member = Guid.CreateVersion7();
+                var mute = Guid.CreateVersion7();
+                db.Subjects.Add(new SubjectEntity { Id = member, Name = "Member" });
+                db.AlertExcursionMutes.Add(new() { Id = mute, TenantId = seeded.Tenant, SubjectId = member, AlertExcursionId = excursion });
+                db.AlertExcursionEvents.Add(new()
+                {
+                    Id = Guid.CreateVersion7(), TenantId = seeded.Tenant, AlertExcursionId = excursion,
+                    Kind = AlertExcursionEventKind.Muted, OccurredAt = Now.AddMinutes(minutes), ActorKind = AlertActorKind.System,
+                });
+                await db.SaveChangesAsync();
+                await db.AlertExcursionMutes.Where(m => m.Id == mute)
+                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedAt, Now.AddMinutes(minutes)));
+            }
+        }
+
+        await new AlertTrackerRepository(Contexts(seeded.Tenant)).ExecuteInTransactionAsync((t, token) => t.EndAcknowledgementAsync(
+            excursion, new ExcursionAnswer(Now.AddMinutes(readMinutes), false, null, null, null), Now,
+            mutedBy: Now.AddMinutes(boundMinutes), renotify: true, Now, token), CancellationToken.None);
+
+        int MinutesOf(DateTime at) => (int)(at - Now).TotalMinutes;
+        await using var after = Context(seeded.Tenant);
+        var standing = await after.AlertExcursionMutes.Where(m => m.AlertExcursionId == excursion).Select(m => m.CreatedAt).ToListAsync();
+        standing.Select(MinutesOf).Should().BeEquivalentTo(new[] { -20, -15, -5 }.Except(ended));
+        var events = await after.AlertExcursionEvents
+            .Where(e => e.AlertExcursionId == excursion && e.Kind == AlertExcursionEventKind.Muted && e.EndedAt != null)
+            .Select(e => e.OccurredAt).ToListAsync();
+        events.Select(MinutesOf).Should().BeEquivalentTo(ended);
+    }
+
+    /// <summary>A snooze that lapses while the alert is on its way out ends without a send, so nothing sends it later.</summary>
+    [Fact]
+    public async Task A_snooze_that_lapses_in_hysteresis_ends_quietly()
+    {
+        var seeded = await SeedAsync(Before.Snoozed);
+        await using (var db = Context(seeded.Tenant))
+            await db.AlertExcursions.Where(e => e.Id == seeded.Subject.Excursion)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.HysteresisStartedAt, Quieted));
+
+        (await MakeAsync(Write.EndSnoozeQuietly, seeded)).Should().BeTrue();
+
+        await using var after = Context(seeded.Tenant);
+        (await after.AlertInstances.SingleAsync(i => i.Id == seeded.Subject.Instance)).SnoozedUntil.Should().BeNull();
+    }
+
+    /// <summary>What the engine decided is what the next evaluation reads, on a rule's first decision and on every later one.</summary>
+    [Fact]
+    public async Task A_rules_decision_is_stored_whole_each_time()
+    {
+        var seeded = await SeedAsync(Before.Sounding);
+        var trackers = new AlertTrackerRepository(Contexts(seeded.Tenant));
+        var rule = seeded.Opening.Rule;
+        AlertTrackerState first = new()
+        {
+            AlertRuleId = rule, State = "active", ActiveExcursionId = seeded.Opening.Excursion, UpdatedAt = Quieted,
+            AwaitingRearm = true, NextChangeAt = Now, NextChangeKnown = true, NextChangeGlucose = "a",
+            HeldSince = Quieted, HeldFacts = "glucose:stale",
+        };
+        AlertTrackerState later = new()
+        {
+            AlertRuleId = rule, State = "hysteresis", ActiveExcursionId = seeded.Opening.Excursion, UpdatedAt = Now,
+            HysteresisStartedAt = Now, NextChangeAt = Now.AddMinutes(1), NextChangeGlucose = "b",
+            HeldSince = Now, HeldFacts = "predictions:absent",
+        };
+
+        foreach (var decided in new[] { first, later, first })
+        {
+            await trackers.UpsertTrackerStateAsync(decided, CancellationToken.None);
+            (await trackers.GetTrackerStateAsync(rule, CancellationToken.None)).Should().BeEquivalentTo(
+                decided, o => o.Excluding(s => s.Answer).Excluding(s => s.RenotifyFrom));
+        }
+    }
+
+    /// <summary>A notice is about one rule: it is given only for that rule while it is on, and ends alone.</summary>
+    [Fact]
+    public async Task A_notice_is_recorded_and_ended_for_its_own_rule()
+    {
+        var seeded = await SeedAsync(Before.Sounding);
+        var repository = Repository(seeded.Tenant);
+        foreach (var rule in new[] { seeded.Subject.Rule, seeded.Twin.Rule })
+            await new AlertTrackerRepository(Contexts(seeded.Tenant)).UpsertTrackerStateAsync(
+                new() { AlertRuleId = rule, UpdatedAt = Quieted, HeldSince = Quieted }, CancellationToken.None);
+        await using (var db = Context(seeded.Tenant))
+            await db.AlertRules.Where(r => r.Id == seeded.Past.Rule).ExecuteUpdateAsync(s => s.SetProperty(r => r.IsEnabled, false));
+
+        await repository.RecordHeldNoticeAsync(seeded.Subject.Rule, Quieted, Now, CancellationToken.None);
+        var ending = await repository.RecordHeldNoticeAsync(seeded.Twin.Rule, Quieted, Now, CancellationToken.None);
+        var ofARuleThatIsOff = await repository.RecordHeldNoticeAsync(seeded.Past.Rule, Quieted, Now, CancellationToken.None);
+        await repository.EndNoticeAsync(ending!.ExcursionId, Now.AddMinutes(1), CancellationToken.None);
+
+        ofARuleThatIsOff.Should().BeNull();
+        await using var after = Context(seeded.Tenant);
+        (await after.AlertExcursions.Where(e => e.HeldSince != null && e.EndedAt == Now.AddMinutes(1)).Select(e => e.AlertRuleId).ToListAsync())
+            .Should().Equal(seeded.Twin.Rule);
     }
 }
