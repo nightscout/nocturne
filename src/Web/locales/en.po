@@ -66830,6 +66830,53 @@ msgstr "We could not find your default profile, so its target range cannot chang
 msgid "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
 msgstr "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
 
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
+msgid "<0/> Open in {0}"
+msgstr "<0/> Open in {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Opening {0}"
+msgstr "Opening {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Redirecting to {0} to start the connection..."
+msgstr "Redirecting to {0} to start the connection..."
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Connect {0}"
+msgstr "Connect {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "{0} did not open automatically. You can try these options:"
+msgstr "{0} did not open automatically. You can try these options:"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "{0} not installed?"
+msgstr "{0} not installed?"
+
+#. 0: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "<0/> Waiting for data from {0}..."
+msgstr "<0/> Waiting for data from {0}..."
+
+#. 0: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "<0/> Connected. Data is flowing from {0}."
+msgstr "<0/> Connected. Data is flowing from {0}."
+
+#. 0: name
+#. 1: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "No data from {0} yet. This is normal when {1} has no new reading."
+msgstr "No data from {0} yet. This is normal when {1} has no new reading."
+
 #: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
 msgid "Next window"
 msgstr "Next window"

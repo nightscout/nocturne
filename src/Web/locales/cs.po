@@ -66875,6 +66875,53 @@ msgstr ""
 msgid "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
 msgstr ""
 
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
+msgid "<0/> Open in {0}"
+msgstr "<0/> Otevřít v {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Opening {0}"
+msgstr "Otevírání {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Redirecting to {0} to start the connection..."
+msgstr "Přesměrování do {0} pro zahájení připojení..."
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Connect {0}"
+msgstr "Připojit {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "{0} did not open automatically. You can try these options:"
+msgstr "{0} se automaticky neotevřelo. Zkuste tyto možnosti:"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "{0} not installed?"
+msgstr "Nemáte nainstalované {0}?"
+
+#. 0: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "<0/> Waiting for data from {0}..."
+msgstr "<0/> Čekání na data z {0}..."
+
+#. 0: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "<0/> Connected. Data is flowing from {0}."
+msgstr "<0/> Připojeno. Data proudí z {0}."
+
+#. 0: name
+#. 1: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "No data from {0} yet. This is normal when {1} has no new reading."
+msgstr "Zatím žádná data z {0}. To je běžné, pokud {1} nemá nové měření."
+
 #: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
 msgid "Next window"
 msgstr ""
