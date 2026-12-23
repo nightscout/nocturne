@@ -315,7 +315,7 @@ describe("ClockFaceRenderer", () => {
 
       it.each([
         ["when they overflow the face", [row(120), row(120), row(120), row(120)], false],
-        ["on a screensaver face, which shrinks to its rows", [row(60)], true],
+        ["on a screensaver face, which shrinks to its rows", [row(24)], true],
       ])("draws the rows over the error %s", async (_name, rows, screensaver) => {
         const { alert, elements } = await faceOf(rows, 800, screensaver);
         const last = elements.at(-1)!.getBoundingClientRect();
