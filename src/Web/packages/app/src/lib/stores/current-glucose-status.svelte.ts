@@ -38,6 +38,17 @@ function readingKey(reading: Reading): string | undefined {
 }
 
 /**
+ * The query {@link keepSummaryFresh} holds while it runs. Kit drops a query, with its answer and any
+ * request still open, once the object `getSummary()` returned is garbage collected, and the next
+ * call then asks again.
+ */
+let heldQuery: ReturnType<typeof getSummary> | undefined;
+
+function summaryQuery(): ReturnType<typeof getSummary> {
+  return heldQuery ?? getSummary();
+}
+
+/**
  * The summary's reading, when it is `reading` and not an earlier one or an earlier value of it. The
  * query shows whichever answer arrived last, which can be an older one than is held. A server's
  * query holds no `current`, so there the reading speaks for itself.
@@ -45,7 +56,7 @@ function readingKey(reading: Reading): string | undefined {
 function servedReading(reading: Reading) {
   const key = readingKey(reading);
   if (!key) return undefined;
-  const answers = [getSummary().current, held];
+  const answers = [summaryQuery().current, held];
   const answered = answers.map((answer) => answer?.current).find((it) => readingKey(it) === key);
   return answered ?? reading?.served;
 }
@@ -118,12 +129,12 @@ function firstHoldEnd({ iobDetail, cobDetail, basal }: V4SummaryResponse): numbe
 
 async function readSummary(asked: number): Promise<void> {
   asks.push(asked);
-  const answer = getSummary().refresh();
+  const answer = summaryQuery().refresh();
   // An answer older than the one held leaves its ask behind, which would stop the clocks'
   // difference from being taken again once the server's clock has caught up.
   answer.then(
     () => {
-      const { current } = getSummary();
+      const { current } = summaryQuery();
       if (kept && current) hold(current);
       forgetAsk(asked);
     },
@@ -205,21 +216,23 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
       firstAsk = undefined;
       return;
     }
+    heldQuery = getSummary();
     // A summary already here was asked for at a time nobody noted.
-    const answered = untrack(() => getSummary().ready);
+    const answered = untrack(() => summaryQuery().ready);
     firstAsk ??= Date.now();
     asks = answered ? [] : [firstAsk];
     kept = true;
     return () => {
       kept = false;
       held = undefined;
+      heldQuery = undefined;
       asks = [];
     };
   });
 
   $effect(() => {
     if (!on) return;
-    const summary = getSummary();
+    const summary = summaryQuery();
     const { current } = summary;
     firstLoadFailed = !summary.ready && !summary.loading;
     untrack(() => {
@@ -252,7 +265,7 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   $effect(() => {
     if (!on) return;
     const key = readingKey(source.currentEntry);
-    const summary = untrack(() => getSummary());
+    const summary = untrack(() => summaryQuery());
     // Tracked so the effect runs once more when the first load lands: started before the
     // store had a reading, it may describe an older one than the store now shows.
     const dating = datingFirst;
@@ -347,7 +360,7 @@ export function isCurrentReadingStale(store: ReadingAgeSource | null | undefined
   if (store.lastUpdated === null) return !!store.currentEntry;
   // With no reading there is nothing the summary could describe, so it is not asked for.
   const served = store.currentEntry?.mills
-    ? (getSummary().current?.staleAfterMills ?? store.currentEntry.served?.staleAfterMills)
+    ? (summaryQuery().current?.staleAfterMills ?? store.currentEntry.served?.staleAfterMills)
     : undefined;
   return isReadingStale(store.lastUpdated, store.now, served);
 }
@@ -471,7 +484,7 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
     if (currentGlucoseStatus(reading) !== undefined) return undefined;
     if (holdExpiredFor === key || failedRefreshKey === key) return undefined;
     const gap = reading.mills - lastPaired.mills;
-    if (gap < 0 || gap > staleAfterMs(getSummary().current?.staleAfterMills)) return undefined;
+    if (gap < 0 || gap > staleAfterMs(summaryQuery().current?.staleAfterMills)) return undefined;
     return lastPaired;
   }
 
