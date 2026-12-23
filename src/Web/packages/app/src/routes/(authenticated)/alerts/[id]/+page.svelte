@@ -20,8 +20,13 @@
     conditionIssuesMessage,
     renotifyIntervalRefusal,
   } from "#lib/components/alerts/conditionIssues.svelte.js";
+  import {
+    reviewAllowsUnchangedSave,
+    ruleReviewMessage,
+  } from "#lib/components/alerts/ruleReview.js";
   import { holdFactLines, holdSinceText } from "#lib/components/alerts/holdText.svelte.js";
   import Hourglass from "@lucide/svelte/icons/hourglass";
+  import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { getAlertHistory } from "#lib/api/generated/alerts.generated.remote.js";
   import { z } from "zod";
   import { AlertRuleSeverity } from "@nocturne/api-client";
@@ -136,6 +141,13 @@
   // can re-run and hand the template a fresh query that never starts, while the seeding effect
   // below has already read the loaded one (#1751).
   const loading = $derived(rulesQuery.current === undefined || seededId !== ruleId);
+
+  // The list holds the same rule, for when the template has the query that never starts.
+  const storedRule = $derived(
+    ruleQuery.current ?? rulesQuery.current?.find((r) => r.id === ruleId)
+  );
+  const review = $derived(ruleReviewMessage(storedRule, canChange, settingOptionsQuery.current));
+  const canSave = $derived(isDirty || reviewAllowsUnchangedSave(storedRule));
 
   // Replay dialog state — opened either by the "Test alert" button (no preset)
   // or by clicking a historic firing (preset to that day).
@@ -375,7 +387,7 @@
           {/if}
           Delete
         </Button>
-        <Button type="button" onclick={requestSave} disabled={saving || loading || !isDirty}>
+        <Button type="button" onclick={requestSave} disabled={saving || loading || !canSave}>
           {#if saving}
             <Loader2 class="h-4 w-4 mr-2 animate-spin" />
           {:else}
@@ -406,6 +418,20 @@
     >
       {error}
     </div>
+  {/if}
+
+  {#if review}
+    <section
+      class="mb-4 flex items-start gap-3 rounded-lg border px-4 py-3 {severity('warning', 'strip')}"
+      aria-labelledby="rule-review-heading"
+      data-testid="rule-review"
+    >
+      <TriangleAlert class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <div class="min-w-0 text-sm">
+        <h2 id="rule-review-heading" class="font-medium">Needs review</h2>
+        <p>{review}</p>
+      </div>
+    </section>
   {/if}
 
   {#if ruleQuery.current?.hold}
