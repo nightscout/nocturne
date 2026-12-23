@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
@@ -42,6 +43,10 @@ public class AlertAcknowledgeEndpointTests
         {
             db.Database.EnsureCreated();
         }
+        _acknowledgementServiceMock
+            .Setup(s => s.AcknowledgeAllAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
+            .ReturnsAsync([]);
 
         _tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
@@ -97,10 +102,15 @@ public class AlertAcknowledgeEndpointTests
     // ---- AcknowledgeExcursion ----
 
     [Fact]
-    public async Task AcknowledgeAll_RecordsThatTheMemberSawEachOpenAlarm()
+    public async Task AcknowledgeAll_RecordsThatTheMemberSawEachAlarmItAnswered_AndNoOther()
     {
         var first = await SeedExcursionAsync();
         var second = await SeedExcursionAsync();
+        await SeedExcursionAsync();
+        _acknowledgementServiceMock
+            .Setup(s => s.AcknowledgeAllAsync(
+                _tenantId, It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
+            .ReturnsAsync([first, second]);
 
         await CreateController().Acknowledge(new AcknowledgeRequest(), Receipts, CancellationToken.None);
 
@@ -285,6 +295,42 @@ public class AlertAcknowledgeEndpointTests
         var result = await CreateController().GetActiveAlerts(CancellationToken.None);
 
         Active(result).Should().ContainSingle().Which.AcknowledgesForEveryone.Should().Be(forEveryone);
+    }
+
+    [Fact]
+    public async Task GetActiveAlerts_ServesTheOriginOfTheCallersOwnMute_AndOfNobodyElses()
+    {
+        await SeedActiveAlertAsync();
+        await SeedActiveAlertAsync();
+        var mutedAt = new DateTime(2026, 9, 3, 3, 25, 0, DateTimeKind.Utc);
+        var givenAt = mutedAt.AddMinutes(-5);
+        Guid own;
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            var ids = await db.AlertExcursions.Select(e => e.Id).ToListAsync();
+            own = ids[0];
+            AlertExcursionMuteEntity Mute(Guid excursionId, Guid subjectId, string app) => new()
+            {
+                Id = Guid.NewGuid(), TenantId = _tenantId, AlertExcursionId = excursionId, SubjectId = subjectId,
+                CreatedAt = mutedAt, App = app, GivenAt = givenAt,
+            };
+            db.AlertExcursionMutes.AddRange(
+                Mute(ids[0], _subjectId, "Phone app"),
+                Mute(ids[0], Guid.NewGuid(), "Another member's app"),
+                Mute(ids[1], Guid.NewGuid(), "Another member's app"));
+            await db.SaveChangesAsync();
+        }
+
+        var alerts = Active(await CreateController().GetActiveAlerts(CancellationToken.None)).ToDictionary(a => a.Id == own);
+
+        alerts[true].Should().BeEquivalentTo(new
+        {
+            MutedByCaller = true, MutedAt = (DateTime?)mutedAt, MutedApp = "Phone app", MuteGivenAt = (DateTime?)givenAt,
+        });
+        alerts[false].Should().BeEquivalentTo(new
+        {
+            MutedByCaller = false, MutedAt = (DateTime?)null, MutedApp = (string?)null, MuteGivenAt = (DateTime?)null,
+        });
     }
 
     [Fact]
