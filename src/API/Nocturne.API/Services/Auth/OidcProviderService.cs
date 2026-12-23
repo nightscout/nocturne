@@ -429,6 +429,7 @@ public class OidcProviderService : IOidcProviderService
                     root,
                     "id_token_signing_alg_values_supported"
                 ),
+                CodeChallengeMethodsSupported = GetStringArrayOrDefault(root, "code_challenge_methods_supported"),
                 IdpsSupported = root.TryGetProperty("idps_supported", out var idps) && idps.ValueKind == JsonValueKind.Array
                     ? GetStringArrayOrDefault(root, "idps_supported")
                     : null,

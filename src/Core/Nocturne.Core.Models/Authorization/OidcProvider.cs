@@ -146,6 +146,12 @@ public class OidcDiscoveryDocument
     public List<string> IdTokenSigningAlgValuesSupported { get; set; } = new();
 
     /// <summary>
+    /// The PKCE challenge methods (RFC 7636). Empty when the document lists none, and for a document
+    /// cached before this was read, until the cache is refreshed.
+    /// </summary>
+    public List<string> CodeChallengeMethodsSupported { get; set; } = new();
+
+    /// <summary>
     /// The upstream providers a broker federates (<c>idps_supported</c>), as Nocturne Relay publishes
     /// them; null when the document does not list them.
     /// </summary>
