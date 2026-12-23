@@ -16,8 +16,7 @@ public class CacheClearGuardTests
     private static readonly string[] Names = [nameof(ICacheService.RemoveByPatternAsync)];
 
     private static bool IsStoreClear(ISymbol symbol) =>
-        symbol.IsMember(typeof(ICacheService).FullName!, Names[0])
-        || symbol.IsMember("Nocturne.Infrastructure.Cache.Services.MemoryCacheService", Names[0]);
+        symbol.IsMemberOrImplementation(typeof(ICacheService).FullName!, Names[0]);
 
     [Fact]
     public void OnlyCacheFlightsClearsTheStore()

@@ -45,6 +45,7 @@ public class UnitsAndTimezoneServiceTests
     private readonly Mock<IConnectorConfigurationService> _connectors = new();
     private readonly Mock<IMigrationJobService> _migrations = new(MockBehavior.Strict);
     private readonly Mock<ICacheService> _cache = new();
+    private readonly CacheFlights _flights = new();
     private readonly Mock<ITenantService> _tenants = new();
     private string? _tenantUnits;
     private PatientRecord? _record;
