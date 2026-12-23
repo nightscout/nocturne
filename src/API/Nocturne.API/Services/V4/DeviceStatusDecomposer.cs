@@ -2060,15 +2060,15 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// </summary>
     private static StateSpan PumpModeSpan(
         string state, DateTime start, string? source, string originalId, DateTime arrivedAt) => new()
-        {
-            Category = StateSpanCategory.PumpMode,
-            State = state,
-            StartTimestamp = start,
-            EndTimestamp = null,
-            Source = source,
-            OriginalId = originalId,
-            CreatedAt = arrivedAt,
-        };
+    {
+        Category = StateSpanCategory.PumpMode,
+        State = state,
+        StartTimestamp = start,
+        EndTimestamp = null,
+        Source = source,
+        OriginalId = originalId,
+        CreatedAt = arrivedAt,
+    };
 
     #endregion
 
