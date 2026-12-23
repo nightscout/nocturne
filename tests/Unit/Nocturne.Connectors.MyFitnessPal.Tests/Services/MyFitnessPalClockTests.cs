@@ -227,7 +227,8 @@ public class MyFitnessPalClockTests
                     "id": "{{e.Id}}",
                     "date": "{{e.Date}}",
                     "consumedAt": "12:00:00",
-                    "quantity": 1
+                    "quantity": 1,
+                    "consumedNutrientSet": { "totalCarbohydrates": 15 }
                   },
                   "syncEdgeInfo": { "operation": "UPSERT" }
                 }

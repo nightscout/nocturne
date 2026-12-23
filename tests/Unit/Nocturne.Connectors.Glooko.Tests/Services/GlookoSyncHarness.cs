@@ -300,6 +300,7 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
 ///     Whether the foods carry no Glooko guid: the V2 foods, and the food of the V3 history meal,
 ///     whose name ends in a space, so its entry id is stored trimmed.
 /// </param>
+/// <param name="foodCarbs">The carbs of each food, as JSON: the V2 foods, and the food of the V3 history meal.</param>
 internal sealed class GlookoEndpointHandler(
     Func<int, int>? recordsPerWindow = null,
     IReadOnlyCollection<string>? failingPaths = null,
@@ -310,7 +311,8 @@ internal sealed class GlookoEndpointHandler(
     ExpiredSessionAnswer? expiredFirstSession = null,
     bool withBolusAndGlucose = false,
     bool withGuidlessFoods = false,
-    bool withoutLgsPlgs = false) : HttpMessageHandler
+    bool withoutLgsPlgs = false,
+    string foodCarbs = "30.0") : HttpMessageHandler
 {
     private readonly Func<int, int> _recordsPerWindow = recordsPerWindow ?? (_ => 1);
     private readonly List<(string Start, string End)> _windows = [];
@@ -406,7 +408,7 @@ internal sealed class GlookoEndpointHandler(
 
         if (Matches(path, GlookoConstants.V3HistoriesPath))
             return Json(withHistoryMeals
-                ? withGuidlessFoods ? GuidlessHistoryMealsPayload : HistoryMealsPayload
+                ? withGuidlessFoods ? GuidlessHistoryMealsPayload : HistoryMealsPayload(foodCarbs)
                 : "{\"histories\":[]}");
 
         var window = ResolveWindow(request.RequestUri?.Query ?? string.Empty);
@@ -439,7 +441,7 @@ internal sealed class GlookoEndpointHandler(
 
         if (Matches(path, GlookoConstants.FoodsPath))
             return Json(Records("foods", window with { Records = 1 },
-                at => $"{{{(withGuidlessFoods ? string.Empty : $"\"guid\":\"food_{at.Ticks}\",")}\"timestamp\":\"{Iso(at)}\",\"carbs\":30.0,\"name\":\"Toast\"}}"));
+                at => $"{{{(withGuidlessFoods ? string.Empty : $"\"guid\":\"food_{at.Ticks}\",")}\"timestamp\":\"{Iso(at)}\",\"carbs\":{foodCarbs},\"name\":\"Toast\"}}"));
 
         // MeterReadingsPath is a prefix of the CGM path's parent, so it is matched last.
         if (Matches(path, GlookoConstants.MeterReadingsPath))
@@ -512,11 +514,11 @@ internal sealed class GlookoEndpointHandler(
     /// <summary>
     /// One meal of one food, which the V3 path maps to a single carb intake and a single food entry.
     /// </summary>
-    private const string HistoryMealsPayload =
-        """
+    private static string HistoryMealsPayload(string foodCarbs) =>
+        $$$"""
         {"histories":[{"type":"meals","guid":"meal-1","item":{
           "guid":"meal-1","timestamp":"2026-01-10T08:00:00Z","type":"breakfast","carbs":30.0,
-          "foods":[{"guid":"food-1","name":"Toast","carbs":30.0}]}}]}
+          "foods":[{"guid":"food-1","name":"Toast","carbs":{{{foodCarbs}}}}]}}]}
         """;
 
     private const string GuidlessHistoryMealsPayload =

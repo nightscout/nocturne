@@ -367,6 +367,7 @@ public sealed class GoogleHealthConnectorService(
             DateTimeOffset? logsTo = null)
     {
         var previousCounts = result.ItemsSynced.ToDictionary();
+        var previousUnreadable = result.ItemsUnreadable;
         try
         {
             return await sessions.WithAccessTokenAsync(config, accessToken, async token =>
@@ -397,6 +398,7 @@ public sealed class GoogleHealthConnectorService(
         {
             result.ItemsSynced.Clear();
             foreach (var (type, count) in previousCounts) result.ItemsSynced[type] = count;
+            result.ItemsUnreadable = previousUnreadable;
         }
     }
 
