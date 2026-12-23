@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
@@ -199,6 +200,7 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <response code="400">The document changes a field the client may not modify of the profile it replaces, or carries no store to write, unless it names a deleted profile.</response>
     /// <response code="422">The profile it replaces is read-only.</response>
     [HttpPost]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/profile")]
@@ -306,6 +308,7 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
     /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
+    [V3UploadDate]
     [Authorize]
     [BufferRequestBody]
     [RequireScope(Scope.TherapyReadWrite)]

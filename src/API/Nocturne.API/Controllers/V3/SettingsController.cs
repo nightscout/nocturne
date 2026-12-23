@@ -6,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
@@ -188,6 +189,7 @@ public class SettingsController : BaseV3Controller<Settings>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Created settings records</returns>
     [HttpPost]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/settings")]
@@ -251,6 +253,7 @@ public class SettingsController : BaseV3Controller<Settings>
     /// <returns>201 with the identifier on insert, 200 on replace, 410 when the document is deleted</returns>
     /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/settings/{id}")]

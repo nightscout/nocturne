@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -112,7 +113,7 @@ public class EntriesController : BaseV3Controller<Entry>
         );
 
         // Return Nightscout V3-compatible response with transformed V3 entries
-        return CreateV3SuccessResponse(v3Entries);
+        return CreateV3SuccessResponse(ApplyFieldSelection(v3Entries, parameters.Fields).ToList());
     }
 
     /// <summary>
@@ -146,7 +147,7 @@ public class EntriesController : BaseV3Controller<Entry>
         Response.Headers["Cache-Control"] = "private, max-age=60";
 
         // No Last-Modified and no 304: see DocumentNotModified.
-        return CreateV3SuccessResponse(entry.ToV3Response());
+        return CreateV3SuccessResponse(ApplyFieldSelection([entry.ToV3Response()], RequestedFields()).First());
     }
 
     /// <summary>
@@ -166,6 +167,7 @@ public class EntriesController : BaseV3Controller<Entry>
     /// <response code="400">Invalid entry data.</response>
     /// <response code="500">Internal server error.</response>
     [HttpPost]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.GlucoseReadWrite)]
     [NightscoutEndpoint("/api/v3/entries")]
@@ -306,6 +308,7 @@ public class EntriesController : BaseV3Controller<Entry>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
     /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
+    [V3UploadDate]
     [Authorize]
     [BufferRequestBody]
     [RequireScope(Scope.GlucoseReadWrite)]
@@ -329,14 +332,18 @@ public class EntriesController : BaseV3Controller<Entry>
             return CreateV3ErrorResponse(400, "Entry data is required");
         }
 
+        var sent = await SentBodyAsync(cancellationToken);
+        if (EmptyBodyRefusal(sent) is { } empty)
+            return empty;
+
         var stored = await _entryService.GetEntryByIdAsync(id, cancellationToken);
         if (stored is null && entry.IsValid == false)
             return ImmutableFieldRefusal("isValid");
 
         if (stored is not null
-            && UnwrittenUpdateAnswer(
-                V3Collection.Entries, await SentBodyAsync(cancellationToken),
-                ToV3Document(stored.ToV3Response(), stored.Id), id, replace: true) is { } refused)
+            && (UnwrittenUpdateAnswer(
+                    V3Collection.Entries, sent, ToV3Document(stored.ToV3Response(), stored.Id), id, replace: true)
+                ?? UndatedReplaceRefusal(sent)) is { } refused)
             return refused;
 
         // Ensure the ID matches
@@ -389,6 +396,9 @@ public class EntriesController : BaseV3Controller<Entry>
     )
     {
         _logger.LogDebug("V3 entry PATCH requested for {Id}", id);
+
+        if (EmptyBodyRefusal(patchData) is { } empty)
+            return empty;
 
         if (await _entryService.GetEntryByIdAsync(id, cancellationToken) is not { } stored)
             return await EntryMissingAsync(id, cancellationToken);
