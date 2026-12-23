@@ -819,6 +819,7 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         var read = await clamped.GetStateSpanByIdAsync("tt-hidden");
         read.Should().NotBeNull("the reopened span is in the window");
         read!.Source.Should().BeNull();
+        read.Metadata.Should().ContainKey("reason").And.NotContainKey(StateSpanMetadataExtensions.OriginSourceKey);
         foreach (var spans in await ReadsAsync(clamped))
             spans.Single(s => s.OriginalId == "tt-hidden").Source.Should().BeNull();
         (await clamped.GetStateSpansAsync(source: "hidden-source")).Should().BeEmpty("a filter must not tell the source either");
@@ -894,7 +895,69 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
 
         answered!.Source.Should().BeNull();
         announced.Should().ContainSingle().Which.Source.Should().Be("hidden-source");
-        (await ReadAsync(hidden)).ReopenedIntoWindow.Should().BeTrue();
+        var after = await ReadAsync(hidden);
+        after.ReopenedIntoWindow.Should().BeTrue();
+        if (writer == Writer.Edit)
+            after.MetadataJson.Should().Contain("hidden-origin", "an edit hands back what the editor could read");
+    }
+
+    /// <summary>The mark is from a reopening whose span has since ended and left the window. An unclamped write brings it back.</summary>
+    [Fact]
+    public async Task AnUnclampedWrite_ThatReopensASpanMarkedLongAgo_ShowsItsSource()
+    {
+        var (hidden, _) = await SeedHiddenSpanAsync();
+        await using (var seed = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant))
+            await seed.StateSpans.Where(s => s.Id == hidden).ExecuteUpdateAsync(u => u.SetProperty(s => s.ReopenedIntoWindow, true));
+
+        await ReleaseAsync(Release.Delete, clamped: false);
+
+        (await ReadAsync(hidden)).ReopenedIntoWindow.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A fold ends the visible suspension at its own start, which gives back the hidden one it had ended, and ends that
+    /// one inside the window. The end it computed is stored in either order, and the source is withheld.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClampedFold_ThatTakesAwayTheSupersederOfAHiddenSpan_StoresTheEndItGivesThatSpan(bool hiddenFirst)
+    {
+        var now = RecordTime.AtMillisecond(DateTime.UtcNow);
+        var superseder = Suspension("suspend-later", "pump", now.AddDays(-3), null);
+        var hidden = Suspension("suspend-hidden", "hidden-source", now.AddDays(-5), superseder.StartTimestamp);
+        hidden.SupersededById = superseder.Id;
+        await DeleteUnkeyedSpansAsync();
+        await SeedAsync(superseder, hidden);
+        var end = now.AddHours(-2);
+        var (ended, emptied) = (Resent(hidden), Resent(superseder));
+        (ended.Id, ended.EndTimestamp) = (hidden.LegacyId, end);
+        (emptied.Id, emptied.EndTimestamp) = (superseder.LegacyId, superseder.StartTimestamp);
+
+        await using var scope = _provider.CreateAsyncScope();
+        var answered = await ClampedRepository(scope).UpdateStateSpansAsync(
+            hiddenFirst ? [ended, emptied] : [emptied, ended], WriteOrigin.Live);
+
+        answered.Count(s => s is null).Should().Be(1, "a span the writer could not read is not answered");
+        var row = await ReadAsync(hidden.Id);
+        (row.EndTimestamp, row.ReopenedIntoWindow).Should().Be((end, true));
+    }
+
+    [Fact]
+    public async Task ClampedFold_ThatMovesAHiddenSpanIntoTheWindowByItself_IsRefused()
+    {
+        var now = RecordTime.AtMillisecond(DateTime.UtcNow);
+        var hidden = Suspension("suspend-hidden", "hidden-source", now.AddDays(-5), now.AddDays(-3));
+        await DeleteUnkeyedSpansAsync();
+        await SeedAsync(hidden);
+        var moved = Resent(hidden);
+        (moved.Id, moved.EndTimestamp) = (hidden.LegacyId, now.AddHours(-2));
+
+        await using var scope = _provider.CreateAsyncScope();
+        var write = () => ClampedRepository(scope).UpdateStateSpansAsync([moved], WriteOrigin.Live);
+
+        await write.Should().ThrowAsync<HistoryClampRefusalException>();
+        (await ReadAsync(hidden.Id)).EndTimestamp.Should().Be(now.AddDays(-3));
     }
 
     [Fact]
@@ -936,6 +999,11 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         var (hiddenId, superseder) = (Guid.NewGuid(), Guid.NewGuid());
         var hidden = Legacy(hiddenId, "tt-hidden", now.AddDays(-5), now.AddDays(-3), superseder);
         hidden.Source = "hidden-source";
+        hidden.MetadataJson = JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["reason"] = "sport",
+            [StateSpanMetadataExtensions.OriginSourceKey] = "hidden-origin",
+        });
         hidden.DeletedAt = deleted ? now.AddDays(-2) : null;
         await DeleteUnkeyedSpansAsync();
         await SeedAsync(hidden, Legacy(superseder, "tt-superseder", now.AddDays(-3), null, null));
@@ -986,10 +1054,17 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         await using var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
         var table = V4RecordTables.All.Single(t => t.Entity == typeof(StateSpanEntity));
         var since = DateTime.UtcNow.AddYears(-1);
+        const string source = "hidden-source";
+        var owned = await table.CountAsync(db, source, default);
+        (await table.HoldsDataSourceAsync(db, source, default)).Should().Be(owned > 0);
+        (await table.HoldsOwnedRowAsync(db, source, default)).Should().Be(owned > 0);
+        (await table.Timed!.StatsAsync(db, source, since, extent: true, default)).Count.Should().Be(owned);
+        (await table.Timed!.EdgeAsync(db, source, latest: true, default)).HasValue.Should().Be(owned > 0);
         return
         [
             .. (await table.BucketsAsync(db, since, since, default)).Select(b => b.Key),
             .. (await table.WriterBucketsAsync(db, since, since, shownOnly: true, default)).Select(b => b.Device),
+            owned > 0 ? source : null,
         ];
     }
 

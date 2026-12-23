@@ -246,12 +246,12 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
             {
                 "/api/v4/state-spans?limit=1000", "/api/v4/state-spans/overrides?limit=1000",
                 "/api/v1/treatments?count=1000", "/api/v3/treatments?limit=1000", "/api/v4/insulin/boluses?limit=1000",
-                "/api/v4/services/connections", "/api/v4/services/data-sources",
+                "/api/v4/year-overview/years",
             })
             {
                 var response = await clamped.GetAsync(path);
                 (await response.Content.ReadAsStringAsync()).Should().NotContain(source, "{0} is read by the clamped credential", path);
-                response.StatusCode.Should().BeOneOf([HttpStatusCode.OK, HttpStatusCode.Forbidden], path);
+                response.StatusCode.Should().Be(HttpStatusCode.OK, path);
             }
         }
     }

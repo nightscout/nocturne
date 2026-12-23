@@ -300,7 +300,7 @@ public class StateSpanRepository : IStateSpanRepository
         var span = StateSpanMapper.ToDomainModel(row);
         return db.IsShareContext
             ? new StateSpan { Category = span.Category, State = span.State, StartTimestamp = span.StartTimestamp, EndTimestamp = span.EndTimestamp }
-            : span;
+            : db.AsAnswered(row, span);
     }
 
     private static IQueryable<StateSpanEntity> BuildFilteredQuery(
@@ -370,7 +370,7 @@ public class StateSpanRepository : IStateSpanRepository
             );
         }
 
-        return entity != null ? StateSpanMapper.ToDomainModel(entity) : null;
+        return entity != null ? Served(db, entity) : null;
     }
 
     /// <inheritdoc />
@@ -397,8 +397,9 @@ public class StateSpanRepository : IStateSpanRepository
     /// <inheritdoc />
     /// <remarks>
     /// A fold hands back spans it read past the writer's history clamp, so they are found past it too. One the clamp
-    /// hides is updated only while it stays out of the window (<see cref="HistoryClampRefusalException"/>), and is not
-    /// answered.
+    /// hides is not answered, and is updated only while it stays out of the window
+    /// (<see cref="HistoryClampRefusalException"/>) or when the same write takes away the span that ended it, which
+    /// would reopen it anyway (<see cref="WithheldSpanSources"/>).
     /// </remarks>
     public async Task<IReadOnlyList<StateSpan?>> UpdateStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,
@@ -425,6 +426,9 @@ public class StateSpanRepository : IStateSpanRepository
             entities.AddRange(hidden);
         }
 
+        // A mark one kept from when the window showed it does not say that this write reopens it.
+        foreach (var span in hidden)
+            span.ReopenedIntoWindow = false;
         var byOriginalId = FirstArrivedByKey(entities.Where(e => e.LegacyId != null));
         var byId = entities.ToDictionary(e => e.Id.ToString(), StringComparer.OrdinalIgnoreCase);
         var superseders = await SupersedersOfAsync(db, entities, hidden, cancellationToken);
@@ -445,11 +449,14 @@ public class StateSpanRepository : IStateSpanRepository
             entity.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(entity, stateSpan));
         }
 
-        // Ends are decided once every span is mapped, so a superseder the fold moves is judged where it now starts.
-        foreach (var (entity, sent) in mapped)
+        // Ends are decided once every span is mapped, so a superseder the fold moves is judged where it now starts, and
+        // the latest first, so one the fold ends at its own start no longer ends the span before it.
+        foreach (var (entity, sent) in mapped.OrderByDescending(m => m.Entity.StartTimestamp))
             settlement.Take(entity, sent, SpanEndBy.Fold);
 
-        var neighbours = await settlement.SaveAsync(cancellationToken, () => RefuseMovedIntoWindow(db, hidden));
+        var neighbours = await settlement.SaveAsync(
+            cancellationToken,
+            () => RefuseMovedIntoWindow(db, hidden.Where(s => !s.ReopenedIntoWindow)));
         var changed = updated.OfType<StateSpanEntity>().Distinct().Where(settlement.Wrote);
         IReadOnlyList<StateSpan?> committed = [.. updated.Select(e => e is null || hidden.Contains(e) ? null : db.AsAnswered(e, settlement.Answer(e)))];
         await PublishCommittedAsync(
@@ -1079,7 +1086,7 @@ public class StateSpanRepository : IStateSpanRepository
             ? db.SupersedersAsync(rows, ct)
             : db.WriteWithHistoryClampLiftedAsync(token => db.SupersedersAsync(rows, token), ct);
 
-    private static void RefuseMovedIntoWindow(NocturneDbContext db, HashSet<StateSpanEntity> hidden)
+    private static void RefuseMovedIntoWindow(NocturneDbContext db, IEnumerable<StateSpanEntity> hidden)
     {
         if (AnyInWindow(hidden, db.Clock.GetUtcNow().UtcDateTime))
             throw new HistoryClampRefusalException();
@@ -1178,6 +1185,7 @@ public class StateSpanRepository : IStateSpanRepository
         var vacated = VacatedBy(entity, stateSpan.Category);
         if (activity)
             KeepExerciseOpen(entity, stateSpan);
+        WithheldSpanSources.KeepDisplacedSource(db, entity, stateSpan);
         entity.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(entity, stateSpan));
         settlement.Take(entity, stateSpan, SpanEndBy.Person);
         if (!activity && entity.EndTimestamp is { } end && end < entity.StartTimestamp)
@@ -2228,7 +2236,7 @@ public class StateSpanRepository : IStateSpanRepository
             .Take(count)
             .ToListAsync(cancellationToken);
 
-        return entities.Select(StateSpanMapper.ToDomainModel);
+        return entities.Select(s => Served(db, s)).ToList();
     }
 
     /// <inheritdoc />
@@ -2312,7 +2320,7 @@ public class StateSpanRepository : IStateSpanRepository
 
         var entity = await FindByIdAsync(Activities(Readable(db)), id, cancellationToken);
 
-        return entity != null ? StateSpanMapper.ToDomainModel(entity) : null;
+        return entity != null ? Served(db, entity) : null;
     }
 
     /// <summary>

@@ -87,7 +87,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// re-uploading it. Restore it from `GET deleted` instead.
     ///
     /// A credential limited to the last 24 hours is refused with `409 Conflict` when the pair is held by
-    /// a record from before them and the request would move it into them.
+    /// a record older than that and the request would move the record into the last 24 hours.
     /// </remarks>
     [HttpPost]
     [RemoteForm]
@@ -129,7 +129,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// type — calibrations, meter readings and bolus calculations — inserts, as does any item not
     /// carrying both halves of the pair.
     ///
-    /// A credential limited to the last 24 hours cannot move a record from before them into them: such an
+    /// A credential limited to the last 24 hours cannot move an older record into them: such an
     /// item is left out, and a request that writes nothing because of it is refused with `409 Conflict`.
     ///
     /// The payload is validated as a whole — an empty body, more than the cap, an item with an unset

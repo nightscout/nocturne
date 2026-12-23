@@ -191,7 +191,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
     /// Either half being held by a record the owner deleted refuses the whole meal
     /// with 409 before anything is written; see <see cref="GuardRecreationAsync"/>
     /// for why that check is what makes the pair all-or-nothing. So does either half being held by a
-    /// record from before the last 24 hours, for a credential limited to them that would move it into them.
+    /// record older than 24 hours, when a credential limited to the last 24 hours would move that record into them.
     /// </summary>
     [HttpPost("meals")]
     [RequireDeclaredWriteScope]

@@ -91,7 +91,7 @@ internal static class V4RecordTables
                 SpansFrom, source => [SpansFrom(source)], s => s.Source,
                 s => s.StartTimestamp, NewestStamp,
                 StateSpanBuckets, StateSpanWriterBuckets)
-            .CountedBySourceAs((db, spans) => spans.WithSourcesShownTo(db))
+            .WithholdingSources(WithheldSpanSources.WithSourcesShownTo, WithheldSpanSources.WhoseSourceIsShownTo)
             .WithDeduplication(table => new DeduplicatedTable<StateSpanEntity>(
                 RecordType.StateSpan, table, s => s.CreatedAt, MatchCriteriaMapper.From,
                 s => new SpanEnd(s.SupersededById, s.EndTimestamp),
@@ -655,7 +655,8 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     private readonly Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<SourceBucket>>>? _buckets;
     private readonly Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<WriterBucket>>>? _writerBuckets;
     private Expression<Func<T, bool>>? _shownOnly;
-    private Func<NocturneDbContext, IQueryable<T>, IQueryable<T>> _sourced = (_, rows) => rows;
+    private Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> _sourced = (rows, _) => rows;
+    private Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> _attributed = (rows, _) => rows;
 
     public V4RecordTable(
         string dataType,
@@ -723,12 +724,15 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     }
 
     /// <summary>
-    /// Counts the rows by source and by writer as <paramref name="sourced"/> gives them to the reader, for a table that
-    /// withholds some rows' source.
+    /// For a table that withholds the source of some rows from some readers: <paramref name="sourced"/> gives the rows
+    /// with no source where it is withheld, for the counts by source, and <paramref name="attributed"/> leaves those
+    /// rows out, for the reads of one source's rows. The writes by source reach every row.
     /// </summary>
-    public V4RecordTable<T> CountedBySourceAs(Func<NocturneDbContext, IQueryable<T>, IQueryable<T>> sourced)
+    public V4RecordTable<T> WithholdingSources(
+        Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> sourced,
+        Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> attributed)
     {
-        _sourced = sourced;
+        (_sourced, _attributed) = (sourced, attributed);
         return this;
     }
 
@@ -749,7 +753,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     /// of its rows and nothing else.
     /// </summary>
     public IQueryable<T> Described(NocturneDbContext db) =>
-        db.IsShareContext && PartlyShared ? Set(db).Where(_ => false) : Set(db);
+        db.IsShareContext && PartlyShared ? Set(db).Where(_ => false) : _sourced(Set(db), db);
 
     public override bool PartlyShared => IsPartlyShared;
 
@@ -758,11 +762,14 @@ internal sealed class V4RecordTable<T> : V4RecordTable
 
     public IQueryable<T> Owned(NocturneDbContext db, string by) => Set(db).Where(_ownedBy(by));
 
-    /// <summary>The rows of <see cref="Owned"/> as disjoint parts, each read off its own index.</summary>
+    /// <summary>
+    /// The rows of <see cref="Owned"/> whose source the reader may know (<see cref="WithholdingSources"/>), as disjoint
+    /// parts, each read off its own index.
+    /// </summary>
     public IReadOnlyList<IQueryable<T>> OwnedParts(NocturneDbContext db, string by) =>
-        [.. _ownedParts(by).Select(part => Set(db).Where(part))];
+        [.. _ownedParts(by).Select(part => _attributed(Set(db), db).Where(part))];
 
-    /// <summary>The rows of <see cref="Owned"/>, for a read: <see cref="OwnedParts"/> unioned.</summary>
+    /// <summary>What a read of the source's rows covers: <see cref="OwnedParts"/> unioned.</summary>
     public IQueryable<T> ReadOwned(NocturneDbContext db, string by) =>
         OwnedParts(db, by).Aggregate(Queryable.Concat);
 
@@ -781,19 +788,19 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, CancellationToken ct) =>
         _buckets is null
             ? Task.FromResult(new List<SourceBucket>())
-            : _buckets(DataType, _sourced(db, Set(db)), windowStart, last24HoursDate, ct);
+            : _buckets(DataType, _sourced(Set(db), db), windowStart, last24HoursDate, ct);
 
     public override Task<List<WriterBucket>> WriterBucketsAsync(
         NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, bool shownOnly, CancellationToken ct) =>
         _writerBuckets is null
             ? Task.FromResult(new List<WriterBucket>())
-            : _writerBuckets(DataType, _sourced(db, shownOnly ? Shown(db) : Set(db)), windowStart, last24HoursDate, ct);
+            : _writerBuckets(DataType, _sourced(shownOnly ? Shown(db) : Set(db), db), windowStart, last24HoursDate, ct);
 
     public override Task<bool> HoldsDataSourceAsync(NocturneDbContext db, string by, CancellationToken ct)
     {
         Expression<Func<string>> value = () => by;
         var matches = Expression.Lambda<Func<T, bool>>(Expression.Equal(Source.Body, value.Body), Source.Parameters);
-        return Set(db).Where(matches).AnyAsync(ct);
+        return _attributed(Set(db), db).Where(matches).AnyAsync(ct);
     }
 
     public override Task<long> CountAsync(NocturneDbContext db, string by, CancellationToken ct) =>

@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Mappers;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
 
@@ -11,30 +12,47 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// releases the spans that one ended, which can be hidden ones, and the timeline stays right only if it goes through.
 /// </summary>
 /// <remarks>
-/// The source, and the credential that wrote the row, are withheld. <c>enteredBy</c> and the other names an uploader
-/// typed into the span's metadata are part of the span and are served, as its state and times are.
+/// The source, the one a connector displaced into the metadata (<see cref="StateSpanMetadataExtensions.OriginSourceKey"/>)
+/// and the credential that wrote the row are withheld. <c>enteredBy</c> and the other names an uploader typed into the
+/// metadata are part of the span and are served, as its state and times are.
 /// </remarks>
 public static class WithheldSpanSources
 {
     /// <summary>
     /// Whether <paramref name="span"/>, as stored before a release or a settle ends it at <paramref name="end"/>, is in the
-    /// window only because of a clamped write: this one, or an earlier one that marked it. One that leaves the window
-    /// loses the mark.
+    /// window only because of a clamped write: this one, or an earlier one that marked it and since which it never left.
     /// </summary>
     internal static bool ReopenedIntoWindow(NocturneDbContext db, StateSpanEntity span, DateTime? end)
     {
         var now = db.Clock.GetUtcNow().UtcDateTime;
         return HistoryClamp.Shows(end, now)
-            && (span.ReopenedIntoWindow || (db.HistoryClamped && !HistoryClamp.Shows(span.EndTimestamp, now)));
+            && (HistoryClamp.Shows(span.EndTimestamp, now) ? span.ReopenedIntoWindow : db.HistoryClamped);
     }
 
     /// <summary><paramref name="span"/>, mapped from <paramref name="row"/>, as the caller of <paramref name="db"/> is answered it.</summary>
     internal static StateSpan AsAnswered(this NocturneDbContext db, StateSpanEntity row, StateSpan span)
     {
-        if (db.HistoryClamped && row.ReopenedIntoWindow)
-            span.Source = null;
+        if (!db.HistoryClamped || !row.ReopenedIntoWindow)
+            return span;
+        span.Source = null;
+        span.Metadata?.Remove(StateSpanMetadataExtensions.OriginSourceKey);
         return span;
     }
+
+    /// <summary>
+    /// Puts the displaced source <paramref name="row"/> holds back onto <paramref name="edit"/>, which hands back the
+    /// metadata its editor read without it.
+    /// </summary>
+    internal static void KeepDisplacedSource(NocturneDbContext db, StateSpanEntity row, StateSpan edit)
+    {
+        if (db.HistoryClamped && row.ReopenedIntoWindow
+            && StateSpanMapper.ToDomainModel(row).Metadata?.GetValueOrDefault(StateSpanMetadataExtensions.OriginSourceKey) is { } displaced)
+            (edit.Metadata ??= [])[StateSpanMetadataExtensions.OriginSourceKey] = displaced;
+    }
+
+    /// <summary>The ones of <paramref name="spans"/> whose source the reader of <paramref name="db"/> may know.</summary>
+    internal static IQueryable<StateSpanEntity> WhoseSourceIsShownTo(this IQueryable<StateSpanEntity> spans, NocturneDbContext db) =>
+        db.HistoryClamped ? spans.Where(s => !s.ReopenedIntoWindow) : spans;
 
     /// <summary>
     /// <paramref name="spans"/> as the reader of <paramref name="db"/> may know them. The source is left out before a
