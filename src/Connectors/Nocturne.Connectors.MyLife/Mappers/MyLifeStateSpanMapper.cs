@@ -22,18 +22,11 @@ internal sealed class MyLifeStateSpanMapper
     ///     Maps MyLife events to TempBasal records for basal delivery.
     /// </summary>
     internal static IEnumerable<TempBasal> MapTempBasals(
-        IEnumerable<MyLifeEvent> events,
-        bool enableTempBasalConsolidation,
-        int tempBasalConsolidationWindowMinutes
+        IEnumerable<MyLifeEvent> events
     )
     {
         var eventList = events.ToList();
-        var context = MyLifeContext.Create(
-            eventList,
-            false,
-            enableTempBasalConsolidation,
-            tempBasalConsolidationWindowMinutes
-        );
+        var context = MyLifeContext.Create(eventList, enableMealCarbConsolidation: false);
 
         return MapTempBasals(eventList, context);
     }
@@ -53,13 +46,6 @@ internal sealed class MyLifeStateSpanMapper
         ICollection<MyLifeEvent>? withoutRate = null
     )
     {
-        // When BasalRate (17) events exist, skip Basal (22) events to avoid
-        // double-counting. BasalRate events are the authoritative rate source
-        // for algorithm pumps (CamAPS); Basal events are redundant delivery
-        // confirmations that overlap with the same time periods.
-        var hasBasalRateEvents = events.Any(e =>
-            !e.Deleted && e.EventTypeId == MyLifeEventType.BasalRate);
-
         var tempBasals = new List<TempBasal>();
         var programsWithoutRate = new List<TempBasal>();
         var reportedRates = new List<TempBasal>();
@@ -68,8 +54,7 @@ internal sealed class MyLifeStateSpanMapper
             if (ev.Deleted)
                 continue;
 
-            // Skip Basal amount events when BasalRate events are present
-            if (hasBasalRateEvents && ev.EventTypeId == MyLifeEventType.Basal)
+            if (context.AmountsUnderARate.Contains(ev))
                 continue;
 
             foreach (var handler in Handlers)
@@ -112,12 +97,12 @@ internal sealed class MyLifeStateSpanMapper
     ///     the known one stays. Under the id of the program the unknown one would.
     ///     The rate holds until the next record starts, so a joined program ends there when that is before its own
     ///     end. A rate reported inside a program does not say whether the program still runs, so it stays a record
-    ///     of its own.
+    ///     of its own, with the origin that <see cref="ManualProgramRates"/> finds for it.
     ///     No capture shows whether the pump marks the rate of a temp basal that a person set as temporary, so a
     ///     program of unknown rate also takes an unmarked one. A 0 % program is known to deliver 0 U/h, and an
     ///     unmarked rate above 0 can be the start of a schedule segment, so it does not take that.
-    ///     <see cref="TempBasal.Percent"/> stays null: a record that has one is served to Nightscout clients without
-    ///     its absolute rate, and they would work out another from their profile.
+    ///     The percentage goes in <see cref="TempBasal.ReportedPercent"/>: a record with a <see cref="TempBasal.Percent"/>
+    ///     is served to Nightscout clients without its absolute rate, and they would work out another from their profile.
     /// </remarks>
     /// <returns>The programs that were given a rate.</returns>
     private static HashSet<TempBasal> JoinProgramsToReportedRates(

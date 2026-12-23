@@ -62,6 +62,11 @@ fn expiry(ctx: &SensorContext, bound: TimeDelta) -> Option<Elapsed> {
     })
 }
 
+/// Whether the newest reading has a value and is known to be fresh at `now`.
+pub(crate) fn reading_is_fresh(ctx: &SensorContext, bound: TimeDelta, now: DateTime<Utc>) -> bool {
+    ctx.latest_value.is_some() && expiry(ctx, bound).is_none_or(|e| e.truth(now).is_false())
+}
+
 /// `fact` while the reading is known to be fresh at `env.now`, else why it is
 /// not read: absent, stale, or of an age that a timestamp ahead of the clock
 /// leaves unknown.
@@ -94,6 +99,21 @@ pub(super) fn judged_value<T>(fact: Option<T>, env: &mut Env) -> Result<T, Held>
         return Err(Held::unknown(ContextFact::SensorState, reason));
     }
     fresh(fact, env).map_err(|reason| Held::unknown(ContextFact::Glucose, reason))
+}
+
+/// The time of the newest reading, at most `now`, when it is usable: it has a
+/// value, is known to be fresh by `bound`, and its sensor's state leaves a
+/// judged leaf known.
+pub(crate) fn usable_reading_at(
+    ctx: &SensorContext,
+    bound: TimeDelta,
+    now: DateTime<Utc>,
+) -> Option<DateTime<Utc>> {
+    let at = ctx.latest_timestamp?;
+    let usable = ctx.latest_value.is_some()
+        && sensor_gate(ctx, now).is_none()
+        && expiry(ctx, bound).is_none_or(|e| e.truth(now).is_false());
+    usable.then(|| at.min(now))
 }
 
 /// A judged glucose leaf: `test` of the fresh fact, holding since the newest

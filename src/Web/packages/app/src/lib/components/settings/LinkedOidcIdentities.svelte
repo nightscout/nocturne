@@ -254,11 +254,13 @@
               class="shrink-0"
               aria-label={`Remove ${methodName(identity)}`}
               disabled={!canRemove || identity.keptForOwnerSignIn || isRemoving === identity.id}
-              title={!canRemove
-                ? "This is your only sign-in method."
-                : identity.keptForOwnerSignIn
-                  ? "Add a passkey before you remove this sign-in method."
-                  : undefined}
+              title={
+                !canRemove
+                  ? "This is your only sign-in method."
+                  : identity.keptForOwnerSignIn
+                    ? "Add a passkey before you remove this sign-in method."
+                    : undefined
+              }
               onclick={() => confirmRemove(identity)}
             >
               {#if isRemoving === identity.id}
@@ -330,9 +332,9 @@
             variant="outline"
             class="w-full justify-start"
             disabled={provider.isNocturneRelay && relayLinkBlocked}
-            aria-describedby={provider.isNocturneRelay && relayLinkBlocked
-              ? relayBlockedNoteId
-              : undefined}
+            aria-describedby={
+              provider.isNocturneRelay && relayLinkBlocked ? relayBlockedNoteId : undefined
+            }
             onclick={() => pickProvider(provider)}
           >
             <Link2 class="mr-2 h-4 w-4" />

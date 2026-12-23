@@ -194,9 +194,7 @@
   <!-- Discrepancies -->
   {#if analysis.discrepancies && analysis.discrepancies.length > 0}
     <div class="bg-card rounded-lg shadow p-6">
-      <h2 class="text-xl font-semibold mb-4">
-        Discrepancies ({analysis.discrepancies.length})
-      </h2>
+      <h2 class="text-xl font-semibold mb-4">Discrepancies ({analysis.discrepancies.length})</h2>
 
       <!-- Critical Discrepancies -->
       {#if discrepanciesBySeverity.critical.length > 0}

@@ -110,7 +110,8 @@
       {#if status.from && status.to}
         {@const dates = windowDates(status)}
         <p>
-          A year in review needs at least seven days of glucose readings from {dates.from} to {dates.to}.
+          A year in review needs at least seven days of glucose readings from {dates.from} to
+          {dates.to}.
         </p>
       {:else}
         <p>

@@ -211,7 +211,7 @@ describe("AlertDeliveryHandler and a missing therapy setting", () => {
     await new AlertDeliveryHandler(bits.bot, createApi().api).deliver({
       ...event,
       payload: { ...event.payload, kind: "forecast_off", missingSetting: MissingTherapySetting.Sensitivity },
-      recipient: { canSetTherapy, canChangeRule: false, hasFullAccess: false },
+      recipient: { canSetTherapy, canChangeRule: false, hasFullAccess: false, profileSource: "Entered" },
     });
 
     expect(cardTexts(bits.post.mock.calls[0]?.[0])).toEqual([

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.API.Services.Auth;
@@ -60,7 +61,8 @@ public class RefreshTokenService : IRefreshTokenService
         string? deviceDescription = null,
         string? ipAddress = null,
         string? userAgent = null,
-        Guid? loginCodeId = null)
+        Guid? loginCodeId = null,
+        SignInProof? proof = null)
     {
         var refreshToken = _jwtService.GenerateRefreshToken();
         var tokenHash = _jwtService.HashRefreshToken(refreshToken);
@@ -81,7 +83,7 @@ public class RefreshTokenService : IRefreshTokenService
             LastUsedAt: null,
             LoginCodeId: loginCodeId);
 
-        await _repository.CreateAsync(record);
+        await _repository.CreateAsync(record, proof);
 
         _logger.LogDebug("Created refresh token for subject {SubjectId}", subjectId);
 
@@ -361,15 +363,20 @@ public class RefreshTokenService : IRefreshTokenService
     }
 
     /// <inheritdoc />
-    public async Task<int> RevokeOtherSessionsForSubjectAsync(Guid subjectId, string currentSessionId, string reason)
+    public async Task<EndedElsewhere> EndOthersForSubjectAsync(
+        Guid subjectId, string currentSessionId, string? trustedDeviceToken, string reason)
     {
-        var count = await _repository.RevokeOtherSessionsForSubjectAsync(subjectId, currentSessionId, reason);
+        var ended = await _repository.EndOthersForSubjectAsync(
+            subjectId,
+            currentSessionId,
+            string.IsNullOrEmpty(trustedDeviceToken) ? null : TrustedDeviceService.HashToken(trustedDeviceToken),
+            reason);
 
         _logger.LogInformation(
-            "Revoked {Count} refresh tokens across other sessions of subject {SubjectId}. Reason: {Reason}",
-            count, subjectId, reason);
+            "Revoked {Count} refresh tokens across other sessions of subject {SubjectId} and {Devices} other trusted devices. Reason: {Reason}",
+            ended.Tokens, subjectId, ended.TrustedDevices, reason);
 
-        return count;
+        return ended;
     }
 
     /// <inheritdoc />
@@ -390,20 +397,5 @@ public class RefreshTokenService : IRefreshTokenService
         var tokenHash = _jwtService.HashRefreshToken(refreshToken);
 
         await _repository.UpdateLastUsedAsync(tokenHash);
-    }
-
-    /// <inheritdoc />
-    public async Task<int> PruneExpiredRefreshTokensAsync(DateTime? olderThan = null)
-    {
-        var cutoffDate = olderThan ?? DateTime.UtcNow.AddDays(-30);
-
-        var count = await _repository.PruneExpiredAsync(cutoffDate);
-
-        if (count > 0)
-        {
-            _logger.LogInformation("Pruned {Count} expired/old refresh tokens", count);
-        }
-
-        return count;
     }
 }

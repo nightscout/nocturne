@@ -38,8 +38,8 @@ export function formatCountdown(endsAt: Date | string, now: number): string | nu
 }
 
 /**
- * Time between two instants, as {@link formatMinutesDuration}. Anything under a minute reads "< 1m",
- * so a span that exists is never rendered as "0m".
+ * Time between two instants, as {@link formatMinutesDuration}. Anything under a minute reads "<
+ * 1m", so a span that exists is never rendered as "0m".
  *
  * A missing `end` means still running, and measures to now; a missing `start` means there is
  * nothing to measure and yields `absent`.

@@ -9,7 +9,8 @@ namespace Nocturne.API.Services.Alerts;
 
 /// <summary>
 /// Wires <see cref="IAlertEvaluationEngine"/> and the transition handlers
-/// (<see cref="IExcursionOpenedHandler"/>, <see cref="IExcursionResolutionHandler"/>) together
+/// (<see cref="IExcursionOpenedHandler"/>, <see cref="IExcursionResolutionHandler"/>,
+/// <see cref="IAcknowledgementEndedHandler"/>) together
 /// into an alert evaluation pass over a set of the current tenant's enabled rules.
 /// </summary>
 /// <remarks>
@@ -46,6 +47,7 @@ internal sealed class AlertOrchestrator(
     IUnevaluableRuleNotice unevaluableNotice,
     IClockAnomalyNotice clockAnomalyNotice,
     IAlertSupersessionCheck supersessionCheck,
+    IAcknowledgementEndedHandler acknowledgementEndedHandler,
     ILogger<AlertOrchestrator> logger)
     : IAlertOrchestrator
 {
@@ -53,7 +55,8 @@ internal sealed class AlertOrchestrator(
         IReadOnlyList<AlertRuleSnapshot> rules,
         IReadOnlySet<Guid> enabledRuleIds,
         SensorContext context,
-        long? readAt,
+        long readAt,
+        bool runsAgain,
         CancellationToken ct)
     {
         var tenantId = tenantAccessor.TenantId;
@@ -70,16 +73,16 @@ internal sealed class AlertOrchestrator(
         // One enrichment pass for the whole batch — RuleDataNeeds only fetches what any rule
         // in the surviving set will consult (IOB/COB/predictions/active-alerts/etc.).
         var enriched = await contextEnricher.EnrichAsync(context, evaluable, ct);
-        var stamp = readAt is { } read ? AlertRuleDecisions.StampOf(enriched, read) : null;
+        var stamp = AlertRuleDecisions.StampOf(enriched, readAt);
         var open = new OpenSet(await repository.GetSupersessionAsync(ct));
 
         var anomalies = new Dictionary<string, ClockAnomaly>(StringComparer.Ordinal);
-        var outcome = AlertPassOutcome.Decided;
+        var outcome = enriched.HasUnreadFacts ? AlertPassOutcome.Failed : AlertPassOutcome.Decided;
         foreach (var rule in open.Supersession.Order(evaluable, r => r.Id))
         {
             try
             {
-                if (await EvaluateRuleAsync(rule, enriched, tenantId, stamp, open, ct) is not { } evaluated)
+                if (await EvaluateRuleAsync(rule, enriched, tenantId, stamp, runsAgain, open, ct) is not { } evaluated)
                 {
                     if (outcome == AlertPassOutcome.Decided)
                         outcome = AlertPassOutcome.Superseded;
@@ -112,15 +115,16 @@ internal sealed class AlertOrchestrator(
     /// <remarks>
     /// The check against <see cref="AlertRuleDecisions"/>, the engine's evaluation and its record are
     /// one section of the rule's lock, which every pass over the rule takes, so no other decision
-    /// lands between them. A rule a newer context decided is skipped with nothing recorded; an
+    /// lands between them. A rule a later pass decided is skipped with nothing recorded; an
     /// evaluation that throws records nothing. Delivery runs after the section.
     /// </remarks>
-    /// <returns>The clock anomalies the evaluation read, or null when a newer context had decided the rule.</returns>
+    /// <returns>The clock anomalies the evaluation read, or null when a later pass had decided the rule.</returns>
     private async Task<IReadOnlyList<ClockAnomaly>?> EvaluateRuleAsync(
         AlertRuleSnapshot rule,
         SensorContext context,
         Guid tenantId,
-        ContextStamp? stamp,
+        ContextStamp stamp,
+        bool runsAgain,
         OpenSet open,
         CancellationToken ct)
     {
@@ -131,24 +135,24 @@ internal sealed class AlertOrchestrator(
             rule.Id,
             async () =>
             {
-                if (stamp is { } checking && decisions.DecidedByNewer(rule.Id, checking))
+                if (decisions.DecidedByLater(rule.Id, stamp, runsAgain))
                     return null;
                 var evaluated = await evaluationEngine.EvaluateRuleAsync(
                     rule, context, AlertEngineOptions.Default with { Supersession = open.Supersession }, ct);
-                if (stamp is { } deciding)
-                    decisions.Decided(rule.Id, deciding);
+                if (!runsAgain)
+                    decisions.Decided(rule.Id, stamp);
                 return evaluated;
             },
             ct);
         if (evaluation is null)
         {
             logger.LogDebug(
-                "Alert rule {AlertRuleId} of tenant {TenantId} was decided by a newer reading; this pass skips it",
+                "Alert rule {AlertRuleId} of tenant {TenantId} was decided by a pass that read later; this pass skips it",
                 rule.Id, tenantId);
             return null;
         }
         if (evaluation.Skipped) return [];
-        open.Record(rule.Id, evaluation);
+        open.Record(rule.Id, evaluation, DndSuppressionGate.IsSuppressed(rule, context.ActiveDndScopes));
 
         switch (evaluation.Transition.Type)
         {
@@ -179,6 +183,9 @@ internal sealed class AlertOrchestrator(
                 break;
         }
 
+        if (evaluation.Transition is { Renotify: { } owed, ExcursionId: { } unanswered })
+            await acknowledgementEndedHandler.HandleEndedAsync(rule, unanswered, owed, tenantId, ct);
+
         // Auto-resolve close: route through the existing close pathway so
         // resolution_reason is stamped and the alert_resolved broadcast fires.
         if (evaluation.AutoResolveTransition is { Type: ExcursionTransitionType.ExcursionClosed } autoResolveClose)
@@ -197,16 +204,17 @@ internal sealed class AlertOrchestrator(
         /// <summary>Whether the pass closed an excursion or resumed one from hysteresis.</summary>
         public bool MayRelease { get; private set; }
 
-        public void Record(Guid ruleId, AlertEngineEvaluation evaluation)
+        /// <summary>Counts what <paramref name="evaluation"/> did; Do Not Disturb mutes an opening it <paramref name="suppresses"/>.</summary>
+        public void Record(Guid ruleId, AlertEngineEvaluation evaluation, bool suppresses)
         {
             if (evaluation.AutoResolveTransition is { Type: ExcursionTransitionType.ExcursionClosed }
                 || evaluation.Transition.Type == ExcursionTransitionType.ExcursionClosed)
             {
-                Supersession = Supersession.WithOpen(ruleId, false);
+                Supersession = Supersession.WithClosed(ruleId);
                 MayRelease = true;
             }
             else if (evaluation.Transition.Type == ExcursionTransitionType.ExcursionOpened)
-                Supersession = Supersession.WithOpen(ruleId, true);
+                Supersession = Supersession.WithOpened(ruleId, muted: suppresses);
             else if (evaluation.Transition.Type == ExcursionTransitionType.HysteresisResumed)
                 MayRelease = true;
         }

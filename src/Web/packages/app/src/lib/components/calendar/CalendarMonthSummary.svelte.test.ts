@@ -14,7 +14,7 @@ const summary = {
 
 describe("CalendarMonthSummary", () => {
   it("renders the backend TDD and average daily carbs", async () => {
-    render(CalendarMonthSummary, {
+    await render(CalendarMonthSummary, {
       monthSummary: { ...summary, tdd: 41.25, avgDailyCarbs: 187.6 },
       units: "mg/dl",
       unitLabel: "mg/dL",
@@ -25,7 +25,7 @@ describe("CalendarMonthSummary", () => {
   });
 
   it("reads n/a for figures the backend left null", async () => {
-    render(CalendarMonthSummary, {
+    await render(CalendarMonthSummary, {
       monthSummary: { ...summary, tdd: undefined, avgDailyCarbs: undefined },
       units: "mg/dl",
       unitLabel: "mg/dL",
@@ -36,7 +36,7 @@ describe("CalendarMonthSummary", () => {
   });
 
   it("renders nothing when the month has no readings", async () => {
-    render(CalendarMonthSummary, {
+    await render(CalendarMonthSummary, {
       monthSummary: { ...summary, totalReadings: 0, tdd: 10, avgDailyCarbs: 50 },
       units: "mg/dl",
       unitLabel: "mg/dL",

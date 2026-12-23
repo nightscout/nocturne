@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -44,6 +45,10 @@ public static class RetryingTransactionExtensions
     /// before the call, so that the work reads them fresh from the store, e.g. under a lock it
     /// takes. Their state at the call is not restored.
     /// </param>
+    /// <param name="isolationLevel">
+    /// The isolation of the transaction each attempt opens; the provider's default when null. A
+    /// transaction the call joins keeps its own.
+    /// </param>
     /// <param name="ct">The cancellation token.</param>
     /// <remarks>
     /// Joins a transaction already open on the context, and runs the work as is on a provider
@@ -54,6 +59,7 @@ public static class RetryingTransactionExtensions
         Func<CancellationToken, Task<T>> work,
         Func<T, CancellationToken, Task<bool>>? verifySucceeded = null,
         Func<object, bool>? detachBeforeEachAttempt = null,
+        IsolationLevel? isolationLevel = null,
         CancellationToken ct = default)
     {
         if (!context.Database.IsRelational())
@@ -117,7 +123,9 @@ public static class RetryingTransactionExtensions
                     else
                         DetachStale();
                     attempted = true;
-                    await using var transaction = await context.Database.BeginTransactionAsync(token);
+                    await using var transaction = isolationLevel is { } level
+                        ? await context.Database.BeginTransactionAsync(level, token)
+                        : await context.Database.BeginTransactionAsync(token);
                     result = await work(token);
                     committing = true;
                     await transaction.CommitAsync(token);
@@ -153,6 +161,7 @@ public static class RetryingTransactionExtensions
     /// whether the commit landed: the attempt lost its compare-and-set, and a replay loses it too.
     /// </param>
     /// <param name="detachBeforeEachAttempt">As for <see cref="ExecuteInTransactionAsync{T}"/>.</param>
+    /// <param name="isolationLevel">As for <see cref="ExecuteInTransactionAsync{T}"/>.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <remarks>
     /// A transaction id is the attempt's own and no later writer can change what it stands for, so a
@@ -169,6 +178,7 @@ public static class RetryingTransactionExtensions
         Func<CancellationToken, Task<T>> work,
         Func<T, bool> standsWithoutCheck,
         Func<object, bool>? detachBeforeEachAttempt = null,
+        IsolationLevel? isolationLevel = null,
         CancellationToken ct = default)
     {
         string? transactionId = null;
@@ -188,6 +198,7 @@ public static class RetryingTransactionExtensions
                         .SqlQueryRaw<bool>(TransactionCommittedSql, new NpgsqlParameter("xid", transactionId))
                         .SingleAsync(token)),
             detachBeforeEachAttempt,
+            isolationLevel,
             ct);
     }
 

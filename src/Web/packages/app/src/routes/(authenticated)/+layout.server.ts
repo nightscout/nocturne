@@ -94,6 +94,7 @@ export const load: LayoutServerLoad = async ({
   parent,
   depends,
   route,
+  params,
   isDataRequest,
 }) => {
   depends(SHELL_DATA_KEY);
@@ -107,11 +108,12 @@ export const load: LayoutServerLoad = async ({
     origin: url.origin,
   }));
 
-  const opening = startPageOpening(
-    locals,
-    untrack(() => route.id),
-    isDataRequest
-  );
+  const { routeId, routeParams, searchParams } = untrack(() => ({
+    routeId: route.id,
+    routeParams: { date: "date" in params ? params.date : undefined },
+    searchParams: new URLSearchParams(url.search),
+  }));
+  const opening = startPageOpening(locals, routeId, searchParams, isDataRequest, routeParams);
 
   // Resolved by the root layout from the request host and the API's answer for the apex. Read
   // first because it qualifies the setup redirect below.
@@ -236,7 +238,7 @@ export const load: LayoutServerLoad = async ({
     !tenantless && !isDemo && !showBackupSignInPrompt && recoveryEmail.show;
 
   return {
-    opening,
+    opening: await opening,
     user: locals.user ?? null,
     isGuestSession: locals.isGuestSession ?? false,
     guestExpiresAt: locals.guestExpiresAt ?? null,

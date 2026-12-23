@@ -106,6 +106,8 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
   return { getInsulins: () => remoteQuery(() => []) };
 });
 
+vi.mock("./can-log-events", () => ({ canWriteEntryKind: () => true }));
+
 // Closing the dialog steps browser history back, which in the test runner leaves the test page.
 vi.mock("#lib/hooks/dialog-history.svelte.js", () => ({ useDialogHistory: () => {} }));
 
@@ -121,7 +123,7 @@ describe("EntryEditDialog saves", () => {
   });
 
   it("creates a meal bolus as the create schemas take it", async () => {
-    render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+    await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
 
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
@@ -133,7 +135,7 @@ describe("EntryEditDialog saves", () => {
   });
 
   it("starts a new entry at the time it is given", async () => {
-    render(EntryEditDialog, { open: true, entry: null, initialMills: at, onClose: () => {} });
+    await render(EntryEditDialog, { open: true, entry: null, initialMills: at, onClose: () => {} });
 
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
@@ -149,13 +151,89 @@ describe("EntryEditDialog saves", () => {
       body: { message: "Insulin is too high" },
     });
     const onClose = vi.fn();
-    render(EntryEditDialog, { open: true, entry: null, onClose });
+    await render(EntryEditDialog, { open: true, entry: null, onClose });
 
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Insulin is too high"));
     await expect.element(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  describe("a stored entry whose records have different times", () => {
+    const later = at + 15 * 60_000;
+    const kinds = ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"];
+    const stored: EntryRecord[] = [
+      { kind: "bolus", data: { id: id(1), mills: at, insulin: 2 } },
+      { kind: "carbs", data: { id: id(2), mills: later, carbs: 30 } },
+      { kind: "bgCheck", data: { id: id(3), mills: later, glucose: 120 } },
+      { kind: "note", data: { id: id(4), mills: later, text: "Lunch" } },
+      { kind: "deviceEvent", data: { id: id(5), mills: later } },
+      { kind: "basalInjection", data: { id: id(6), mills: later, units: 10 } },
+    ];
+    const savedTimes = async (saved: string[]) => {
+      await vi.waitFor(() => {
+        for (const kind of saved) expect(handlers[`${kind}.update`], kind).toHaveBeenCalledOnce();
+      });
+      return saved.map((kind) => {
+        const { request } = handlers[`${kind}.update`].mock.calls[0][0] as {
+          request: { timestamp: string | Date };
+        };
+        return new Date(request.timestamp).getTime();
+      });
+    };
+
+    it("leaves each record at its own time", async () => {
+      const [entry, ...correlatedRecords] = stored;
+      await render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose: () => {} });
+
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(await savedTimes(kinds)).toEqual([at, later, later, later, later, later]);
+    });
+
+    it("leaves a record at its own time when its section is removed and added again", async () => {
+      const [entry, carbs] = stored;
+      await render(EntryEditDialog, {
+        open: true,
+        entry,
+        correlatedRecords: [carbs],
+        onClose: () => {},
+      });
+
+      const amount = page.getByLabelText("Carbs (g)");
+      let section = amount.element().parentElement;
+      while (section && !section.querySelector("button svg.lucide-x"))
+        section = section.parentElement;
+      section!.querySelector("button svg.lucide-x")!.closest("button")!.click();
+      await expect.element(amount).not.toBeInTheDocument();
+      await page.getByRole("button", { name: "Add section" }).click();
+      await page.getByRole("menuitem", { name: "Carbs" }).click();
+      await expect.element(amount).toBeInTheDocument();
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(await savedTimes(["bolus", "carbs"])).toEqual([at, later]);
+    });
+
+    it("keeps the distance between them when the time is changed", async () => {
+      const [bolus, carbs] = stored;
+      await render(EntryEditDialog, {
+        open: true,
+        entry: carbs,
+        correlatedRecords: [bolus],
+        onClose: () => {},
+      });
+
+      const time = page.getByLabelText("Date & time");
+      const shown = (time.element() as HTMLInputElement).value;
+      const [day, clock] = shown.split("T");
+      const [hour, minute] = clock.split(":").map(Number);
+      const minutes = String(minute + 10).padStart(2, "0");
+      await time.fill(`${day}T${String(hour).padStart(2, "0")}:${minutes}`);
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(await savedTimes(["bolus", "carbs"])).toEqual([at + 600_000, later + 600_000]);
+    });
   });
 
   it("saves each kind of record under request, as its update schema takes it", async () => {
@@ -167,7 +245,7 @@ describe("EntryEditDialog saves", () => {
       { kind: "deviceEvent", data: { id: id(5), mills: at } },
       { kind: "basalInjection", data: { id: id(6), mills: at, units: 10 } },
     ];
-    render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose: () => {} });
+    await render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose: () => {} });
 
     await page.getByRole("button", { name: "Save changes" }).click();
 
@@ -213,7 +291,7 @@ describe("EntryEditDialog saves", () => {
         },
       },
     ];
-    render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose: () => {} });
+    await render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose: () => {} });
 
     await page.getByRole("button", { name: "Save changes" }).click();
 
@@ -245,7 +323,7 @@ describe("EntryEditDialog saves", () => {
       { kind: "deviceEvent", data: { id: id(5), mills: at, eventType: DeviceEventType.Unknown } },
     ];
     const onClose = vi.fn();
-    render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose });
+    await render(EntryEditDialog, { open: true, entry, correlatedRecords, onClose });
 
     const save = page.getByRole("button", { name: "Save changes" });
     await expect.element(save).toBeEnabled();
@@ -262,7 +340,7 @@ describe("EntryEditDialog saves", () => {
       kind: "deviceEvent",
       data: { id: id(5), mills: at, eventType: DeviceEventType.Unknown },
     };
-    render(EntryEditDialog, { open: true, entry, onClose: () => {} });
+    await render(EntryEditDialog, { open: true, entry, onClose: () => {} });
 
     await expect.element(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
   });

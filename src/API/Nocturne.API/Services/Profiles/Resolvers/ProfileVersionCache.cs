@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Caching;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -8,7 +9,7 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 /// <summary>The version read for a time before a profile's first stored version.</summary>
 internal enum BeforeFirstVersion
 {
-    /// <summary>The newest, as <see cref="ProfileVersionCache.ActiveAt{TRecord}"/> reads it.</summary>
+    /// <summary>The newest, or the first of a hand-entered profile, as <see cref="ProfileVersionCache.ActiveAt{TRecord}"/> reads it.</summary>
     Newest,
 
     /// <summary>The oldest, as <see cref="ActiveProfileSchedulesService"/> reads it.</summary>
@@ -39,8 +40,9 @@ internal sealed class ProfileVersionCache
     /// <summary>
     /// Makes every later read of this scope load from the repository, once per profile and record type
     /// for the life of the scope (the patient's timezone once), and leaves the cache alone. For a scope
-    /// that persists what it computes from the versions and so cannot take a value a racing read filled
-    /// before a write; the scope opens after the write, so what it loads cannot predate it.
+    /// that persists what it computes from the versions and so cannot take a value cached before a write
+    /// that another API process made, which clears only its own cache; the scope opens after the write, so
+    /// what it loads cannot predate it.
     /// </summary>
     public void ReadUncached() => _scopeLoads ??= [];
 
@@ -100,12 +102,20 @@ internal sealed class ProfileVersionCache
 
     /// <summary>
     /// The newest of <paramref name="newestFirst"/> at-or-before <paramref name="timestamp"/>; before the
-    /// first, the newest, as Nightscout reads its newest profile document (<c>data[0]</c>) for a time
-    /// before every document.
+    /// first, what <see cref="BeforeFirst{TRecord}"/> reads.
     /// </summary>
     public static TRecord? ActiveAt<TRecord>(TRecord[] newestFirst, DateTime timestamp)
         where TRecord : class, IV4Record =>
-        newestFirst.FirstOrDefault(v => v.Timestamp <= timestamp) ?? newestFirst.FirstOrDefault();
+        newestFirst.FirstOrDefault(v => v.Timestamp <= timestamp) ?? BeforeFirst(newestFirst);
+
+    /// <summary>
+    /// The version a time before every version reads: the newest, as Nightscout reads its newest profile document
+    /// (<c>data[0]</c>). A profile that a person entered here reads its first version instead, so an edit of it,
+    /// which applies from now, does not change the time before the person entered it.
+    /// </summary>
+    private static TRecord? BeforeFirst<TRecord>(TRecord[] newestFirst)
+        where TRecord : class, IV4Record =>
+        newestFirst.LastOrDefault() is { DataSource: DataSources.ManualEntry } first ? first : newestFirst.FirstOrDefault();
 
     /// <summary>
     /// <c>[fromMills, toMills)</c> cut at every start of <paramref name="newestFirst"/> inside it, each
@@ -121,7 +131,7 @@ internal sealed class ProfileVersionCache
 
         TRecord InForceAt(long mills) =>
             newestFirst.FirstOrDefault(v => v.Timestamp.ToMills() <= mills)
-            ?? (beforeFirst == BeforeFirstVersion.Newest ? newestFirst[0] : newestFirst[^1]);
+            ?? (beforeFirst == BeforeFirstVersion.Newest ? BeforeFirst(newestFirst)! : newestFirst[^1]);
 
         var start = fromMills;
         var cuts = newestFirst

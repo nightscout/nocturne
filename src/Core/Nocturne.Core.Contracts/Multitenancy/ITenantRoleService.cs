@@ -191,7 +191,8 @@ public sealed record RoleHolders(
 {
     /// <summary>
     /// Roles held by a member who reads full history (<see cref="MemberHeldAccess.ReadsFullHistory"/>), the
-    /// Public member included. Empty for a caller who is not limited to the last 24 hours.
+    /// Public member included, with the limit of its link (<see cref="TenantMemberRecord.WithLimitOfLink"/>).
+    /// Empty for a caller who is not limited to the last 24 hours.
     /// </summary>
     public IReadOnlySet<Guid> HeldWithFullHistory { get; init; } = new HashSet<Guid>();
 

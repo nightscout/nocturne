@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformName } from "@nocturne/bot/platform-names";
   import { page } from "$app/state";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { goto } from "$app/navigation";
@@ -157,13 +158,14 @@
     {:else}
       <p class="text-muted-foreground max-w-md text-center">
         {#if pending?.platformUserName}
-          Link the <strong>{pending.platform}</strong>
+          Link the <strong>{platformName(pending.platform ?? "")}</strong>
           account
           <strong>@{pending.platformUserName}</strong>
-          to your Nocturne account? It will be able to read your glucose and acknowledge your alerts.
+          to your Nocturne account? It will be able to read your glucose and acknowledge your
+          alerts.
         {:else}
           Allow the Nocturne bot to access glucose data on your behalf and send alerts to your
-          <strong>{pending?.platform}</strong>
+          <strong>{platformName(pending?.platform ?? "")}</strong>
           account?
         {/if}
       </p>

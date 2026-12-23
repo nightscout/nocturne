@@ -34,7 +34,7 @@ describe("PeopleTeamsLink", () => {
 
   it("shows nothing to a viewer on no team", async () => {
     mocks.teams = { items: [], canCreate: true };
-    render(PeopleTeamsLink);
+    await render(PeopleTeamsLink);
 
     await vi.waitFor(() => expect(mocks.getMyTeams).toHaveBeenCalled());
     expect(page.getByTestId("people-teams").elements()).toHaveLength(0);
@@ -42,7 +42,7 @@ describe("PeopleTeamsLink", () => {
 
   it("links straight to the one team a viewer is on", async () => {
     mocks.teams = { items: [{ id: "t1", name: "Camp clinic", kind: "manager" }], canCreate: true };
-    render(PeopleTeamsLink);
+    await render(PeopleTeamsLink);
 
     await expect
       .element(page.getByRole("link", { name: "Camp clinic" }))
@@ -57,7 +57,7 @@ describe("PeopleTeamsLink", () => {
       ],
       canCreate: true,
     };
-    render(PeopleTeamsLink);
+    await render(PeopleTeamsLink);
 
     await page.getByRole("button", { name: "Teams" }).click();
     await page.getByRole("menuitem", { name: "Ward 4" }).click();
@@ -68,7 +68,7 @@ describe("PeopleTeamsLink", () => {
   it("asks the API for nothing when the viewer cannot read teams", async () => {
     pageState.data = { refusedAsDemoSubject: true };
     mocks.teams = { items: [{ id: "t1", name: "Camp clinic", kind: "manager" }], canCreate: true };
-    render(PeopleTeamsLink);
+    await render(PeopleTeamsLink);
 
     expect(mocks.getMyTeams).not.toHaveBeenCalled();
     expect(page.getByTestId("people-teams").elements()).toHaveLength(0);

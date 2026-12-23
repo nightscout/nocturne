@@ -41,7 +41,7 @@ const entry: SlideEntry<WrappedSlide> = { type: "slide", chapter: "Moments", sec
 
 describe("the full days slide", () => {
   it("sends the dots back to the sky when the skyline takes over", async () => {
-    render(SlideOnScreen, { entry, story });
+    await render(SlideOnScreen, { entry, story });
     const ctx: BuildContext = {
       w: 300,
       h: 300,

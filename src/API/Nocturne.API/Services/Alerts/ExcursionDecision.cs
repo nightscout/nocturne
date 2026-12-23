@@ -50,14 +50,14 @@ internal sealed record TrackerPostState(
 
 /// <summary>
 /// What one tracker operation decided, before any of it is persisted. <c>Post</c> is the rule's
-/// state afterwards, or <see langword="null"/> when it has none. <c>Silent</c> is an opening the
-/// engine found silent (docs/alerts/engine-semantics.md §6.5.6).
+/// state afterwards, or <see langword="null"/> when it has none. <c>Silence</c> is that of an
+/// opening the engine found silent (docs/alerts/engine-semantics.md §6.5.6).
 /// </summary>
 internal sealed record TrackerDecision(
     ExcursionTransitionType Type,
     ExcursionCloseReason? CloseReason,
     TrackerPostState? Post,
-    bool Silent = false);
+    ExcursionSilence? Silence = null);
 
 /// <summary>
 /// The excursion state machine (docs/alerts/engine-semantics.md §6) as pure decisions over a

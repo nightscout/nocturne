@@ -57,18 +57,18 @@ function review(
   return { status: "ready", response: makeReview(entries), days: 14, refreshing: false };
 }
 
-function renderNow(first: Partial<TenantOverviewItem>, onSelect = vi.fn()) {
-  render(PeopleRoster, { props: { people: crowd(first), onSelect } });
+async function renderNow(first: Partial<TenantOverviewItem>, onSelect = vi.fn()) {
+  await render(PeopleRoster, { props: { people: crowd(first), onSelect } });
   return onSelect;
 }
 
-function renderReview(
+async function renderReview(
   first: Partial<TenantOverviewItem>,
   statistics: Partial<TenantReviewStatistics> = {},
   onSelect = vi.fn()
 ) {
   const people = crowd(first);
-  render(PeopleRoster, { props: { people, review: review(people, statistics), onSelect } });
+  await render(PeopleRoster, { props: { people, review: review(people, statistics), onSelect } });
   return onSelect;
 }
 
@@ -93,7 +93,7 @@ beforeEach(async () => {
 
 describe("A row's flag trigger", () => {
   it("shows one flag as the icon alone, named and described for a screen reader", async () => {
-    renderNow({ attention: [tirFlag] });
+    await renderNow({ attention: [tirFlag] });
 
     const trigger = page.getByRole("button", { name: "1 flag", exact: true });
     await expect.element(trigger).toBeVisible();
@@ -106,7 +106,7 @@ describe("A row's flag trigger", () => {
   });
 
   it("puts the number first for two flags and describes each, with a marked level and limited data", async () => {
-    renderNow({ attention: [tirFlag, belowFlag] });
+    await renderNow({ attention: [tirFlag, belowFlag] });
 
     const trigger = page.getByRole("button", { name: "2 flags", exact: true });
     await expect.element(trigger).toBeVisible();
@@ -124,13 +124,13 @@ describe("A row's flag trigger", () => {
       ...tirFlag,
       rule: { ...tirFlag.rule!, ruleId: "00000000-0000-7000-8000-000000000003" },
     };
-    renderNow({ attention: [tirFlag, other] });
+    await renderNow({ attention: [tirFlag, other] });
 
     await expect.element(page.getByRole("button", { name: "1 flag", exact: true })).toBeVisible();
   });
 
   it("shows no trigger and no flag line for a person with no flag, and no flag line for one with flags", async () => {
-    renderNow({ attention: [tirFlag] });
+    await renderNow({ attention: [tirFlag] });
 
     await expect.element(page.getByTestId("flag-trigger")).toBeVisible();
     expect(page.getByTestId("flag-trigger").elements()).toHaveLength(1);
@@ -139,7 +139,7 @@ describe("A row's flag trigger", () => {
   });
 
   it("lists the flags in a tooltip on hover", async () => {
-    renderNow({ attention: [tirFlag, belowFlag] });
+    await renderNow({ attention: [tirFlag, belowFlag] });
 
     await page.getByTestId("flag-trigger").hover();
 
@@ -157,7 +157,7 @@ describe("A row's flag trigger", () => {
   });
 
   it("lists the flags in a tooltip on keyboard focus", async () => {
-    renderNow({ attention: [tirFlag] });
+    await renderNow({ attention: [tirFlag] });
     await expect.element(page.getByTestId("flag-trigger")).toBeVisible();
 
     page.getByTestId("person-row").first().element().focus();
@@ -170,7 +170,7 @@ describe("A row's flag trigger", () => {
   it.each(["click", "Enter"])(
     "lists the flags in a popover on %s and does not open the person",
     async (how) => {
-      const onSelect = renderNow({ attention: [tirFlag, belowFlag] });
+      const onSelect = await renderNow({ attention: [tirFlag, belowFlag] });
       const trigger = page.getByTestId("flag-trigger");
       await expect.element(trigger).toBeVisible();
 
@@ -196,7 +196,7 @@ describe("A row's flag trigger", () => {
   );
 
   it("sits beside the name, above the row's link, and leaves the name as the link", async () => {
-    const onSelect = renderNow({ attention: [tirFlag] });
+    const onSelect = await renderNow({ attention: [tirFlag] });
     const trigger = page.getByTestId("flag-trigger").element();
     const name = rowOf("person0").querySelector("p")!;
     await expect.element(page.getByTestId("flag-trigger")).toBeVisible();
@@ -216,7 +216,7 @@ describe("A row's flag trigger", () => {
   });
 
   it("keeps the live reasons as text under the name, and a click on them opens the person", async () => {
-    const onSelect = renderNow({
+    const onSelect = await renderNow({
       attention: [
         {
           kind: TenantOverviewAttentionKind.NoRecentReading,
@@ -236,7 +236,7 @@ describe("A row's flag trigger", () => {
   });
 
   it("keeps a row with a flag as tall as a row with none", async () => {
-    renderNow({ attention: [tirFlag] });
+    await renderNow({ attention: [tirFlag] });
     await expect.element(page.getByTestId("flag-trigger")).toBeVisible();
 
     expect(rowOf("person0").getBoundingClientRect().height).toBe(
@@ -247,7 +247,7 @@ describe("A row's flag trigger", () => {
 
 describe("A row's active alerts", () => {
   it("shows one alert as a warning icon in its severity colour, named by the alert", async () => {
-    renderNow({
+    await renderNow({
       activeAlertCount: 1,
       attention: [alertReason(NotificationUrgency.Hazard, ["High"])],
     });
@@ -262,7 +262,7 @@ describe("A row's active alerts", () => {
   });
 
   it("does not repeat the alert as text under the name", async () => {
-    renderNow({
+    await renderNow({
       activeAlertCount: 1,
       attention: [alertReason(NotificationUrgency.Hazard, ["High"])],
     });
@@ -273,7 +273,7 @@ describe("A row's active alerts", () => {
   });
 
   it("puts the count first for more than one alert and names each in the tooltip, with the highest level", async () => {
-    renderNow({
+    await renderNow({
       activeAlertCount: 2,
       attention: [alertReason(NotificationUrgency.Urgent, ["Urgent low", "Signal loss"])],
     });
@@ -302,7 +302,7 @@ describe("A row's active alerts", () => {
   });
 
   it("names the alerts in a popover on a click, and does not open the person", async () => {
-    const onSelect = renderNow({
+    const onSelect = await renderNow({
       activeAlertCount: 1,
       attention: [alertReason(NotificationUrgency.Warn, ["Signal loss"])],
     });
@@ -316,7 +316,7 @@ describe("A row's active alerts", () => {
   });
 
   it("counts the alerts when the API names none, in a neutral colour with no level", async () => {
-    renderNow({ activeAlertCount: 3 });
+    await renderNow({ activeAlertCount: 3 });
 
     const trigger = page.getByRole("button", { name: "3 active alerts", exact: true });
     await expect.element(trigger).toBeVisible();
@@ -326,7 +326,7 @@ describe("A row's active alerts", () => {
   });
 
   it("shows the alerts beside the name in the Review lens, which has no column for them", async () => {
-    renderReview({
+    await renderReview({
       activeAlertCount: 1,
       attention: [alertReason(NotificationUrgency.Info, ["High"]), tirFlag],
     });
@@ -341,7 +341,7 @@ describe("A row's active alerts", () => {
   });
 
   it("shows no lock beside the name in the Review lens when the alerts are not readable", async () => {
-    renderReview({ activeAlertCount: undefined });
+    await renderReview({ activeAlertCount: undefined });
 
     await expect.element(page.getByTestId("review-row").first()).toBeVisible();
     expect(
@@ -368,7 +368,7 @@ describe("The time in ranges bar", () => {
   }
 
   it("lists every band with its range and figure in a tooltip, highest first", async () => {
-    renderReview({});
+    await renderReview({});
     await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
 
     expect(await tooltipLines()).toEqual(BANDS);
@@ -386,7 +386,7 @@ describe("The time in ranges bar", () => {
   });
 
   it("states a band under 1% to one place, not as 0%, and no tight range the API does not give", async () => {
-    renderReview(
+    await renderReview(
       {},
       {
         timeInRange: {
@@ -409,7 +409,7 @@ describe("The time in ranges bar", () => {
   });
 
   it("shows the tooltip while the row's link has keyboard focus, and Escape closes it", async () => {
-    renderReview({});
+    await renderReview({});
     await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
     await page.getByRole("columnheader", { name: "Person" }).hover();
 
@@ -430,7 +430,7 @@ describe("The time in ranges bar", () => {
   });
 
   it("moves the tooltip with the keyboard focus, one row at a time", async () => {
-    renderReview({});
+    await renderReview({});
     await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
     await page.getByRole("columnheader", { name: "Person" }).hover();
 
@@ -443,7 +443,7 @@ describe("The time in ranges bar", () => {
   });
 
   it("shows the tooltip from the figure beside the bar too", async () => {
-    renderReview({});
+    await renderReview({});
     await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
     const figure = page.getByTestId("review-ranges-group").first().element().querySelector("span")!;
 
@@ -453,7 +453,7 @@ describe("The time in ranges bar", () => {
   });
 
   it("says limited data in the tooltip of a period that is not reliable", async () => {
-    renderReview({}, { reliability: { meetsReliabilityCriteria: false, daysOfData: 3 } });
+    await renderReview({}, { reliability: { meetsReliabilityCriteria: false, daysOfData: 3 } });
     await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
 
     await tooltipLines();
@@ -464,7 +464,7 @@ describe("The time in ranges bar", () => {
   });
 
   it("keeps the bar's name and adds no tab stop", async () => {
-    renderReview({});
+    await renderReview({});
     const bar = page.getByTestId("review-bar").first();
     await expect.element(bar).toBeVisible();
 
@@ -476,7 +476,7 @@ describe("The time in ranges bar", () => {
   });
 
   it("leaves a modified click on the bar to the person's link, which opens a new tab", async () => {
-    const onSelect = renderReview({});
+    const onSelect = await renderReview({});
     await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
     const seen: { type: string; ctrlKey: boolean; button: number }[] = [];
     const link = page.getByTestId("person-row").first().element();
@@ -502,7 +502,7 @@ describe("The time in ranges bar", () => {
   });
 
   it("opens the person on a click on the bar or its figure", async () => {
-    const onSelect = renderReview({});
+    const onSelect = await renderReview({});
     const bar = page.getByTestId("review-bar").first();
     await expect.element(bar).toBeVisible();
     await untilAClickOn(bar.element(), page.getByTestId("review-ranges-group").first().element());
@@ -522,7 +522,7 @@ describe("The time in ranges bar", () => {
     });
 
     it("gives the ranges in the viewer's unit, each to one place", async () => {
-      renderReview({});
+      await renderReview({});
       await expect.element(page.getByTestId("review-bar").first()).toBeVisible();
 
       expect(await tooltipLines()).toEqual([
@@ -540,7 +540,7 @@ describe("The time in ranges bar", () => {
     const people = crowd({});
     const state = review(people, { thresholds: undefined });
     if (state.status !== "ready") throw new Error("not ready");
-    render(PeopleRoster, {
+    await render(PeopleRoster, {
       props: {
         people,
         review: { ...state, response: { ...state.response, thresholds: undefined } },
@@ -600,7 +600,7 @@ describe("Review row alignment", () => {
           ),
         })
       );
-      render(PeopleRoster, {
+      await render(PeopleRoster, {
         props: {
           people,
           review: { status: "ready", response: makeReview(entries), days: 14, refreshing: false },
@@ -657,7 +657,7 @@ describe("Review row wrap at 390px", () => {
     const entries = people.map((person, i) =>
       makeReviewEntry(person, { statistics: makeStatistics(each[i]) })
     );
-    render(PeopleRoster, {
+    await render(PeopleRoster, {
       props: {
         people,
         review: { status: "ready", response: makeReview(entries), days: 14, refreshing: false },
@@ -686,7 +686,7 @@ describe("Review row wrap at 390px", () => {
 
 describe("The sensor wear column", () => {
   it("shows the wear in every row, muted, with no mark when the sensor was worn enough", async () => {
-    renderReview({});
+    await renderReview({});
     await expect.element(page.getByTestId("review-wear").first()).toBeVisible();
 
     const wear = rowOf("person0").querySelector<HTMLElement>('[data-testid="review-wear"]')!;
@@ -697,7 +697,7 @@ describe("The sensor wear column", () => {
   });
 
   it("gives a low wear the emphasis and the limited-data mark, with its tooltip", async () => {
-    renderReview({}, { cgmActivePercent: 55, lowWear: true });
+    await renderReview({}, { cgmActivePercent: 55, lowWear: true });
     await expect.element(page.getByTestId("review-wear").first()).toBeVisible();
 
     const wear = rowOf("person0").querySelector<HTMLElement>('[data-testid="review-wear"]')!;
@@ -714,11 +714,11 @@ describe("The sensor wear column", () => {
     await userEvent.hover(mark);
     await expect
       .element(page.getByTestId("review-limited-tooltip"))
-      .toHaveTextContent("Limited data");
+      .toMatchTextContent("Limited data");
   });
 
   it("states a missing wear as no figure", async () => {
-    renderReview({}, { cgmActivePercent: undefined });
+    await renderReview({}, { cgmActivePercent: undefined });
     await expect.element(page.getByTestId("review-wear").first()).toBeVisible();
 
     expect(
@@ -729,7 +729,7 @@ describe("The sensor wear column", () => {
   it("names the column Sensor wear and sorts by it", async () => {
     const onSort = vi.fn();
     const people = crowd({});
-    render(PeopleRoster, { props: { people, review: review(people), onSort } });
+    await render(PeopleRoster, { props: { people, review: review(people), onSort } });
 
     const heading = page.getByRole("columnheader", { name: /^Sensor wear/ });
     await expect.element(heading).toBeVisible();

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformName } from "@nocturne/bot/platform-names";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -299,16 +300,16 @@
     channels.splice(index, 1);
   }
 
-  function platformLabel(platform: string): string {
-    if (platform === "whatsapp") return "WhatsApp";
-    return platform.charAt(0).toUpperCase() + platform.slice(1);
-  }
-
-  /** WhatsApp has no account page: a member links it by sending a command to the bot. */
+  /** Only Discord can be linked from Nocturne; the other platforms start from a command to the bot. */
   function linkInstruction(platform: string): string {
-    return platform === "whatsapp"
-      ? "Send /connect to the Nocturne WhatsApp number to enable delivery."
-      : "Connect it in Connectors & apps to enable delivery.";
+    switch (platform) {
+      case "discord":
+        return "Link it in your settings, under Chat accounts, to enable delivery.";
+      case "whatsapp":
+        return "Send /connect to the Nocturne WhatsApp number to enable delivery.";
+      default:
+        return `Send /connect to the Nocturne bot in ${platformName(platform)} to enable delivery.`;
+    }
   }
 </script>
 
@@ -361,7 +362,7 @@
             {/if}
             {#if opt?.platform && lacksLink(ch, opt)}
               <div class="text-xs text-status-warning mt-0.5">
-                {platformLabel(opt.platform)} not linked. Nothing is delivered until it is connected.
+                {platformName(opt.platform)} not linked. Nothing is delivered until it is connected.
               </div>
             {/if}
             {#if lacksMailService(ch.channelType)}
@@ -460,11 +461,13 @@
                 size="sm"
                 placeholder={opt.destinationPlaceholder}
                 aria-invalid={error != null}
-                aria-describedby={error != null
-                  ? `channel-dest-error-${i}`
-                  : helper
-                    ? `channel-dest-helper-${i}`
-                    : undefined}
+                aria-describedby={
+                  error != null
+                    ? `channel-dest-error-${i}`
+                    : helper
+                      ? `channel-dest-helper-${i}`
+                      : undefined
+                }
                 value={ch.destination}
                 oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
                   applyChannelDestination(channels[i], e.currentTarget.value);
@@ -492,9 +495,9 @@
                   type="password"
                   autocomplete="off"
                   size="sm"
-                  placeholder={ch.hasSecret
-                    ? "Saved. Type to replace"
-                    : "Shared with your receiver"}
+                  placeholder={
+                    ch.hasSecret ? "Saved. Type to replace" : "Shared with your receiver"
+                  }
                   aria-describedby="channel-secret-helper-{i}"
                   value={ch.secret ?? ""}
                   oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
@@ -591,9 +594,11 @@
         <DropdownMenu.Item
           class="items-start"
           disabled={pending || unavailable || waitsForNonRelay}
-          title={linked
-            ? undefined
-            : `${platformLabel(o.platform!)} not linked. ${linkInstruction(o.platform!)}`}
+          title={
+            linked
+              ? undefined
+              : `${platformName(o.platform!)} not linked. ${linkInstruction(o.platform!)}`
+          }
           onSelect={() => addChannel(o)}
         >
           <span
@@ -642,9 +647,9 @@
                 </span>
               {/if}
             </span>
-            <span class="text-xs text-muted-foreground leading-tight"
-              >{channelDescription(o.type)}</span
-            >
+            <span class="text-xs text-muted-foreground leading-tight">
+              {channelDescription(o.type)}
+            </span>
             {#if waitsForNonRelay}
               <span class="text-xs text-status-warning leading-tight">
                 Add a channel that does not use Nocturne Relay first.

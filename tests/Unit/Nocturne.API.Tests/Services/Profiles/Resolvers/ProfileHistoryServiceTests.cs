@@ -27,6 +27,8 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     private readonly Mock<IProfileActivationResolver> _activations = new();
     private readonly Mock<IBasalScheduleRepository> _basal = new();
     private readonly Mock<ISensitivityScheduleRepository> _sensitivity = new();
+    private readonly Mock<ICarbRatioScheduleRepository> _carbRatio = new();
+    private readonly Mock<ITargetRangeScheduleRepository> _targets = new();
     private readonly Mock<ITherapySettingsRepository> _therapySettings = new();
     private readonly Mock<ITherapySettingsResolver> _settings = new();
     private readonly Mock<IApsSnapshotRepository> _aps = new();
@@ -40,10 +42,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
             .ReturnsAsync([]);
         _aps.Setup(a => a.GetLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        _stateSpans
-            .Setup(s => s.GetByCategory(
-                StateSpanCategory.TemporaryTarget, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+        TargetsStored();
     }
 
     public void Dispose() => _cache.Dispose();
@@ -52,9 +51,9 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         _activeProfile.Object,
         _activations.Object,
         _basal.Object,
-        Mock.Of<ICarbRatioScheduleRepository>(),
+        _carbRatio.Object,
         _sensitivity.Object,
-        Mock.Of<ITargetRangeScheduleRepository>(),
+        _targets.Object,
         _therapySettings.Object,
         _settings.Object,
         new ProfileVersionCache(TestTenantCache.Create(_cache)),
@@ -78,6 +77,26 @@ public sealed class ProfileHistoryServiceTests : IDisposable
                     Entries = Entries(entries),
                 },
             ]);
+
+    private void CarbRatio(long fromMills, double value) => CarbRatio((fromMills, value));
+
+    private void CarbRatio(params (long From, double Value)[] newestFirst) =>
+        _carbRatio.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(newestFirst.Select(v => new CarbRatioSchedule
+            {
+                ProfileName = "Default",
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(v.From).UtcDateTime,
+                Entries = Entries((0, v.Value)),
+            }).ToArray());
+
+    private void Targets(params (long From, double Low, double High)[] newestFirst) =>
+        _targets.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(newestFirst.Select(v => new TargetRangeSchedule
+            {
+                ProfileName = "Default",
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(v.From).UtcDateTime,
+                Entries = [new TargetRangeEntry { TimeAsSeconds = 0, Low = v.Low, High = v.High }],
+            }).ToArray());
 
     private void Cycles(params ApsLoopCycle[] cycles) =>
         _aps.Setup(a => a.GetLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -178,6 +197,71 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         change.PreviousPercentage.Should().BeNull();
         change.Percentage.Should().Be(80);
         change.Attributes.Select(a => a.Attribute).Should().Equal(ProfileAttribute.Basal, ProfileAttribute.Sensitivity);
+    }
+
+    [Fact]
+    public async Task APercentageSwitch_ScalesTheCarbRatioInverse_AndTheLanesOnlyWhileItRuns()
+    {
+        Spans(
+            new ProfileSpan("Default", From, From + 12 * Hour, new CircadianAdjustment(80, 0)),
+            new ProfileSpan("Default", From + 12 * Hour, To, null));
+        BasalVersions("Default", Basal("Default", From - 24 * Hour, (0, 1.0)));
+        Sensitivity((0, 40));
+        CarbRatio(From - 24 * Hour, 10);
+
+        var history = await Service().GetHistoryAsync(From, To);
+        var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
+
+        history.Versions.Select(v => v.CarbRatio.Single().Value).Should().Equal(12.5, 10);
+        lanes.Basal.Select(s => (s.EndMills, s.Value, s.High)).Should().Equal((From + 12 * Hour, 0.8, null), (To, 1.0, null));
+        lanes.Sensitivity.Select(s => (s.EndMills, s.Value)).Should().Equal((From + 12 * Hour, 50), (To, 40));
+        lanes.CarbRatio.Select(s => (s.EndMills, s.Value)).Should().Equal((From + 12 * Hour, 12.5), (To, 10));
+    }
+
+    [Fact]
+    public async Task EditsOfDifferentSchedules_EachCutAVersion_InOrder()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        BasalVersions("Default", Basal("Default", From + 18 * Hour, (0, 1.2)), Basal("Default", From - 24 * Hour, (0, 1.0)));
+        CarbRatio((From + 15 * Hour, 12), (From - 24 * Hour, 10));
+        Targets((From + 5 * Hour, 100, 120), (From - 24 * Hour, 90, 110));
+
+        var versions = (await Service().GetHistoryAsync(From, To)).Versions;
+
+        versions.Select(v => (v.StartMills - From) / Hour).Should().Equal(0, 5, 15, 18);
+        versions.Select(v => (v.Basal.Single().Value, v.CarbRatio.Single().Value, v.Targets.Single().Value, v.Targets.Single().High))
+            .Should().Equal((1.0, 10, 90, 110), (1.0, 10, 100, 120), (1.0, 12, 100, 120), (1.2, 12, 100, 120));
+    }
+
+    [Fact]
+    public async Task ALaneOfTargets_CarriesTheLowAndTheHigh()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        Targets((From - 24 * Hour, 90, 110));
+
+        var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
+
+        lanes.Targets.Select(s => (s.StartMills, s.EndMills, s.Value, s.High)).Should().Equal((From, To, 90, 110));
+    }
+
+    [Fact]
+    public async Task ATemporaryTargetWithOneBound_IsThatBound()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        TargetsStored(OneBound(2, "targetTop"), OneBound(4, "targetBottom"));
+
+        var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
+
+        lanes.TemporaryTargets!.Select(s => (s.Value, s.High)).Should().Equal((150, 150), (150, 150));
+
+        static StateSpan OneBound(int hour, string bound) => new()
+        {
+            Id = Guid.NewGuid().ToString(),
+            Category = StateSpanCategory.TemporaryTarget,
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(From + hour * Hour).UtcDateTime,
+            EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(From + (hour + 1) * Hour).UtcDateTime,
+            Metadata = new Dictionary<string, object> { [bound] = 150.0 },
+        };
     }
 
     [Fact]
@@ -334,14 +418,9 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     public async Task Lanes_ReadTemporaryTargetsInMgdl_ClippedToTheWindow_WithoutCancelledOnes()
     {
         Spans(new ProfileSpan("Default", From, To, null));
-        _stateSpans
-            .Setup(s => s.GetByCategory(
-                StateSpanCategory.TemporaryTarget, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-            [
-                Target(From + 2 * Hour, From + 3 * Hour, nameof(TemporaryTargetState.Cancelled), 100, 100, null),
-                Target(From - Hour, From + Hour, nameof(TemporaryTargetState.Active), 8, 7, "mmol"),
-            ]);
+        TargetsStored(
+            Target(From + 2 * Hour, From + 3 * Hour, nameof(TemporaryTargetState.Cancelled), 100, 100, null),
+            Target(From - Hour, From + Hour, nameof(TemporaryTargetState.Active), 8, 7, "mmol"));
 
         var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
 
@@ -358,14 +437,24 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     public async Task Lanes_LeaveOutACancelledTemporaryTargetInAnyCase(string state)
     {
         Spans(new ProfileSpan("Default", From, To, null));
-        _stateSpans
-            .Setup(s => s.GetByCategory(
-                StateSpanCategory.TemporaryTarget, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Target(From + 2 * Hour, From + 3 * Hour, state, 100, 100, null)]);
+        TargetsStored(Target(From + 2 * Hour, From + 3 * Hour, state, 100, 100, null));
 
         var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
 
         lanes.TemporaryTargets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Lanes_EndATemporaryTargetAtItsCancel()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        TargetsStored(
+            Target(From + Hour, From + 3 * Hour, nameof(TemporaryTargetState.Active), 140, 140, null),
+            Target(From + 2 * Hour, null, nameof(TemporaryTargetState.Cancelled), 0, 0, null));
+
+        var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
+
+        lanes.TemporaryTargets!.Select(t => (t.StartMills, t.EndMills)).Should().Equal((From + Hour, From + 2 * Hour));
     }
 
     [Fact]
@@ -381,8 +470,8 @@ public sealed class ProfileHistoryServiceTests : IDisposable
             a => a.GetLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
         _stateSpans.Verify(
-            s => s.GetByCategory(
-                It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            s => s.GetByCategories(
+                It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -393,7 +482,12 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         SensitivityRatio = ratio,
     };
 
-    private static StateSpan Target(long start, long end, string state, double top, double bottom, string? units)
+    private void TargetsStored(params StateSpan[] targets) => _stateSpans
+        .Setup(s => s.GetByCategories(
+            It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+        .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>> { [StateSpanCategory.TemporaryTarget] = [.. targets] });
+
+    private static StateSpan Target(long start, long? end, string state, double top, double bottom, string? units)
     {
         var metadata = new Dictionary<string, object> { ["targetTop"] = top, ["targetBottom"] = bottom };
         if (units is not null)
@@ -403,7 +497,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
             Category = StateSpanCategory.TemporaryTarget,
             State = state,
             StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(start).UtcDateTime,
-            EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(end).UtcDateTime,
+            EndTimestamp = end is { } e ? DateTimeOffset.FromUnixTimeMilliseconds(e).UtcDateTime : null,
             Metadata = metadata,
         };
     }

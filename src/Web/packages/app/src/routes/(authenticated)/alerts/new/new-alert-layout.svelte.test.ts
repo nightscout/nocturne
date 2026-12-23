@@ -11,7 +11,7 @@ describe("new alert access", () => {
   it("opens the wizard for a reader who can change alerts", async () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
 
-    render(Layout, { children });
+    await render(Layout, { children });
 
     await expect.element(page.getByText("The wizard")).toBeVisible();
     expect(page.getByText("Access denied").elements()).toHaveLength(0);
@@ -20,7 +20,7 @@ describe("new alert access", () => {
   it("says why the wizard does not open for a reader who cannot", async () => {
     pageState.data = { effectivePermissions: ["alerts.read"] };
 
-    render(Layout, { children });
+    await render(Layout, { children });
 
     await expect.element(page.getByText(/You cannot add an alert\./)).toBeVisible();
     await expect.element(page.getByRole("link", { name: "Back to alerts" })).toBeVisible();

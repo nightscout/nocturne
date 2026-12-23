@@ -1,13 +1,9 @@
 <script lang="ts">
   import type { DataSourceDeleteResult } from "@nocturne/api-client";
-  import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
+  import type { Snippet } from "svelte";
+  import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import AlertCircle from "@lucide/svelte/icons/circle-alert";
-  import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
-  import Loader2 from "@lucide/svelte/icons/loader-circle";
-  import Trash2 from "@lucide/svelte/icons/trash-2";
   import { toast } from "svelte-sonner";
   import { describeSubmitError, errorStatus } from "#lib/forms/index.js";
   import { plural } from "#lib/utils/plural.js";
@@ -17,157 +13,152 @@
     open: boolean;
     /** What the records came from, as the reader knows it. */
     name: string;
+    /** What the delete does here, in place of the usual sentence. */
+    description?: Snippet;
     recordCounts: [string, number][];
-    /** How many days the record counts cover. */
-    windowDays: number | undefined;
+    /** How many days the record counts cover. Omitted for counts of every record. */
+    windowDays?: number;
     /** What a 404 from the delete means, as a heading and a sentence. */
-    notFound: { title: string; message: string };
+    notFound?: { title: string; message: string };
+    /** The sentences for the refusal codes of this delete. */
+    refusals?: Parameters<typeof describeSubmitError>[2];
+    /** What the re-import choice does here, in place of the usual sentence. */
+    reimportNote?: Snippet<[allowReimport: boolean]>;
     onDelete: (allowReimport: boolean) => Promise<DataSourceDeleteResult>;
-    onDeleted?: () => void | Promise<void>;
+    /** `stillShown` is false when the reader closed the dialog before the delete was complete. */
+    onDeleted?: (stillShown: boolean) => void | Promise<void>;
   }
 
   let {
     open = $bindable(false),
     name,
+    description: ownDescription,
     recordCounts,
     windowDays,
     notFound,
+    refusals,
+    reimportNote,
     onDelete,
     onDeleted,
   }: Props = $props();
 
-  // The word the prompt shows is the word the input is compared with, in every language.
-  const confirmWord = "DELETE";
-
   let isDeleting = $state(false);
-  let confirmText = $state("");
   let allowReimport = $state(false);
   let failure = $state<{ title: string; error?: string } | null>(null);
 
-  let wasOpen = false;
+  // The reader can close the dialog while a delete runs, and open it again for another source. A
+  // delete then writes only to the showing it was started from.
+  let showing = 0;
   $effect(() => {
-    if (open && !wasOpen) {
-      failure = null;
-      confirmText = "";
-      allowReimport = false;
-    }
-    wasOpen = open;
+    if (open) return;
+    showing++;
+    failure = null;
+    allowReimport = false;
   });
 
   async function confirmDelete() {
+    const startedFrom = showing;
+    const deletedName = name;
+    const fail = (title: string, error: string | undefined) => {
+      if (showing === startedFrom) failure = { title, error };
+      else toast.error(`${title}: ${deletedName}`, { description: error });
+    };
+
     isDeleting = true;
     failure = null;
     try {
       const result = await onDelete(allowReimport);
       if (!result.success) {
-        failure = { title: "Failed to delete data", error: result.error ?? undefined };
+        fail("Failed to delete data", result.error ?? undefined);
         return;
       }
 
       toast.success(
-        `Deleted ${plural(result.totalDeleted ?? 0, ["# record", "# records"])} from ${name}`
+        `Deleted ${plural(result.totalDeleted ?? 0, ["# record", "# records"])} from ${deletedName}`
       );
-      open = false;
-      await onDeleted?.();
+      const stillShown = showing === startedFrom;
+      if (stillShown) open = false;
+      await onDeleted?.(stillShown);
     } catch (e) {
       // A rejected remote function throws SvelteKit's `HttpError`, a plain
       // `{ status, body }` object and not an `Error`, so the status is what
       // separates a delete with nothing to act on from a delete that failed.
-      const missing = errorStatus(e) === 404;
-      failure = {
-        title: missing ? notFound.title : "Failed to delete data",
-        error: describeSubmitError(e, missing ? notFound.message : "Failed to delete data"),
-      };
+      const missing = errorStatus(e) === 404 ? notFound : undefined;
+      fail(
+        missing?.title ?? "Failed to delete data",
+        describeSubmitError(e, missing?.message ?? "Failed to delete data", refusals)
+      );
     } finally {
       isDeleting = false;
     }
   }
 </script>
 
-<AlertDialog.Root bind:open>
-  <AlertDialog.Content>
-    <AlertDialog.Header>
-      <AlertDialog.Title variant="destructive" class="flex items-center gap-2">
-        <AlertTriangle class="h-5 w-5" />
-        Permanently delete data
-      </AlertDialog.Title>
-      <AlertDialog.Description class="grid gap-4">
-        <div
-          class="rounded-lg border border-destructive/30 bg-destructive/10 p-4 mt-4 text-sm text-destructive"
-        >
-          <p class="font-semibold">You cannot undo this action.</p>
-          <p class="mt-2">
-            Nocturne deletes all records from
-            <strong>{name}</strong>.
-          </p>
-          {#if recordCounts.length > 0}
-            <p class="mt-2">Records in the last {windowDays} days:</p>
-            <div class="mt-1">
-              <RecordTypeCounts counts={recordCounts} />
-            </div>
-          {/if}
-        </div>
+<ConfirmDialog
+  bind:open
+  title="Permanently delete {name} data"
+  confirmLabel={allowReimport ? "Delete and allow re-import" : "Delete all data"}
+  confirmationPhrase="DELETE"
+  destructive
+  busy={isDeleting}
+  onConfirm={confirmDelete}
+>
+  {#snippet description()}
+    {#if ownDescription}
+      {@render ownDescription()}
+    {:else}
+      Nocturne deletes all records from <strong>{name}</strong>. You cannot undo this action.
+    {/if}
+  {/snippet}
 
-        {#if failure}
-          <div class="rounded-lg border border-destructive/30 bg-destructive/10 p-4">
-            <div class="flex items-center gap-2 text-destructive">
-              <AlertCircle class="h-5 w-5" />
-              <span class="font-medium">{failure.title}</span>
-            </div>
-            <p class="text-sm text-destructive mt-1">
-              {failure.error}
-            </p>
-          </div>
+  <div class="space-y-4 text-sm">
+    {#if recordCounts.length > 0}
+      <div class="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-destructive">
+        {#if windowDays === undefined}
+          <p>Records to delete:</p>
         {:else}
-          <label class="mt-4 flex items-start gap-3 rounded-lg border p-4 cursor-pointer">
-            <Checkbox
-              id="delete-records-allow-reimport"
-              class="mt-0.5"
-              bind:checked={allowReimport}
-            />
-            <span class="space-y-1">
-              <span class="block text-sm font-medium text-foreground">Allow re-import</span>
-              <span class="block text-sm text-muted-foreground">
-                {#if allowReimport}
-                  Nocturne imports the records that {name} sends again. This includes the records that
-                  you deleted before.
-                {:else}
-                  Nocturne does not import the deleted records again, even if {name}
-                  sends them.
-                {/if}
-              </span>
-            </span>
-          </label>
-          <div class="space-y-2 mt-4">
-            <label for="delete-records-confirm" class="text-sm font-medium">
-              Type <strong>{confirmWord}</strong>
-              to confirm:
-            </label>
-            <Input
-              id="delete-records-confirm"
-              type="text"
-              bind:value={confirmText}
-              placeholder={confirmWord}
-            />
-          </div>
+          <p>Records in the last {windowDays} days:</p>
         {/if}
-      </AlertDialog.Description>
-    </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel onclick={() => (open = false)}>Cancel</AlertDialog.Cancel>
-      <Button
-        variant="destructive"
-        onclick={confirmDelete}
-        disabled={isDeleting || confirmText !== confirmWord}
+        <div class="mt-1">
+          <RecordTypeCounts counts={recordCounts} />
+        </div>
+      </div>
+    {/if}
+
+    {#if failure}
+      <div
+        role="alert"
+        class="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-destructive"
       >
-        {#if isDeleting}
-          <Loader2 class="h-4 w-4 animate-spin" />
-          Deleting...
-        {:else}
-          <Trash2 class="h-4 w-4" />
-          {allowReimport ? "Delete and allow re-import" : "Delete all data"}
-        {/if}
-      </Button>
-    </AlertDialog.Footer>
-  </AlertDialog.Content>
-</AlertDialog.Root>
+        <div class="flex items-center gap-2">
+          <AlertCircle class="h-5 w-5" />
+          <span class="font-medium">{failure.title}</span>
+        </div>
+        <p class="mt-1">{failure.error}</p>
+      </div>
+    {/if}
+
+    <label class="flex items-start gap-3 rounded-lg border p-4 cursor-pointer">
+      <Checkbox
+        id="delete-records-allow-reimport"
+        class="mt-0.5"
+        bind:checked={allowReimport}
+        disabled={isDeleting}
+      />
+      <span class="space-y-1">
+        <span class="block font-medium">Allow re-import</span>
+        <span class="block text-muted-foreground">
+          {#if reimportNote}
+            {@render reimportNote(allowReimport)}
+          {:else if allowReimport}
+            Nocturne imports the records that {name} sends again. This includes the records that you
+            deleted before.
+          {:else}
+            Nocturne does not import the deleted records again, even if {name}
+            sends them.
+          {/if}
+        </span>
+      </span>
+    </label>
+  </div>
+</ConfirmDialog>

@@ -12,7 +12,12 @@
     CardTitle,
   } from "#lib/components/ui/card/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
-  import { EmptyState, ReadFailed, ReadGapNote } from "#lib/components/shared/index.js";
+  import {
+    EmptyState,
+    ReadFailed,
+    ReadGapNote,
+    ReadPending,
+  } from "#lib/components/shared/index.js";
   import { time } from "#lib/utils/formatting.js";
   import { entryDetails, entryLabel } from "#lib/utils/entry-summary.svelte.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
@@ -102,7 +107,7 @@
                     <div class="font-medium">
                       {entryLabel(entry)}
                       {#if entryDetails(entry)}
-                        <span class="text-muted-foreground"> - {entryDetails(entry)}</span>
+                        <span class="text-muted-foreground">- {entryDetails(entry)}</span>
                       {/if}
                     </div>
                     <div class="text-sm text-muted-foreground">
@@ -119,6 +124,8 @@
         </ul>
       {:else if !entries && realtimeStore.readFailed(...LISTS)}
         <ReadFailed compact message="Could not load the recent entries." />
+      {:else if !entries && realtimeStore.awaitsFirstRead(...LISTS)}
+        <ReadPending />
       {:else}
         <EmptyState art="clock" size="compact" title="No recent entries" />
       {/if}

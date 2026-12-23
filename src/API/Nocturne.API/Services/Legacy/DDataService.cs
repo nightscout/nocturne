@@ -146,6 +146,8 @@ public class DDataService : IDDataService
         if (collections.HasFlag(DDataCollections.DbStats))
             await LoadDbStatsAsync(ddata, cancellationToken);
 
+        ddata.Treatments = OfflineMarkers.CutAtRunningModes(ddata.Treatments, t => DeepClone([t])[0]);
+
         // Process treatments to create filtered lists
         var processedTreatments = ProcessTreatments(ddata.Treatments, false);
 

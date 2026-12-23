@@ -103,10 +103,7 @@ public static class ApsStoredColumns
     /// to zero is zero.
     /// </summary>
     public static double? ParseNumber(string? text) =>
-        double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cob)
-        && double.IsFinite(cob)
-            ? cob
-            : null;
+        SourceNumber.TryParseInvariant(text, out var number) ? number : null;
 
     private static string? LoopIobTimestamp(string? json)
     {

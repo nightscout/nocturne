@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import type { UnreadableBasalProgram } from "@nocturne/api-client";
   import { plural } from "#lib/utils/plural.js";
 
   interface Props {
@@ -25,6 +26,8 @@
      * does not read.
      */
     dosesUnreadable?: number;
+    /** Basal programs left out because Nocturne could not read a rate in them. */
+    unreadableBasalPrograms?: UnreadableBasalProgram[];
     /** Records not added because a record from another source uses their ID. */
     heldByAnotherSource?: number;
     class?: string;
@@ -39,6 +42,7 @@
     refused = 0,
     unreadable = 0,
     dosesUnreadable = 0,
+    unreadableBasalPrograms = [],
     heldByAnotherSource = 0,
     class: className = "",
   }: Props = $props();
@@ -100,6 +104,17 @@
     ])}
   </p>
 {/if}
+{#each unreadableBasalPrograms as program, i (i)}
+  <p class={className}>
+    {#if program.keepsEarlierVersion}
+      Nocturne could not read a rate in the basal program "{program.name}" and did not update it.
+      The last version that Nocturne could read stays in use.
+    {:else}
+      Nocturne could not read a rate in the basal program "{program.name}" and has no earlier
+      version of it. There is no basal rate for this program.
+    {/if}
+  </p>
+{/each}
 {#if heldByAnotherSource > 0}
   <p class={className}>
     {plural(heldByAnotherSource, [
@@ -115,8 +130,9 @@
       "# records could not be stored. They are listed under",
     ])}
 
-    <a href={resolve("reports/data-quality/rejected-uploads")} class="underline">Rejected uploads</a
-    >
+    <a href={resolve("reports/data-quality/rejected-uploads")} class="underline">
+      Rejected uploads
+    </a>
 
     .
   </p>

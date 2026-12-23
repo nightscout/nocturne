@@ -65,13 +65,11 @@
             color: entry.color && entry.parts.length === 0 ? paint(theme, entry.color) : null,
             shape: "line",
           },
-          ...entry.parts.map(
-            (part): StaticKeyItem => ({
-              label: part.label,
-              color: part.color ? paint(theme, part.color) : null,
-              shape: part.shape === "fill" ? "square" : "line",
-            })
-          ),
+          ...entry.parts.map((part): StaticKeyItem => ({
+            label: part.label,
+            color: part.color ? paint(theme, part.color) : null,
+            shape: part.shape === "fill" ? "square" : "line",
+          })),
         ])
       : []
   );

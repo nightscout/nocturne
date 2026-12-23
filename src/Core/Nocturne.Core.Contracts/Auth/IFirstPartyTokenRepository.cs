@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Authorization;
+
 namespace Nocturne.Core.Contracts.Auth;
 
 /// <summary>
@@ -6,7 +8,13 @@ namespace Nocturne.Core.Contracts.Auth;
 /// </summary>
 public interface IFirstPartyTokenRepository
 {
-    Task CreateAsync(RefreshTokenRecord record, CancellationToken ct = default);
+    /// <summary>
+    /// Stores the token of a new session. With a <paramref name="proof"/>, only while the subject still holds all
+    /// of it: a removal of a factor, or of every trusted device, either commits first and is seen here, or waits
+    /// and then finds this session.
+    /// </summary>
+    /// <exception cref="SignInProofEndedException">Part of <paramref name="proof"/> is gone. Nothing is stored.</exception>
+    Task CreateAsync(RefreshTokenRecord record, SignInProof? proof = null, CancellationToken ct = default);
     Task<RefreshTokenRecord?> FindByHashAsync(string tokenHash, CancellationToken ct = default);
 
     /// <summary>
@@ -26,7 +34,7 @@ public interface IFirstPartyTokenRepository
     /// Revokes all of the subject's active tokens. A rotation at the same time either commits first and
     /// has its successor revoked, or stores none; a sign-in that starts after the commit is not touched.
     /// The same holds for <see cref="RevokeSessionForSubjectAsync"/> and
-    /// <see cref="RevokeOtherSessionsForSubjectAsync"/>.
+    /// <see cref="EndOthersForSubjectAsync"/>.
     /// </summary>
     Task<int> RevokeAllForSubjectAsync(Guid subjectId, string reason, CancellationToken ct = default);
 
@@ -38,11 +46,26 @@ public interface IFirstPartyTokenRepository
     Task<int> RevokeSessionForSubjectAsync(Guid subjectId, string sessionId, string reason, CancellationToken ct = default);
 
     /// <summary>
-    /// Revokes all of the subject's active tokens except those in the given session.
+    /// Revokes all of the subject's active tokens except those in the given session, and removes every trusted
+    /// device except the one whose token hashes to <paramref name="keepDeviceTokenHash"/>, in one commit.
     /// </summary>
-    Task<int> RevokeOtherSessionsForSubjectAsync(Guid subjectId, string currentSessionId, string reason, CancellationToken ct = default);
+    Task<EndedElsewhere> EndOthersForSubjectAsync(
+        Guid subjectId, string currentSessionId, string? keepDeviceTokenHash, string reason, CancellationToken ct = default);
+
     Task UpdateLastUsedAsync(string tokenHash, CancellationToken ct = default);
-    Task<int> PruneExpiredAsync(DateTime cutoff, CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes up to <paramref name="batchSize"/> tokens that expired before <paramref name="cutoff"/>,
+    /// oldest first, in one transaction, and returns how many.
+    /// </summary>
+    /// <remarks>
+    /// A revoked token stays until it has expired too: until then, presenting it after its rotation is
+    /// reuse, which ends its session, and only its row can tell. The last token of a session of a
+    /// subject with no recorded last login (one that came in by a login handoff only) also stays, as the
+    /// one record that the subject was ever signed in
+    /// (<see cref="ISubjectRepository.TakeUnclaimedOidcIdentityAsync"/>).
+    /// </remarks>
+    Task<int> PruneExpiredAsync(DateTime cutoff, int batchSize, CancellationToken ct = default);
     Task<List<RefreshTokenInfo>> GetActiveSessionsAsync(Guid subjectId, CancellationToken ct = default);
 
     /// <summary>
@@ -62,6 +85,11 @@ public interface IFirstPartyTokenRepository
     /// </summary>
     Task<int> DeleteAllForSubjectAsync(Guid subjectId, CancellationToken ct = default);
 }
+
+/// <summary>What signing out everywhere else ended.</summary>
+/// <param name="Tokens">How many refresh tokens were revoked.</param>
+/// <param name="TrustedDevices">How many devices stopped being trusted.</param>
+public sealed record EndedElsewhere(int Tokens, int TrustedDevices);
 
 public record RefreshTokenRecord(
     Guid Id,

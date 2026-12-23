@@ -74,10 +74,10 @@
         style:--left="{((best.high?.minute ?? 0) / 1440) * 100}%"
         style:--top="{top(best.high?.mgdl ?? 0)}%"
       >
-        <span class="call above"
-          >Highest {glucoseText(best.high?.mgdl ?? 0, view.unit)}
-          {view.unitLabel}, {clockText(best.high?.minute ?? 0, view.hour12)}</span
-        >
+        <span class="call above">
+          Highest {glucoseText(best.high?.mgdl ?? 0, view.unit)} {view.unitLabel},
+          {clockText(best.high?.minute ?? 0, view.hour12)}
+        </span>
       </div>
       <div
         class="mark wrapped-rise left-(--left) top-(--top)"
@@ -85,10 +85,10 @@
         style:--left="{((best.low?.minute ?? 0) / 1440) * 100}%"
         style:--top="{top(best.low?.mgdl ?? 0)}%"
       >
-        <span class="call below"
-          >Lowest {glucoseText(best.low?.mgdl ?? 0, view.unit)}
-          {view.unitLabel}, {clockText(best.low?.minute ?? 0, view.hour12)}</span
-        >
+        <span class="call below">
+          Lowest {glucoseText(best.low?.mgdl ?? 0, view.unit)} {view.unitLabel},
+          {clockText(best.low?.minute ?? 0, view.hour12)}
+        </span>
       </div>
       <div
         data-card-labels
@@ -99,15 +99,12 @@
       </div>
     </div>
     <div class="stamp wrapped-rise" style:--d="2300ms">
-      <span class="text-wrapped-fig font-bold tabular-nums stamp-fig"
-        >{wholePercent(best.tirPercent ?? 0)}</span
-      >
+      <span class="text-wrapped-fig font-bold tabular-nums stamp-fig">
+        {wholePercent(best.tirPercent ?? 0)}
+      </span>
       <span class="stamp-words">
-        in range, {glucoseText(view.range.low, view.unit)} to {glucoseText(
-          view.range.high,
-          view.unit
-        )}
-        {view.unitLabel}, from midnight to midnight
+        in range, {glucoseText(view.range.low, view.unit)} to
+        {glucoseText(view.range.high, view.unit)} {view.unitLabel}, from midnight to midnight
       </span>
     </div>
   </SlideBody>
@@ -123,8 +120,9 @@
       <span
         class="text-wrapped-fig font-bold tabular-nums"
         use:countUp={{ to: run.hours ?? 0, ms: 2200, delay: 300 }}
-        >{numberText(run.hours ?? 0)}</span
       >
+        {numberText(run.hours ?? 0)}
+      </span>
       <span class="text-wrapped-unit font-semibold">hours</span>
     </div>
     <p
@@ -231,21 +229,19 @@
           <span
             class:best={m === month.month}
             data-card-labels={m === month.month ? "accent" : undefined}
-            >{monthText(m, "narrow")}</span
           >
+            {monthText(m, "narrow")}
+          </span>
         {/each}
       </div>
     </div>
     <div class="month-fig wrapped-rise" style:--d="1800ms">
-      <span class="text-wrapped-fig font-bold tabular-nums"
-        >{wholePercent(month.tirPercent ?? 0)}</span
-      >
+      <span class="text-wrapped-fig font-bold tabular-nums">
+        {wholePercent(month.tirPercent ?? 0)}
+      </span>
       <span class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82">
-        of the time in range, {glucoseText(view.range.low, view.unit)} to {glucoseText(
-          view.range.high,
-          view.unit
-        )}
-        {view.unitLabel}. Each dot is one day.
+        of the time in range, {glucoseText(view.range.low, view.unit)} to
+        {glucoseText(view.range.high, view.unit)} {view.unitLabel}. Each dot is one day.
       </span>
     </div>
   </SlideBody>

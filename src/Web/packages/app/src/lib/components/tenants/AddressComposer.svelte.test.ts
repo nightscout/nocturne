@@ -6,7 +6,7 @@ import AddressUses from "./AddressUses.svelte";
 
 describe("AddressComposer", () => {
   it("frames the subdomain inside the site address", async () => {
-    render(AddressComposer, {
+    await render(AddressComposer, {
       props: {
         value: "sam",
         baseDomain: "example.org",
@@ -20,7 +20,7 @@ describe("AddressComposer", () => {
   });
 
   it("says why an address was refused, and marks the field invalid", async () => {
-    render(AddressComposer, {
+    await render(AddressComposer, {
       props: {
         value: "dev",
         baseDomain: "example.org",
@@ -33,7 +33,7 @@ describe("AddressComposer", () => {
   });
 
   it("shows the rule before anything is typed, and the check while it runs", async () => {
-    const view = render(AddressComposer, {
+    const view = await render(AddressComposer, {
       props: { value: "", baseDomain: "example.org", availability: { state: "empty" } },
     });
     await expect
@@ -49,7 +49,7 @@ describe("AddressComposer", () => {
   });
 
   it("sizes an empty field to its placeholder", async () => {
-    render(AddressComposer, {
+    await render(AddressComposer, {
       props: { value: "", baseDomain: "example.org", availability: { state: "empty" } },
     });
 
@@ -61,7 +61,7 @@ describe("AddressComposer", () => {
   });
 
   it("names the server address so it is not used by mistake", async () => {
-    render(AddressComposer, {
+    await render(AddressComposer, {
       props: { value: "", baseDomain: "example.org", availability: { state: "empty" } },
     });
 
@@ -77,7 +77,7 @@ describe("AddressComposer", () => {
 
 describe("AddressUses", () => {
   it("shows the full address in each place it is used", async () => {
-    render(AddressUses, { props: { slug: "sam-taylor", baseDomain: "example.org" } });
+    await render(AddressUses, { props: { slug: "sam-taylor", baseDomain: "example.org" } });
 
     await expect.element(page.getByText("To sign in")).toBeVisible();
     await expect.element(page.getByText("In your apps")).toBeVisible();

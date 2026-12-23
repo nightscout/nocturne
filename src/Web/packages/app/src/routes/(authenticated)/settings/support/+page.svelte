@@ -172,7 +172,9 @@
       <DropGroup name="support options">
         <div class="grid gap-4 @xl:grid-cols-2">
           {#each supportOptions as option (option.name)}
-            {#if option.template === "account" && supportConfig?.accountBilling?.mode === "redirect"}
+            {#if
+              option.template === "account" && supportConfig?.accountBilling?.mode === "redirect"
+            }
               <DropSurface
                 as="a"
                 name={option.template}
@@ -191,9 +193,9 @@
                   <ExternalLink class="h-6 w-6 text-primary" />
                 </div>
                 <div class="text-center">
-                  <span class="font-medium"
-                    >{supportConfig.accountBilling.label ?? option.name}</span
-                  >
+                  <span class="font-medium">
+                    {supportConfig.accountBilling.label ?? option.name}
+                  </span>
                   <p class="text-sm text-muted-foreground mt-1">
                     {option.description}
                   </p>
@@ -214,7 +216,8 @@
                 contentClass="flex flex-col items-center gap-4 p-4"
                 disabled={option.template === "account" && supportConfig === undefined}
                 onclick={() =>
-                  handleSupportAction(option.template, supportConfig?.accountBilling?.mode)}
+                  handleSupportAction(option.template, supportConfig?.accountBilling?.mode)
+                }
               >
                 <div
                   data-drop-obstacle

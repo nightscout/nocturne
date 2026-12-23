@@ -52,6 +52,34 @@ public class TempBasalMapperTests
 
     [Fact]
     [Trait("Category", "Unit")]
+    public void ReportedPercent_RoundTripsThroughEntity_AndOutlastsAnUpdateThatKeepsTheRate()
+    {
+        var entity = TempBasalMapper.ToEntity(new TempBasal { Rate = 0.4, ReportedPercent = -50 });
+        TempBasalMapper.ToDomainModel(entity).ReportedPercent.Should().Be(-50);
+
+        TempBasalMapper.UpdateEntity(entity, new TempBasal { Rate = 0.4, EndTimestamp = DateTime.UnixEpoch });
+        TempBasalMapper.ToDomainModel(entity).ReportedPercent.Should().Be(-50);
+
+        TempBasalMapper.UpdateEntity(entity, new TempBasal { Rate = 0.6, ReportedPercent = -20 });
+        TempBasalMapper.ToDomainModel(entity).ReportedPercent.Should().Be(-20);
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(1.2, null)]
+    [InlineData(null, null)]
+    [InlineData(0.4, 20.0)]
+    public void ReportedPercent_IsClearedByAnUpdateToAnotherRateOrPercent(double? rate, double? percent)
+    {
+        var entity = TempBasalMapper.ToEntity(new TempBasal { Rate = 0.4, ReportedPercent = -50 });
+
+        TempBasalMapper.UpdateEntity(entity, new TempBasal { Rate = rate, Percent = percent });
+
+        entity.ReportedPercent.Should().BeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public void Percent_RoundTripsThroughEntity()
     {
         var model = new TempBasal
@@ -68,6 +96,33 @@ public class TempBasalMapperTests
 
         TempBasalMapper.UpdateEntity(entity, new TempBasal { StartTimestamp = model.StartTimestamp, Rate = 1.0 });
         entity.Percent.Should().BeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public void ASuspend_IsStoredWithNoRateAndNoPercent_WhateverTheWriteCarries()
+    {
+        TempBasal Sent(TempBasalOrigin origin, TempBasalOriginEvidence evidence) => new()
+        {
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime,
+            Rate = 1.2,
+            Percent = 20,
+            RateFromSchedule = true,
+            Origin = origin,
+            OriginEvidence = evidence,
+        };
+        void DeliversNothing(TempBasalEntity stored) =>
+            (stored.Origin, stored.Rate, stored.Percent, stored.RateFromSchedule).Should().Be(("Suspended", 0d, null, false));
+
+        var entity = TempBasalMapper.ToEntity(Sent(TempBasalOrigin.Suspended, TempBasalOriginEvidence.Reported));
+        DeliversNothing(entity);
+
+        // The stored statement holds against an upload that only defaults to another origin.
+        TempBasalMapper.UpdateEntity(entity, Sent(TempBasalOrigin.Manual, TempBasalOriginEvidence.Uploader));
+        DeliversNothing(entity);
+
+        TempBasalMapper.UpdateEntity(entity, Sent(TempBasalOrigin.Manual, TempBasalOriginEvidence.Reported));
+        (entity.Origin, entity.Rate, entity.Percent).Should().Be(("Manual", 1.2, 20d));
     }
 
     [Fact]
@@ -346,7 +401,11 @@ public class TempBasalMapperTests
         var start = DateTime.UtcNow;
         var entity = new TempBasalEntity
         {
-            Timestamp = start, Rate = 1.2, Origin = "Manual", OriginEvidence = stored, ApsSnapshotId = snapshotId,
+            Timestamp = start,
+            Rate = 1.2,
+            Origin = "Manual",
+            OriginEvidence = stored,
+            ApsSnapshotId = snapshotId,
         };
 
         TempBasalMapper.UpdateEntity(entity, new TempBasal
@@ -369,7 +428,11 @@ public class TempBasalMapperTests
         var start = DateTime.UtcNow;
         var entity = new TempBasalEntity
         {
-            Timestamp = start, Rate = 1.2, Origin = "Manual", OriginEvidence = "Snapshot", ApsSnapshotId = Guid.NewGuid(),
+            Timestamp = start,
+            Rate = 1.2,
+            Origin = "Manual",
+            OriginEvidence = "Snapshot",
+            ApsSnapshotId = Guid.NewGuid(),
         };
 
         TempBasalMapper.UpdateEntity(entity, new TempBasal

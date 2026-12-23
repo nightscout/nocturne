@@ -200,11 +200,15 @@
       {#if cobPredictionData.length > 0}
         {@render mark(cobPredictionData, "cob", "faint")}
       {/if}
-    {:else if predictionDisplayMode === PredictionDisplayMode.Main && predictionCurveData.length > 0}
+    {:else if
+      predictionDisplayMode === PredictionDisplayMode.Main && predictionCurveData.length > 0
+    }
       {@render mark(predictionCurveData, "main", "strong")}
     {:else if predictionDisplayMode === PredictionDisplayMode.Iob && iobPredictionData.length > 0}
       {@render mark(iobPredictionData, "iob", "strong")}
-    {:else if predictionDisplayMode === PredictionDisplayMode.Zt && zeroTempPredictionData.length > 0}
+    {:else if
+      predictionDisplayMode === PredictionDisplayMode.Zt && zeroTempPredictionData.length > 0
+    }
       {@render mark(zeroTempPredictionData, "zt", "strong")}
     {:else if predictionDisplayMode === PredictionDisplayMode.Uam && uamPredictionData.length > 0}
       {@render mark(uamPredictionData, "uam", "strong")}

@@ -769,7 +769,7 @@ public class V4ToLegacyProjectionServiceTests
     }
 
     [Fact]
-    public async Task GetProjectedTreatmentsModifiedSince_DeletedMeal_IsOneDeletedMealBolus()
+    public async Task GetProjectedTreatmentsModifiedSince_DeletedMeal_IsADeletedMealBolusAndATombstoneOfItsCarbs()
     {
         var correlationId = Guid.CreateVersion7();
         var deletedAt = Cursor.AddMinutes(3);
@@ -787,7 +787,10 @@ public class V4ToLegacyProjectionServiceTests
 
         var result = (await _service.GetProjectedTreatmentsModifiedSinceAsync(CursorMills, 100)).ToList();
 
-        var meal = result.Should().ContainSingle().Subject;
+        result.Should().HaveCount(2);
+        var meal = result.Should().ContainSingle(t => t.EventType == TreatmentTypes.MealBolus).Subject;
+        var apart = result.Should().ContainSingle(t => t.Id == carb.Id.ToString()).Subject;
+        (apart.IsValid, apart.Carbs).Should().Be(((bool?)false, (double?)null));
         meal.EventType.Should().Be(TreatmentTypes.MealBolus);
         meal.Id.Should().Be(bolus.Id.ToString());
         meal.IsValid.Should().BeFalse();
@@ -861,13 +864,16 @@ public class V4ToLegacyProjectionServiceTests
     {
         var bolusDeletedAt = Cursor.AddMinutes(2);
         var carbDeletedAt = Cursor.AddMinutes(4);
-        var (bolus, _) = await AddMealAsync(
+        var (bolus, carb) = await AddMealAsync(
             bolusDeletedAt: bolusDeletedAt, bolusModified: bolusDeletedAt,
             carbDeletedAt: carbDeletedAt, carbModified: carbDeletedAt);
 
         var result = (await _service.GetProjectedTreatmentsModifiedSinceAsync(CursorMills, 100)).ToList();
 
-        var meal = result.Should().ContainSingle().Subject;
+        result.Should().HaveCount(2);
+        var meal = result.Should().ContainSingle(t => t.EventType == TreatmentTypes.MealBolus).Subject;
+        var apart = result.Should().ContainSingle(t => t.Id == carb.Id.ToString()).Subject;
+        (apart.IsValid, apart.Carbs).Should().Be(((bool?)false, (double?)null));
         (meal.Id, meal.EventType, meal.IsValid, meal.SrvModified)
             .Should().Be((bolus.Id.ToString(), TreatmentTypes.MealBolus, (bool?)false, Mills(carbDeletedAt)));
     }

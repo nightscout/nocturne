@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Demo;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -23,12 +24,46 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     }
 
     /// <inheritdoc />
-    public async Task CreateAsync(RefreshTokenRecord record, CancellationToken ct = default)
+    public async Task CreateAsync(RefreshTokenRecord record, SignInProof? proof = null, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var isDemoSubject = await db.Subjects.AnyAsync(s => s.Id == record.SubjectId && s.IsDemoSubject, ct);
-        await AddAsync(db, record, isDemoSubject, ct);
-        await db.SaveChangesAsync(ct);
+        await db.ExecuteInTransactionAsync<object?>(
+            async token =>
+            {
+                var isDemoSubject = await db.LockSubjectRowSharedReadingDemoAsync(record.SubjectId, token);
+                if (proof is not null)
+                    await RequireHeldAsync(db, record.SubjectId, proof, token);
+                await AddAsync(db, record, isDemoSubject, token);
+                await db.SaveChangesAsync(token);
+                return null;
+            },
+            verifySucceeded: (_, token) => db.RefreshTokens.AnyAsync(t => t.Id == record.Id, token),
+            ct: ct);
+    }
+
+    /// <summary>
+    /// Refuses a proof the subject no longer holds all of. Read after the subject's row is locked, so what an end
+    /// of the sessions removed in its own transaction is seen as gone (<see cref="MembershipLock"/>).
+    /// </summary>
+    private static async Task RequireHeldAsync(
+        NocturneDbContext db, Guid subjectId, SignInProof proof, CancellationToken ct)
+    {
+        var primaryHeld = proof.Primary switch
+        {
+            SignInFactor.Passkey { CredentialId: var id } =>
+                await db.PasskeyCredentials.AnyAsync(p => p.Id == id && p.SubjectId == subjectId, ct),
+            SignInFactor.OidcIdentity { IdentityId: var id } =>
+                await db.SubjectOidcIdentities.AnyAsync(i => i.Id == id && i.SubjectId == subjectId, ct),
+            _ => throw new ArgumentOutOfRangeException(nameof(proof)),
+        };
+        if (!primaryHeld
+            || (proof.AuthenticatorId is { } authenticatorId
+                && !await db.TotpCredentials.AnyAsync(c => c.Id == authenticatorId && c.SubjectId == subjectId, ct)))
+            throw new SignInProofEndedException(subjectId, onlyTrustedDevice: false);
+
+        if (proof.TrustedDeviceTokenHash is { } tokenHash
+            && !await db.TrustedDevices.AnyAsync(d => d.TokenHash == tokenHash && d.SubjectId == subjectId, ct))
+            throw new SignInProofEndedException(subjectId, onlyTrustedDevice: true);
     }
 
     private static async Task AddAsync(
@@ -121,9 +156,7 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
 
         // A set-based delete rather than tracked removals: visitors arriving together read the same
         // surplus, and a tracked delete that finds its row already gone fails the whole save with
-        // DbUpdateConcurrencyException. Here the later caller deletes nothing and carries on. Outside
-        // a transaction the trim commits ahead of the insert, which loses nothing: every row it
-        // deletes is one the cap displaces anyway.
+        // DbUpdateConcurrencyException. Here the later caller deletes nothing and carries on.
         if (!db.Database.IsNpgsql())
         {
             await db.RefreshTokens.Where(t => doomed.Contains(t.Id)).ExecuteDeleteAsync(ct);
@@ -261,14 +294,28 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
         RevokeLiveAsync(subjectId, reason, RefreshTokenEntity.InSession(sessionId).Compile(), ct);
 
     /// <inheritdoc />
-    public Task<int> RevokeOtherSessionsForSubjectAsync(
+    public async Task<EndedElsewhere> EndOthersForSubjectAsync(
         Guid subjectId,
         string currentSessionId,
+        string? keepDeviceTokenHash,
         string reason,
         CancellationToken ct = default)
     {
         var isCurrent = RefreshTokenEntity.InSession(currentSessionId).Compile();
-        return RevokeLiveAsync(subjectId, reason, token => !isCurrent(token), ct);
+        await using var db = await _contexts.CreateAsync(ct);
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                var revoked = await StageRevokeAsync(db, subjectId, reason, t => !isCurrent(t), token);
+                await db.SaveChangesAsync(token);
+                var untrusted = await db.TrustedDevices
+                    .Where(d => d.SubjectId == subjectId
+                        && (keepDeviceTokenHash == null || d.TokenHash != keepDeviceTokenHash))
+                    .ExecuteDeleteAsync(token);
+                return new EndedElsewhere(revoked, untrusted);
+            },
+            standsWithoutCheck: ended => ended is { Tokens: 0, TrustedDevices: 0 },
+            ct: ct);
     }
 
     /// <inheritdoc />
@@ -285,21 +332,26 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     }
 
     /// <inheritdoc />
-    public async Task<int> PruneExpiredAsync(DateTime cutoff, CancellationToken ct = default)
+    /// <remarks>
+    /// On a platform context, so with no subject pinned the rows of every subject are in reach. A row
+    /// another transaction holds is skipped and left for the next prune, so a prune waits for no
+    /// session's writer.
+    /// </remarks>
+    public async Task<int> PruneExpiredAsync(DateTime cutoff, int batchSize, CancellationToken ct = default)
     {
-        await using var db = await _contexts.CreateAsync(ct);
-        if (!db.Database.IsNpgsql())
-        {
-            return await db.RefreshTokens
-                .Where(t => t.ExpiresAt < cutoff || (t.RevokedAt != null && t.RevokedAt < cutoff))
-                .ExecuteDeleteAsync(ct);
-        }
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
 
+        await using var db = await _contexts.CreatePlatformAsync(ct);
         return await db.Database.ExecuteSqlAsync(
             $"""
             WITH unheld AS (
-                SELECT id FROM refresh_tokens WHERE expires_at < {cutoff} OR revoked_at < {cutoff}
-                FOR UPDATE SKIP LOCKED)
+                SELECT t.id FROM refresh_tokens t
+                WHERE t.expires_at < {cutoff}
+                  AND (t.replaced_by_token_id IS NOT NULL
+                       OR EXISTS (SELECT 1 FROM subjects s WHERE s.id = t.subject_id AND s.last_login_at IS NOT NULL))
+                ORDER BY t.expires_at
+                LIMIT {batchSize}
+                FOR UPDATE OF t SKIP LOCKED)
             DELETE FROM refresh_tokens t USING unheld u WHERE t.id = u.id
             """,
             ct);

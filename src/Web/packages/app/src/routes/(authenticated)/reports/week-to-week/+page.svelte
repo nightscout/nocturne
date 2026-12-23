@@ -11,6 +11,7 @@
   import type { DayOfWeek } from "#lib/api/index.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import {
     bg,
     bgLabel,
@@ -64,8 +65,14 @@
   const reportsParams = requireDateParamsContext(7);
 
   // Create resource with automatic layout registration
+  const sent = documentAnswers();
   const weekdayResource = contextResource(
-    () => readOverReportRange(reportsParams.dateRangeInput, getWeekdayAverages),
+    () =>
+      readOverReportRange(
+        reportsParams.dateRangeInput,
+        sent.over("getWeekdayAverages", getWeekdayAverages),
+        { sent }
+      ),
     {
       errorTitle: "Error loading week comparison",
     }

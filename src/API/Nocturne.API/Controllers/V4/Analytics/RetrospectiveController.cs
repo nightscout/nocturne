@@ -163,6 +163,7 @@ public class RetrospectiveController : ControllerBase
                 Bolus = iobResult.BolusIob,
                 Basal = iobResult.BasalIob,
                 Activity = iobResult.Activity,
+                ExtendedBolusCountedWhole = iobResult.ExtendedBolusCountedWhole,
                 Source = iobResult.Source
             },
             Cob = cobResult is null ? null : new CobData
@@ -431,7 +432,7 @@ public class RetrospectiveController : ControllerBase
         foreach (var tb in tempBasals.Where(tb => tb.EndMills is not null))
         {
             if (targetTime >= tb.StartMills && targetTime < tb.EndMills)
-                return tb.Rate is { } rate ? new BasalData { Rate = rate, IsTemp = true } : null;
+                return tb.DeliveredRate() is { } rate ? new BasalData { Rate = rate, IsTemp = true } : null;
         }
         return scheduledRateAt(targetTime) is { } scheduled
             ? new BasalData { Rate = scheduled, IsTemp = false }
@@ -463,6 +464,9 @@ public class IobData
     /// <summary>The net basal part of <see cref="Total"/>; null when no temp basal delivered, or a device reported the total without it.</summary>
     public double? Basal { get; set; }
     public double? Activity { get; set; }
+
+    /// <inheritdoc cref="Nocturne.Core.Models.Widget.V4OnBoardDetail.ExtendedBolusCountedWhole"/>
+    public bool ExtendedBolusCountedWhole { get; set; }
     public string? Source { get; set; }
 }
 /// <summary>

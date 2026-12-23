@@ -243,10 +243,10 @@
                   <p>
                     To send alerts after that time, create a utility template in WhatsApp Manager
                     and get approval for it. Its body has three variables: <code>{"{{1}}"}</code> is
-                    the person, <code>{"{{2}}"}</code> is the alert name and <code>{"{{3}}"}</code>
-                    is the glucose reading. Add one quick reply button, for example Acknowledge. Then
-                    enter the template name and language here. If you do not enter a language, the bot
-                    uses <code>en</code>.
+                    the person, <code>{"{{2}}"}</code> is the alert name and
+                    <code>{"{{3}}"}</code> is the glucose reading. Add one quick reply button, for
+                    example Acknowledge. Then enter the template name and language here. If you do
+                    not enter a language, the bot uses <code>en</code>.
                   </p>
                   <p>
                     Meta charges for each template message. If you do not set a template, these
@@ -268,16 +268,20 @@
                 </div>
                 <Input
                   id="field-{category}-{name}"
-                  type={(category === "google-health" && name !== "clientSecret") ||
-                  PLAIN_FIELDS.has(name)
-                    ? "text"
-                    : "password"}
+                  type={
+                    (category === "google-health" && name !== "clientSecret") ||
+                    PLAIN_FIELDS.has(name)
+                      ? "text"
+                      : "password"
+                  }
                   autocomplete="off"
                   placeholder={fieldConfigured ? "Leave blank to keep current value" : "Not set"}
                   bind:value={state.fieldValues[name]}
-                  aria-describedby={category === "google-health" && name === "redirectUri"
-                    ? "google-health-callback-help"
-                    : undefined}
+                  aria-describedby={
+                    category === "google-health" && name === "redirectUri"
+                      ? "google-health-callback-help"
+                      : undefined
+                  }
                 />
               </div>
             {/each}

@@ -824,6 +824,9 @@ internal sealed class RelaySocketPeer(WebSocket socket, string instanceId, FakeR
             if (socket.State == WebSocketState.Open)
                 await socket.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, CancellationToken.None);
         }
+        catch (Exception ex) when (InstanceIsGone(ex))
+        {
+        }
         finally
         {
             _send.Release();
@@ -853,7 +856,7 @@ internal sealed class RelaySocketPeer(WebSocket socket, string instanceId, FakeR
                 await socket.CloseOutputAsync((WebSocketCloseStatus)code, null, CancellationToken.None);
             }
         }
-        catch (WebSocketException)
+        catch (Exception ex) when (InstanceIsGone(ex))
         {
         }
         finally
@@ -861,6 +864,12 @@ internal sealed class RelaySocketPeer(WebSocket socket, string instanceId, FakeR
             _send.Release();
         }
     }
+
+    /// <summary>
+    /// Whether a send failed because the instance dropped the socket. Until the relay's receive reports it the
+    /// socket still reads as open, and the test host's socket then fails the send with an <see cref="IOException"/>.
+    /// </summary>
+    private static bool InstanceIsGone(Exception ex) => ex is WebSocketException or IOException;
 
     public void Abort()
     {

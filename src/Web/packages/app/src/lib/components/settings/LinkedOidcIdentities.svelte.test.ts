@@ -43,7 +43,7 @@ vi.mock("water-ui", async (importOriginal) => ({
 import LinkedOidcIdentities from "./LinkedOidcIdentities.svelte";
 
 async function openPicker() {
-  render(LinkedOidcIdentities, { props: { primaryAuthFactorCount: 1 } });
+  await render(LinkedOidcIdentities, { props: { primaryAuthFactorCount: 1 } });
   await page.getByRole("button", { name: "Link an account" }).click();
 }
 
@@ -202,7 +202,7 @@ describe("LinkedOidcIdentities", () => {
         keptForOwnerSignIn: true,
       },
     ];
-    render(LinkedOidcIdentities, { props: { primaryAuthFactorCount: 2 } });
+    await render(LinkedOidcIdentities, { props: { primaryAuthFactorCount: 2 } });
 
     await expect
       .element(page.getByText(/Without this sign-in method, you can sign in only through Nocturne/))
@@ -239,7 +239,7 @@ describe("LinkedOidcIdentities", () => {
     });
 
     it("names the account at each provider that gives one", async () => {
-      render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
+      await render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
 
       await expect.element(page.getByText("octocat")).toBeVisible();
       await expect.element(page.getByText("member@example.com")).toBeVisible();
@@ -247,16 +247,16 @@ describe("LinkedOidcIdentities", () => {
     });
 
     it("labels a display name as a name, so it does not read as the account's login", async () => {
-      render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
+      await render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
 
       await expect
         .element(page.getByTestId("linked-display-name"))
-        .toHaveTextContent("Name: Mona Lisa");
+        .toMatchTextContent("Name: Mona Lisa");
       expect(page.getByTestId("linked-display-name").elements()).toHaveLength(1);
     });
 
     it("names the account to remove", async () => {
-      render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
+      await render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
 
       await page.getByRole("button").nth(1).click();
 
@@ -277,7 +277,7 @@ describe("LinkedOidcIdentities", () => {
           loginName: "hubot",
         },
       ];
-      render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
+      await render(LinkedOidcIdentities, { primaryAuthFactorCount: 2 });
 
       await expect
         .element(page.getByRole("button", { name: "Remove GitHub", exact: true }))

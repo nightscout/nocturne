@@ -18,6 +18,8 @@
   import { resolveNotificationIcon } from "#lib/utils/notification-icons.js";
   import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
   import { channelNoticeSubtitle } from "#lib/components/alerts/channelState.svelte.js";
+  import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
+  import { metPointsOf } from "#lib/components/alerts/metByText.svelte.js";
   import { relayFallbackText, relayHoldText } from "#lib/components/alerts/relayText.svelte.js";
   import type { ProfileManagerReader } from "#lib/utils/missing-therapy-setting.svelte.js";
   import InstallTiming from "#lib/components/notifications/InstallTiming.svelte";
@@ -109,7 +111,9 @@
   <div class="shrink-0 mt-0.5 relative">
     <Icon class="h-4 w-4" />
     {#if !isRead}
-      <span class="absolute -left-1.5 top-0.5 h-2 w-2 rounded-full bg-primary" aria-label="Unread"
+      <span
+        class="absolute -left-1.5 top-0.5 h-2 w-2 rounded-full bg-primary"
+        aria-label="Unread"
       ></span>
     {/if}
   </div>
@@ -118,11 +122,17 @@
       <span class={cn("text-sm truncate", isRead ? "font-normal" : "font-semibold")}>
         {#if external}
           {notification.title}
-        {:else if notification.type === InAppNotificationType.SystemUpdateAvailable && releaseVersion}
+        {:else if
+          notification.type === InAppNotificationType.SystemUpdateAvailable && releaseVersion
+        }
           Nocturne {releaseVersion} is available
-        {:else if notification.type === InAppNotificationType.SystemReleaseInstalled && releaseVersion}
+        {:else if
+          notification.type === InAppNotificationType.SystemReleaseInstalled && releaseVersion
+        }
           Nocturne is now on version {releaseVersion}
-        {:else if notification.type === InAppNotificationType.TeamRenamed && renamedFrom && renamedTo}
+        {:else if
+          notification.type === InAppNotificationType.TeamRenamed && renamedFrom && renamedTo
+        }
           The team {renamedFrom} is now named {renamedTo}.
         {:else}
           {resolveNotificationLabel(notification.title) || "Notification"}
@@ -160,7 +170,8 @@
         {#if relayEnded}
           The relay plan is not paid. Alerts that go through Nocturne Relay are not sent.
         {:else if relayStopsOn}
-          The relay plan is not paid. Stop date for alerts that go through Nocturne Relay: {relayStopsOn}.
+          The relay plan is not paid. Stop date for alerts that go through Nocturne Relay:
+          {relayStopsOn}.
         {:else}
           A payment for the relay plan failed. If the plan stays unpaid, alerts that go through
           Nocturne Relay stop.
@@ -193,7 +204,10 @@
           To link it again, run <code>/connect</code> in Discord.
         {/if}
       </p>
-    {:else if notification.type === InAppNotificationType.SystemInstanceKeyChanged || notification.type === InAppNotificationType.SystemInstanceKeyChangedPlatform}
+    {:else if
+      notification.type === InAppNotificationType.SystemInstanceKeyChanged ||
+      notification.type === InAppNotificationType.SystemInstanceKeyChangedPlatform
+    }
       <div class="text-xs mt-0.5 opacity-75 space-y-0.5">
         <InstanceKeyChanged
           metadata={notification.metadata}
@@ -222,6 +236,12 @@
       <p class="text-xs mt-0.5 opacity-75">
         {subtitle}
       </p>
+    {/if}
+    {#if notification.type === InAppNotificationType.AlertFiring}
+      <AlertMetBy
+        points={metPointsOf(notification.metadata?.["metBy"])}
+        class="mt-0.5 opacity-75"
+      />
     {/if}
     {#if (staffWaiting || staffJoined) && staffTeamId}
       <Button

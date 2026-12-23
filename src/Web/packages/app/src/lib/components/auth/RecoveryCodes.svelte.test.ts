@@ -18,7 +18,7 @@ describe("RecoveryCodes save gate", () => {
 
   it("keeps Done disabled until the codes are confirmed written down, then continues", async () => {
     const onContinue = vi.fn();
-    render(RecoveryCodes, {
+    await render(RecoveryCodes, {
       props: { codes, onContinue, continueLabel: "Done" },
     });
 
@@ -36,7 +36,7 @@ describe("RecoveryCodes save gate", () => {
   it("does not open the gate on a failed clipboard write", async () => {
     copyToClipboard.mockResolvedValue(false);
     const onContinue = vi.fn();
-    render(RecoveryCodes, {
+    await render(RecoveryCodes, {
       props: { codes, onContinue, continueLabel: "Done" },
     });
 
@@ -49,7 +49,7 @@ describe("RecoveryCodes save gate", () => {
 
 describe("RecoveryCodes on screen", () => {
   it("holds off a reload while the codes show, and not once they are gone", async () => {
-    const view = render(RecoveryCodes, { props: { codes, onContinue: vi.fn() } });
+    const view = await render(RecoveryCodes, { props: { codes, onContinue: vi.fn() } });
     await expect.element(page.getByText("AAAA-BBBB")).toBeVisible();
     expect(holdsUnsavedSignIn()).toBe(true);
 
@@ -59,7 +59,7 @@ describe("RecoveryCodes on screen", () => {
   });
 
   it("holds off nothing when no codes were returned", async () => {
-    const view = render(RecoveryCodes, { props: { codes: [], onContinue: vi.fn() } });
+    const view = await render(RecoveryCodes, { props: { codes: [], onContinue: vi.fn() } });
     await expect.element(page.getByText("No recovery codes were returned.")).toBeVisible();
 
     expect(holdsUnsavedSignIn()).toBe(false);

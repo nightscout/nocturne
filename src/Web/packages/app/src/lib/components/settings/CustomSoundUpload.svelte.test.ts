@@ -9,7 +9,7 @@ import CustomSoundUpload from "./CustomSoundUpload.svelte";
 const PROBE_TIMEOUT_MS = 10_000;
 
 async function upload(file: File) {
-  render(CustomSoundUpload);
+  await render(CustomSoundUpload);
   await page.getByRole("button", { name: "Upload sound" }).click();
   await page.getByLabelText("Audio file").upload(file);
   await page.getByRole("button", { name: "Upload", exact: true }).click();
@@ -62,14 +62,14 @@ describe("CustomSoundUpload", () => {
   });
 
   it("says the sounds stay in this browser", async () => {
-    render(CustomSoundUpload);
+    await render(CustomSoundUpload);
     await expect
       .element(page.getByText("Sounds stay in this browser. Your other devices do not get them."))
       .toBeVisible();
   });
 
   it("names the accepted formats and the size limit", async () => {
-    render(CustomSoundUpload);
+    await render(CustomSoundUpload);
     await expect
       .element(page.getByText("Formats: MP3, WAV, OGG, FLAC, WebM, M4A, AAC. Size limit: 5 MB."))
       .toBeVisible();
@@ -79,7 +79,7 @@ describe("CustomSoundUpload", () => {
     "keeps a sound another tab saved when this tab uploads or deletes",
     async () => {
       vi.stubGlobal("confirm", () => true);
-      render(CustomSoundUpload);
+      await render(CustomSoundUpload);
       await loadCustomSounds();
       const otherTab = `custom-other-${crypto.randomUUID()}`;
       await writeFromOtherTab(otherTab);
@@ -133,7 +133,7 @@ describe("CustomSoundUpload", () => {
 
       await expect
         .element(page.getByRole("alert"))
-        .toHaveTextContent("Nocturne could not delete the sound. Try again.");
+        .toMatchTextContent("Nocturne could not delete the sound. Try again.");
       await expect.element(page.getByText(`${fileName} •`)).toBeVisible();
       expect((await loadCustomSounds()).some((s) => s.fileName === fileName)).toBe(true);
     },
@@ -158,7 +158,7 @@ describe("CustomSoundUpload", () => {
   it(
     "says the sound could not be saved when storage fails during an upload",
     async () => {
-      render(CustomSoundUpload);
+      await render(CustomSoundUpload);
       await loadCustomSounds();
       vi.spyOn(console, "error").mockImplementation(() => {});
       vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(() => {
@@ -340,7 +340,7 @@ describe("CustomSoundUpload", () => {
       const confirmed = vi.fn(() => false);
       vi.stubGlobal("confirm", confirmed);
       const sound = await storeCustomSound(`used-${crypto.randomUUID()}`);
-      render(CustomSoundUpload, {
+      await render(CustomSoundUpload, {
         profiles: [
           { id: "a", name: "Night high", audio: { soundId: sound.id } },
           { id: "b", name: "Urgent Low", audio: { soundId: sound.id } },
@@ -365,7 +365,7 @@ describe("CustomSoundUpload", () => {
       const confirmed = vi.fn(() => true);
       vi.stubGlobal("confirm", confirmed);
       const sound = await storeCustomSound(`unused-${crypto.randomUUID()}`);
-      render(CustomSoundUpload, {
+      await render(CustomSoundUpload, {
         profiles: [{ id: "c", name: "Low", audio: { soundId: "chime" } }],
       });
 

@@ -49,7 +49,7 @@ const negativeIob = {
 
 describe("EventResponseBody", () => {
   it("stacks every series on the shared axis of minutes from the event", async () => {
-    render(EventResponseBody, { props: { response: eventResponse() } });
+    await render(EventResponseBody, { props: { response: eventResponse() } });
 
     for (const title of PANELS)
       await expect.element(page.getByRole("slider", { name: title, exact: true })).toBeVisible();
@@ -65,9 +65,9 @@ describe("EventResponseBody", () => {
   });
 
   it("names every cohort by its number and filters, not by colour alone", async () => {
-    render(EventResponseBody, { props: { response: eventResponse() } });
+    await render(EventResponseBody, { props: { response: eventResponse() } });
 
-    await expect.element(page.getByRole("list", { name: "Cohorts" })).toHaveTextContent(MEALS);
+    await expect.element(page.getByRole("list", { name: "Cohorts" })).toMatchTextContent(MEALS);
     await expect.element(page.getByRole("columnheader", { name: new RegExp(MEALS) })).toBeVisible();
     await expect.element(page.getByRole("columnheader", { name: new RegExp(RISES) })).toBeVisible();
     await expect
@@ -76,7 +76,7 @@ describe("EventResponseBody", () => {
   });
 
   it("is one tab stop, and reads each cohort's median and n at the slot", async () => {
-    render(EventResponseBody, { props: { response: eventResponse() } });
+    await render(EventResponseBody, { props: { response: eventResponse() } });
 
     const sliders = page.getByRole("slider").elements();
     expect(sliders.filter((s) => s.getAttribute("tabindex") === "0")).toHaveLength(1);
@@ -103,7 +103,7 @@ describe("EventResponseBody", () => {
       DayOfWeek.Tuesday,
       DayOfWeek.Wednesday,
     ];
-    render(EventResponseBody, { props: { response } });
+    await render(EventResponseBody, { props: { response } });
 
     const slider = focusSlider("Glucose change from the event");
     await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
@@ -116,7 +116,7 @@ describe("EventResponseBody", () => {
   });
 
   it("lists the events behind a picked slot, each opening Day in Review", async () => {
-    render(EventResponseBody, { props: { response: eventResponse() } });
+    await render(EventResponseBody, { props: { response: eventResponse() } });
 
     focusSlider("Glucose");
     await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}{Enter}");
@@ -139,7 +139,7 @@ describe("EventResponseBody", () => {
   });
 
   it("compares each cohort's figures side by side, with how many came back and why grams per unit is missing", async () => {
-    render(EventResponseBody, { props: { response: eventResponse({ comparison: true }) } });
+    await render(EventResponseBody, { props: { response: eventResponse({ comparison: true }) } });
 
     await expect
       .element(
@@ -159,7 +159,7 @@ describe("EventResponseBody", () => {
     const note = page.getByText(/grams per unit comes only from a meal/);
     await expect
       .element(note)
-      .toHaveTextContent(
+      .toMatchTextContent(
         /2 meals had another event in their window,\s*3 had too little of their basal recorded,\s*1 had no insulin above schedule/
       );
 
@@ -169,7 +169,7 @@ describe("EventResponseBody", () => {
   });
 
   it("shows the fall figures for a cohort of corrections and the rise figures for a cohort of meals", async () => {
-    render(EventResponseBody, {
+    await render(EventResponseBody, {
       props: { response: eventResponse({ fall: true, comparison: true }) },
     });
 
@@ -182,8 +182,8 @@ describe("EventResponseBody", () => {
       .toBeVisible();
     await expect.element(page.getByRole("rowheader", { name: "Peak rise" })).toBeVisible();
     const below = page.getByRole("row", { name: /^Went below range/ });
-    await expect.element(below).toHaveTextContent(/1 of 3 events/);
-    await expect.element(below).toHaveTextContent(/Compared 1 of 3/);
+    await expect.element(below).toMatchTextContent(/1 of 3 events/);
+    await expect.element(below).toMatchTextContent(/Compared 1 of 3/);
     await expect
       .element(
         page.getByText(/The drop is the start glucose minus the glucose at the end of the window/)
@@ -198,17 +198,17 @@ describe("EventResponseBody", () => {
     const rows = page.getByRole("row", { name: /in Day in review/ });
     await expect
       .element(rows.filter({ hasText: "Unannounced rise" }))
-      .toHaveTextContent(/\+95 mg\/dL.*–/);
+      .toMatchTextContent(/\+95 mg\/dL.*–/);
     await expect
       .element(rows.filter({ hasText: "Correction bolus" }).first())
-      .toHaveTextContent(/90 mg\/dL.*45 mg\/dL\/U\s*No/);
+      .toMatchTextContent(/90 mg\/dL.*45 mg\/dL\/U\s*No/);
     await expect
       .element(rows.filter({ hasText: "Correction bolus" }).last())
-      .toHaveTextContent(/150 mg\/dL.*75 mg\/dL\/U\s*Yes/);
+      .toMatchTextContent(/150 mg\/dL.*75 mg\/dL\/U\s*Yes/);
   });
 
   it("shows no fall figure when every cohort is a rise", async () => {
-    render(EventResponseBody, { props: { response: eventResponse() } });
+    await render(EventResponseBody, { props: { response: eventResponse() } });
 
     await expect.element(page.getByRole("rowheader", { name: "Peak rise" })).toBeVisible();
     expect(page.getByRole("rowheader", { name: "Drop to window end" }).elements()).toHaveLength(0);
@@ -220,7 +220,7 @@ describe("EventResponseBody", () => {
   });
 
   it("sorts the event list by a figure", async () => {
-    render(EventResponseBody, { props: { response: eventResponse() } });
+    await render(EventResponseBody, { props: { response: eventResponse() } });
 
     await page.getByRole("button", { name: "Peak rise" }).click();
     const firstRow = () =>
@@ -237,7 +237,7 @@ describe("EventResponseBody", () => {
   });
 
   it("hides the event list and every treatment series and figure the caller cannot read", async () => {
-    render(EventResponseBody, {
+    await render(EventResponseBody, {
       props: { response: eventResponse({ withheld: TREATMENT_SERIES }) },
     });
 
@@ -261,11 +261,11 @@ describe("EventResponseBody", () => {
     const response = eventResponse();
     for (const c of response.primary?.cohorts ?? [])
       for (const s of c.slots ?? []) s.glucose = undefined;
-    render(EventResponseBody, { props: { response } });
+    await render(EventResponseBody, { props: { response } });
 
     await expect
       .element(page.getByTestId("loop-analysis-panel-glucose"))
-      .toHaveTextContent("No data recorded near these events");
+      .toMatchTextContent("No data recorded near these events");
   });
 
   it("keeps the glucose panel, and says the access does not include it", async () => {
@@ -273,17 +273,17 @@ describe("EventResponseBody", () => {
     response.withheldSeries = [LoopAnalysisSeries.EventGlucose];
     for (const c of response.primary?.cohorts ?? [])
       for (const s of c.slots ?? []) s.glucose = undefined;
-    render(EventResponseBody, { props: { response } });
+    await render(EventResponseBody, { props: { response } });
 
     await expect
       .element(page.getByTestId("loop-analysis-panel-glucose"))
-      .toHaveTextContent("Hidden: your access does not include this data");
+      .toMatchTextContent("Hidden: your access does not include this data");
   });
 
   it("shows the comparison when only it has events", async () => {
     const response = eventResponse({ comparison: true });
     for (const c of response.primary?.cohorts ?? []) c.events = 0;
-    render(EventResponseBody, { props: { response } });
+    await render(EventResponseBody, { props: { response } });
 
     await expect.element(page.getByRole("slider", { name: "Glucose", exact: true })).toBeVisible();
     await expect.element(page.getByText("(compared 12)")).toBeVisible();
@@ -292,7 +292,7 @@ describe("EventResponseBody", () => {
   it("explains a missing time zone in place of the curves", async () => {
     const response = eventResponse();
     response.timeZoneUnavailableReason = TimeZoneUnavailableReason.NotConfigured;
-    render(EventResponseBody, { props: { response } });
+    await render(EventResponseBody, { props: { response } });
 
     await expect.element(page.getByText("This report needs a time zone")).toBeVisible();
     expect(page.getByRole("slider").elements()).toHaveLength(0);
@@ -301,7 +301,7 @@ describe("EventResponseBody", () => {
   it("says when only the last 24 hours are included, and which choices were ignored", async () => {
     const response = eventResponse({ historyClamped: true });
     response.ignoredFilters = ["startDate", "anchor2", "isolatedOnly"];
-    render(EventResponseBody, { props: { response } });
+    await render(EventResponseBody, { props: { response } });
 
     await expect
       .element(page.getByText(/This page uses only the data from the last 24 hours/))
@@ -312,7 +312,7 @@ describe("EventResponseBody", () => {
   it("says a cohort with a food filter the access does not include shows no events", async () => {
     const response = eventResponse();
     response.ignoredFilters = ["foodIds1", "isolatedOnly"];
-    render(EventResponseBody, { props: { response } });
+    await render(EventResponseBody, { props: { response } });
 
     await expect
       .element(
@@ -329,7 +329,7 @@ describe("EventResponseBody", () => {
   it("says so when no cohort is left to align, as without glucose", async () => {
     const response = eventResponse({ withheld: [LoopAnalysisSeries.EventGlucose] });
     response.definition = { ...response.definition, cohorts: [] };
-    render(EventResponseBody, { props: { response } });
+    await render(EventResponseBody, { props: { response } });
 
     await expect.element(page.getByText("No events to align")).toBeVisible();
     expect(page.getByRole("slider").elements()).toHaveLength(0);
@@ -338,7 +338,7 @@ describe("EventResponseBody", () => {
   it("names a window or grams value outside the limits, which the API replaced with its default", async () => {
     const response = eventResponse();
     response.ignoredFilters = ["minutesAfter", "maxGrams1", "isolatedOnly"];
-    render(EventResponseBody, { props: { response } });
+    await render(EventResponseBody, { props: { response } });
 
     await expect.element(page.getByText("The report did not use some filters")).toBeVisible();
     await expect
@@ -358,11 +358,11 @@ describe("EventResponseBody", () => {
   it("states the window and the options the API applied, so a printed page says what it covers", async () => {
     const response = eventResponse();
     response.definition = { ...response.definition, isolatedOnly: true };
-    render(EventResponseBody, { props: { response } });
+    await render(EventResponseBody, { props: { response } });
 
     await expect
       .element(page.getByTestId("loop-analysis-event-window"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         /60 minutes before to\s+5 hours after each event\.\s+Isolated events only\./
       );
   });
@@ -371,22 +371,22 @@ describe("EventResponseBody", () => {
     const response = eventResponse();
     for (const cohort of response.primary!.cohorts!)
       for (const slot of cohort.slots!) slot.iob = { ...negativeIob };
-    render(EventResponseBody, { props: { response } });
+    await render(EventResponseBody, { props: { response } });
 
     expect(Math.min(...(await iobTickValues()))).toBeLessThanOrEqual(-1.5);
   });
 
   it("states the meals logged, the rises with no carbs logged and the CGM coverage above the cohorts", async () => {
-    render(EventResponseBody, { props: { response: eventResponse({ facts: true }) } });
+    await render(EventResponseBody, { props: { response: eventResponse({ facts: true }) } });
 
     await expect
       .element(page.getByTestId("loop-analysis-meal-announcement"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         /In the analyzed time \(7 days\):\s+1 logged meal and\s+1 rise with no logged carbs\.\s+The rise has no manual bolus near its start\./
       );
     await expect
       .element(page.getByTestId("loop-analysis-cgm-coverage"))
-      .toHaveTextContent("CGM readings cover 61% of this range.");
+      .toMatchTextContent("CGM readings cover 61% of this range.");
     await expect.element(page.getByTestId("loop-analysis-dia")).not.toBeInTheDocument();
   });
 
@@ -405,15 +405,15 @@ describe("EventResponseBody", () => {
       carbsBeforeMs: 180 * 60_000,
       carbsAfterMs: 30 * 60_000,
     };
-    render(EventResponseBody, { props: { response } });
+    await render(EventResponseBody, { props: { response } });
 
     await expect
       .element(page.getByTestId("loop-analysis-meal-announcement"))
-      .toHaveTextContent(/The page counts only rises with extra loop insulin\./);
+      .toMatchTextContent(/The page counts only rises with extra loop insulin\./);
   });
 
   it("states only the CGM coverage when the access does not include treatments", async () => {
-    render(EventResponseBody, {
+    await render(EventResponseBody, {
       props: { response: eventResponse({ facts: true, withheld: TREATMENT_SERIES }) },
     });
 
