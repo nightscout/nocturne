@@ -127,6 +127,37 @@ public class TimezoneTimelineControllerRecorrectTests
     }
 
     [Fact]
+    public async Task Recorrect_ThatDidNotReachEveryStoredRecord_ReportsThatAndTheDateItReached()
+    {
+        var reached = new DateTimeOffset(2025, 3, 4, 5, 6, 0, TimeSpan.Zero);
+        var (controller, _) = Controller(
+            Both, id => new SyncResult
+            {
+                Reason = ConnectorSyncReason.ReimportCutShort,
+                UnreadBefore = id == "glooko" ? reached : null,
+            });
+
+        var outcomes = Outcomes(await controller.Recorrect(new RecorrectRequest(null), CancellationToken.None));
+
+        outcomes.Should().Equal(
+            new RecorrectOutcome("glooko", RecorrectOutcomeKind.CutShort, reached),
+            new RecorrectOutcome("tandem", RecorrectOutcomeKind.CutShort));
+    }
+
+    [Theory]
+    [InlineData(ConnectorSyncReason.RequestRefused)]
+    [InlineData(null)]
+    public async Task Recorrect_ThatEndedForAnotherReason_GivesNoDate(ConnectorSyncReason? reason)
+    {
+        var (controller, _) = Controller(
+            Both, _ => new SyncResult { Reason = reason, UnreadBefore = new DateTimeOffset(2025, 3, 4, 5, 6, 0, TimeSpan.Zero) });
+
+        var outcomes = Outcomes(await controller.Recorrect(new RecorrectRequest(null), CancellationToken.None));
+
+        outcomes.Should().OnlyContain(o => o.Outcome == RecorrectOutcomeKind.Failed && o.UnreadBefore == null);
+    }
+
+    [Fact]
     public async Task Recorrect_LeavesOutAConnectorThisInstanceCannotRun()
     {
         var (controller, captured) = Controller(Both, canSync: id => id == "tandem");
@@ -144,7 +175,7 @@ public class TimezoneTimelineControllerRecorrectTests
 
         var result = await controller.GetConnectors(CancellationToken.None);
 
-        ((OkObjectResult)result.Result!).Value.Should().BeEquivalentTo(new[] { new TimelineConnector("glooko", "Glooko") });
+        ((OkObjectResult)result.Result!).Value.Should().BeEquivalentTo(new[] { new TimelineConnector("glooko", "Glooko", GlookoFrom) });
     }
 
     [Fact]
@@ -164,7 +195,7 @@ public class TimezoneTimelineControllerRecorrectTests
     public void TheOutcomeIsAStringOnTheWire()
     {
         System.Text.Json.JsonSerializer.Serialize(new RecorrectOutcome("glooko", RecorrectOutcomeKind.AlreadyRunning))
-            .Should().Be("{\"ConnectorId\":\"glooko\",\"Outcome\":\"AlreadyRunning\"}");
+            .Should().Be("{\"ConnectorId\":\"glooko\",\"Outcome\":\"AlreadyRunning\",\"UnreadBefore\":null}");
     }
 
     private sealed class CapturingLogger : ILogger<TimezoneTimelineController>
@@ -189,8 +220,18 @@ public class TimezoneTimelineControllerRecorrectTests
 
         ((OkObjectResult)result.Result!).Value.Should().BeEquivalentTo(new[]
         {
-            new TimelineConnector("glooko", "Glooko"),
-            new TimelineConnector("tandem", "Tandem Source"),
+            new TimelineConnector("glooko", "Glooko", GlookoFrom),
+            new TimelineConnector("tandem", "Tandem Source", TandemFrom),
         });
+    }
+
+    [Fact]
+    public async Task GetConnectors_GivesNoStartForAConnectorThatCoversAllItsStoredData()
+    {
+        var (controller, _) = Controller([new("myfitnesspal", "MyFitnessPal", DateTime.UnixEpoch)]);
+
+        var result = await controller.GetConnectors(CancellationToken.None);
+
+        ((OkObjectResult)result.Result!).Value.Should().BeEquivalentTo(new[] { new TimelineConnector("myfitnesspal", "MyFitnessPal", null) });
     }
 }

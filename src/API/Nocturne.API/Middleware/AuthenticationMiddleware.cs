@@ -246,7 +246,7 @@ public class AuthenticationMiddleware
 
                 // The share host never resolves to more than public read access, whatever the
                 // Public membership holds.
-                var publicScopes = Scope.PublicShareOf(publicAccess.EffectivePermissions, publicAccess.DirectPermissions);
+                var publicScopes = publicAccess.SharedCategories;
                 context.SetGrantedScopes(publicScopes);
 
                 // Legacy (HasPermissions-gated) endpoints check the trie, so derive it from the

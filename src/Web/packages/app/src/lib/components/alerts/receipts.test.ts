@@ -115,6 +115,16 @@ describe("timelineEntryText", () => {
     expect(
       timelineEntryText(
         entry({
+          kind: AlertTimelineEntryKind.AcknowledgementEnded,
+          actorKind: AlertActorKind.System,
+        })
+      )
+    ).toBe(
+      "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
+    );
+    expect(
+      timelineEntryText(
+        entry({
           kind: AlertTimelineEntryKind.Seen,
           actorKind: AlertActorKind.Clock,
           actorName: "Kitchen",

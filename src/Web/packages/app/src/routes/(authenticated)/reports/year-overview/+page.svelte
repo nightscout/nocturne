@@ -17,7 +17,6 @@
   import YearHeatmap from "#lib/components/reports/year-overview/YearHeatmap.svelte";
   import VisibleChart from "#lib/components/reports/year-overview/VisibleChart.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
-  import type { PageProps } from "./$types";
   import type {
     DailySummaryDay,
     DataOverviewYearsResponse,
@@ -43,8 +42,7 @@
   import { fade } from "svelte/transition";
   import { YearLoader } from "#lib/components/reports/year-overview/year-loader.js";
   import { toggled } from "#lib/utils/collections.js";
-  import { takeOnce } from "#lib/utils/take-once.js";
-  import { arrivesWithDocument, isNewDocument } from "#lib/utils/served-with-document.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import {
     getReportPrintContext,
     setReportPrintMeta,
@@ -53,29 +51,17 @@
   import type { TextureKey } from "@nocturne/charts/core";
   import { fresh } from "#lib/api/fresh-query.js";
 
-  let { data }: Pick<PageProps, "data"> = $props();
-
-  /** The reads the server sent with the page. Each is used once: a later read asks again. */
-  let opening = untrack(() =>
-    isNewDocument(data.opening?.servedAt) ? takeOnce(data.opening) : null
-  );
-  let openingYears = opening?.years;
+  const sent = documentAnswers();
 
   async function readYears(): Promise<DataOverviewYearsResponse> {
-    const sent = openingYears;
-    openingYears = undefined;
-    const years = sent && (await arrivesWithDocument(sent));
+    const years = await sent.take<DataOverviewYearsResponse>("getAvailableYears");
     return years ?? fresh(getAvailableYears());
   }
 
   async function readSummary(year: number, sources: string[]): Promise<YearSummaryResponse> {
-    if (opening?.year === year && sources.length === 0) {
-      const sent = opening.summary;
-      opening = null;
-      const summary = await arrivesWithDocument(sent);
-      if (summary) return summary;
-    }
-    return fresh(getYearSummary({ year, dataSources: sources.length ? sources : undefined }));
+    const arg = { year, dataSources: sources.length ? sources : undefined };
+    const summary = await sent.take<YearSummaryResponse>("getYearSummary", arg);
+    return summary ?? fresh(getYearSummary(arg));
   }
 
   // =========================================================================

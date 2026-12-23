@@ -212,6 +212,37 @@ describe("keepSummaryFresh on a reading", () => {
     expect(summary.refresh).not.toHaveBeenCalled();
   });
 
+  it("asks Kit for no further query while it holds one", async () => {
+    landRefreshFor(500);
+    const setMills = startWithReading(1000);
+    queries.created = 0;
+
+    setMills(2000);
+    changeRecord();
+    await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
+    currentGlucoseStatus({ mills: 2000, sgv: 120 });
+
+    expect(summary.refresh).toHaveBeenCalled();
+    expect(queries.created).toBe(0);
+  });
+
+  it("lets the query go when it ends", () => {
+    startWithReading(1000);
+    roots.splice(0).forEach((end) => end());
+    queries.created = 0;
+
+    currentGlucoseStatus({ mills: 1000, sgv: 120 });
+
+    expect(queries.created).toBe(1);
+  });
+
+  it("reads again when the first load does not answer", async () => {
+    startLoading();
+    await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
+
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
+  });
+
   it("starts nothing for a viewer without realtime data", () => {
     startWithReading(1000, false);
 

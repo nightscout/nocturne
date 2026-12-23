@@ -6,7 +6,7 @@
   import { tileStatistics } from "../tile-statistics.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
-  import { ReadFailed } from "#lib/components/shared/index.js";
+  import StatisticsReadFailed from "./StatisticsReadFailed.svelte";
 
   // Toggle between the last 24 hours and the 90-day average
   let showAverage = $state(false);
@@ -100,9 +100,9 @@
           </p>
         </div>
       {/if}
-    {:catch}
-      <ReadFailed
-        compact
+    {:catch error}
+      <StatisticsReadFailed
+        {error}
         message="Could not load the total daily dose. Reload the page to try again."
       />
     {/await}

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Models;
@@ -17,6 +18,8 @@ namespace Nocturne.Connectors.Twiist.Mappers;
 /// </summary>
 public class TwiistTempBasalMapper(ILogger logger)
 {
+    private const string SuspensionKind = "suspend";
+
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TwiistConnectorConfiguration>();
 
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -56,14 +59,10 @@ public class TwiistTempBasalMapper(ILogger logger)
     /// </summary>
     public IEnumerable<TempBasal> MapSuspensions(List<TwiistInsulinDose>? doses)
     {
-        if (doses == null || doses.Count == 0)
-            return [];
         var spans = new List<TempBasal>();
         DateTime? suspendStart = null;
 
-        foreach (var dose in doses
-                     .Where(d => d.StartDate != null && (IsType(d, "Suspend") || IsType(d, "Resume")))
-                     .OrderBy(d => d.StartDate!.Value))
+        foreach (var dose in SuspendsAndResumes(doses))
         {
             if (IsType(dose, "Suspend"))
                 suspendStart ??= dose.StartDate!.Value.ToUniversalTime();
@@ -80,6 +79,40 @@ public class TwiistTempBasalMapper(ILogger logger)
         return spans;
     }
 
+    /// <summary>
+    /// The first Resume of the history when no Suspend comes before it, or null. Its Suspend is older than the
+    /// history, so <see cref="MapSuspensions"/> has no span for it.
+    /// </summary>
+    public DateTime? LoneResume(List<TwiistInsulinDose>? doses) =>
+        SuspendsAndResumes(doses).FirstOrDefault() is { } first && IsType(first, "Resume")
+            ? first.StartDate!.Value.ToUniversalTime()
+            : null;
+
+    /// <summary>
+    /// Reads the position of a stored suspension that started before <paramref name="doses"/> begin, and null for any
+    /// other temp basal. The delivery blob can reach further back than the insulin history, so a suspension in the
+    /// blob's time whose Suspend has left the history is unread, not removed by twiist.
+    /// </summary>
+    /// <remarks>
+    /// The history begins at its oldest dose, or at <see cref="LoneResume"/>, which shows that a Suspend before it is
+    /// missing. An empty history says nothing of any suspension.
+    /// </remarks>
+    public Func<string, SourcePosition?> UnreadSuspensions(List<TwiistInsulinDose>? doses)
+    {
+        var begins = LoneResume(doses) ?? doses?.Min(d => d.StartDate?.ToUniversalTime());
+        return legacyId =>
+            LegacyIds.KeyAfter(SuspensionKind, legacyId) is { } key
+            && long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var start)
+            && (begins is null || start < begins.Value.Ticks)
+                ? new SourcePosition(SuspensionKind, start)
+                : null;
+    }
+
+    private static IEnumerable<TwiistInsulinDose> SuspendsAndResumes(List<TwiistInsulinDose>? doses) =>
+        (doses ?? [])
+            .Where(d => d.StartDate != null && (IsType(d, "Suspend") || IsType(d, "Resume")))
+            .OrderBy(d => d.StartDate!.Value);
+
     private static bool IsType(TwiistInsulinDose dose, string type) =>
         string.Equals(dose.DoseType, type, StringComparison.OrdinalIgnoreCase);
 
@@ -90,7 +123,7 @@ public class TwiistTempBasalMapper(ILogger logger)
         Rate = 0,
         Origin = TempBasalOrigin.Suspended,
         Device = DataSources.TwiistConnector,
-        LegacyId = LegacyIds.Of("suspend", start.Ticks),
+        LegacyId = LegacyIds.Of(SuspensionKind, start.Ticks),
     };
 
     /// <summary>

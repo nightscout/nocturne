@@ -11,7 +11,8 @@ namespace Nocturne.API.Services.Alerts;
 /// Sends an open alert again once the engine decided its quiet is over: a lapsed snooze
 /// (<see cref="IAlertSnoozeService.ResumeAsync"/>), a released silence
 /// (<see cref="AlertSupersessionCheck"/>, docs/alerts/engine-semantics.md §6.5.6) or a repeat
-/// interval that passed (<see cref="AlertRepeatCheck"/>, §6.5.7).
+/// interval that passed (<see cref="AlertRepeatCheck"/>, §6.5.7), or an acknowledgement that a long
+/// gap ended (<see cref="AcknowledgementEndedHandler"/>, §6.5.8), whose evaluation has recorded the send already.
 /// </summary>
 /// <remarks>
 /// The quiet is ended through the caller's write: with null when Do Not Disturb covers the rule,
@@ -23,7 +24,9 @@ namespace Nocturne.API.Services.Alerts;
 /// the channels of the members who did not mute. An excursion that ended while
 /// the alert was sent has its close owed again before the opening is settled, so the sweep finishes
 /// a run that dies between; the caller runs that close
-/// (<see cref="IExcursionResolutionHandler.CloseAgainIfEndedAsync"/>).
+/// (<see cref="IExcursionResolutionHandler.CloseAgainIfEndedAsync"/>). A <c>recorded</c> send has cleared the
+/// instance's suppression already, so one that Do Not Disturb covers marks it again, or every alarm
+/// that sounds would take it up.
 /// </remarks>
 internal sealed class AlertRenotifier(
     ITenantAccessor tenantAccessor,
@@ -42,7 +45,8 @@ internal sealed class AlertRenotifier(
         DateTime now,
         Func<DateTime?, Task<QuietEnd>> end,
         CancellationToken ct,
-        bool repeat = false)
+        bool repeat = false,
+        bool recorded = false)
     {
         var tenantId = tenantAccessor.TenantId;
 
@@ -91,6 +95,8 @@ internal sealed class AlertRenotifier(
             logger.LogInformation(
                 "DND (scope {Scope}) covers rule {RuleName}; alert instance {InstanceId} is not re-notified",
                 scope, rule.Name, instanceId);
+            if (recorded)
+                await repository.MarkInstanceSuppressedAsync(instanceId, DndSuppressionGate.SuppressionReason(scope), ct);
             await end(null);
             return Renotification.NotSent;
         }

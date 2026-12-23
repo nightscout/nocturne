@@ -4,6 +4,7 @@ import type { Component } from "svelte";
 import {
   LegacyConsumableKind,
   ProfileAttribute,
+  type GlucoseTrace,
   type ProfileChange,
   type ProfileVersion,
 } from "#lib/api/index.js";
@@ -106,11 +107,13 @@ function stageProps(overrides: Record<string, unknown> = {}) {
         { startMills: from + 3 * hour, endMills: from + 4 * hour, value: 140, high: 160 },
       ],
     },
-    glucose: [
-      { mills: from + 0.5 * hour, average: 110, min: 100, max: 130 },
-      { mills: from + hour, average: 120, min: 100, max: 140 },
-      { mills: from + 2 * hour, average: 150, min: 130, max: 170 },
-    ],
+    glucose: {
+      points: [
+        { mills: from + 0.5 * hour, average: 110, min: 100, max: 130 },
+        { mills: from + hour, average: 120, min: 100, max: 140 },
+        { mills: from + 2 * hour, average: 150, min: 130, max: 170 },
+      ],
+    },
     basalDelivery: [
       { id: "a", startMills: from, endMills: from + 6 * hour, rate: 0.4 },
       { id: "b", startMills: from + 6 * hour, endMills: to, rate: 1.1 },
@@ -435,7 +438,7 @@ describe("therapy timeline stage", () => {
       loop: ReturnType<typeof cycle>[],
       glucose: ReturnType<typeof bucket>[] | null
     ) => {
-      const props = stageProps({ glucose });
+      const props = stageProps({ glucose: glucose && { points: glucose } });
       props.lanes.targets = [];
       props.lanes.loop = loop;
       return render(TimelineStage, props);
@@ -507,6 +510,55 @@ describe("therapy timeline stage", () => {
     });
   });
 
+  describe("the shortest gap of the glucose lane", () => {
+    const { points } = stageProps().glucose;
+    const NOTE =
+      "In the Glucose lane, the glucose line breaks at each gap of 21 minutes or more. It can hide shorter gaps.";
+
+    it("is named, and names its lane", async () => {
+      const screen = render(
+        TimelineStage,
+        stageProps({ glucose: { points, shortestGapMinutes: 21 } })
+      );
+
+      await expect.element(screen.getByText(NOTE)).toBeVisible();
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ["the server names no length", { glucose: { points } }],
+      ["there are no readings", { glucose: { points: [], shortestGapMinutes: 21 } }],
+      ["the reader may not see glucose", { glucose: null }],
+      [
+        "the lane is hidden",
+        { glucose: { points, shortestGapMinutes: 21 }, hidden: new Set(["glucose"]) },
+      ],
+    ])("is not named when %s", async (_, overrides) => {
+      const screen = render(TimelineStage, stageProps(overrides));
+
+      await expect.element(screen.getByText("Devices", { exact: true })).toBeInTheDocument();
+      expect(screen.container.textContent).not.toContain("gap");
+    });
+
+    it("moves no lane when it appears", async () => {
+      const screen = render(TimelineStage, stageProps({ glucose: { points } }));
+      const lanes = ["Basal", "Glucose", "Pump mode", "Devices"];
+      const tops = () =>
+        lanes.map((lane) =>
+          Math.round(
+            screen.getByText(lane, { exact: true }).element().getBoundingClientRect().top -
+              screen.getByRole("group").element().getBoundingClientRect().top
+          )
+        );
+      await expect.element(screen.getByText("Devices", { exact: true })).toBeInTheDocument();
+      const before = tops();
+
+      await screen.rerender({ glucose: { points, shortestGapMinutes: 21 } });
+      await expect.element(screen.getByText(NOTE)).toBeVisible();
+
+      expect(tops()).toEqual(before);
+    });
+  });
+
   it("leaves out a group that is hidden and says when no profile is recorded", async () => {
     const screen = render(
       TimelineStage,
@@ -531,10 +583,12 @@ describe("version ribbon", () => {
       range: [from, to],
       versions,
       changes: [profileSwitch],
-      glucose: [
-        { mills: from + hour, average: 120, min: 100, max: 140 },
-        { mills: from + 2 * hour, average: 150, min: 130, max: 170 },
-      ],
+      glucose: {
+        points: [
+          { mills: from + hour, average: 120, min: 100, max: 140 },
+          { mills: from + 2 * hour, average: 150, min: 130, max: 170 },
+        ],
+      },
       window: [from, from + 6 * hour],
       selectedChange: null,
       onSelectChange,
@@ -557,7 +611,7 @@ describe("version ribbon", () => {
       range: [from, to],
       versions,
       changes: [],
-      glucose: [bucket(1), bucket(2), bucket(8, true), bucket(9)],
+      glucose: { points: [bucket(1), bucket(2), bucket(8, true), bucket(9)] },
       window: null,
       selectedChange: null,
     });
@@ -568,6 +622,50 @@ describe("version ribbon", () => {
     ];
     await expect.poll(() => stretches(container, "path.stroke-glucose-in-range")).toEqual(drawn);
     expect(stretches(container, 'path[class*="fill-glucose-in-range/20"]')).toEqual(drawn);
+  });
+
+  describe("the shortest gap", () => {
+    const points = [{ mills: from + hour, average: 120, min: 100, max: 140 }];
+    const renderGap = (glucose: GlucoseTrace | null) =>
+      render(VersionRibbon, {
+        range: [from, to],
+        versions,
+        changes: [],
+        glucose,
+        window: null,
+        selectedChange: null,
+      });
+
+    it.each([
+      [21, "21 minutes"],
+      [60, "1 hour"],
+      [300, "5 hours"],
+      [1140, "19 hours"],
+      [1440, "1 day"],
+      [2880, "2 days"],
+    ])("names %i minutes as %s", async (shortestGapMinutes, length) => {
+      const screen = renderGap({ points, shortestGapMinutes });
+
+      await expect
+        .element(
+          screen.getByText(
+            `In this strip, the glucose line breaks at each gap of ${length} or more. It can hide shorter gaps.`
+          )
+        )
+        .toBeVisible();
+    });
+
+    it.each<[string, GlucoseTrace | null]>([
+      ["the server names no length", { points }],
+      ["the server sends null", { points, shortestGapMinutes: null! }],
+      ["there are no readings", { points: [], shortestGapMinutes: 300 }],
+      ["the reader may not see glucose", null],
+    ])("says nothing when %s", async (_, glucose) => {
+      const screen = renderGap(glucose);
+
+      await expect.element(screen.getByText("Day 120%")).toBeInTheDocument();
+      expect(screen.container.textContent).not.toContain("gap");
+    });
   });
 
   it("moves the window to where the track is pressed, inside the range", async () => {

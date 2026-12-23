@@ -234,6 +234,11 @@ public sealed record RustLifecycleTransition
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Interval { get; init; }
 
+    /// <summary>A <see cref="RustLifecycleOutcome.Renotify"/> after a long gap ended the acknowledgement.</summary>
+    [JsonPropertyName("after_gap")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AfterGap { get; init; }
+
     /// <summary>A <see cref="RustLifecycleOutcome.Renotify"/>'s interval repeats so far; the wire carries it only when above zero.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int Count { get; init; }

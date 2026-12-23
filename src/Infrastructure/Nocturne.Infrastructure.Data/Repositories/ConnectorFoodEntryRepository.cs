@@ -346,7 +346,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                 var wouldReplaceNamedMealWithGuess =
                     import.IsTimeInferred
                     && string.IsNullOrWhiteSpace(import.MealName)
-                    && !string.IsNullOrWhiteSpace(entryEntity.MealName);
+                    && !string.IsNullOrWhiteSpace(entryEntity.MealName)
+                    && import.StoredMealName != entryEntity.MealName;
 
                 if (!wouldReplaceNamedMealWithGuess)
                 {
@@ -548,6 +549,18 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             .Where(e => e.ConnectorSource == connectorSource && externalEntryIds.Contains(e.ExternalEntryId))
             .ToListAsync(ct);
         return entities.Select(MapToDomain).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, string>> GetStoredMealNamesAsync(
+        string connectorSource, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await db.ConnectorFoodEntries
+            .AsNoTracking()
+            .Where(e => e.ConnectorSource == connectorSource && e.Status != ConnectorFoodEntryStatus.Deleted)
+            .Select(e => new { e.ExternalEntryId, e.MealName })
+            .ToDictionaryAsync(e => e.ExternalEntryId, e => e.MealName, ct);
     }
 
     /// <inheritdoc />

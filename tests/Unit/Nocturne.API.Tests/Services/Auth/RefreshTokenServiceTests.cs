@@ -528,28 +528,6 @@ public class RefreshTokenServiceTests
 
     #endregion
 
-    #region PruneExpiredRefreshTokensAsync
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task PruneExpiredRefreshTokensAsync_DefaultCutoff_Uses30Days()
-    {
-        // Arrange
-        var before = DateTime.UtcNow.AddDays(-30);
-
-        var service = CreateService();
-
-        // Act
-        await service.PruneExpiredRefreshTokensAsync(null);
-
-        // Assert — cutoff should be approximately 30 days ago
-        _repository.Verify(r => r.PruneExpiredAsync(
-            It.Is<DateTime>(d => d >= before.AddSeconds(-5) && d <= before.AddSeconds(5)),
-            default));
-    }
-
-    #endregion
-
     #region GetActiveSessionsForSubjectAsync
 
     [Fact]

@@ -11,23 +11,12 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     private const int CopiesPerId = 10;
 
     /// <summary>
-    ///     How long the finds of one meal's carbs by id may take together. Nightscout indexes none of the fields but
-    ///     <c>_id</c>, and the finds have no other bound, so on a long history they can be slow. They decide nothing
-    ///     when they fail, so they must not use up the time the sync has for what follows.
+    ///     The time the finds by id of one sync's meals have together. They decide nothing when they fail, and a batch is
+    ///     written only after each of its meals has an answer.
     /// </summary>
-    private static readonly TimeSpan FindTimeLimit = TimeSpan.FromSeconds(10);
-
-    /// <summary>
-    ///     The time the finds by id of one sync have together. A batch is written only after each of its meals has an
-    ///     answer, so without a bound for all of them one batch of such meals could outlast every sync.
-    /// </summary>
-    private sealed class FindAllowance(ILogger logger, string source) : IDisposable
+    private sealed class MealFindAllowance(ILogger logger, string source) : FindAllowance, IDisposable
     {
         private int _mealsNotSearchedFor;
-
-        public TimeSpan Left { get; private set; } = TimeSpan.FromSeconds(30);
-
-        public void Spend(TimeSpan time) => Left -= time;
 
         public void SkipMeal() => _mealsNotSearchedFor++;
 
@@ -67,7 +56,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// </remarks>
     /// <exception cref="MealCarbsUnansweredException">The read by time failed, or served nothing at the meal's time.</exception>
     private async Task<bool> ServesMealCarbsAsync(
-        StoredMealCarbs carbs, FindAllowance allowance, CancellationToken cancellationToken)
+        StoredMealCarbs carbs, MealFindAllowance allowance, CancellationToken cancellationToken)
     {
         Holding holding;
         try
@@ -124,7 +113,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     ends them. With <paramref name="allowance"/> used up none is sent, which decides nothing either.
     /// </summary>
     private async Task<bool> FindMovedCarbsAsync(
-        StoredMealCarbs carbs, FindAllowance allowance, CancellationToken cancellationToken)
+        StoredMealCarbs carbs, MealFindAllowance allowance, CancellationToken cancellationToken)
     {
         if (allowance.Left <= TimeSpan.Zero)
         {
@@ -140,29 +129,26 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             FindAny("id", LegacyIdCase.UpstreamForms(id)),
             FindAny("identifier", [.. LegacyIdCase.UpstreamForms(id).Append(objectId).Distinct(StringComparer.Ordinal)]),
         ];
-        var started = Clock.GetTimestamp();
-        using var limit = new CancellationTokenSource(
-            allowance.Left < FindTimeLimit ? allowance.Left : FindTimeLimit, Clock);
-        using var limited = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
-            foreach (var find in finds)
+            return await FindWithinAsync(allowance, async limited =>
             {
-                var served = await FetchDocumentsAsync<Treatment>(
-                    BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, CopiesPerId) + find,
-                    "FindMealCarbs", limited.Token, maxAttempts: 1);
-                if (HoldingOf(served, carbs) is not Holding.None and var holding)
-                    return holding is Holding.Held;
-            }
+                foreach (var find in finds)
+                {
+                    var served = await FetchDocumentsAsync<Treatment>(
+                        BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, CopiesPerId) + find,
+                        "FindMealCarbs", limited, maxAttempts: 1);
+                    if (HoldingOf(served, carbs) is not Holding.None and var holding)
+                        return holding is Holding.Held;
+                }
+
+                return false;
+            }, cancellationToken);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
             _logger.LogWarning(
                 "[{ConnectorSource}] A find of a meal's carbs by id failed; the read by time found none", ConnectorSource);
-        }
-        finally
-        {
-            allowance.Spend(Clock.GetElapsedTime(started));
         }
 
         return false;

@@ -1,5 +1,6 @@
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.MyFitnessPal.Mappers;
 using Nocturne.Core.Constants;
 
 namespace Nocturne.Connectors.MyFitnessPal.Configurations;
@@ -51,4 +52,12 @@ public class MyFitnessPalConnectorConfiguration : BaseConnectorConfiguration
 
     [ConnectorProperty(ConnectorPropertyKey.LookbackDays, DefaultValue = "7", MinValue = 1, MaxValue = 365)]
     public int LookbackDays { get; set; } = 7;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Only with no offset of its own (<see cref="MyFitnessPalClock.NeedsTenantZone"/>) and with food, its one
+    /// data type, turned on. Over the whole diary, so it reaches every stored entry.
+    /// </remarks>
+    public override DateTime? TimelineReadFrom(DateTime now) =>
+        SyncFood && MyFitnessPalClock.NeedsTenantZone(TimezoneOffset) ? MyFitnessPalConstants.DiaryStart : null;
 }

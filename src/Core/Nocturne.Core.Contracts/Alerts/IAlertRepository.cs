@@ -333,7 +333,8 @@ public interface IAlertRepository
     /// The mark stands until the instance is sent: each write that records a re-notification
     /// (<see cref="RecordRepeatAsync"/>, <see cref="EndLapsedSnoozeAsync"/> and
     /// <see cref="EndSilenceAsync"/> with a <c>renotifyAt</c>) clears it. A re-notification Do Not
-    /// Disturb covers is not recorded, so it leaves the mark.
+    /// Disturb covers is not recorded, so it leaves the mark. The one after a long gap is recorded before
+    /// Do Not Disturb is read, and marks the instance again when it is covered.
     /// <para>
     /// Does nothing to an instance with a delivery row: its dispatch may have reached a channel, and
     /// a late run of its opening (the sweep finishing an opening or a snooze's re-notification that

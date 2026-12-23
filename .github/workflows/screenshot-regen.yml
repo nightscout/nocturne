@@ -68,11 +68,13 @@ jobs:
         with:
           install: src/Web
 
-      - name: Cache NuGet
-        uses: actions/cache@v5
+      # The shared cache, which only the build job of tests.yml saves.
+      - name: Restore the NuGet cache
+        uses: actions/cache/restore@v5
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props') }}
+          key: nuget-all-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props') }}
+          restore-keys: nuget-all-${{ runner.os }}-
 
       - name: Install Chromium
         working-directory: src/Web

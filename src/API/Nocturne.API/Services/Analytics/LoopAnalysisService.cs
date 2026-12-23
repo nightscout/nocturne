@@ -303,8 +303,8 @@ internal sealed partial class LoopAnalysisService(
 
     private static List<(StateSpan Span, MillsInterval Interval)> ActiveTemporaryTargets(
         Dictionary<StateSpanCategory, List<StateSpan>> spans, long openEnd) =>
-        [.. StateSpanIntervals.Of(spans, StateSpanCategory.TemporaryTarget, openEnd)
-            .Where(s => !TemporaryTargetStates.IsCancelled(s.Span.State))];
+        [.. TemporaryTargetRuns.Of(spans.GetValueOrDefault(StateSpanCategory.TemporaryTarget) ?? [])
+            .Select(run => (run.Span, new MillsInterval(run.Span.StartMills, run.EndMills ?? openEnd)))];
 
     /// <summary>
     /// <see cref="LoopAnalysisMask.OpenLoop"/> from the pump mode spans and the registered pumps. A

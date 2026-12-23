@@ -13,7 +13,10 @@ const apiClient = {
   profileHistory: {
     getProfileHistory: vi.fn(refused),
     getProfileLanes: vi.fn(refused),
-    getGlucoseTrace: vi.fn(async () => [{ mills: from + hour, average: 120, min: 100, max: 140 }]),
+    getGlucoseTrace: vi.fn(async () => ({
+      points: [{ mills: from + hour, average: 120, min: 100, max: 140 }],
+      shortestGapMinutes: 300,
+    })),
     getGlucoseAroundChange: vi.fn(refused),
   },
   chartData: { getBasalDeliverySpans: vi.fn(async () => []) },
@@ -74,7 +77,8 @@ describe("therapy timeline reads", () => {
     const data = await overview({ from, to });
 
     expect(data.history).toBeNull();
-    expect(data.glucose).toHaveLength(1);
+    expect(data.glucose?.points).toHaveLength(1);
+    expect(data.glucose?.shortestGapMinutes).toBe(300);
   });
 
   it("clips spans to the window and runs an open one to its end", async () => {
@@ -87,6 +91,13 @@ describe("therapy timeline reads", () => {
     expect(data.sleep).toEqual([
       expect.objectContaining({ startMills: from + hour, endMills: to }),
     ]);
+  });
+
+  it("passes the stage's glucose with the shortest gap it shows", async () => {
+    const data = await stage({ from, to });
+
+    expect(data.glucose?.points).toHaveLength(1);
+    expect(data.glucose?.shortestGapMinutes).toBe(300);
   });
 
   it("draws each renewal the API serves with what it renews", async () => {

@@ -217,14 +217,14 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     }
 
     /// <summary>
-    ///     Whether <paramref name="treatment"/> is the document a span stored under
-    ///     <paramref name="legacyId"/> came from: by its <c>_id</c>, its uploader's <c>id</c>, or the
+    ///     Whether <paramref name="document"/> is the one a row stored under
+    ///     <paramref name="legacyId"/> came from: by its <c>_id</c>, a treatment's uploader <c>id</c>, or the
     ///     <c>identifier</c> write-back gave it (<see cref="TreatmentExistsUpstreamAsync"/>).
     /// </summary>
-    private static bool Names(Treatment treatment, string legacyId) =>
-        LegacyIdCase.NamesUpstream(treatment.Id, legacyId)
-        || LegacyIdCase.NamesUpstream(TreatmentClientId.Of(treatment), legacyId)
-        || (treatment.UpstreamIdentifier is { Length: > 0 } identifier
+    private static bool Names(ProcessableDocumentBase document, string legacyId) =>
+        LegacyIdCase.NamesUpstream(document.Id, legacyId)
+        || (document is Treatment treatment && LegacyIdCase.NamesUpstream(TreatmentClientId.Of(treatment), legacyId))
+        || (document.UpstreamIdentifier is { Length: > 0 } identifier
             && (LegacyIdCase.NamesUpstream(identifier, legacyId) || identifier == MongoObjectId.Coerce(legacyId)));
 
     /// <summary>
@@ -242,10 +242,10 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
     /// <summary>
     ///     <see cref="Names"/>, or an <c>_id</c> that differs from <paramref name="legacyId"/> in case alone. Such a
-    ///     document shows the source holds the treatment, but published it would be stored beside the row.
+    ///     document shows the source holds the record, but published it would be stored beside the row.
     /// </summary>
-    private static bool NamesInAnyCase(Treatment treatment, string legacyId) =>
-        Names(treatment, legacyId) || string.Equals(treatment.Id, legacyId, StringComparison.OrdinalIgnoreCase);
+    private static bool NamesInAnyCase(ProcessableDocumentBase document, string legacyId) =>
+        Names(document, legacyId) || string.Equals(document.Id, legacyId, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     ///     The documents behind <paramref name="open"/> that a find by <c>_id</c> returns: first all in

@@ -91,6 +91,7 @@ public sealed class AlertOrchestratorSupersededPassTests
             Mock.Of<IUnevaluableRuleNotice>(),
             Mock.Of<IClockAnomalyNotice>(),
             Mock.Of<IAlertSupersessionCheck>(),
+            Mock.Of<IAcknowledgementEndedHandler>(),
             new ListLogger<AlertOrchestrator>());
     }
 

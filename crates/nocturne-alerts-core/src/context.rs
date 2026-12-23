@@ -25,6 +25,9 @@ pub struct ActiveAlertSnapshot {
     pub state: String,
     pub triggered_at: DateTime<Utc>,
     pub acknowledged_at: Option<DateTime<Utc>>,
+    /// When a long gap ended its last acknowledgement (engine-semantics.md
+    /// §6.5.8); absent when none did.
+    pub unacknowledged_since: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -450,6 +453,8 @@ struct WireAlert {
     triggered_at: DateTime<Utc>,
     #[serde(default)]
     acknowledged_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    unacknowledged_since: Option<DateTime<Utc>>,
 }
 
 #[derive(Deserialize)]
@@ -571,6 +576,10 @@ impl SensorContext {
                     state: a.state,
                     triggered_at: check_timestamp(a.triggered_at, "active_alerts.triggered_at")?,
                     acknowledged_at: opt_ts(a.acknowledged_at, "active_alerts.acknowledged_at")?,
+                    unacknowledged_since: opt_ts(
+                        a.unacknowledged_since,
+                        "active_alerts.unacknowledged_since",
+                    )?,
                 },
             );
         }

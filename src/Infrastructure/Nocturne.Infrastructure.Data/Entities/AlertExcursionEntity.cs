@@ -76,6 +76,14 @@ public class AlertExcursionEntity : ITenantScoped, IAuditable
     public DateTime? RenotifyFrom { get; set; }
 
     /// <summary>
+    /// Where a gap under the excursion's acknowledgement, or its members' mutes, runs from, as the
+    /// engine last returned it (docs/alerts/engine-semantics.md §6.5.8); null while the gap runs from
+    /// the acknowledgement itself.
+    /// </summary>
+    [Column("watched_until")]
+    public DateTime? WatchedUntil { get; set; }
+
+    /// <summary>
     /// Set only on the row of a notice about the rule: for a notice that its stored condition cannot
     /// be evaluated, the version of the condition the notice was sent for
     /// (<c>UnevaluableRuleNotice.VersionOf</c>), or of its auto-resolve and snooze trees for a notice

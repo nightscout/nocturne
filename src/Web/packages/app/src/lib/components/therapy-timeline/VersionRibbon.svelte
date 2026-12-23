@@ -7,7 +7,7 @@
   import { Chart, Svg, Area, Circle, Spline } from "layerchart";
   import { scaleLinear } from "d3-scale";
   import { curveLinear } from "d3";
-  import type { GlucoseTracePoint, ProfileChange, ProfileVersion } from "#lib/api/index.js";
+  import type { GlucoseTrace, ProfileChange, ProfileVersion } from "#lib/api/index.js";
   import {
     glucoseAxisMax,
     highestGlucose,
@@ -17,6 +17,7 @@
   } from "@nocturne/charts/core";
   import { Button } from "#lib/components/ui/button/index.js";
   import { formatDateTimeCompact, formatShortDate } from "#lib/utils/formatting.js";
+  import GapNote from "./GapNote.svelte";
   import { fractionOf, isSwitch, versionLabel } from "./timeline-format.js";
   import { DOT_RADIUS, tracePoints, type TracePoint } from "./trace-runs.js";
 
@@ -24,7 +25,7 @@
     range: [number, number];
     versions: ProfileVersion[];
     changes: ProfileChange[];
-    glucose: GlucoseTracePoint[] | null;
+    glucose: GlucoseTrace | null;
     /** The stage's window, or null when the stage does not draw one. */
     window: [number, number] | null;
     selectedChange: number | null;
@@ -57,7 +58,7 @@
     return (name: string | undefined) => TONES[names.indexOf(name ?? "") % TONES.length];
   });
 
-  const trace = $derived(tracePoints(glucose));
+  const trace = $derived(tracePoints(glucose?.points ?? null));
   const drawnTrace = $derived(withRunBreaks(trace));
   const loneBuckets = $derived(loneRunPoints(trace));
 
@@ -224,4 +225,6 @@
       </span>
     {/each}
   </div>
+
+  <GapNote {glucose} drawing="strip" />
 </div>
