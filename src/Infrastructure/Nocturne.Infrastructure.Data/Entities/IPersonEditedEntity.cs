@@ -8,8 +8,8 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// </summary>
 /// <remarks>
 /// Implementers make the names a concurrency token. A sync that read the row before a person's edit committed would
-/// otherwise write the source's value under the person's mark, which no later sync corrects: its save fails instead,
-/// and the next sync reads the edit.
+/// otherwise write the source's value under the person's mark, which no later sync corrects. Its save fails instead,
+/// and the repository writes once more onto the row as it is then.
 /// </remarks>
 public interface IPersonEditedEntity : ISourcedEntity
 {

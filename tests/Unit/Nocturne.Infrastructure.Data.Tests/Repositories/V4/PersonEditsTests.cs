@@ -523,6 +523,45 @@ public class PersonEditsTests : IDisposable
         (await StoredAsync(_boluses)).EditedFields.Should().BeNull();
     }
 
+    /// <summary>The dashboard's dialog sends the insulin's name without its settings, and no fat or protein.</summary>
+    [Theory]
+    [InlineData(AuthType.SessionCookie, null)]
+    [InlineData(AuthType.OAuthAccessToken, "grant")]
+    public async Task A_later_edit_that_leaves_out_the_insulin_settings_a_person_chose_does_not_clear_them(AuthType authType, string? grant)
+    {
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+        ActAsAPerson();
+        var edit = Bolus();
+        (edit.InsulinType, edit.InsulinContext, edit.Unabsorbed) = ("Fiasp", Insulin(Fiasp, 3), 2);
+        await WriteAsync(_boluses, Path.ById, edit);
+
+        ActAs(authType, grant is null ? null : Guid.NewGuid());
+        (edit.Timestamp, edit.InsulinContext) = (Noon.AddMinutes(1), null);
+        await WriteAsync(_boluses, Path.ById, edit);
+
+        var stored = await StoredAsync(_boluses);
+        (stored.Timestamp, stored.InsulinType, stored.InsulinContext).Should().Be((Noon.AddMinutes(1), "Fiasp", Insulin(Fiasp, 3)));
+        stored.EditedFields.Should().Contain("InsulinType");
+    }
+
+    [Fact]
+    public async Task A_later_edit_that_leaves_out_what_a_person_set_keeps_it()
+    {
+        ActAsTheConnector();
+        await WriteAsync(_carbIntakes, Path.SyncBatch, Carbs());
+        ActAsAPerson();
+        var edit = Carbs();
+        edit.FatGrams = 20;
+        await WriteAsync(_carbIntakes, Path.ById, edit);
+        (edit.Carbs, edit.FatGrams) = (30, null);
+        await WriteAsync(_carbIntakes, Path.ById, edit);
+
+        var stored = await StoredAsync(_carbIntakes);
+        (stored.Carbs, stored.FatGrams).Should().Be((30, 20));
+        stored.EditedFields.Should().Equal("Carbs", "FatGrams");
+    }
+
     [Fact]
     public async Task A_sync_that_read_the_row_before_an_edit_does_not_write_over_it()
     {

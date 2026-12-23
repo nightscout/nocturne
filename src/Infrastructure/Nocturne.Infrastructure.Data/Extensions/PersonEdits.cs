@@ -17,7 +17,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// Who writes decides, by the audit actor. A person (<see cref="AuditContextExtensions.IsPerson"/>) marks the fields
 /// they change in <see cref="IPersonEditedEntity.EditedFields"/>. A connector, or other work of the system, leaves
 /// the marked fields as they are. An uploader's or an API client's write is neither: it is stored whole, and a
-/// marked field it changes is no longer the person's.
+/// marked field it changes is no longer the person's. A marked field that a later edit leaves out keeps its value,
+/// since no sync would fill it again.
 /// <para>
 /// A field that no form lets a person change (a key, provenance, a link to another record or to a device, the UTC
 /// offset, which a form fills in from the browser) is never marked, so it follows the source. Values that only mean
@@ -118,21 +119,17 @@ public static class PersonEdits
         var held = fields.Select(field => (field.Name, Value: field.Hold(row))).ToList();
         write();
 
-        if (writer.IsPerson())
-        {
-            if (ofConnector)
-                edited = [.. edited.Union(held.Where(f => f.Value.Edited()).Select(f => f.Name)).Order(StringComparer.Ordinal)];
-        }
-        else if (writer.IsSystemWriter())
-        {
-            foreach (var (name, value) in held)
-                if (edited.Contains(name))
-                    value.PutBack();
-        }
-        else
-        {
-            edited = [.. edited.Except(held.Where(f => f.Value.Differs()).Select(f => f.Name))];
-        }
+        string[] changed = writer.IsSystemWriter()
+            ? []
+            : [.. held.Where(f => writer.IsPerson() ? f.Value.Edited() : f.Value.Differs()).Select(f => f.Name)];
+        foreach (var (name, value) in held)
+            if (edited.Contains(name) && !changed.Contains(name))
+                value.PutBack();
+
+        if (!writer.IsPerson())
+            edited = [.. edited.Except(changed)];
+        else if (ofConnector)
+            edited = [.. edited.Union(changed).Order(StringComparer.Ordinal)];
 
         if (!edited.SequenceEqual(row.EditedFields ?? []))
             row.EditedFields = edited.Length == 0 ? null : edited;
