@@ -30,7 +30,6 @@
   import { a1cUnits } from "#lib/stores/appearance-store.svelte.js";
   import {
     a1cLabel,
-    a1cUnitLabel,
     a1cDisplayValue,
     formatA1c,
     formatA1cZone,

@@ -205,7 +205,7 @@ describe("eHbA1c chart tooltips", () => {
     });
     await expect
       .element(page.getByTestId("ehba1c-tooltip"))
-      .toHaveTextContent("Before glucose history");
+      .toMatchTextContent("Before glucose history");
   });
 });
 
@@ -459,7 +459,7 @@ describe("lab values outside the estimate range", () => {
     labResults[0].a1cDisplay = { percent: 10, mmolMol: 85.8 };
     try {
       applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
-      render(EHbA1cPage, {});
+      await render(EHbA1cPage, {});
       await expect.element(page.getByTestId("lab-marker").first()).toBeVisible();
       const chart = page.getByTestId("ehba1c-chart");
       const chartBounds = chart.element().getBoundingClientRect();
@@ -472,7 +472,7 @@ describe("lab values outside the estimate range", () => {
           y: markerBounds.y - chartBounds.y + markerBounds.height / 2,
         },
       });
-      await expect.element(page.getByTestId("ehba1c-tooltip")).toHaveTextContent("10.0");
+      await expect.element(page.getByTestId("ehba1c-tooltip")).toMatchTextContent("10.0");
     } finally {
       labResults[0].a1cDisplay = original;
     }
@@ -483,7 +483,7 @@ describe("timeline periods and zones", () => {
     labResults.push({ ...labResults[0], id: "late-lab", measuredAt: "2025-08-31" });
     try {
       applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
-      render(EHbA1cPage, {});
+      await render(EHbA1cPage, {});
       await page.getByRole("button", { name: "6 months", exact: true }).click();
       const chart = page.getByTestId("ehba1c-chart");
       await userEvent.hover(chart, { position: { x: 41, y: 160 } });
@@ -508,7 +508,7 @@ describe("timeline periods and zones", () => {
     );
     try {
       applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
-      render(EHbA1cPage, {});
+      await render(EHbA1cPage, {});
       await page.getByRole("button", { name: "6 months", exact: true }).click();
       expect(page.getByTestId("lab-marker").elements()).toHaveLength(1);
       const line = page.getByTestId("ehba1c-line").element() as SVGPathElement;
@@ -521,10 +521,10 @@ describe("timeline periods and zones", () => {
       await userEvent.hover(chart, {
         position: { x: point.x - bounds.x + 1, y: point.y - bounds.y },
       });
-      await expect.element(page.getByTestId("ehba1c-tooltip")).toHaveTextContent("eHbA1c");
+      await expect.element(page.getByTestId("ehba1c-tooltip")).toMatchTextContent("eHbA1c");
       await expect
         .element(page.getByTestId("ehba1c-tooltip"))
-        .not.toHaveTextContent("Excluded edge lab");
+        .not.toMatchTextContent("Excluded edge lab");
     } finally {
       timelinePoints.pop();
       labResults.splice(-2);
@@ -535,7 +535,7 @@ describe("timeline periods and zones", () => {
     labResults.push({ ...labResults[0], id: "late-lab", measuredAt: "2025-08-31" });
     try {
       applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
-      render(EHbA1cPage, {});
+      await render(EHbA1cPage, {});
       await page.getByRole("button", { name: "6 months", exact: true }).click();
       const shown = page.getByText(`Showing ${formatLongDate(new Date(2025, 1, 28))}`, {
         exact: false,
@@ -568,7 +568,7 @@ describe("timeline periods and zones", () => {
     "renders in-domain zone rules and hard gradient transitions in %s",
     async (units) => {
       applyPreferences({ a1cName: "HbA1c", a1cUnits: units });
-      render(EHbA1cPage, {});
+      await render(EHbA1cPage, {});
       await expect.element(page.getByTestId("ehba1c-line")).toBeVisible();
       expect(page.getByTestId("ehba1c-boundary").elements()).toHaveLength(2);
       expect(page.getByTestId("ehba1c-boundary-above").elements()).toHaveLength(2);

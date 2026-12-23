@@ -184,10 +184,12 @@
               {#snippet children({ gradient })}
                 <!-- A native path keeps clipped spline points out of LayerChart's hover registry. -->
                 <path
-                  d={line<TimelinePoint>()
-                    .x((point) => context.xScale(point.date))
-                    .y((point) => context.yScale(point.displayValue))
-                    .curve(curveMonotoneX)(data) ?? undefined}
+                  d={
+                    line<TimelinePoint>()
+                      .x((point) => context.xScale(point.date))
+                      .y((point) => context.yScale(point.displayValue))
+                      .curve(curveMonotoneX)(data) ?? undefined
+                  }
                   stroke={gradient}
                   class="stroke-3 fill-none"
                   stroke-linecap="round"
@@ -196,7 +198,11 @@
               {/snippet}
             </LinearGradient>
           </g>
-          {#each labPoints.filter((point) => point.date >= xDomain[0] && point.date <= xDomain[1]) as point (point.id ?? point.date.getTime())}
+          {#each
+            labPoints.filter(
+              (point) => point.date >= xDomain[0] && point.date <= xDomain[1]
+            ) as point (point.id ?? point.date.getTime())
+          }
             {@const px = context.xScale(point.date)}
             {@const py = context.yScale(point.displayValue)}
             <polygon
@@ -271,9 +277,7 @@
 
   {#if zoom}
     <div class="flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground">
-      <span>
-        Showing {formatLongDate(zoom[0])} to {formatLongDate(zoom[1])}
-      </span>
+      <span>Showing {formatLongDate(zoom[0])} to {formatLongDate(zoom[1])}</span>
       <Button
         class="print:hidden"
         variant="link"
