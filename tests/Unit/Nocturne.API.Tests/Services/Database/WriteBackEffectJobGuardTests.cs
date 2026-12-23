@@ -17,11 +17,13 @@ namespace Nocturne.API.Tests.Services.Database;
 /// (<see cref="WriteBackWrites"/>, compiled here from that project) sees in a source.
 /// <para>
 /// A step's source is its own file, the files of its base classes, and the files of the classes it is handed or
-/// resolves: the types of its constructor, of its <c>GetRequiredService</c> calls and of its static calls, as the class itself or, for an
-/// interface, the classes that implement it, since a job writes through the service it resolves. The database
-/// context itself is not read: it names every table. A write two types away, a write through a type the source names only by a generic argument or a
-/// string, and a write the detector cannot read as one (see <see cref="WriteBackWrites"/>) are not seen. The
-/// data passes are the types <c>DatabaseStartup.Production</c> calls. The reason is for the reviewer.
+/// resolves: the types of its constructor, of its <c>GetRequiredService</c> calls and of its static calls, as the
+/// class itself or, for an interface, the classes that implement it, since a job writes through the service it
+/// resolves; and the class that declares an extension method it calls, found by the method's name. The database
+/// context itself is not read: it names every table. A write two types away, a write through a type the source
+/// names only by a generic argument or a string, a call to a member of a C# 14 <c>extension(...)</c> block, SQL built
+/// at run time, an identity written by a class a job only calls into, and a write the detector cannot read as one
+/// (see <see cref="WriteBackWrites"/>) are not seen. The reason is for the reviewer.
 /// </para>
 /// </summary>
 [Trait("Category", "Unit")]
@@ -67,8 +69,8 @@ public class WriteBackEffectJobGuardTests
     };
 
     /// <summary>
-    /// The types <c>DatabaseStartup.Production</c> calls an <c>…Async</c> member of: the reconcilers and data
-    /// passes <c>ApplyAsync</c> runs.
+    /// The types <c>DatabaseStartup.Production</c> calls an <c>…Async</c> member of under
+    /// <c>ProtectKeyRing</c> and <c>RunDataPasses</c>. The reconcilers write no record table.
     /// </summary>
     private static IReadOnlyList<Type> DataPasses()
     {

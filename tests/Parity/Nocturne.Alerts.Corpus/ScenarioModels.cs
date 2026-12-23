@@ -193,9 +193,12 @@ public sealed record ScenarioContext
     [JsonPropertyName("transmitter_resistance")] public decimal? TransmitterResistance { get; init; }
     [JsonPropertyName("transmitter_days")] public decimal? TransmitterDays { get; init; }
     [JsonPropertyName("active_override")] public ScenarioStartedSpan? ActiveOverride { get; init; }
+    [JsonPropertyName("active_override_unknown")] public bool? ActiveOverrideUnknown { get; init; }
     [JsonPropertyName("active_pump_suspension")] public ScenarioStartedSpan? ActivePumpSuspension { get; init; }
+    [JsonPropertyName("active_pump_suspension_unknown")] public bool? ActivePumpSuspensionUnknown { get; init; }
     [JsonPropertyName("sensitivity_ratio")] public decimal? SensitivityRatio { get; init; }
     [JsonPropertyName("active_do_not_disturb")] public ScenarioDoNotDisturb? ActiveDoNotDisturb { get; init; }
+    [JsonPropertyName("active_do_not_disturb_unknown")] public bool? ActiveDoNotDisturbUnknown { get; init; }
     [JsonPropertyName("has_ever_aps_cycled")] public bool HasEverApsCycled { get; init; }
     [JsonPropertyName("has_ever_pump_snapshot")] public bool HasEverPumpSnapshot { get; init; }
     [JsonPropertyName("has_ever_uploader_snapshot")] public bool HasEverUploaderSnapshot { get; init; }
@@ -210,9 +213,12 @@ public sealed record ScenarioContext
     [JsonPropertyName("last_bolus_at")] public DateTime? LastBolusAt { get; init; }
     [JsonPropertyName("tenant_time_zone_id")] public string? TenantTimeZoneId { get; init; }
     [JsonPropertyName("active_pump_modes")] public List<ScenarioPumpMode>? ActivePumpModes { get; init; }
+    [JsonPropertyName("active_pump_modes_unknown")] public bool? ActivePumpModesUnknown { get; init; }
     [JsonPropertyName("active_state_spans")] public List<ScenarioStateSpan>? ActiveStateSpans { get; init; }
+    [JsonPropertyName("active_state_spans_unknown")] public List<ScenarioStateSpanKey>? ActiveStateSpansUnknown { get; init; }
     [JsonPropertyName("active_trackers")] public List<ScenarioTrackerReference>? ActiveTrackers { get; init; }
     [JsonPropertyName("sleep_session_active")] public bool SleepSessionActive { get; init; }
+    [JsonPropertyName("sleep_session_unknown")] public bool? SleepSessionUnknown { get; init; }
     [JsonPropertyName("sensor_state")] public ScenarioSensorState? SensorState { get; init; }
 }
 
@@ -263,6 +269,11 @@ public sealed record ScenarioDoNotDisturb(
 public sealed record ScenarioPumpMode(
     [property: JsonPropertyName("mode")] string Mode,
     [property: JsonPropertyName("started_at")] DateTime StartedAt);
+
+/// <summary>As <see cref="ScenarioStateSpan"/>, with no span: a null state covers its category.</summary>
+public sealed record ScenarioStateSpanKey(
+    [property: JsonPropertyName("category")] string Category,
+    [property: JsonPropertyName("state")] string? State = null);
 
 /// <summary>Category uses the PascalCase wire form of StateSpanCategory (<c>"Override"</c>, <c>"Sleep"</c>, …).</summary>
 public sealed record ScenarioStateSpan(

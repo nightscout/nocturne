@@ -5,14 +5,14 @@ using Xunit;
 
 namespace Nocturne.API.Tests.Services.V4;
 
-public class DeviceStatusDecomposerParsePumpModeTests
+public class PumpModeFolderParsePumpModeTests
 {
     [Theory]
     [InlineData("Automatic", PumpModeState.Automatic)]
     [InlineData("manual", PumpModeState.Manual)]
     public void ParsePumpMode_DefinedName_IgnoresCase(string input, PumpModeState expected)
     {
-        DeviceStatusDecomposer.ParsePumpMode(input).Should().Be(expected);
+        PumpModeFolder.ParsePumpMode(input).Should().Be(expected);
     }
 
     [Theory]
@@ -22,6 +22,6 @@ public class DeviceStatusDecomposerParsePumpModeTests
     [InlineData(null)]
     public void ParsePumpMode_NumericListOrOutOfScopeState_ReturnsNull(string? input)
     {
-        DeviceStatusDecomposer.ParsePumpMode(input).Should().BeNull();
+        PumpModeFolder.ParsePumpMode(input).Should().BeNull();
     }
 }
