@@ -25,10 +25,8 @@ whose source writes a table that write-back sends carries
 
 `LosesSentIdentity` records a known gap. It is not a way out of the identity rule, and each use has an
 open issue. The guard accepts it on a migration that writes an identity column, refuses it on one that
-writes none, and requires `#n` in the reason. On a job or data pass it cannot see every identity write,
-so it accepts the kind only for the jobs named in `MayLoseIdentity` in `WriteBackEffectJobGuardTests`, each
-with its issue (today the profile id case job, #6165), and requires `#n` there too. A new job that changes an
-identity keeps the old one resolvable instead; the list is not a place to join.
+writes none, and requires `#n` in the reason. No step declares it today. On a job or data pass the guard refuses
+it: a job that changes an identity keeps the old one resolvable instead.
 
 An empty reason fails the guard. The reason is for the reviewer, who reads it against the code.
 
@@ -75,8 +73,8 @@ A statement that chains writes (a CTE whose `UPDATE` feeds another `UPDATE`, `IN
 is read write by write, for the tables and for the identity columns each one sets.
 
 The guard fails when a step writes a sendable table and has no declaration, when a reason is blank,
-when a step that writes an identity column declares a local change, and when a step declares
-`LosesSentIdentity` without citing an issue or, for a migration, without writing an identity column.
+when a step that writes an identity column declares a local change, when a job declares `LosesSentIdentity`,
+and when a migration declares it without citing an issue or without writing an identity column.
 
 ## What it cannot see
 
