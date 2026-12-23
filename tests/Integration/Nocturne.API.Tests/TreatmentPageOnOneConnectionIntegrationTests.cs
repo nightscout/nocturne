@@ -76,8 +76,7 @@ public class TreatmentPageOnOneConnectionIntegrationTests(ApiIntegrationTestFixt
         foreach (var target in targets)
         {
             Link(db, RecordType.StateSpan, target.Id, target.StartTimestamp, out var copy);
-            (target.Id, target.LegacyId, target.OriginalId, target.Source, target.IsDuplicate) =
-                (copy, $"copy-{copy}", $"copy-{copy}", "copies", true);
+            (target.Id, target.LegacyId, target.Source, target.IsDuplicate) = (copy, $"copy-{copy}", "copies", true);
             db.StateSpans.Add(target);
         }
 
