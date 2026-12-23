@@ -2380,14 +2380,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var carbsKey = LegacyIdCase.Stored(carbs.LegacyId)!;
             return sentCarbs.Contains(carbs.LegacyId) || byLegacyId.ContainsKey(carbsKey)
                 || echoed.Contains(carbsKey) || leftOut.Value.ServesCarbs(carbsKey)
-                || await StayedHereAsync(carbs)
+                || await StayedHereAsync(carbs, meal)
                 || await ServedRecords.StillServedAsync(
                     new StoredMealCarbs(carbsKey, carbs.Id, carbs.Timestamp, carbs.Carbs > 0, meal), ct);
         }
 
-        // A pump connector's half of a meal is not sent with the other, so the source never held it to take out.
-        async Task<bool> StayedHereAsync(V4Models.CarbIntake carbs) =>
-            ReadFromNightscout && V4TreatmentChanges.IsOfAConnector(carbs.DataSource)
+        // A pump connector's half of a meal is not sent with the other, so a document without carbs never held it.
+        async Task<bool> StayedHereAsync(V4Models.CarbIntake carbs, Treatment meal) =>
+            ReadFromNightscout && !(meal.Carbs > 0) && V4TreatmentChanges.IsOfAConnector(carbs.DataSource)
             && !(await _keys.GetSentRowsAsync([carbs.Id], ct)).Contains(carbs.Id);
 
         foreach (var (meal, carbs) in models.AbsentMealCarbs.ToList())

@@ -85,7 +85,7 @@ internal sealed class V4TreatmentWrites(
         var connectors = (await sentRecords.GetConnectorsOwnRowsAsync([.. rows.Select(r => r.Id)], ct))
             .Where(id => !changes.Written.ContainsKey(id)).ToHashSet();
         var whole = Parts(rows, await ServedAsync(rows, ct));
-        var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, connectors), changes, ct);
+        var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
         var outgoing = await ToWriteAsync(OnePerKey(parts), changes, connectors, ct);
         foreach (var document in outgoing)
             document.Treatment.CarriedRows = [.. document.Rows.Select(r => r.Id)];
@@ -156,10 +156,17 @@ internal sealed class V4TreatmentWrites(
         }
     }
 
-    /// <summary><paramref name="parts"/> with each meal of which one half is among <paramref name="connectors"/> as the other alone.</summary>
-    private static List<Part> WithoutConnectorsHalves(List<Part> parts, IReadOnlySet<Guid> connectors)
+    /// <summary>
+    /// <paramref name="parts"/> with each meal of which one half is among <paramref name="connectors"/> as the other alone,
+    /// and without those of which nothing else is left and nothing was written.
+    /// </summary>
+    private static List<Part> WithoutConnectorsHalves(List<Part> parts, V4TreatmentChanges changes, IReadOnlySet<Guid> connectors)
     {
-        return [.. parts.Select(WithoutConnectorsHalf)];
+        return
+        [
+            .. parts.Where(part => part.Rows.Any(row => changes.Written.ContainsKey(row.Id) || !connectors.Contains(row.Id)))
+                .Select(WithoutConnectorsHalf),
+        ];
 
         Part WithoutConnectorsHalf(Part part)
         {
