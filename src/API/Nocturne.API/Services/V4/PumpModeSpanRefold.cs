@@ -40,7 +40,7 @@ namespace Nocturne.API.Services.V4;
 /// the state before it makes the live fold fold the stored snapshot after it again, which can open or end a span. The
 /// rebuild leaves that upload out, so it can lack that span or that end. And an end a person set past the one the
 /// delivering snapshots give is not kept.</para>
-/// <para>A span that no stored record ends, such as a suspension whose resume was deleted, keeps the end its
+/// <para>A span that no stored record ends, such as one that is open, whose end a person set, keeps the end its
 /// replaced row had, even one the store gave it at the start of a span dated ahead: the folds cannot tell
 /// that end from one a user set. After a correction of the clocks the spans start at, that end moves as the
 /// span's start moved.</para>

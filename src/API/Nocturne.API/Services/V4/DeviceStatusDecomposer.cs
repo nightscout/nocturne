@@ -1971,7 +1971,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     private const string ModeSpanKey = PumpModeSpanKeys.Prefix;
 
     /// <summary>The id of the snapshot whose transition opened <paramref name="span"/>, read off its key.</summary>
-    private static Guid? OpenerId(StateSpan span)
+    internal static Guid? OpenerId(StateSpan span)
     {
         var key = span.OriginalId;
         var id = key?.StartsWith(SuspendedSpanKey, StringComparison.Ordinal) == true ? key[SuspendedSpanKey.Length..]
@@ -2063,7 +2063,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// server stored the snapshot. The ingestion timestamp is the time the source dated the status, which
     /// orders it.
     /// </summary>
-    private static PumpModeSpanClock.Transition TransitionOf(V4Models.PumpSnapshot snapshot) =>
+    internal static PumpModeSpanClock.Transition TransitionOf(V4Models.PumpSnapshot snapshot) =>
         new(ParseTimestampToDateTime(snapshot.Clock) ?? snapshot.Timestamp, snapshot.CreatedAt, snapshot.Timestamp);
 
     /// <summary>

@@ -1,9 +1,15 @@
 using System.Net.Http.Json;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Jobs;
+using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
-using Nocturne.Core.Models;
+using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
@@ -139,22 +145,47 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         JsonNode.DeepEquals(JsonNode.Parse((await MetadataAsync())!), JsonNode.Parse("""{"note":"set change"}""")).Should().BeTrue();
     }
 
+    /// <summary>The live fold and the rebuild of the suspensions agree on what a person deleted.</summary>
+    [Fact]
+    public async Task A_rebuild_leaves_a_deleted_suspension_deleted()
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(Status(At(0), suspended: true));
+        await SendAsync(Status(At(5), suspended: true));
+        await SendAsync(Status(At(10), suspended: false));
+        await DeleteOnlySuspensionAsync();
+        await SendAsync(Status(At(20), suspended: true));
+        await SendAsync(Status(At(25), suspended: true));
+        await SendAsync(Status(At(30), suspended: false));
+
+        var cursor = new JobCursor(Page: PumpModeSpanRefold.WholeMinutes(At(-10)));
+        var job = new RefoldOverlappingPumpSuspensionsJob(NullLogger<RefoldOverlappingPumpSuspensionsJob>.Instance);
+        for (JobOutcome? outcome = null; outcome != JobOutcome.Done;)
+        {
+            await using var scope = TenantJobScope.Open(Fixture.Services, Tenant, JobScheduler.AuditEndpointOf(job.Name));
+            outcome = await job.RunAsync(new JobRun(Tenant, cursor, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
+            cursor = (outcome as JobOutcome.Resumed)?.Cursor ?? cursor;
+        }
+
+        (await SuspensionsAsync()).Should().Equal([(At(20), (DateTime?)At(30))]);
+    }
+
     [Theory]
-    [InlineData(Delete.V1)]
-    [InlineData(Delete.Invalid)]
+    [MemberData(nameof(Deletes))]
     public async Task Deleting_a_suspend_takes_its_suspension(Delete delete)
     {
         var suspend = PumpEvent("Pump Suspend", At(0));
         await SendAsync(suspend);
+        await SendAsync(PumpEvent("Pump Resume", At(10)));
+        await SendAsync(PumpEvent("Pump Suspend", At(60)));
 
         await DeleteAsync(suspend, delete);
 
-        (await SuspensionsAsync()).Should().BeEmpty();
+        (await SuspensionsAsync()).Should().Equal([(At(60), (DateTime?)null)]);
     }
 
     [Theory]
-    [InlineData(Delete.V1)]
-    [InlineData(Delete.Invalid)]
+    [MemberData(nameof(Deletes))]
     public async Task Deleting_a_resume_leaves_its_suspension_open(Delete delete)
     {
         await SendAsync(PumpEvent("Pump Suspend", At(0)));
@@ -166,28 +197,179 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)null)]);
     }
 
-    /// <summary>How a client takes a treatment back.</summary>
+    [Theory]
+    [InlineData("Pump Resume")]
+    [InlineData("Pump Suspend")]
+    public async Task Deleting_a_resume_ends_its_suspension_at_the_event_after_it(string next)
+    {
+        await SendAsync(PumpEvent("Pump Suspend", At(0)));
+        var resume = PumpEvent("Pump Resume", At(10));
+        await SendAsync(resume);
+        await SendAsync(PumpEvent(next, At(30)));
+        await SendAsync(PumpEvent("Pump Resume", At(40)));
+
+        await DeleteAsync(resume, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal(
+            next == "Pump Resume" ? [(At(0), (DateTime?)At(30))] : [(At(0), (DateTime?)At(30)), (At(30), (DateTime?)At(40))]);
+    }
+
+    [Fact]
+    public async Task Deleting_a_resume_ends_a_suspension_of_a_status_at_the_status_that_resumes_it()
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(Status(At(0), suspended: true));
+        var resume = PumpEvent("Pump Resume", At(7));
+        await SendAsync(resume);
+        await SendAsync(Status(At(10), suspended: false));
+        await SendAsync(Status(At(15), suspended: false));
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(7))]);
+
+        await DeleteAsync(resume, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
+    }
+
+    [Fact]
+    public async Task Deleting_a_resume_does_not_end_its_suspension_at_a_status_that_repeats_that_the_pump_delivers()
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(PumpEvent("Pump Suspend", At(0)));
+        var resume = PumpEvent("Pump Resume", At(10));
+        await SendAsync(resume);
+        await SendAsync(Status(At(15), suspended: false));
+
+        await DeleteAsync(resume, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)null)]);
+    }
+
+    [Fact]
+    public async Task Deleting_a_resume_keeps_an_end_a_person_set()
+    {
+        await SendAsync(PumpEvent("Pump Suspend", At(0)));
+        var resume = PumpEvent("Pump Resume", At(10));
+        await SendAsync(resume);
+        await EditOnlySuspensionAsync(new { endMills = Mills(At(8)) });
+
+        await DeleteAsync(resume, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(8))]);
+    }
+
+    [Fact]
+    public async Task Deleting_a_suspend_gives_its_time_to_the_suspension_it_ended()
+    {
+        await SendAsync(PumpEvent("Pump Suspend", At(0)));
+        var second = PumpEvent("Pump Suspend", At(5));
+        await SendAsync(second);
+        await SendAsync(PumpEvent("Pump Resume", At(10)));
+
+        await DeleteAsync(second, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
+    }
+
+    [Fact]
+    public async Task Deleting_a_suspend_opens_a_stored_suspend_its_suspension_covered()
+    {
+        var suspend = PumpEvent("Pump Suspend", At(0));
+        await SendAsync(suspend);
+        await SendAsync(PumpEvent("Pump Resume", At(10)));
+        await SendAsync(PumpEvent("Pump Suspend", At(5)));
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
+
+        await DeleteAsync(suspend, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(5), (DateTime?)At(10))]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Deleting_a_suspend_keeps_what_the_statuses_say_is_suspended(bool resumed)
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        var suspend = PumpEvent("Pump Suspend", At(0));
+        await SendAsync(suspend);
+        await SendAsync(Status(At(2), suspended: true));
+        await SendAsync(Status(At(7), suspended: true));
+        if (resumed)
+            await SendAsync(Status(At(12), suspended: false));
+
+        await DeleteAsync(suspend, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(2), resumed ? At(12) : null)]);
+    }
+
+    [Fact]
+    public async Task A_suspend_that_becomes_valid_again_comes_back_with_its_suspension()
+    {
+        var suspend = PumpEvent("Pump Suspend", At(0));
+        await SendAsync(suspend);
+        await SendAsync(PumpEvent("Pump Resume", At(10)));
+        await DeleteAsync(suspend, Delete.Invalid);
+        (await SuspensionsAsync()).Should().BeEmpty();
+
+        await SendAsync(suspend);
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
+    }
+
+    /// <summary>How a treatment is taken back.</summary>
     public enum Delete
     {
-        /// <summary>A v1 delete.</summary>
+        /// <summary>A v1 delete by id.</summary>
         V1,
+
+        /// <summary>A v1 delete of a time window.</summary>
+        Window,
 
         /// <summary>An upload with <c>isValid: false</c>.</summary>
         Invalid,
+
+        /// <summary>A pull that finds the treatment gone upstream.</summary>
+        Pull,
     }
+
+    public static TheoryData<Delete> Deletes => [.. Enum.GetValues<Delete>()];
 
     private async Task DeleteAsync(JsonObject treatment, Delete delete)
     {
-        if (delete == Delete.V1)
+        var id = treatment["_id"]!.GetValue<string>();
+        var at = treatment["created_at"]!.GetValue<string>();
+        switch (delete)
         {
-            (await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{treatment["_id"]!.GetValue<string>()}")).EnsureSuccessStatusCode();
-            return;
-        }
+            case Delete.V1:
+                (await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{id}")).EnsureSuccessStatusCode();
+                break;
+            case Delete.Window:
+                (await AuthenticatedClient.DeleteAsync(
+                    $"/api/v1/treatments?find[created_at][$gte]={at}&find[created_at][$lte]={at}")).EnsureSuccessStatusCode();
+                break;
+            case Delete.Invalid:
+                var invalid = treatment.DeepClone().AsObject();
+                invalid["isValid"] = false;
+                await SendAsync(invalid);
+                break;
+            case Delete.Pull:
+                await using (var conn = await OpenPostgresAsync())
+                await using (var claim = conn.CreateCommand())
+                {
+                    claim.CommandText = "UPDATE device_events SET data_source = 'nightscout-connector' WHERE tenant_id = @tenant AND legacy_id = @id";
+                    claim.Parameters.AddWithValue("tenant", Fixture.TenantId);
+                    claim.Parameters.AddWithValue("id", id);
+                    (await claim.ExecuteNonQueryAsync()).Should().Be(1);
+                }
 
-        var invalid = treatment.DeepClone().AsObject();
-        invalid["isValid"] = false;
-        await SendAsync(invalid);
+                await using (var scope = TenantJobScope.Open(Fixture.Services, Tenant, "test:pull"))
+                    await scope.ServiceProvider.GetRequiredService<ITreatmentService>()
+                        .DeleteFromSourceAsync("nightscout-connector", new HashSet<string> { id });
+                break;
+        }
     }
+
+    private TenantContext Tenant => new(Fixture.TenantId, "test", "Test", true, false);
 
     private sealed record StatusUpload(object Body);
 

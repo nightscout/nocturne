@@ -55,7 +55,8 @@ internal static partial class TreatmentDecomposerDoubles
         IRecordChangePublisher? changes = null,
         FoodLogCarbHolds? foodLogHolds = null,
         ISitePlacementRepository? sitePlacements = null,
-        SkippedTreatmentMemo? skipped = null)
+        SkippedTreatmentMemo? skipped = null,
+        IPumpSnapshotRepository? pumpSnapshots = null)
     {
         time ??= TimeProvider.System;
         profileActivations ??= ProfileActivationTestDeps.Repository(contexts);
@@ -66,7 +67,10 @@ internal static partial class TreatmentDecomposerDoubles
             keys ?? new DecomposedTreatmentKeys(contexts, time),
             TestLegacyRepositories.Of(
                 bolus, carbIntake, bgCheck, note, deviceEvent, tempBasal, bolusCalculation, profileActivations, sitePlacements),
-            stateSpans ?? Mock.Of<IStateSpanService>(),
+            stateSpans ??= Mock.Of<IStateSpanService>(),
+            new RemovedPumpEvents(
+                stateSpans, deviceEvent ?? Mock.Of<IDeviceEventRepository>(), pumpSnapshots ?? Mock.Of<IPumpSnapshotRepository>(),
+                Mock.Of<IDeviceStatusDecomposer>()),
             profileActivationWriter ?? ProfileActivationTestDeps.Writer(profileActivations),
             foods ?? Mock.Of<ITreatmentFoodService>(),
             foodLogHolds ?? new FoodLogCarbHolds(
