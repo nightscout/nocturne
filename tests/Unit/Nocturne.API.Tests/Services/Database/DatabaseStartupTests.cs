@@ -59,6 +59,11 @@ public class DatabaseStartupTests
                 Calls.Add("oidc");
                 return Task.CompletedTask;
             },
+            CheckProviderSecrets: _ =>
+            {
+                Calls.Add("oidc-secrets");
+                return Task.CompletedTask;
+            },
             RunDataPasses: _ =>
             {
                 Calls.Add("passes");
@@ -76,7 +81,7 @@ public class DatabaseStartupTests
 
         await StartAsync(recorder, StartupMigrations.Apply);
 
-        recorder.Calls.Should().Equal("migrate", "reconcile", "mark-interrupted-Apply", "key-ring", "validate", "oidc", "passes");
+        recorder.Calls.Should().Equal("migrate", "reconcile", "mark-interrupted-Apply", "key-ring", "validate", "oidc", "oidc-secrets", "passes");
     }
 
     [Fact]
@@ -96,7 +101,7 @@ public class DatabaseStartupTests
 
         await StartAsync(recorder, StartupMigrations.Verify);
 
-        recorder.Calls.Should().Equal("verify", "reconcile", "mark-interrupted-Verify", "key-ring", "validate", "oidc", "passes");
+        recorder.Calls.Should().Equal("verify", "reconcile", "mark-interrupted-Verify", "key-ring", "validate", "oidc", "oidc-secrets", "passes");
     }
 
     [Fact]

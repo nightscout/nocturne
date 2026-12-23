@@ -181,6 +181,36 @@ public class AlertRulesControllerRelayChannelTests
             .Should().BeFalse();
     }
 
+    /// <summary>
+    /// "discord" uses the relay, "webhook" does not, and "stopped" is a webhook whose access ended;
+    /// the number is the level the channel starts at.
+    /// </summary>
+    [Theory]
+    [InlineData(RuleScopeClass.High, "discord 0", false)]
+    [InlineData(RuleScopeClass.Low, "discord 0, webhook 0", false)]
+    [InlineData(RuleScopeClass.Low, "discord 0, stopped 0", true)]
+    [InlineData(RuleScopeClass.Low, "discord 0, webhook 1", true)]
+    [InlineData(RuleScopeClass.Low, "webhook 0, discord 1", false)]
+    [InlineData(RuleScopeClass.Low, "stopped 0", false)]
+    public async Task An_urgent_low_rule_is_left_on_the_relay_when_nothing_else_delivers_at_its_first_level(
+        RuleScopeClass scope, string channels, bool expected)
+    {
+        var now = new DateTime(2026, 12, 14, 9, 0, 0, DateTimeKind.Utc);
+        var stored = channels.Split(", ").Select(c => c.Split(' ')).Select(c => new AlertRuleChannelSnapshot(
+            Guid.NewGuid(), Guid.Empty,
+            c[0] == "discord" ? ChannelType.DiscordChannel : ChannelType.Webhook,
+            c[0] == "discord" ? ChannelSnowflake : "https://example.test/hook",
+            null, 0,
+            StopsAt: c[0] == "stopped" ? now.AddDays(-1) : null,
+            FromLevel: int.Parse(c[1]))).ToList();
+        var contexts = new TestNocturneDbContextFactory(TestDbContextFactory.CreateInMemoryContext($"left_on_relay_{Guid.NewGuid()}"));
+        var states = await AlertChannelStates.LoadAsync(
+            stored, Tenant, now, new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), contexts,
+            TestRelayGate.Carrying(ChannelType.DiscordChannel), CancellationToken.None);
+
+        RelayChannelRequirements.LeftOnRelay(AlertRuleSeverity.Critical, scope, stored, states).Should().Be(expected);
+    }
+
     [Theory]
     [InlineData(AlertRuleSeverity.Critical, RuleScopeClass.Low, RelayChannelRequirement.NonRelayFirst)]
     [InlineData(AlertRuleSeverity.Critical, RuleScopeClass.Composite, RelayChannelRequirement.NonRelayFirst)]

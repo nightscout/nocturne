@@ -17,6 +17,7 @@ using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Health;
 using Nocturne.Core.Models.V4;
@@ -288,8 +289,7 @@ public sealed class GoogleHealthService(
                 .Select(GoogleHealthClient.ScopeFor).Distinct()),
             ["state"] = state,
             ["code_challenge_method"] = "S256",
-            ["code_challenge"] = WebEncoders.Base64UrlEncode(
-                SHA256.HashData(Encoding.ASCII.GetBytes(verifier)))
+            ["code_challenge"] = PkceValidator.ComputeCodeChallenge(verifier)
         };
         return new GoogleHealthAuthorize
         {

@@ -7,6 +7,7 @@ using Xunit;
 
 namespace Nocturne.Core.Models.Tests.Alerts;
 
+[Trait("Category", "Unit")]
 public class AlertPresetsTests
 {
     [Fact]
@@ -65,6 +66,22 @@ public class AlertPresetsTests
     {
         AlertPresets.All.Where(p => p.ConditionType == type)
             .Should().NotBeEmpty().And.OnlyContain(p => !p.AutoResolve);
+    }
+
+    [Fact]
+    public void APresetOfAnyOtherConditionClosesOnTheOpposite()
+    {
+        AlertPresets.All
+            .Where(p => p.ConditionType is not (AlertConditionType.Predicted or AlertConditionType.RateOfChange
+                or AlertConditionType.SignalLoss or AlertConditionType.LoopStale))
+            .Should().NotBeEmpty().And.OnlyContain(p => p.AutoResolve);
+    }
+
+    [Fact]
+    public void OnlyAGlucoseLevelOrARateCanWait()
+    {
+        AlertPresets.All.Should().OnlyContain(p =>
+            p.CanWait == (p.ConditionType == AlertConditionType.Threshold || p.ConditionType == AlertConditionType.RateOfChange));
     }
 
     [Theory]
@@ -133,5 +150,12 @@ public class AlertPresetsTests
         {
             CultureInfo.CurrentCulture = previous;
         }
+    }
+
+    [Fact]
+    public void OnlyTheIdOfAPresetNamesOne()
+    {
+        AlertPresets.All.Should().OnlyContain(p => AlertPresets.Exists(p.Id));
+        AlertPresets.Exists("not_a_preset").Should().BeFalse();
     }
 }

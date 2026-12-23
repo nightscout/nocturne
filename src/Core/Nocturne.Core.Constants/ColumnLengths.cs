@@ -309,6 +309,12 @@ public static class ColumnLengths
         public const int AcknowledgedApp = 256;
     }
 
+    /// <summary>The string columns of a member's mute of an alert excursion.</summary>
+    public static class AlertExcursionMute
+    {
+        public const int App = AlertExcursion.AcknowledgedApp;
+    }
+
     /// <summary>The string columns of an alert delivery.</summary>
     public static class AlertDelivery
     {
