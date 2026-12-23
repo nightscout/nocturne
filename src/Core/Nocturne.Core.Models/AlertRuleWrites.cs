@@ -12,8 +12,8 @@ namespace Nocturne.Core.Models;
 /// so an edit that leaves the tree alone is not a new condition version.
 /// </param>
 /// <param name="ReviewReason">
-/// The reasons as <see cref="AlertRuleReviewReasons.Stored"/> writes them, or null. The rule editor's save passes null, which
-/// clears it. What a whole write stores is <see cref="ReviewReasonToStore"/>.
+/// The reasons as <see cref="AlertRuleReviewReasons.Stored"/> writes them, or null. The rule editor's
+/// save passes null, which clears them. What a whole write stores is <see cref="ReviewReasonToStore"/>.
 /// </param>
 /// <param name="Supersedes">
 /// The rules this rule silences while its alert is open (docs/alerts/engine-semantics.md §6.5.6);

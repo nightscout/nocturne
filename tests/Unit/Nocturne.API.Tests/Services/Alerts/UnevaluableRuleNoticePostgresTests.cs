@@ -1205,6 +1205,8 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
             run.OtherRuleId, "Legacy", "legacy_type", Valid, "warning", AlertRuleSeverity.Warning,
             "undirected", RuleScopeClass.Undirected, false);
         await run.SetEnabledAsync(run.OtherRuleId, true);
+        await using (var db = run.Context())
+            await db.Database.ExecuteSqlAsync($"UPDATE alert_rules SET condition_type = 'legacy_type' WHERE id = {run.OtherRuleId}");
         await run.CheckAsync(run.Process(), new EnabledAlertRules([Reads(run.OtherRuleId)], [unreadable]), CancellationToken.None);
 
         run.VerifySent(Times.Never());

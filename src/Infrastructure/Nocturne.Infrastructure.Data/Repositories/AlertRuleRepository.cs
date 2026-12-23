@@ -359,6 +359,14 @@ public class AlertRuleRepository : IAlertRuleRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlySet<Guid>> GetRuleIdsAsync(CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+
+        return (await lease.Context.AlertRules.AsNoTracking().Select(r => r.Id).ToListAsync(ct)).ToHashSet();
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<bool> ChannelExistsAsync(Guid channelId, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);

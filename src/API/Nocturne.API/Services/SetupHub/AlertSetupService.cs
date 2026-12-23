@@ -122,7 +122,8 @@ public class AlertSetupService(
     /// </remarks>
     /// <exception cref="InputRefusedException">
     /// A threshold is missing or out of range, a channel cannot deliver, or a rule left on would have
-    /// only channels on Nocturne Relay where <see cref="RelayChannelRequirements"/> refuses that.
+    /// only channels on Nocturne Relay where <see cref="RelayChannelRequirements"/> refuses that, or
+    /// a rule turned on reads one that is gone (<see cref="RuleReferenceResolver.MissingTargets"/>).
     /// </exception>
     /// <exception cref="ConflictRefusedException">The onboarder is a helper, who leaves alerts to the recipient.</exception>
     public async Task<AlertSetupStatus> SaveAsync(
@@ -183,7 +184,7 @@ public class AlertSetupService(
                 throw new InputRefusedException(RelayChannelRequirements.NonRelayFirstDetail);
         }
 
-        var tenantRules = (await db.AlertRules.AsNoTracking().Select(r => r.Id).ToListAsync(ct)).ToHashSet();
+        var tenantRules = await writer.GetRuleIdsAsync(ct);
         foreach (var kind in Enum.GetValues<StarterAlertKind>())
         {
             var (_, _, @operator, defaultMgdl) = StarterAlertRules.Of(kind);

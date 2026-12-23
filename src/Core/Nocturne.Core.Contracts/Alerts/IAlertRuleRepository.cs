@@ -32,6 +32,9 @@ public interface IAlertRuleRepository
     /// </summary>
     Task<bool> SetManagedFieldsAsync(Guid ruleId, AlertRuleManagedFields fields, CancellationToken ct);
 
+    /// <summary>The id of every rule of the tenant, enabled or not.</summary>
+    Task<IReadOnlySet<Guid>> GetRuleIdsAsync(CancellationToken ct);
+
     /// <summary>
     /// Replaces the rule's channels with <paramref name="channels"/>, stored in the order given,
     /// after which the stored channels <paramref name="kept"/> selects follow in their stored order.
