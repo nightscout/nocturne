@@ -779,7 +779,7 @@ public class TreatmentServiceTests
         var service = SendingMealsApart(new HiddenTreatmentCopies(), scopes.Object);
 
         using (writer == "pull" ? NightscoutPull.Begin() : null)
-        using (writer == "connector" ? Nocturne.Infrastructure.Data.Services.UpstreamFingerprintScope.OpenUnfingerprinted() : null)
+        using (writer == "connector" ? Nocturne.Infrastructure.Data.Services.UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>()) : null)
             await service.CreateTreatmentsAsync([new Treatment()]);
 
         _mockEvents.Verify(
