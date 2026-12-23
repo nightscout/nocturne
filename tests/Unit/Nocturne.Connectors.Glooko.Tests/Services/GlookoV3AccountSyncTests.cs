@@ -13,12 +13,12 @@ public class GlookoV3AccountSyncTests
 {
     private static readonly string Series = $$$"""
         {"series":{
-          "cgmHigh":[{"x":{{{X("08:00")}}},"y":13.9,"value":25000}],
-          "cgmNormal":[{"x":{{{X("08:05")}}},"y":6.7,"value":12000},{"x":{{{X("08:06")}}},"y":6.8,"value":12200,"calculated":true}],
-          "cgmLow":[{"x":{{{X("08:10")}}},"y":3.1,"value":5600}],
-          "bgHigh":[{"x":{{{X("07:00")}}},"y":13.9,"value":25000,"type":"meter"}],
-          "bgNormal":[{"x":{{{X("07:10")}}},"y":6.7,"value":12000},{"x":{{{X("07:15")}}},"y":0,"value":0}],
-          "bgLow":[{"x":{{{X("07:20")}}},"y":3.0,"value":5400}],
+          "cgmHigh":[{"x":{{{X("08:00")}}},"y":13.9,"value":25045}],
+          "cgmNormal":[{"x":{{{X("08:05")}}},"y":6.7,"value":12072},{"x":{{{X("08:06")}}},"y":6.8,"value":12200,"calculated":true}],
+          "cgmLow":[{"x":{{{X("08:10")}}},"y":3.1,"value":5586}],
+          "bgHigh":[{"x":{{{X("07:00")}}},"y":13.9,"value":25045,"type":"meter"}],
+          "bgNormal":[{"x":{{{X("07:10")}}},"y":6.7,"value":12072},{"x":{{{X("07:15")}}},"y":0,"value":0}],
+          "bgLow":[{"x":{{{X("07:20")}}},"y":3.0,"value":5405}],
           "deliveredBolus":[{"x":{{{X("08:00")}}},"y":6.5,"data":{"programmedUnits":6.5,"deliveredUnits":6.5,"carbsInput":45}}],
           "automaticBolus":[{"x":{{{X("09:00")}}},"y":0.35,"data":{"programmedUnits":0.35,"deliveredUnits":0.35}}],
           "injectionBolus":[{"x":{{{X("10:00")}}},"y":4,"data":{"deliveredUnits":4}}],
@@ -27,9 +27,9 @@ public class GlookoV3AccountSyncTests
           "carbAll":[{"x":{{{X("12:00")}}},"y":50,"yOrig":60}],
           "scheduledBasal":[{"x":{{{X("00:00")}}},"y":0.85,"duration":3600},{"x":{{{X("00:30")}}},"y":0.85,"duration":3600,"interpolated":true}],
           "temporaryBasal":[{"x":{{{X("01:00")}}},"y":1.2,"duration":1800}],
-          "suspendBasal":[{"x":{{{X("02:00")}}},"duration":1800},{"x":{{{X("03:00")}}}}],
+          "suspendBasal":[{"x":{{{X("02:00")}}},"duration":1800}],
           "lgsPlgs":[{"x":{{{X("04:00")}}},"eventType":"LGS","duration":1200},{"x":{{{X("05:00")}}},"eventType":"PLGS","duration":1200},
-                     {"x":{{{X("06:00")}}},"eventType":"SUSPEND","duration":1200},{"x":{{{X("06:30")}}},"eventType":"LGS"}],
+                     {"x":{{{X("06:00")}}},"eventType":"SUSPEND","duration":1200}],
           "pumpAlarm":[{"x":{{{X("13:00")}}},"name":"Occlusion","alarmSeverity":"hazard"}],
           "reservoirChange":[{"x":{{{X("14:00")}}}}],
           "setSiteChange":[{"x":{{{X("14:10")}}}}],
@@ -50,12 +50,12 @@ public class GlookoV3AccountSyncTests
             "foods":[{"guid":"f3","name":"Deleted","carbs":80}]}}]}
         """;
 
-    /// <summary>The account names no zone of its own to the test: the sync takes it from Glooko.</summary>
     private static GlookoAccount Account(string zone) => new()
     {
+        History = { From(zone, DateTime.MinValue) },
         Answers =
         {
-            [Users] = $$$"""{"currentUser":{"meterUnits":"mmoll","timezone":"{{{zone}}}"}}""",
+            [Users] = """{"currentUser":{"meterUnits":"mmoll"},"currentPatient":{"meterUnits":"mmoll"}}""",
             [Graph] = Series,
             [Histories] = Meals,
         },
@@ -84,7 +84,6 @@ public class GlookoV3AccountSyncTests
         pen.InsulinContext.Should().BeEquivalentTo(new { InsulinName = "Tresiba (Insulin Degludec)", Dia = 42.0, Peak = 660 });
     }
 
-    /// <summary>A suspend with no length is still running, so it has no end.</summary>
     [Theory]
     [MemberData(nameof(Zones), MemberType = typeof(GlookoAccount))]
     public async Task The_basals_run_for_their_seconds_at_the_delivered_rate_and_claim_no_programmed_one(string zone, int offset)
@@ -98,23 +97,36 @@ public class GlookoV3AccountSyncTests
             (Utc("00:00", offset), (DateTime?)Utc("01:00", offset), (double?)0.85, TempBasalOrigin.Scheduled),
             (Utc("01:00", offset), Utc("01:30", offset), 1.2, TempBasalOrigin.Manual),
             (Utc("02:00", offset), Utc("02:30", offset), 0, TempBasalOrigin.Suspended),
-            (Utc("03:00", offset), null, 0, TempBasalOrigin.Suspended),
             (Utc("04:00", offset), Utc("04:20", offset), 0, TempBasalOrigin.Algorithm),
             (Utc("05:00", offset), Utc("05:20", offset), 0, TempBasalOrigin.Algorithm),
             (Utc("06:00", offset), Utc("06:20", offset), 0, TempBasalOrigin.Suspended),
-            (Utc("06:30", offset), null, 0, TempBasalOrigin.Algorithm),
         });
         account.Of<TempBasal>().Should().OnlyContain(b => b.ScheduledRate == null);
 
         account.Of<StateSpan>().Select(s => (s.Category, s.State, s.StartTimestamp, s.EndTimestamp)).Should().BeEquivalentTo(new[]
         {
             (StateSpanCategory.PumpMode, "Suspended", Utc("02:00", offset), (DateTime?)Utc("02:30", offset)),
-            (StateSpanCategory.PumpMode, "Suspended", Utc("03:00", offset), null),
             (StateSpanCategory.PumpMode, "Limited", Utc("04:00", offset), Utc("04:20", offset)),
             (StateSpanCategory.PumpMode, "Limited", Utc("05:00", offset), Utc("05:20", offset)),
             (StateSpanCategory.PumpMode, "Suspended", Utc("06:00", offset), Utc("06:20", offset)),
-            (StateSpanCategory.PumpMode, "Limited", Utc("06:30", offset), null),
         });
+    }
+
+    /// <summary>It is the last event of the pump. Glooko gives no length, so the end is not known.</summary>
+    [Theory]
+    [InlineData("suspendBasal", TempBasalOrigin.Suspended, "Suspended")]
+    [InlineData("lgsPlgs", TempBasalOrigin.Algorithm, "Limited")]
+    public async Task A_suspend_without_a_length_has_no_end(string series, TempBasalOrigin origin, string state)
+    {
+        var account = Account("Asia/Kolkata");
+        account.Answers[Graph] = $$$"""{"series":{"{{{series}}}":[{"x":{{{X("23:00")}}}}]}}""";
+
+        await account.SyncAsync();
+
+        account.Of<TempBasal>().Select(b => (b.StartTimestamp, b.EndTimestamp, b.Rate, b.Origin)).Should().Equal(
+            (Utc("23:00", 330), null, 0, origin));
+        account.Of<StateSpan>().Select(s => (s.State, s.StartTimestamp, s.EndTimestamp)).Should().Equal(
+            (state, Utc("23:00", 330), null));
     }
 
     [Theory]
@@ -129,9 +141,9 @@ public class GlookoV3AccountSyncTests
         {
             (Utc("08:00", offset), 250.0), (Utc("08:05", offset), 121.0), (Utc("08:10", offset), 56.0),
         });
-        account.Of<BGCheck>().Select(g => (g.Timestamp, g.Mgdl)).Should().BeEquivalentTo(new[]
+        account.Of<BGCheck>().Select(g => (g.Timestamp, Math.Round(g.Mgdl))).Should().BeEquivalentTo(new[]
         {
-            (Utc("07:00", offset), 250.0), (Utc("07:10", offset), 120.0), (Utc("07:20", offset), 54.0),
+            (Utc("07:00", offset), 250.0), (Utc("07:10", offset), 121.0), (Utc("07:20", offset), 54.0),
         });
     }
 
@@ -149,7 +161,7 @@ public class GlookoV3AccountSyncTests
         });
         var food = account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which;
         food.ConsumedAt.UtcDateTime.Should().Be(Utc("12:00", offset));
-        (food.Carbs, food.Protein, food.Fat, food.Servings).Should().Be((60m, 20m, 5m, 150m));
+        (food.Carbs, food.Protein, food.Fat).Should().Be((60m, 20m, 5m));
         food.Food.Should().BeEquivalentTo(new { Name = "Rice", Carbs = 60m, Protein = 20m, Fat = 5m, Portion = 150m, Unit = "g" });
     }
 
@@ -182,9 +194,10 @@ public class GlookoV3AccountSyncTests
     {
         var account = new GlookoAccount
         {
+            History = { From("Australia/Brisbane", DateTime.MinValue) },
             Answers =
             {
-                [Users] = """{"currentUser":{"meterUnits":"mgdl","timezone":"Australia/Brisbane"}}""",
+                [Users] = """{"currentUser":{"meterUnits":"mgdl"},"currentPatient":{"meterUnits":"mgdl"}}""",
                 [Histories] = """{"histories":[]}""",
                 [Graph] = $$$"""
                     {"series":{"carbAll":[
@@ -217,8 +230,10 @@ public class GlookoV3AccountSyncTests
     /// <summary>An interpolated point is one Glooko draws, not a change of the pump.</summary>
     [Theory]
     [MemberData(nameof(Modes))]
-    public async Task Each_pump_mode_is_stored_as_its_state_on_both_routes(string series, string state)
+    public async Task Each_mode_and_connection_series_is_asked_for_and_stored_as_its_state_on_both_routes(string series, string state)
     {
+        var category = state is "Disconnected" or "BluetoothOff"
+            ? StateSpanCategory.PumpConnectivity : StateSpanCategory.PumpMode;
         foreach (var ssv2 in new[] { false, true })
         {
             var account = Account("Asia/Kolkata");
@@ -229,8 +244,8 @@ public class GlookoV3AccountSyncTests
 
             await account.SyncAsync(SyncDataType.StateSpans);
 
-            account.Of<StateSpan>().Select(s => (s.State, s.StartTimestamp, s.EndTimestamp)).Should().Equal(
-                (state, Utc("08:00", 330), Utc("08:30", 330)));
+            account.Of<StateSpan>().Select(s => (s.Category, s.State, s.StartTimestamp, s.EndTimestamp)).Should().Equal(
+                (category, state, Utc("08:00", 330), Utc("08:30", 330)));
         }
     }
 

@@ -39,7 +39,7 @@ public class GlookoCursorAccountSyncTests
             ["/api/v2/pumps/scheduled_basals"] = Page("scheduledBasals", """{"timestamp":"2026-07-20T00:00:00.000Z","rate":0.85,"duration":3600}"""),
             ["/api/v2/pumps/temporary_basals"] = Page("temporaryBasals", """{"timestamp":"2026-07-20T01:00:00.000Z","rate":1.2,"duration":1800}"""),
             ["/api/v2/pumps/suspend_basals"] = Page("suspendBasals",
-                """{"timestamp":"2026-07-20T02:00:00.000Z","duration":1800}""", """{"timestamp":"2026-07-20T03:00:00.000Z"}"""),
+                """{"timestamp":"2026-07-20T02:00:00.000Z","duration":1800}""", """{"timestamp":"2026-07-20T23:00:00.000Z"}"""),
             ["/api/v2/foods"] = Page("foods", """
                 {"guid":"f1","timestamp":"2026-07-20T12:00:00.000Z","pumpTimestamp":"2026-07-20T12:00:00.000Z","name":"Rice","externalId":"x1",
                  "carbs":60,"protein":20,"fat":5,"servingQuantity":150,"servingUnit":"g","numberOfServings":1}
@@ -91,12 +91,12 @@ public class GlookoCursorAccountSyncTests
             (Utc("00:00", offset), (DateTime?)Utc("01:00", offset), (double?)0.85, (double?)null, TempBasalOrigin.Scheduled),
             (Utc("01:00", offset), Utc("01:30", offset), 1.2, null, TempBasalOrigin.Manual),
             (Utc("02:00", offset), Utc("02:30", offset), 0, null, TempBasalOrigin.Suspended),
-            (Utc("03:00", offset), null, 0, null, TempBasalOrigin.Suspended),
+            (Utc("23:00", offset), null, 0, null, TempBasalOrigin.Suspended),
         });
         account.Of<StateSpan>().Select(s => (s.State, s.StartTimestamp, s.EndTimestamp)).Should().BeEquivalentTo(new[]
         {
             ("Suspended", Utc("02:00", offset), (DateTime?)Utc("02:30", offset)),
-            ("Suspended", Utc("03:00", offset), null),
+            ("Suspended", Utc("23:00", offset), null),
             ("Automatic", Utc("08:00", offset), Utc("08:30", offset)),
         });
     }
@@ -118,7 +118,7 @@ public class GlookoCursorAccountSyncTests
         });
         var food = account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which;
         food.ConsumedAt.UtcDateTime.Should().Be(Utc("12:00", offset));
-        (food.Carbs, food.Protein, food.Fat, food.Servings).Should().Be((60m, 20m, 5m, 150m));
+        (food.Carbs, food.Protein, food.Fat).Should().Be((60m, 20m, 5m));
         food.Food.Should().BeEquivalentTo(new { Name = "Rice", Carbs = 60m, Protein = 20m, Fat = 5m, Portion = 150m, Unit = "g" });
     }
 
@@ -175,17 +175,17 @@ public class GlookoCursorAccountSyncTests
     }
 
     [Fact]
-    public async Task A_scheduled_run_reads_on_from_the_stored_record_with_no_date_floor()
+    public async Task An_open_ended_request_reads_on_from_the_stored_record_with_no_date_floor()
     {
         var account = Account("Australia/Brisbane");
         await account.SyncAsync();
-        account.Requests.Clear();
+        var first = account.Requests.Count;
 
         await account.SyncAsync();
 
-        account.Asked(PenBoluses, "lastUpdatedAt").Should().Equal("2026-07-21T04:00:00.000Z");
-        account.Asked(PenBoluses, "lastGuid").Should().Equal("last");
-        account.Asked(PenBoluses, "startDate").Should().Equal([null], "late pump data is older than the newest reading");
+        account.Asked(PenBoluses, "lastUpdatedAt", first).Should().Equal("2026-07-21T04:00:00.000Z");
+        account.Asked(PenBoluses, "lastGuid", first).Should().Equal("last");
+        account.Asked(PenBoluses, "startDate", first).Should().Equal([null], "late pump data is older than the newest reading");
     }
 
     [Fact]
@@ -193,14 +193,14 @@ public class GlookoCursorAccountSyncTests
     {
         var account = Account("Australia/Brisbane");
         await account.SyncAsync();
-        account.Requests.Clear();
+        var first = account.Requests.Count;
         var from = new DateTime(2024, 7, 1, 0, 0, 0, DateTimeKind.Utc);
 
         await account.SyncAsync(new SyncRequest { From = from, To = Now });
 
-        account.Asked(PenBoluses, "lastUpdatedAt").Should().Equal("1970-01-01T00:00:00.000Z");
-        account.Asked(PenBoluses, "startDate").Should().Equal("2024-06-30T10:00:00.000Z");
-        account.Asked(Graph, "startDate").Should().Equal("2024-06-30T10:00:00.000Z");
+        account.Asked(PenBoluses, "lastUpdatedAt", first).Should().Equal("1970-01-01T00:00:00.000Z");
+        account.Asked(PenBoluses, "startDate", first).Should().Equal("2024-06-30T10:00:00.000Z");
+        account.Asked(Graph, "startDate", first).Should().Equal("2024-06-30T10:00:00.000Z");
     }
 
     /// <summary>

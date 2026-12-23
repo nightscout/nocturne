@@ -42,6 +42,7 @@ internal sealed class GlookoAccount
     public static readonly DateTime Now = new(2026, 7, 21, 6, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime UploadedAt = Now.AddHours(-2);
 
+    private readonly FakeHttpHandler _glooko;
     private readonly GlookoConnectorService _service;
 
     /// <summary>Accounts on both sides of UTC, one in daylight saving time and one on a half hour.</summary>
@@ -89,8 +90,9 @@ internal sealed class GlookoAccount
         publisher.SetupGet(p => p.Device).Returns(Capture.Of<IDevicePublisher>(this));
         publisher.SetupGet(p => p.Metadata).Returns(Capture.Of<IMetadataPublisher>(this));
 
+        _glooko = new FakeHttpHandler(Answer);
         _service = new GlookoConnectorService(
-            new HttpClient(new FakeHttpHandler(Answer)),
+            new HttpClient(_glooko),
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
             NullLogger<GlookoConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
@@ -118,8 +120,6 @@ internal sealed class GlookoAccount
     public double? ExpectedOffset { get; private set; }
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(Now));
     public InMemoryConnectorStateStore State { get; } = new();
-    public List<Uri> Requests { get; } = [];
-
     /// <summary>Whether the store refuses a batch of records.</summary>
     public Func<IReadOnlyList<object>, bool> Refuses { get; set; } = _ => false;
 
@@ -150,16 +150,19 @@ internal sealed class GlookoAccount
     private static DateTime Instant(string at) =>
         DateTime.Parse(at, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
 
-    /// <summary>A scheduled run of every type, or of <paramref name="types"/>, that reaches back two days.</summary>
+    /// <summary>An open-ended request for every type, or for <paramref name="types"/>, from two days ago.</summary>
     public Task<SyncResult> SyncAsync(params SyncDataType[] types) =>
         SyncAsync(new SyncRequest { From = Now.AddDays(-2), DataTypes = [.. types] });
 
     public Task<SyncResult> SyncAsync(SyncRequest request) =>
         _service.SyncDataAsync(request, Config, CancellationToken.None);
 
+    public IReadOnlyList<Uri> Requests => [.. _glooko.Requests.Select(request => request.Uri!)];
+
     /// <summary>One query value of each request to <paramref name="path"/>; null for a request without it.</summary>
-    public IReadOnlyList<string?> Asked(string path, string key) =>
-        [.. Requests.Where(uri => uri.AbsolutePath == path).Select(uri => Query(uri)[key].FirstOrDefault())];
+    /// <param name="after">How many of the account's first requests to leave out.</param>
+    public IReadOnlyList<string?> Asked(string path, string key, int after = 0) =>
+        [.. Requests.Skip(after).Where(uri => uri.AbsolutePath == path).Select(uri => Query(uri)[key].FirstOrDefault())];
 
     private static ILookup<string, string> Query(Uri uri) =>
         uri.Query.TrimStart('?').Split('&').Select(pair => pair.Split('=', 2))
@@ -168,7 +171,6 @@ internal sealed class GlookoAccount
     private HttpResponseMessage Answer(HttpRequestMessage request)
     {
         var uri = request.RequestUri!;
-        Requests.Add(uri);
         if (Fails.TryGetValue(uri.AbsolutePath, out var status))
             return FakeHttpHandler.Status(status);
 
@@ -205,7 +207,11 @@ internal sealed class GlookoAccount
         return root.ToJsonString();
     }
 
-    /// <summary>A publisher that keeps every record it is given and answers that the store took it.</summary>
+    /// <summary>
+    /// Keeps every record of every type it is given, with its origin, or refuses the batches the test names.
+    /// <see cref="InterceptingPublisher"/> notes only that a type was published, and
+    /// <see cref="StoringConnectorPublisher"/> refuses no publish, drops the origin and does not hold profiles or activities.
+    /// </summary>
     public class Capture : DispatchProxy
     {
         private GlookoAccount _account = null!;

@@ -122,15 +122,15 @@ public class GlookoProfileScheduleTests
     }
 
     [Fact]
-    public void Ssv2_programs_without_a_name_keep_apart_by_their_id_and_the_default_is_one_the_document_holds()
+    public void Ssv2_programs_without_a_name_keep_apart_by_their_id()
     {
         var profile = Ssv2("""
             {"pump_timestamp":"2026-04-01T10:00:00Z","basal_settings":[
-              {"is_current":true,"profile_id":"0","segments":[]},
-              {"profile_id":"1","segments":[{"start":0,"rate":0.8}]},{"profile_id":"2","segments":[{"start":0,"rate":1.1}]}]}
+              {"profile_id":"1","segments":[{"start":0,"rate":0.8}]},
+              {"is_current":true,"profile_id":"2","segments":[{"start":0,"rate":1.1}]}]}
             """)!;
 
         profile.Store.Select(p => (p.Key, p.Value.Basal.Single().Value)).Should().BeEquivalentTo([("1", 0.8), ("2", 1.1)]);
-        profile.DefaultProfile.Should().Be("1");
+        profile.DefaultProfile.Should().Be("2");
     }
 }

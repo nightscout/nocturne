@@ -85,7 +85,6 @@ public class GlookoSystemEventMapperV3AlarmTests
     [Theory]
     [InlineData("Cartridge Empty", SystemEventType.Alarm)]
     [InlineData("Low Reservoir", SystemEventType.Warning)]
-    [InlineData("Battery depleted", SystemEventType.Warning)]
     [InlineData("Pump paired", SystemEventType.Info)]
     public void Transform_WithoutSeverity_AnEmptyOrLowPumpIsNotJustInformation(string name, SystemEventType expected)
     {

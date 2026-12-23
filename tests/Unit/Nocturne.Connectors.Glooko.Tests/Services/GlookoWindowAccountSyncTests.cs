@@ -3,6 +3,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Moq;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -27,7 +28,7 @@ public class GlookoWindowAccountSyncTests
 
     /// <summary>The windowed request does not ask Glooko to leave deleted records out.</summary>
     [Fact]
-    public async Task Deleted_and_empty_records_are_not_stored()
+    public async Task Deleted_and_zero_readings_and_meter_values_and_deleted_boluses_are_not_stored()
     {
         var account = Account();
         account.Answers["/api/v2/cgm/readings"] = """
@@ -113,7 +114,7 @@ public class GlookoWindowAccountSyncTests
     }
 
     [Fact]
-    public async Task A_rate_limited_account_profile_is_asked_again_and_not_taken_for_a_refusal()
+    public async Task A_rate_limited_account_profile_stops_the_run_and_does_not_tell_the_person_to_set_a_zone()
     {
         var account = new GlookoAccount { Fails = { [Users] = HttpStatusCode.TooManyRequests }, ProfileZone = Zone };
 
@@ -150,7 +151,7 @@ public class GlookoWindowAccountSyncTests
         };
         var zones = JsonSerializer.SerializeToNode(new[] { new ConnectorProfileZone(listed, Now.AddDays(-90)) })!;
         account.State.Vendor[ConnectorVendorStateKeys.ProfileZones] = zones;
-        account.State.Vendor["record-walk-zones"] = zones.DeepClone();
+        account.State.Vendor[GlookoConstants.RecordWalkZonesKey] = zones.DeepClone();
 
         await account.SyncAsync(SyncDataType.Boluses);
 
@@ -163,11 +164,11 @@ public class GlookoWindowAccountSyncTests
     public async Task A_full_walk_counts_for_the_stored_readings_only_when_it_read_them(bool backfill)
     {
         var account = new GlookoAccount { Config = { V3IncludeCgmBackfill = backfill }, ProfileZone = Zone };
-        account.Answers[Users] = """{"currentUser":{"meterUnits":"mgdl"}}""";
+        account.Answers[Users] = """{"currentUser":{"meterUnits":"mgdl"},"currentPatient":{"meterUnits":"mgdl"}}""";
         account.Answers[Graph] = """{"series":{"scheduledBasal":[],"temporaryBasal":[],"suspendBasal":[],"lgsPlgs":[]}}""";
 
         (await account.SyncAsync(new SyncRequest { From = GlookoSyncHarness.DeclaredFullWalkStart(Now) })).Success.Should().BeTrue();
 
-        account.State.Vendor.ContainsKey("glucose-walk-zones").Should().Be(backfill);
+        account.State.Vendor.ContainsKey(GlookoConstants.GlucoseWalkZonesKey).Should().Be(backfill);
     }
 }
