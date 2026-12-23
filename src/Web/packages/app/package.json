@@ -45,8 +45,8 @@
     "test:unit": "node tools/ensure-check-deps.mjs && svelte-kit sync && vitest --config vitest.config.ts",
     "test:render": "svelte-kit sync && vitest --config vitest.render.config.ts --run",
     "test:browser": "vitest --config vitest.browser.config.ts",
-    "lint": "eslint . && prettier --check .",
-    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error && prettier --check .",
+    "lint": "eslint . --concurrency 4 && prettier --check .",
+    "lint:ci": "eslint . --concurrency 4 --max-warnings 0 --report-unused-disable-directives-severity error && prettier --check .",
     "format": "prettier --write ."
   },
   "devDependencies": {
