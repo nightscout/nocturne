@@ -134,7 +134,12 @@ public class OidcProviderRepository : IOidcProviderRepository
         entity.IssuerUrl = edit.IssuerUrl;
         entity.ClientId = edit.ClientId;
         if (edit.ClientSecretEncrypted is not null || edit.RemovesClientSecret)
+        {
             entity.ClientSecretEncrypted = edit.ClientSecretEncrypted;
+            entity.ClientSecretUnreadable = false;
+            // Written even when it was false as read: a start may have marked the old secret since.
+            lease.Context.Entry(entity).Property(p => p.ClientSecretUnreadable).IsModified = true;
+        }
         entity.Scopes = [.. edit.Scopes];
         entity.ClaimMappingsJson = edit.ClaimMappingsJson;
         entity.DefaultRoles = [.. edit.DefaultRoles];
@@ -172,6 +177,18 @@ public class OidcProviderRepository : IOidcProviderRepository
         entity.IsEnabled = enabled;
         await SaveAsync(lease.Context, ct);
         return true;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> ReplaceSecretAsync(
+        Guid providerId, byte[] stored, byte[] secret, bool unreadable, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        return await lease.Context.OidcProviders
+            .Where(p => p.Id == providerId && p.ClientSecretEncrypted == stored)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.ClientSecretEncrypted, secret)
+                .SetProperty(p => p.ClientSecretUnreadable, unreadable), ct) > 0;
     }
 
     /// <inheritdoc/>
@@ -265,6 +282,7 @@ public class OidcProviderRepository : IOidcProviderRepository
                     if (clientId is not null)
                         target.ClientId = clientId;
                     target.ClientSecretEncrypted = null;
+                    target.ClientSecretUnreadable = false;
                     target.Scopes = ["openid", "email", "profile"];
                     target.ClaimMappingsJson = "{}";
                     target.DefaultRoles = [];
@@ -471,5 +489,6 @@ public class OidcProviderRepository : IOidcProviderRepository
         p.CreatedAt,
         p.UpdatedAt,
         p.AppleSettingsJson,
-        p.TrustEmailForAccountMatching);
+        p.TrustEmailForAccountMatching,
+        p.ClientSecretUnreadable);
 }

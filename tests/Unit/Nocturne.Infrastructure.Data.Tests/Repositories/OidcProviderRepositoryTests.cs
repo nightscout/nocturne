@@ -170,6 +170,45 @@ public class OidcProviderRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ASecretMarkedUnreadableStaysMarkedUntilAnEditBringsAnother()
+    {
+        var id = await Providers().CreateAsync(Keycloak(), CancellationToken.None);
+        OidcProviderEdit Edit(byte[]? secret) => new(
+            "KC", "oidc", null, "https://issuer.example", "nocturne", secret, ["openid"], "{}", [], true, 0);
+
+        (await Providers().ReplaceSecretAsync(id, [1, 2, 3], [1, 2, 3], unreadable: true, CancellationToken.None)).Should().BeTrue();
+        (await Providers().UpdateAsync(id, Edit(null), CancellationToken.None))!.ClientSecretUnreadable.Should().BeTrue();
+
+        (await Providers().UpdateAsync(id, Edit([9]), CancellationToken.None))!.ClientSecretUnreadable.Should().BeFalse();
+        (await Providers().GetAsync(id, CancellationToken.None))!.ClientSecretUnreadable.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ACheckOfASecretReplacedMeanwhileWritesNothing()
+    {
+        var id = await Providers().CreateAsync(Keycloak(), CancellationToken.None);
+
+        (await Providers().ReplaceSecretAsync(id, [7, 7, 7], [8], unreadable: true, CancellationToken.None)).Should().BeFalse();
+
+        (await Providers().GetAsync(id, CancellationToken.None)).Should().BeEquivalentTo(
+            new { ClientSecretEncrypted = new byte[] { 1, 2, 3 }, ClientSecretUnreadable = false });
+    }
+
+    [Fact]
+    public async Task AnEditClearsAMarkMadeAfterItReadTheRow()
+    {
+        var id = await Providers().CreateAsync(Keycloak(), CancellationToken.None);
+        await using var editing = _db.CreateContext(Guid.Empty);
+        (await editing.OidcProviders.SingleAsync(p => p.Id == id)).ClientSecretUnreadable.Should().BeFalse();
+        await Providers().ReplaceSecretAsync(id, [1, 2, 3], [1, 2, 3], unreadable: true, CancellationToken.None);
+
+        await new OidcProviderRepository(new SuppliedContextFactory(() => editing)).UpdateAsync(id, new OidcProviderEdit(
+            "KC", "oidc", null, "https://issuer.example", "nocturne", [9], ["openid"], "{}", [], true, 0), CancellationToken.None);
+
+        (await Providers().GetAsync(id, CancellationToken.None))!.ClientSecretUnreadable.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task EnablingDiscoveryCachingAndDeletingAnswerForTheRow()
     {
         var id = await Providers().CreateAsync(Keycloak(enabled: false), CancellationToken.None);
