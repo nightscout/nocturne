@@ -24,29 +24,16 @@ public class OrefPhysiologySimulator
 
     public OrefPhysiologySimulator(
         ILogger<OrefPhysiologySimulator> logger,
-        DemoPhysiologyProfile? profile = null
+        DemoPhysiologyProfile profile
     )
     {
         _logger = logger;
-        _profile = profile ?? CreateDefaultProfile();
+        _profile = profile;
 
         var diaMinutes = _profile.Dia * 60;
         for (var t = 0.0; t <= diaMinutes; t += 5)
             _insulinCurveSum += ExponentialInsulinCurve.ActivityFraction(t, _profile.Peak, diaMinutes);
     }
-
-    /// <summary>
-    /// Creates a default T1D profile with typical settings
-    /// </summary>
-    private static DemoPhysiologyProfile CreateDefaultProfile() =>
-        new()
-        {
-            Dia = 5.0, // 5 hours duration of insulin action
-            CurrentBasal = 0.9, // 0.9 U/hr typical basal
-            Sens = 45, // 45 mg/dL per unit
-            CarbRatio = 10, // 10g carbs per unit
-            Peak = 75, // 75 minutes peak
-        };
 
     /// <summary>
     /// Records an insulin dose (bolus or temp basal)
