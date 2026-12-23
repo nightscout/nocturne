@@ -397,6 +397,24 @@ public class LoopAnalysisServiceReadTests
     }
 
     [Theory]
+    [InlineData(TempBasalOrigin.ExtendedBolus, true)]
+    [InlineData(TempBasalOrigin.Manual, false)]
+    public async Task Predictions_ReadAnExtendedBolusGivenAsATempBasal_AsAManualBolus(TempBasalOrigin origin, bool interrupted)
+    {
+        var start = From.AddHours(10);
+        _tempBasals
+            .Setup(r => r.GetDeliveriesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TempBasal { StartTimestamp = start.AddMinutes(2), EndTimestamp = start.AddHours(2), Rate = 2.5, Origin = origin }]);
+        _snapshots
+            .Setup(r => r.GetPredictionsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ApsPredictionPoint(start, "loop://iPhone", true, AidAlgorithm.Loop, "[120,120,120,120,120,120,120]", null, null, null, null)]);
+
+        var report = await Service().GetPredictionAccuracyAsync(new LoopAnalysisFilter { From = From, To = To, Now = To.AddDays(1) }, Utc);
+
+        report.Primary.Curves.Single().Horizons.Any(h => h.Interrupted > 0).Should().Be(interrupted);
+    }
+
+    [Theory]
     [InlineData("Manual", 0)]
     [InlineData("manual", 0)]
     [InlineData("Off", 0)]

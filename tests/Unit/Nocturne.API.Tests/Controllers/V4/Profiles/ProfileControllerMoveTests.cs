@@ -44,7 +44,10 @@ public class ProfileControllerMoveTests
             TempBasalTestDeps.NoReresolution(),
             Mock.Of<ILoopClosedLoopStamper>(),
             Mock.Of<IRawMmolProfileDetector>(),
-            _moves.Object
+            _moves.Object,
+            HandEnteredProfileTestDeps.NoOrigins(),
+            Mock.Of<IHandEnteredProfiles>(),
+            HandEnteredProfileTestDeps.App()
         );
     }
 

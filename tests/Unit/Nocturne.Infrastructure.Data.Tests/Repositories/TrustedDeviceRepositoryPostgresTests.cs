@@ -23,7 +23,6 @@ public class TrustedDeviceRepositoryPostgresTests(TrustedDeviceRepositoryPostgre
     public enum Write
     {
         RemoveAll,
-        RemoveOthers,
         Remove,
         MarkUsed,
     }
@@ -36,10 +35,21 @@ public class TrustedDeviceRepositoryPostgresTests(TrustedDeviceRepositoryPostgre
         new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"devices-{Guid.NewGuid():N}"), Ct);
 
-    private Task<Guid> TrustAsync(Guid subjectId) => Devices().CreateAsync(
-        new NewTrustedDevice(
-            subjectId, Guid.NewGuid().ToString("N"), "Browser", DateTime.UtcNow, DateTime.UtcNow.AddDays(30)),
-        Ct);
+    private async Task<Guid> TrustAsync(Guid subjectId)
+    {
+        var id = Guid.CreateVersion7();
+        await using var db = TestContexts.Context(database.AppConnectionString);
+        db.TrustedDevices.Add(new TrustedDeviceEntity
+        {
+            Id = id,
+            SubjectId = subjectId,
+            TokenHash = id.ToString("N"),
+            CreatedAt = DateTime.UtcNow,
+            ExpiresAt = DateTime.UtcNow.AddDays(30),
+        });
+        await db.SaveChangesAsync(Ct);
+        return id;
+    }
 
     /// <returns>How many devices the write says it found.</returns>
     private async Task<int> WriteAsync(Write write, Guid subjectId, Guid deviceId)
@@ -47,9 +57,7 @@ public class TrustedDeviceRepositoryPostgresTests(TrustedDeviceRepositoryPostgre
         switch (write)
         {
             case Write.RemoveAll:
-                return await Devices().RemoveAllAsync(subjectId, keepTokenHash: null, Ct);
-            case Write.RemoveOthers:
-                return await Devices().RemoveAllAsync(subjectId, keepTokenHash: "names-no-device", Ct);
+                return await Devices().RemoveAllAsync(subjectId, Ct);
             case Write.Remove:
                 return await Devices().RemoveAsync(deviceId, subjectId, Ct) ? 1 : 0;
             case Write.MarkUsed:
@@ -61,7 +69,6 @@ public class TrustedDeviceRepositoryPostgresTests(TrustedDeviceRepositoryPostgre
 
     [Theory]
     [InlineData(Write.RemoveAll)]
-    [InlineData(Write.RemoveOthers)]
     [InlineData(Write.Remove)]
     [InlineData(Write.MarkUsed)]
     public async Task A_write_that_waits_for_a_removal_finds_no_device_and_does_not_fail(Write write)
@@ -100,7 +107,7 @@ public class TrustedDeviceRepositoryPostgresTests(TrustedDeviceRepositoryPostgre
         await TrustAsync(subjectId);
         var others = await TrustAsync(otherId);
 
-        (await Devices().RemoveAllAsync(subjectId, keepTokenHash: null, Ct)).Should().Be(2);
+        (await Devices().RemoveAllAsync(subjectId, Ct)).Should().Be(2);
 
         (await Devices().ListAsync(subjectId, Ct)).Should().BeEmpty();
         (await Devices().ListAsync(otherId, Ct)).Should().ContainSingle().Which.Id.Should().Be(others);

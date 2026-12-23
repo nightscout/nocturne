@@ -175,6 +175,55 @@ describe("the chart tooltip over a temp basal set as a percentage", () => {
   });
 });
 
+describe("the chart over an extended bolus delivered as a temp basal", () => {
+  const point = {
+    timestamp: start,
+    rate: 2.5,
+    scheduledRate: 1,
+    extendedBolusRate: 1.5,
+    origin: BasalDeliveryOrigin.ExtendedBolus,
+    fillColor: "insulin-extended-bolus",
+    strokeColor: "insulin-extended-bolus",
+  } as const;
+  const draw = async (basalSeries: Data["basalSeries"]) =>
+    render(GlucoseChart, {
+      ...shared(),
+      legend: createLegendState(),
+      xDomain: range,
+      data: chartData({ maxBasalRate: 3, basalSeries }),
+    });
+  const filled = (container: Element, color: string) =>
+    container.querySelectorAll(`path[fill="var(--${color})"]`).length;
+
+  it("names the bolus part and the basal under it", async () => {
+    await draw([point]);
+
+    const text = (await tooltipAtMiddle()).textContent!;
+    expect(text).toMatch(/Extended bolus:?\s*1\.5/);
+    expect(text).toMatch(/Basal:?\s*1(?!\.5)/);
+    expect(text).not.toContain("Temp basal");
+  });
+
+  it("draws the bolus part and the schedule in their own colours, with a legend entry", async () => {
+    const { container } = await draw([point, { ...point, timestamp: start + HOUR / 2 }]);
+
+    await expect.element(page.getByText("Extended bolus")).toBeVisible();
+    await expect.poll(() => filled(container, "insulin-extended-bolus")).toBe(1);
+    expect(filled(container, "insulin-basal")).toBe(1);
+  });
+
+  it("has no legend entry for a temp basal, nor for one no schedule splits", async () => {
+    const { extendedBolusRate: _, scheduledRate: __, ...unsplit } = point;
+    const { container } = await draw([
+      { ...unsplit, fillColor: "insulin-temp-basal" },
+      { ...unsplit, timestamp: start + HOUR / 2, fillColor: "insulin-temp-basal" },
+    ]);
+
+    await expect.poll(() => filled(container, "insulin-temp-basal")).toBe(1);
+    await expect.element(page.getByText("Extended bolus")).not.toBeInTheDocument();
+  });
+});
+
 describe("the glucose chart while the thresholds are not known", () => {
   function unknownView(): ChartDataView {
     const serverChartData = chartData({

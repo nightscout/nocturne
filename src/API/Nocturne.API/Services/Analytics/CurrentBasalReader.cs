@@ -74,7 +74,9 @@ public sealed class CurrentBasalReader(
     /// <summary>
     /// The temp basal the pump runs at <paramref name="at"/>: the piece <see cref="ReadAsync(long, CancellationToken)"/>
     /// serves, without its fallbacks to an enacted command and the schedule, which are no record of a temp basal.
-    /// Throws when the records cannot be read; a schedule that cannot be read leaves only the scheduled rate null.
+    /// A piece whose record has no scheduled rate gets the schedule's at <paramref name="at"/>, as
+    /// <see cref="ScheduledBasal.Under"/> serves it. Throws when the records cannot be read; a schedule that cannot be
+    /// read leaves only the scheduled rate null.
     /// </summary>
     public async Task<RunningTempBasal> ReadRunningAsync(DateTime at, CancellationToken cancellationToken)
     {
@@ -86,10 +88,7 @@ public sealed class CurrentBasalReader(
                 null, await EndedOnlyByTheCapAsync(tempBasals, suspensions, now, cancellationToken));
         }
 
-        if (RecordOf(piece, tempBasals) is null)
-        {
-            piece.ScheduledRate = await ReadScheduledRateAsync(now, cancellationToken);
-        }
+        piece.ScheduledRate ??= await ReadScheduledRateAsync(now, cancellationToken);
 
         return new RunningTempBasal(piece, piece.DeliveredRate() is null);
     }
@@ -291,7 +290,10 @@ public sealed class CurrentBasalReader(
         new()
         {
             Rate = ScaledRounding.Round(rate, RateDigits),
-            Origin = piece.Origin.ToDeliveryOrigin(),
+            // An installed widget drops a whole summary that names an origin it does not know
+            Origin = piece.Origin == TempBasalOrigin.ExtendedBolus
+                ? BasalDeliveryOrigin.Manual
+                : piece.Origin.ToDeliveryOrigin(),
             StartMills = piece.RecordStartMills,
             EndMills = RecordOf(piece, records)?.EndMills,
         };
