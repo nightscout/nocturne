@@ -180,7 +180,7 @@ which tells why:
 
 - `interval`: no one acknowledged the alert in the time between alerts.
 - `snooze_lapse`: a snooze ended.
-- `release`: an alert that replaced it stopped.
+- `release`: an alert that replaced it stopped, or no channel of that alert works.
 - `gap`: someone acknowledged the alert, then there was no data for more than 30
   minutes, and the condition is still true.
 
@@ -194,7 +194,8 @@ repeating until the snooze ends. An acknowledgement stops the repeats of that
 alert for all persons, and a new alert starts again at level 0.
 
 Do not disturb holds a repeat until it ends, and the level does not increase
-while nothing is sent. A mute is for one person. It stops the alert only on the
+while nothing is sent. If Do not disturb held back the first alert, the time to the
+next repeat starts when that alert is sent. A mute is for one person. It stops the alert only on the
 channels of that person. The other channels get each repeat, and the level
 increases.
 
@@ -424,6 +425,11 @@ curve**. Then select one of these:
   value, the condition uses the lowest of these values.
 - **Highest of**: as **Lowest of**, with the highest value.
 
+AAPS, Trio and OpenAPS send the COB curve only while there are carbs on board, and
+the UAM curve only while they see a rise that nobody entered carbs for. **Lowest
+of** and **Highest of** leave out a curve that the loop does not send, and use the
+other curves that you select.
+
 The loop can send a curve that stops before the others. The IOB, COB and UAM curves
 stop where their values stop changing, so Nocturne continues them at their last
 value. The zero temp curve stops where it starts to increase. Nocturne continues it
@@ -433,11 +439,11 @@ that has the zero temp curve can use a value that is too low. **Highest of** wit
 above and **Lowest of** with above can then miss a high that only the zero temp
 curve shows after it stops. **Highest of** with below can be true when the real zero
 temp values are higher. **Lowest of** and **Highest of** use only
-the times where all of the selected curves have a value. To use the default
+the times where all of the selected curves that the loop sends have a value. To use the default
 forecast again, select **Use the default forecast** in the actions menu.
 
-If your loop does not send a curve that the condition uses, the condition does
-not know if it is true. A rule with **Wait** then waits and shows "Glucose
+If your loop does not send the one curve that the condition uses, or sends none of
+the curves in a list, the condition does not know if it is true. A rule with **Wait** then waits and shows "Glucose
 forecast: missing". It does not count the condition as false.
 
 When a predicted glucose condition starts an alert, the alert tells you what made

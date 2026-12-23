@@ -24,7 +24,7 @@ internal static class ActiveProfileResolverMock
         return mock;
     }
 
-    /// <summary>One activation of <paramref name="profileName"/> applies at every time.</summary>
+    /// <summary>One uploaded activation of <paramref name="profileName"/> applies at every time.</summary>
     public static void SetupActive(
         this Mock<IActiveProfileResolver> mock,
         string profileName = "Default",
@@ -39,7 +39,7 @@ internal static class ActiveProfileResolverMock
     public static ActiveProfileAt Active(
         string profileName = "Default", CircadianAdjustment? adjustment = null, ProfileActivationSnapshot? schedules = null) =>
         new(profileName, new ResolvedProfileActivation(
-            new ProfileActivation { BaseProfileName = profileName },
+            new ProfileActivation { BaseProfileName = profileName, Origin = ProfileActivationOrigin.Uploader },
             profileName,
             schedules is null ? ProfileScheduleSource.ProfileStore : ProfileScheduleSource.BaseSnapshot,
             schedules,

@@ -56,7 +56,7 @@
       // Darkened in print, where the pale weekday hues (Thursday's yellow) vanish on paper.
       color: `color-mix(in oklab, var(--weekday-${short}) var(--weekday-ink, 100%), black)`,
       texture,
-      props: { class: `${dashClass(texture)} print:stroke-2` },
+      props: { class: `print:stroke-2 ${dashClass(texture)}` },
     };
   });
 

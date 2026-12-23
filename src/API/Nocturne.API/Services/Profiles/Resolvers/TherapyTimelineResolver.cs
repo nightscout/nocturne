@@ -150,10 +150,9 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         var anchorDt = anchorMills.ToUtcDateTime();
 
         // Sequential: see INocturneDbContextFactory.
-        // An activation's own DIA and carb rate win over the stored profile's, as
-        // TherapySettingsResolver reads them at a point.
-        var dia = schedules is not null && TherapySettingsResolver.SnapshotDia(schedules) is { } snapshotDia
-            ? snapshotDia
+        // An activation's own DIA and carb rate are read as TherapySettingsResolver reads them at a point.
+        var dia = schedules is not null
+            ? await _therapySettings.GetDIAAsync(anchorMills, ct: ct)
             : await _therapySettings.GetDIAAsync(anchorMills, profileName, ct);
         var carbsHr = schedules is { CarbsHr: > 0 }
             ? schedules.CarbsHr
