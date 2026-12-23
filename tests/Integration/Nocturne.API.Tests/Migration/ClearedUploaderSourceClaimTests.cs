@@ -22,8 +22,8 @@ namespace Nocturne.API.Tests.Integration.Migration;
 
 /// <summary>
 /// An imported span held under its uploader's name, as an older build stored it, is claimed by the Nightscout
-/// connector's next publish of it once <see cref="ClearUploaderNameSourceOnImportedStateSpans"/> has run, and then
-/// follows the edits and deletes of recent pulls. Before, a publish writes its times but leaves it under the uploader.
+/// connector's next publish of it once <see cref="ClearUploaderNameSourceOnImportedStateSpans"/> has run, and a
+/// treatment's then follows the edits and deletes of recent pulls. Before, a publish writes its times but leaves it under the uploader.
 /// </summary>
 [Collection(ApiIntegrationShards.One)]
 [Trait("Category", "Integration")]

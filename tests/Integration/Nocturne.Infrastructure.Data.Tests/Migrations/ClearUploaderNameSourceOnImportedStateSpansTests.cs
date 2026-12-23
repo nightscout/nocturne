@@ -47,6 +47,7 @@ public class ClearUploaderNameSourceOnImportedStateSpansFixture : IAsyncLifetime
         new Seed("NoUploaderKept", "xDrip", """{"notes": "xDrip"}"""),
         new Seed("Synthetic", "xDrip", ByXDrip, OriginalId: "syn-5f1a2b3c4d5e6f7a8b9c0d23"),
         new Seed("Uuid", "xDrip", ByXDrip, OriginalId: "0196a0b2-7c3d-7e4f-8a9b-0c1d2e3f6294"),
+        new Seed("ObjectIdWithASuffix", "xDrip", ByXDrip, OriginalId: "5f1a2b3c4d5e6f7a8b9c0d26_1"),
         new Seed("NoLegacyId", "xDrip", ByXDrip, OriginalId: ""),
         new Seed("PumpMode", "xDrip", ByXDrip, Category: "PumpMode"),
         new Seed("DataExclusion", "xDrip", ByXDrip, Category: "DataExclusion"),
@@ -190,6 +191,7 @@ public class ClearUploaderNameSourceOnImportedStateSpansTests(ClearUploaderNameS
     [InlineData("NoUploaderKept")]
     [InlineData("Synthetic")]
     [InlineData("Uuid")]
+    [InlineData("ObjectIdWithASuffix")]
     [InlineData("NoLegacyId")]
     [InlineData("PumpMode")]
     [InlineData("DataExclusion")]
