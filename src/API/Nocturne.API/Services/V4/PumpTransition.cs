@@ -130,7 +130,7 @@ internal interface IPumpTransitionRecords
 
     /// <summary>
     /// Those of <paramref name="resumes"/> whose <see cref="PumpTransition.Resume.Prior"/> repeats a suspension a person
-    /// deleted, or ended where no record does: the resume opens none for it.
+    /// deleted, or edited and that has ended: the resume opens none for it.
     /// </summary>
     Task<IReadOnlySet<PumpTransition.Resume>> WithCorrectedPriorAsync(
         IReadOnlyCollection<PumpTransition.Resume> resumes, CancellationToken ct);

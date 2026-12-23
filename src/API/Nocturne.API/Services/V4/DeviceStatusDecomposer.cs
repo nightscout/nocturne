@@ -1887,7 +1887,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             {
                 var run = await snapshots.GetSuspendedRunAsync(resume.Prior!.Clock.SentAt!.Value, storedBy, ct);
                 var keys = await corrections.GetCorrectedPumpSuspensionsAsync([.. run.Select(PumpSuspensionSpanKeys.OfStatus)], ct);
-                if (keys.Deleted.Count > 0 || keys.Ended.Count > 0)
+                if (keys.Deleted.Count > 0 || keys.Edited.Count > 0)
                     corrected.Add(resume);
             }
 

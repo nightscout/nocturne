@@ -1797,15 +1797,15 @@ public class StateSpanRepository : IStateSpanRepository
     {
         var keyOf = KeysByForm(keys);
         string[] forms = [.. keyOf.Keys];
-        const string resume = nameof(DeviceEventType.PumpResume);
+        var name = MutationAuditInterceptor.EntityName(typeof(StateSpanEntity));
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var held = await db.WriteWithHistoryClampLiftedAsync(
             lifted => db.ReadPlannedForAsync(forms.Length, token => db.StateSpans.IncludingDeleted().AsNoTracking()
                 .Where(s => forms.Contains(s.LegacyId!))
                 .WhereBlocksSpanRecreation()
                 .Where(s => s.DeletedAt != null
-                    || (s.EndTimestamp > s.StartTimestamp && s.SupersededById == null
-                        && !db.DeviceEvents.Any(e => e.EventType == resume && e.Timestamp == s.EndTimestamp)))
+                    || (s.EndTimestamp != null && db.MutationAuditLog.Any(a => a.EntityType == name && a.EntityId == s.Id
+                        && a.Action == "update" && a.Endpoint!.ToLower().Contains("/state-spans"))))
                 .Select(s => new { Key = s.LegacyId!, Live = s.DeletedAt == null })
                 .ToListAsync(token), lifted),
             cancellationToken);
