@@ -23,7 +23,8 @@ internal enum Telling
 /// </summary>
 /// <remarks>
 /// It is the memory of one process, as SignalR's groups are. A tenant keeps its latest <see cref="NotesPerTenant"/>
-/// notes, so a write that overlaps a live batch of about that many rows can miss one. A backfill sends nothing to
+/// notes, one for each time a write notes a row. A legacy upload notes each of its rows twice, with its V4 events and
+/// with its treatment events, so a write that overlaps a live batch of about half that many rows can miss a note. A backfill sends nothing to
 /// a client and is not noted.
 /// </remarks>
 internal sealed class RecentWrites(TimeProvider clock)
@@ -88,14 +89,19 @@ internal sealed class RecentWrites(TimeProvider clock)
     }
 
     /// <summary>
-    /// How clients were told, since <paramref name="writer"/> began, of the record whose copies are
+    /// How clients were told, after <paramref name="since"/>, of the record whose copies are
     /// <paramref name="rows"/>. When it is to be created in <paramref name="document"/>, because
     /// <paramref name="creates"/> says so or it moved there, that is kept in the same step, so of two writers one
     /// creates it.
     /// </summary>
-    /// <param name="sent">The documents the writer sends together.</param>
+    /// <param name="tenant">The tenant of the rows.</param>
+    /// <param name="since">When the asking write began.</param>
+    /// <param name="rows">The copies.</param>
+    /// <param name="document">The id of the document the write is to send the record in.</param>
+    /// <param name="sent">The documents the write sends together.</param>
+    /// <param name="creates">Whether the write creates the document.</param>
     public Telling Tell(
-        Guid tenant, long writer, IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates)
+        Guid tenant, long since, IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates)
     {
         lock (_gate)
         {
@@ -103,7 +109,7 @@ internal sealed class RecentWrites(TimeProvider clock)
                 return Telling.Unknown;
 
             var notes = rows.Select(row => held.Rows.GetValueOrDefault(row)).OfType<RowNote>().ToList();
-            var told = notes.Where(note => note.ToldAt > writer).Select(note => note.Document!).ToHashSet();
+            var told = notes.Where(note => note.ToldAt > since).Select(note => note.Document!).ToHashSet();
             var telling = told.Count == 0 ? Telling.Unknown
                 : told.Contains(document) ? Telling.Here
                 : told.All(sent.Contains) ? Telling.Moved
@@ -116,6 +122,22 @@ internal sealed class RecentWrites(TimeProvider clock)
             }
 
             return telling;
+        }
+    }
+
+    /// <summary>
+    /// Forgets that <paramref name="document"/> was created, once clients are told of its delete: a record it held is
+    /// in no document, whichever copy of it is still stored.
+    /// </summary>
+    public void Forget(Guid tenant, string document)
+    {
+        lock (_gate)
+        {
+            if (!_tenants.TryGetValue(tenant, out var held))
+                return;
+
+            foreach (var note in held.Rows.Values.Where(note => note.Document == document))
+                (note.Document, note.ToldAt) = (null, 0);
         }
     }
 

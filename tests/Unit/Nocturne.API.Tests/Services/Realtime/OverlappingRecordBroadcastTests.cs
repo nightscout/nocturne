@@ -32,17 +32,18 @@ public sealed class OverlappingRecordBroadcastTests : IDisposable
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
     private readonly List<(string Action, string Id)> _sent = [];
     private readonly HashSet<string> _held = [];
+    private readonly HashSet<(string Category, string Id)> _lists = [];
     private readonly INocturneDbContextFactory _contexts;
 
     public OverlappingRecordBroadcastTests()
     {
         _contexts = _db.CreateContext(TenantId).AsFactory();
         _broadcast.Setup(b => b.BroadcastStorageCreateAsync(It.IsAny<string>(), It.IsAny<object>()))
-            .Callback<string, object>((_, payload) => Receive("create", DocId(payload))).Returns(Task.CompletedTask);
+            .Callback<string, object>((category, payload) => Receive("create", category, DocId(payload))).Returns(Task.CompletedTask);
         _broadcast.Setup(b => b.BroadcastStorageUpdateAsync(It.IsAny<string>(), It.IsAny<object>()))
-            .Callback<string, object>((_, payload) => Receive("update", DocId(payload))).Returns(Task.CompletedTask);
+            .Callback<string, object>((category, payload) => Receive("update", category, DocId(payload))).Returns(Task.CompletedTask);
         _broadcast.Setup(b => b.BroadcastStorageDeleteAsync(It.IsAny<string>(), It.IsAny<object>()))
-            .Callback<string, object>((_, payload) => Receive("delete", Prop(payload, "id").ToString()!)).Returns(Task.CompletedTask);
+            .Callback<string, object>((category, payload) => Receive("delete", category, Prop(payload, "id").ToString()!)).Returns(Task.CompletedTask);
     }
 
     public void Dispose() => _db.Dispose();
@@ -97,6 +98,23 @@ public sealed class OverlappingRecordBroadcastTests : IDisposable
 
         _sent.TakeLast(2).Should().Equal(("delete", second.Id.ToString()), ("update", second.Id.ToString()));
         await HoldsTheBolusShownAsync();
+    }
+
+    [Fact]
+    public async Task An_edit_of_a_span_that_another_edit_moves_to_another_list_leaves_it_in_that_list_alone()
+    {
+        var id = (await Spans().UpsertStateSpanAsync(Override(Pump), WriteOrigin.Live)).Id!;
+        var moved = Override(Pump);
+        moved.Category = StateSpanCategory.DataExclusion;
+        moved.State = nameof(DataExclusionState.UserMarked);
+        var edited = Override(Pump);
+        edited.Metadata = new Dictionary<string, object> { ["reason"] = "Cycling" };
+        var writer = Spans(new Between(
+            WriteStep.BeforeTheEvent, () => Spans().UpdateStateSpanAsync(id, moved, WriteOrigin.Live)));
+
+        await writer.UpdateStateSpanAsync(id, edited, WriteOrigin.Live);
+
+        _lists.Should().Equal((RealtimeCategories.Glucose, id));
     }
 
     [Fact]
@@ -162,13 +180,19 @@ public sealed class OverlappingRecordBroadcastTests : IDisposable
         _held.Should().BeEquivalentTo(shown.Select(id => id.ToString()));
     }
 
-    private void Receive(string action, string id)
+    private void Receive(string action, string category, string id)
     {
         _sent.Add((action, id));
         if (action == "delete")
+        {
             _held.Remove(id);
+            _lists.Remove((category, id));
+        }
         else
+        {
             _held.Add(id);
+            _lists.Add((category, id));
+        }
     }
 
     private static string DocId(object payload) => Prop(payload, "doc") switch

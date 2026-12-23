@@ -22,9 +22,24 @@ internal sealed class OverlappingWrites(
     /// <summary>Tells overlapping writes that this one changed <paramref name="rows"/>.</summary>
     public void Note(IReadOnlyCollection<Guid> rows) => recent.Note(tenant.TenantId, _start, rows);
 
-    /// <summary><see cref="RecentWrites.Tell"/> for this scope's writes.</summary>
-    public Telling Tell(IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates) =>
-        recent.Tell(tenant.TenantId, _start, rows, document, sent, creates);
+    /// <summary>
+    /// The start of one write, taken before it loads or stores a row. A scope that lives through many writes, as a
+    /// connector sync does, asks with it, so that what others did before the write does not count as overlapping it.
+    /// </summary>
+    public long Begin() => recent.Next();
+
+    /// <summary><see cref="RecentWrites.Tell"/> for a write of this scope.</summary>
+    /// <param name="rows">The copies of the record.</param>
+    /// <param name="document">The id of the document the write is to send it in.</param>
+    /// <param name="sent">The documents the write sends together.</param>
+    /// <param name="creates">Whether the write creates the document.</param>
+    /// <param name="began">The write's <see cref="Begin"/>; the start of the scope when it has none.</param>
+    public Telling Tell(
+        IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates, long? began = null) =>
+        recent.Tell(tenant.TenantId, began ?? _start, rows, document, sent, creates);
+
+    /// <inheritdoc cref="RecentWrites.Forget"/>
+    public void Forget(string document) => recent.Forget(tenant.TenantId, document);
 
     /// <summary>
     /// Runs <paramref name="correct"/>, which reads and sends again, for those of <paramref name="rows"/> another write
@@ -34,9 +49,13 @@ internal sealed class OverlappingWrites(
     /// The write has committed and its events are sent, so a correction whose read fails is given up: clients
     /// keep what they hold until their next read.
     /// </remarks>
-    public async Task CorrectAsync(IReadOnlyCollection<Guid> rows, Func<IReadOnlyCollection<Guid>, Task> correct)
+    /// <param name="rows">The rows the write sent.</param>
+    /// <param name="correct">Reads and sends the rows it is given.</param>
+    /// <param name="began">The write's <see cref="Begin"/>; the start of the scope when it has none.</param>
+    public async Task CorrectAsync(
+        IReadOnlyCollection<Guid> rows, Func<IReadOnlyCollection<Guid>, Task> correct, long? began = null)
     {
-        var since = _start;
+        var since = began ?? _start;
         while (true)
         {
             var now = recent.Next();

@@ -108,7 +108,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             deviceEvent: events, bolusCalculation: calculations, foods: _foods, audit: audit);
         return WritingTreatmentService.Over(
             decomposer, tempBasals, boluses, carbs, checks, notes, events, calculations, contexts, _foods,
-            between is null ? _events : new InterruptedSend(_events, between), hiddenCopies, overlapping);
+            between is null ? _events : new InterruptedSend(_events, between), hiddenCopies, overlapping, between);
     }
 
     public void Dispose() => _db.Dispose();
@@ -656,6 +656,68 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         HoldsOnce(insulin: 2.35, carbs: 24);
         await HoldsShownRecordsAsync();
+    }
+
+    /// <summary>
+    /// The first source's V4 events are noted, but no treatment of its is sent. The second one's dose was stored
+    /// first, so the group is served under an id clients are never told.
+    /// </summary>
+    [Theory]
+    [InlineData("Correction Bolus", 0)]
+    [InlineData("Meal Bolus", 24)]
+    public async Task A_dose_linked_last_does_not_correct_the_group_before_the_other_source_creates_it(string eventType, double carbs)
+    {
+        var readBack = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lastSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? first = null;
+        var firstWriter = Writer(new Between(WriteStep.AfterTheReadBack, () =>
+        {
+            readBack.SetResult();
+            return lastSent.Task;
+        }));
+        var lastWriter = Writer(new Between(WriteStep.BeforeTheLink, () =>
+        {
+            first = firstWriter.CreateTreatmentsAsync([Dose(eventType, Relay)]);
+            return Task.WhenAny(readBack.Task, first);
+        }));
+
+        await lastWriter.CreateTreatmentsAsync([Dose(eventType, Pump)]);
+        _sent.Should().BeEmpty("the group is the first source's to create");
+        lastSent.SetResult();
+        await first!;
+
+        _sent.Should().ContainSingle().Which.Action.Should().Be("create");
+        HoldsOnce(insulin: 2.35, carbs);
+        await HoldsShownRecordsAsync();
+    }
+
+    /// <summary>The meal was sent whole after the bolus began, so its carbs move to a treatment of their own.</summary>
+    [Fact]
+    public async Task A_bolus_that_began_before_a_meal_was_sent_moves_the_carbs_out_of_it()
+    {
+        string? meal = null;
+        var writer = Writer(new Between(WriteStep.BeforeItIsStored, async () => meal = await UploadAsync(Meal(Relay))));
+
+        await writer.CreateTreatmentsAsync([Dose("Correction Bolus", Pump)]);
+
+        _sent[0].Should().Be(("create", meal!));
+        _sent.Where(s => s.Action == "create").Should().HaveCount(2);
+        HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    [Fact]
+    public async Task A_deleted_treatment_is_no_longer_one_clients_were_told_of()
+    {
+        var overlapping = new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance);
+        var id = await UploadAsync(Dose("Correction Bolus", Pump));
+        Guid[] row = [_v4.Keys.Single()];
+        var sent = new HashSet<string> { id };
+        overlapping.Tell(row, id, sent, creates: false).Should().Be(Telling.Here);
+
+        (await Service.DeleteTreatmentAsync(id)).Should().BeTrue();
+
+        overlapping.Tell(row, id, sent, creates: false).Should().Be(Telling.Unknown);
     }
 
     [Fact]
