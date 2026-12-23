@@ -714,6 +714,26 @@ public partial class RetrospectiveControllerTests
     {
         const long time = 1_800_000_000_000;
         SetupTimelineDependencies();
+        _iobCalculatorMock
+            .Setup(s => s.CalculateTotalAsync(
+                It.IsAny<List<Bolus>>(),
+                It.IsAny<List<TempBasal>?>(),
+                It.IsAny<PumpSuspensions>(),
+                It.IsAny<long>(),
+                It.IsAny<long?>(),
+                It.IsAny<bool>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobResult { Iob = 0 });
+        _cobCalculatorMock
+            .Setup(s => s.CalculateTotalAsync(
+                It.IsAny<List<CarbIntake>>(),
+                It.IsAny<List<Bolus>?>(),
+                It.IsAny<List<TempBasal>?>(),
+                It.IsAny<PumpSuspensions>(),
+                It.IsAny<long>(),
+                It.IsAny<bool>(),
+                It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CobResult());
         _entryServiceMock
             .Setup(s => s.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Entry>

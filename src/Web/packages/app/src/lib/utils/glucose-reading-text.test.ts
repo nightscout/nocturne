@@ -41,7 +41,10 @@ describe("glucoseReadingText", () => {
   it("speaks a trend that is not flat beside the side of the sensor's range", () => {
     expect(
       glucoseReadingText(
-        { ...reading(GlucoseStatus.UrgentHigh, "SingleUp"), outsideSensorRange: SensorRangeSide.Above },
+        {
+          ...reading(GlucoseStatus.UrgentHigh, "SingleUp"),
+          outsideSensorRange: SensorRangeSide.Above,
+        },
         "mg/dl",
         true
       ).announcement

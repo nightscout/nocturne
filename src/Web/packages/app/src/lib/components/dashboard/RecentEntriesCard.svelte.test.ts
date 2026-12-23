@@ -68,7 +68,14 @@ describe("RecentEntriesCard", () => {
           direction: "Flat",
           outsideSensorRange: "Above",
         },
-        { _id: "b", type: "sgv", sgv: 401, delta: 7, direction: "Flat", mills: Date.now() - 300_000 },
+        {
+          _id: "b",
+          type: "sgv",
+          sgv: 401,
+          delta: 7,
+          direction: "Flat",
+          mills: Date.now() - 300_000,
+        },
       ],
     });
 

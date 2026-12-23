@@ -1,7 +1,11 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GlycemicVariabilityStatus, SensorRangeSide, TimeZoneUnavailableReason } from "#lib/api/index.js";
+import {
+  GlycemicVariabilityStatus,
+  SensorRangeSide,
+  TimeZoneUnavailableReason,
+} from "#lib/api/index.js";
 import { deferredQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { page as pageState } from "$app/state";
 import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";

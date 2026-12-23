@@ -170,6 +170,12 @@ The other fields are the same for every kind: `RuleName`, `Severity`,
 `ActiveExcursionCount`. A receiver that does not know a value of `Kind` must
 not show the message as a glucose alert.
 
+`OutsideSensorRange` is there when glucose was past what the sensor can measure:
+`Below` for LOW and `Above` for HIGH. `GlucoseValue` is then a stand-in, not a
+measurement, so show LOW or HIGH in its place. `TrendRate` is null when it shows
+no change, because the sensor cannot know that. An item of `MetBy` has the field
+too when its `Value` is such a stand-in.
+
 `Level` is the level of the message, from 0 to 9 (see [Repeat](#repeat)). The
 first message of an alert is level 0. If no channel at or below the level of
 the alert sends, the message goes to the lowest level with a channel that

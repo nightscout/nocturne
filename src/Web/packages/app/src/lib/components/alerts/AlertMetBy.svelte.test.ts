@@ -49,7 +49,11 @@ describe("AlertMetBy", () => {
     const point = { kind: AlertConditionType.Threshold, value: 401, limit: 180 };
     await render(AlertMetBy, {
       points: [
-        { ...point, limitFact: AlertLimitFact.TargetHigh, outsideSensorRange: SensorRangeSide.Above },
+        {
+          ...point,
+          limitFact: AlertLimitFact.TargetHigh,
+          outsideSensorRange: SensorRangeSide.Above,
+        },
       ],
     });
 
