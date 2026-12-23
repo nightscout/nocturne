@@ -665,10 +665,19 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
     [Theory]
     [MemberData(nameof(NativeDeletes))]
-    public async Task ADeleteThroughTheV4Api_RemovesTheCopyToo(string name, string route)
+    public Task ADeleteThroughTheV4Api_RemovesTheCopyToo(string name, string route) => DeleteNativelyAsync(name, route, pulled: false);
+
+    /// <summary>The pull of the copy Nocturne sent does not make the record one the connector pulled.</summary>
+    [Theory]
+    [MemberData(nameof(NativeDeletes))]
+    public Task ADeleteAfterThePullOfTheCopy_RemovesTheCopyToo(string name, string route) => DeleteNativelyAsync(name, route, pulled: true);
+
+    private async Task DeleteNativelyAsync(string name, string route, bool pulled)
     {
         var kind = Kinds[name];
         await UploadAsync(kind, 40);
+        if (pulled)
+            await SyncAsync();
         Guid row;
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
             row = (await Rows(db).ToAsyncEnumerable().SelectMany(rows => rows.Select(r => r.Id).AsAsyncEnumerable()).ToListAsync()).Single();

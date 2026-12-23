@@ -220,7 +220,9 @@ public class SleepSessionRepository : ISleepSessionRepository
                 {
                     entity.WriteBackSentFingerprint = existing.WriteBackSentFingerprint;
                     entity.UpstreamFingerprint = existing.UpstreamFingerprint;
-                    if (!StoredDataSourceExtensions.UpsertClaims(existing.DataSource, entity.DataSource))
+                    // A session found by its uuid alone is one Nocturne sent, come back as a copy of itself.
+                    if (existing.OriginalId != entity.OriginalId
+                        || !StoredDataSourceExtensions.UpsertClaims(existing.DataSource, entity.DataSource))
                         entity.DataSource = existing.DataSource;
                 }
 
