@@ -18,6 +18,7 @@ public static class DeviceEventMapper
     {
         return new DeviceEventEntity
         {
+            EditedFields = model.EditedFields,
             DeviceId = model.DeviceId,
             PatientDeviceId = model.PatientDeviceId,
             EventType = StoredName(model),
@@ -38,6 +39,7 @@ public static class DeviceEventMapper
         var eventType = EventTypeOf(entity.EventType);
         return new DeviceEvent
         {
+            EditedFields = entity.EditedFields,
             DeviceId = entity.DeviceId,
             PatientDeviceId = entity.PatientDeviceId,
             EventType = eventType,

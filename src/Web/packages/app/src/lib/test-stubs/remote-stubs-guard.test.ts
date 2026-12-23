@@ -1277,7 +1277,7 @@ describe("remote and navigation stand-ins", () => {
     describe("a query that answers a bare promise", () => {
       const QUERY = `vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: ANSWER }));`;
       const answering = (answer: string) => QUERY.replace("ANSWER", answer);
-      const DISCORD_DIR = "routes/(authenticated)/settings/integrations/discord";
+      const DISCORD_DIR = "routes/(authenticated)/settings/integrations/chat";
       const DISCORD = `#${DISCORD_DIR}/discord`;
       const mixed = (command: string) =>
         `vi.mock("${DISCORD}.remote.js", () => ({ getDiscordConfig: vi.fn(), ${command} }));`;

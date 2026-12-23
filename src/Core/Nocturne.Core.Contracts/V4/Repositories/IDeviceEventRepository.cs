@@ -88,12 +88,7 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
-    /// <summary>
-    /// Delete only <paramref name="dataSource"/>'s own record under <paramref name="syncIdentifier"/>.
-    /// Unlike <see cref="DeleteBySyncIdentifierAsync"/>, which takes every copy deduplication linked
-    /// to it, a copy another source reported survives and becomes its group's primary.
-    /// </summary>
-    /// <returns>Number of records deleted.</returns>
+    /// <inheritdoc cref="IBolusRepository.WithdrawBySyncIdentifierAsync"/>
     Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
@@ -232,4 +227,10 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         DateTime since,
         CancellationToken ct = default
     );
+
+    /// <summary>
+    /// <paramref name="ids"/> with the other copies of the same events deduplication linked them to, deleted ones
+    /// included: those a delete or a restore of one takes with it.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> WithCopiesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 }

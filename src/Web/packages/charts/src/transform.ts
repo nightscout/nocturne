@@ -32,6 +32,7 @@ export function transformChartData(data: DashboardChartDataDto) {
     direction: p.direction,
     dataSource: p.dataSource,
     startsRun: p.startsRun === true,
+    ...(p.outsideSensorRange ? { outsideSensorRange: p.outsideSensorRange } : {}),
     color: getGlucoseColor(p.sgv ?? 0, thresholds),
   });
 
@@ -48,6 +49,7 @@ export function transformChartData(data: DashboardChartDataDto) {
       timestamp: p.timestamp,
       rate: p.rate,
       scheduledRate: p.scheduledRate,
+      extendedBolusRate: p.extendedBolusRate,
       origin: p.origin,
       fillColor: resolveChartColor(p.fillColor ?? "insulin-basal"),
       strokeColor: resolveChartColor(p.strokeColor ?? "insulin-basal"),

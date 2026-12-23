@@ -97,11 +97,13 @@ public class ChartDataService : IChartDataService
         CancellationToken cancellationToken = default
     )
     {
+        var tempBasals = await GetDisplayTempBasalsAsync(startTime, endTime, cancellationToken);
         return await _basalSeriesBuilder.BuildAsync(
-            await GetDisplayTempBasalsAsync(startTime, endTime, cancellationToken),
+            tempBasals,
             startTime,
             endTime,
-            await ScheduledBasal.OverridesAsync(_stateSpanRepository, startTime, endTime, cancellationToken),
+            await ScheduledBasal.OverridesAsync(
+                _stateSpanRepository, ScheduledBasal.ReadStart(tempBasals, startTime), endTime, cancellationToken),
             cancellationToken
         );
     }
@@ -187,6 +189,7 @@ public class ChartDataService : IChartDataService
                 Direction = r.Direction?.ToWireString(),
                 DataSource = r.DataSource ?? r.Device,
                 StartsRun = runStarts[i],
+                OutsideSensorRange = r.OutsideSensorRange,
             })
             .ToList();
     }

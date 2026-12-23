@@ -52,6 +52,9 @@ public class BolusController(
     protected override V4BulkNaming BulkNaming => new("Bolus", "boluses");
 
     /// <inheritdoc/>
+    protected override bool MintsGroup => true;
+
+    /// <inheritdoc/>
     /// <remarks>
     /// Never cached, per <see cref="Profiles.ProfileController.GetProfileSummary"/>: a just-entered
     /// bolus must not be invisible until a cached list body expires.
@@ -87,7 +90,7 @@ public class BolusController(
 
     /// <summary>Maps a <see cref="CreateBolusRequest"/> to a new <see cref="Bolus"/> domain model.</summary>
     /// <param name="request">The inbound create request.</param>
-    /// <returns>A new <see cref="Bolus"/> with all fields populated from the request. <see cref="V4RecordBase.CorrelationId"/> defaults to a new UUID v7 when not supplied.</returns>
+    /// <returns>A new <see cref="Bolus"/> with all fields populated from the request.</returns>
     protected override Bolus MapCreateToModel(CreateBolusRequest request) => new Bolus
     {
         Insulin = request.Insulin,
@@ -103,7 +106,7 @@ public class BolusController(
         Unabsorbed = request.Unabsorbed,
         BolusCalculationId = request.BolusCalculationId,
         ApsSnapshotId = request.ApsSnapshotId,
-        CorrelationId = request.CorrelationId ?? Guid.CreateVersion7(),
+        CorrelationId = request.CorrelationId,
     }.WithHeaderFrom(request);
 
     /// <summary>Maps an <see cref="UpdateBolusRequest"/> onto a <see cref="Bolus"/> domain model, preserving immutable fields from the existing record.</summary>
@@ -167,6 +170,34 @@ public class BolusController(
 
         var deleted = await ((IBolusRepository)Repository).DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
         return deleted > 0 ? NoContent() : NotFound();
+    }
+
+    /// <summary>
+    /// Withdraw your own copy of a bolus, found by its external sync identifier (dataSource + syncIdentifier pair).
+    /// </summary>
+    /// <remarks>
+    /// Use this when another source also reported the same bolus, for example the pump. Only the record with this
+    /// `dataSource` and `syncIdentifier` is deleted. A copy from another source stays, is listed, and counts.
+    /// `DELETE by-sync-id` deletes every copy.
+    ///
+    /// A withdrawn record does not come back: a create with the same key returns `409`.
+    /// </remarks>
+    [HttpDelete("by-sync-id/own")]
+    [RequireDeclaredWriteScope]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult> WithdrawBySyncIdentifier(
+        [FromQuery] string dataSource,
+        [FromQuery] string syncIdentifier,
+        CancellationToken ct = default)
+    {
+        if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
+            return refusal;
+
+        var withdrawn = await ((IBolusRepository)Repository).WithdrawBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
+        return withdrawn > 0 ? NoContent() : NotFound();
     }
 
     /// <summary>

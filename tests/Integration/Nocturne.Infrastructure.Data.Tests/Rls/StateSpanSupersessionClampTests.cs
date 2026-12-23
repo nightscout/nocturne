@@ -531,7 +531,10 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
             new() { ["a"] = (10, "b"), ["b"] = (12, null) }),
     };
 
-    /// <summary>Every case by every writer. The upstream rewrite writes no pump mode.</summary>
+    /// <summary>
+    /// Every case by every writer. The upstream rewrite writes no pump mode, and a fold hands back the category it read
+    /// (<see cref="StateSpanRepository.UpdateStateSpansAsync"/>).
+    /// </summary>
     public static TheoryData<string, Writer> SettleCasesByWriter()
     {
         var data = new TheoryData<string, Writer>();
@@ -539,7 +542,14 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         {
             foreach (var writer in Enum.GetValues<Writer>())
             {
-                if (writer != Writer.Rewrite || settle.Sent.All(s => s.Category != StateSpanCategory.PumpMode))
+                var written = writer switch
+                {
+                    Writer.Rewrite => settle.Sent.All(s => s.Category != StateSpanCategory.PumpMode),
+                    Writer.Fold => settle.Sent.All(s =>
+                        settle.Seeded.Single(row => row.Key == s.Key).Category == s.Category.ToString()),
+                    _ => true,
+                };
+                if (written)
                     data.Add(name, writer);
             }
         }

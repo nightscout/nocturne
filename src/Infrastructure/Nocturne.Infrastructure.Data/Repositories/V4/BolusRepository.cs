@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
@@ -146,4 +147,84 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
 
         return new SyncKeyCorrelation(correlationId, (await HiddenAsync(ctx, [stored], ct)).Count > 0);
     }
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<StoredGroupBolus>> GetGroupBolusesAsync(
+        IEnumerable<Guid> correlationIds, CancellationToken ct = default)
+    {
+        var ids = correlationIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return [];
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.WriteWithHistoryClampLiftedAsync(
+            token => ctx.Boluses.AsNoTracking()
+                .Where(e => e.CorrelationId != null && ids.Contains(e.CorrelationId.Value))
+                .Select(e => new StoredGroupBolus(e.Id, e.CorrelationId!.Value, e.LegacyId, e.DataSource, e.WriterGrantId))
+                .ToListAsync(token),
+            ct);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <see cref="DecomposedTreatmentTables.All"/> deletes the boluses before the carbs, so carbs deleted with their bolus
+    /// are deleted no earlier, and carbs the meal had lost before are.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<string, DeletedBolusGroup>> GetDeletedGroupsWithCarbsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        var groups = new Dictionary<string, DeletedBolusGroup>(StringComparer.Ordinal);
+        if (ids.Count == 0)
+            return groups;
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        foreach (var chunk in ids.Distinct(StringComparer.Ordinal).Chunk(LegacyWireIdLookups.IdsPerStatement))
+        {
+            var forms = LegacyIdCase.LookupForms(chunk);
+            var ranges = chunk.Select(id => (Id: id, Range: OwnIdRange(id))).Where(r => r.Range is not null)
+                .ToDictionary(r => r.Id, r => r.Range!.Value, StringComparer.Ordinal);
+            // Repeated to a fixed number, so the statement has one shape with own ids and one without.
+            var own = ranges.Values.ToList();
+            if (own.Count > 0)
+                own.AddRange(Enumerable.Repeat(own[^1], LegacyWireIdLookups.IdsPerStatement - own.Count));
+            List<Expression<Func<BolusEntity, bool>>> matches = [e => e.LegacyId != null && forms.Contains(e.LegacyId)];
+            foreach (var (low, high) in own)
+                matches.Add(e => e.Id >= low && e.Id <= high);
+
+            var deleted = await ctx.WriteWithHistoryClampLiftedAsync(
+                token => ctx.Boluses.IncludingDeleted().AsNoTracking()
+                    .Where(e => e.DeletedAt != null && !EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)
+                        && e.CorrelationId != null && ctx.CarbIntakes.Any(c => c.CorrelationId == e.CorrelationId))
+                    .Where(LegacyWireIdLookups.AnyOf(matches))
+                    .OrderBy(e => e.DeletedAt)
+                    .Select(e => new
+                    {
+                        e.Id,
+                        e.LegacyId,
+                        CorrelationId = e.CorrelationId!.Value,
+                        e.Timestamp,
+                        CarbsDeleted = ctx.CarbIntakes.IncludingDeleted().Any(c => c.CorrelationId == e.CorrelationId
+                            && c.DeletedAt >= e.DeletedAt && !EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty)),
+                    })
+                    .ToListAsync(token),
+                ct);
+            foreach (var bolus in deleted)
+            {
+                foreach (var id in chunk)
+                {
+                    if (LegacyIdCase.Stored(id) == LegacyIdCase.Stored(bolus.LegacyId)
+                        || (ranges.TryGetValue(id, out var range) && bolus.Id.CompareTo(range.Low) >= 0 && bolus.Id.CompareTo(range.High) <= 0))
+                        groups[id] = new DeletedBolusGroup(bolus.CorrelationId, bolus.Timestamp, bolus.CarbsDeleted);
+                }
+            }
+        }
+
+        return groups;
+    }
+
+    /// <summary>The row ids <paramref name="id"/> names when it is one, or the prefix of one that reads serve.</summary>
+    private static (Guid Low, Guid High)? OwnIdRange(string id) =>
+        Guid.TryParse(id, out var own) ? (own, own)
+        : MongoObjectId.IsGuidPrefixShaped(id) && MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high) ? (low, high)
+        : null;
 }
