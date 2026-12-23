@@ -3,7 +3,6 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
-using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -74,15 +73,17 @@ public class GlookoChangedDosesTests
         return new Answer(_mapper.Doses(graph), graphed.boluses, graphed.carbs);
     }
 
-    private static (List<ChangedRecord<Bolus>> Boluses, List<ChangedRecord<CarbIntake>> Carbs) Find(
-        Answer now, Answer stored, (DateTime, DateTime)? window = null) =>
-        GlookoChangedDoses.Find(now.Doses.Doses, window ?? Day, now.Boluses, now.Carbs, stored.Boluses, stored.Carbs);
+    private static GlookoDoseChanges Find(
+        Answer now, Answer stored, (DateTime, DateTime)? window = null, bool writesBoluses = true) =>
+        GlookoChangedDoses.Find(
+            now.Doses.Doses, window ?? Day, writesBoluses, now.Boluses, now.Carbs, stored.Boluses, stored.Carbs);
 
     private static void ShouldChangeNothing(Answer now, Answer stored, (DateTime, DateTime)? window = null)
     {
-        var (boluses, carbs) = Find(now, stored, window);
+        var (boluses, carbs, kept) = Find(now, stored, window);
         boluses.Should().BeEmpty();
         carbs.Should().BeEmpty();
+        kept.Should().BeEmpty();
     }
 
     [Theory]
@@ -93,13 +94,16 @@ public class GlookoChangedDosesTests
         var stored = Read(v3, new Sent(6), new Sent(2, Minute: 5));
         var now = Read(v3, new Sent(1.5), new Sent(2, Minute: 5));
 
-        var (boluses, carbs) = Find(now, stored);
+        var (boluses, carbs, kept) = Find(now, stored);
 
+        kept.Should().BeEmpty();
         var bolus = boluses.Should().ContainSingle().Subject;
         bolus.StoredKeys.Should().Equal(stored.Boluses[0].LegacyId!);
+        bolus.StoredAmount.Should().Be(6);
         bolus.Record.Should().BeSameAs(now.Boluses[0]);
         var intake = carbs.Should().ContainSingle().Subject;
         intake.StoredKeys.Should().Equal(stored.Carbs[0].LegacyId!);
+        intake.StoredAmount.Should().Be(30);
         intake.Record.Should().BeSameAs(now.Carbs[0]);
     }
 
@@ -165,7 +169,47 @@ public class GlookoChangedDosesTests
         var stored = Read(v3, new Sent(2));
         stored.Boluses[0].Insulin = 9;
 
-        Find(Read(v3, new Sent(3)), stored).Boluses.Should().BeEmpty();
+        ShouldChangeNothing(Read(v3, new Sent(3)), stored);
+    }
+
+    /// <summary>The new dose can be the edited one, so writing it onto the other row would lose a dose.</summary>
+    [Theory]
+    [InlineData(false, 30)]
+    [InlineData(false, 45)]
+    [InlineData(true, 30)]
+    [InlineData(true, 45)]
+    public void A_row_whose_amount_a_person_changed_makes_every_row_of_its_time_doubtful(bool v3, double itsCarbs)
+    {
+        var stored = Read(v3, new Sent(2, Carbs: itsCarbs), new Sent(5));
+        stored.Boluses[0].Insulin = 9;
+
+        ShouldChangeNothing(Read(v3, new Sent(3)), stored);
+    }
+
+    /// <summary>Extended boluses come in a feed of their own, so no answer holds one.</summary>
+    [Fact]
+    public void An_extended_bolus_of_the_same_time_does_not_stop_the_change()
+    {
+        var stored = Read(v3: false, new Sent(2));
+        stored.Boluses.Add(new Bolus
+        {
+            Timestamp = Noon, Insulin = 4, BolusType = BolusType.Square,
+            LegacyId = "glooko_extended_bolus_1", SyncIdentifier = "glooko_extended_bolus_1",
+        });
+
+        Find(Read(v3: false, new Sent(3)), stored).Boluses.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Boluses_of_one_time_with_other_carbs_change_apart(bool v3)
+    {
+        var stored = Read(v3, new Sent(2), new Sent(5, Carbs: 0));
+
+        Find(Read(v3, new Sent(3), new Sent(6, Carbs: 0)), stored).Boluses
+            .Select(change => (change.StoredAmount, change.Record.Insulin))
+            .Should().BeEquivalentTo(new[] { (2d, 3d), (5d, 6d) });
     }
 
     [Theory]
@@ -186,7 +230,7 @@ public class GlookoChangedDosesTests
         var stored = Read(v3: false, new Sent(2));
         stored.Boluses[0].Timestamp = stored.Carbs[0].Timestamp = Noon.AddHours(hours);
 
-        var (boluses, carbs) = Find(Read(v3: false, new Sent(3)), stored);
+        var (boluses, carbs, _) = Find(Read(v3: false, new Sent(3)), stored);
 
         boluses.Should().ContainSingle();
         carbs.Should().ContainSingle();
@@ -201,7 +245,7 @@ public class GlookoChangedDosesTests
         stored.Boluses[0].SyncIdentifier = null;
         stored.Carbs[0].SyncIdentifier = null;
 
-        var (boluses, carbs) = Find(Read(v3, new Sent(3)), stored);
+        var (boluses, carbs, _) = Find(Read(v3, new Sent(3)), stored);
 
         boluses.Should().ContainSingle().Which.StoredKeys.Should().Equal(stored.Boluses[0].LegacyId!);
         carbs.Should().ContainSingle().Which.StoredKeys.Should().Equal(stored.Carbs[0].LegacyId!);
@@ -216,22 +260,145 @@ public class GlookoChangedDosesTests
         var stored = Read(v3, new Sent(null, Programmed: 6));
         stored.Boluses.Should().BeEmpty();
 
-        var (boluses, carbs) = Find(Read(v3, new Sent(1.5, Programmed: 6)), stored);
+        var (boluses, carbs, _) = Find(Read(v3, new Sent(1.5, Programmed: 6)), stored);
 
         boluses.Should().BeEmpty();
         carbs.Should().ContainSingle().Which.StoredKeys.Should().Equal(stored.Carbs[0].LegacyId!);
     }
 
-    /// <summary>A dose of nothing is not published, so no record exists to write onto the stored bolus.</summary>
+    /// <summary>
+    /// No record exists to write onto the stored bolus, so its row keeps its id. Carbs that took the new id would not be
+    /// found from that row at the next change.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 0d)]
+    [InlineData(true, 0d)]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    public void A_dose_that_changed_to_nothing_or_is_unknown_keeps_the_ids_of_both_rows(bool v3, double? units)
+    {
+        var stored = Read(v3, new Sent(2, Programmed: 6));
+        var now = Read(v3, new Sent(units, Programmed: 6));
+
+        var (boluses, carbs, kept) = Find(now, stored);
+
+        boluses.Should().BeEmpty();
+        carbs.Should().BeEmpty();
+        kept.Should().ContainSingle().Which.Should().Be(new GlookoKeptCarbs(stored.Carbs[0], now.Carbs[0]));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void A_dose_that_changed_to_nothing_keeps_its_stored_bolus_and_one_row_of_carbs(bool v3)
+    public void A_run_that_stores_no_boluses_keeps_the_ids_of_both_rows(bool v3)
     {
-        var (boluses, carbs) = Find(Read(v3, new Sent(0)), Read(v3, new Sent(2)));
+        var (_, carbs, kept) = Find(Read(v3, new Sent(1.5)), Read(v3, new Sent(6)), writesBoluses: false);
+
+        carbs.Should().BeEmpty();
+        kept.Should().ContainSingle();
+    }
+
+    /// <summary>The new time and food of the record still reach the row, as at every read of a bolus that did not change.</summary>
+    [Fact]
+    public void Carbs_whose_row_keeps_its_id_are_published_onto_that_row()
+    {
+        var stored = Read(v3: false, new Sent(6));
+        stored.Carbs[0].Timestamp = Noon.AddHours(-3);
+        stored.Boluses[0].Timestamp = Noon.AddHours(-3);
+        stored.Carbs[0].LegacyId = "glooko_first";
+        var now = Read(v3: false, new Sent(0));
+
+        GlookoChangedDoses.PublishOntoStoredRows(Find(now, stored).Kept);
+
+        var record = now.Carbs[0];
+        (record.SyncIdentifier, record.LegacyId, record.CorrelationId, record.Timestamp).Should().Be(
+            (stored.Carbs[0].SyncIdentifier, "glooko_first", stored.Carbs[0].CorrelationId, Noon));
+    }
+
+    /// <summary>With no bolus row to give the old amount, the time and the value name the carbs row.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Carbs_with_no_stored_bolus_are_found_by_their_time_and_value(bool v3)
+    {
+        var stored = Read(v3, new Sent(6));
+        stored.Boluses.Clear();
+        var now = Read(v3, new Sent(1.5));
+
+        Find(now, stored, writesBoluses: false).Kept.Should().ContainSingle().Which.Stored.Should().BeSameAs(stored.Carbs[0]);
+        Find(now, stored).Carbs.Should().ContainSingle().Which.Record.Should().BeSameAs(now.Carbs[0]);
+    }
+
+    /// <summary>The bolus row holds the amount already, and the carbs row holds one from between.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Carbs_left_under_another_amount_than_their_bolus_take_the_id_of_the_bolus(bool v3)
+    {
+        var stored = Read(v3, new Sent(2)) with { Carbs = Read(v3, new Sent(1.5)).Carbs };
+
+        var (boluses, carbs, kept) = Find(Read(v3, new Sent(2)), stored);
 
         boluses.Should().BeEmpty();
-        carbs.Should().ContainSingle();
+        kept.Should().BeEmpty();
+        carbs.Should().ContainSingle().Which.StoredKeys.Should().Equal(stored.Carbs[0].SyncIdentifier!);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Carbs_with_no_stored_bolus_stay_when_two_rows_or_two_records_fit(bool v3)
+    {
+        var two = Read(v3, new Sent(2), new Sent(3));
+        two.Boluses.Clear();
+        ShouldChangeNothing(Read(v3, new Sent(4)), two);
+
+        var one = Read(v3, new Sent(2));
+        one.Boluses.Clear();
+        ShouldChangeNothing(Read(v3, new Sent(3), new Sent(4)), one);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Carbs_with_no_stored_bolus_stay_when_a_person_changed_a_row_of_that_time(bool v3)
+    {
+        var stored = Read(v3, new Sent(2), new Sent(3));
+        stored.Boluses.Clear();
+        stored.Carbs[0].Carbs = 50;
+
+        ShouldChangeNothing(Read(v3, new Sent(4)), stored);
+    }
+
+    /// <summary>Carbs of a food have no sync key, and those of a carbs event name their feed.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("glooko_carbs_event_1")]
+    public void Carbs_that_came_with_no_bolus_are_not_taken_for_those_of_one(string? syncIdentifier)
+    {
+        var stored = Read(v3: false, new Sent(6));
+        stored.Boluses.Clear();
+        stored.Carbs[0].SyncIdentifier = syncIdentifier;
+        stored.Carbs[0].LegacyId = syncIdentifier ?? "glooko_food_1";
+
+        ShouldChangeNothing(Read(v3: false, new Sent(1.5)), stored);
+    }
+
+    [Fact]
+    public void The_stored_rows_of_years_are_read_in_parts_that_cover_every_bolus_once()
+    {
+        var length = TimeSpan.FromDays(14);
+        var doses = new[] { 0, 1, 9, 20, 900 }
+            .SelectMany(day => Read(v3: false, new Sent(2, Minute: day * 24 * 60)).Doses.Doses)
+            .ToList();
+
+        var ranges = GlookoChangedDoses.StoredRanges(doses, length).ToList();
+
+        ranges.Should().OnlyContain(range => range.To - range.From <= length + 2 * GlookoChangedDoses.Reach);
+        ranges.Zip(ranges.Skip(1)).Should().OnlyContain(pair => pair.First.To < pair.Second.From);
+        foreach (var at in doses.SelectMany(dose => new[]
+            { dose.At - GlookoChangedDoses.Reach, dose.At, dose.At + GlookoChangedDoses.Reach }))
+            ranges.Count(range => range.From <= at && at <= range.To).Should().Be(1);
     }
 
     /// <summary>The first bolus changed from 2 to 3 and its row kept its legacy id. A second one of 2 then arrives.</summary>

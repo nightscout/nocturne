@@ -70,7 +70,8 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
         Device = source is null ? "Trio" : null,
     };
 
-    private static ChangedRecord<Bolus> Change(Bolus record, params string[] storedKeys) => new(storedKeys, record);
+    /// <summary>A change of a row that held 6 units when it was read.</summary>
+    private static ChangedRecord<Bolus> Change(Bolus record, params string[] storedKeys) => new(storedKeys, 6, record);
 
     private Task StoreAsync(params Bolus[] boluses) => _boluses.BulkCreateAsync(boluses, WriteOrigin.Backfill);
 
@@ -117,7 +118,7 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
         await _carbs.BulkCreateAsync([Carbs(OldKey)], WriteOrigin.Backfill);
 
         await _carbs.ReplaceChangedAsync(
-            Source, [new ChangedRecord<CarbIntake>([OldKey], Carbs(NewKey))], WriteOrigin.Backfill);
+            Source, [new ChangedRecord<CarbIntake>([OldKey], 30, Carbs(NewKey))], WriteOrigin.Backfill);
         await _carbs.BulkCreateAsync([Carbs(NewKey)], WriteOrigin.Backfill);
 
         var row = (await _context.CarbIntakes.AsNoTracking().ToListAsync()).Should().ContainSingle().Subject;
@@ -200,6 +201,39 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
         (await RowsAsync()).Should().ContainSingle().Which.Insulin.Should().Be(6);
     }
 
+    /// <summary>The row was read with 6 units, and a person corrected it before the change was written.</summary>
+    [Fact]
+    public async Task An_edit_between_the_read_and_the_write_stays()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        await _context.Boluses.ExecuteUpdateAsync(row => row.SetProperty(r => r.Insulin, 4d));
+        _context.ChangeTracker.Clear();
+
+        (await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey))).Should().BeEmpty();
+
+        (await RowsAsync()).Select(row => (row.SyncIdentifier, row.Insulin)).Should().Equal((OldKey, 4));
+    }
+
+    [Fact]
+    public async Task A_carbs_row_edited_since_it_was_read_stays()
+    {
+        CarbIntake Carbs(string key, double carbs) => new()
+        {
+            Timestamp = Noon,
+            Carbs = carbs,
+            DataSource = Source,
+            LegacyId = key,
+            SyncIdentifier = key,
+        };
+        await _carbs.BulkCreateAsync([Carbs(OldKey, 45)], WriteOrigin.Backfill);
+
+        (await _carbs.ReplaceChangedAsync(
+            Source, [new ChangedRecord<CarbIntake>([OldKey], 30, Carbs(NewKey, 30))], WriteOrigin.Backfill)).Should().BeEmpty();
+
+        var row = (await _context.CarbIntakes.AsNoTracking().ToListAsync()).Should().ContainSingle().Subject;
+        (row.SyncIdentifier, row.Carbs).Should().Be((OldKey, 45d));
+    }
+
     [Fact]
     public async Task A_row_of_another_source_is_not_changed()
     {
@@ -236,7 +270,7 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
     {
         await StoreAsync(Bolus(OldKey, 6), Bolus("glooko_other", 4));
 
-        (await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey), Change(Bolus(NewKey, 1.5), "glooko_other")))
+        (await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey), Change(Bolus(NewKey, 1.5), "glooko_other") with { StoredAmount = 4 }))
             .Should().BeEmpty();
 
         (await RowsAsync()).Select(row => row.Insulin).Should().Equal(4, 6);
@@ -293,7 +327,7 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
         await StoreAsync(Bolus("upload", 2.5, source: null));
         await StoreAsync(Bolus(OldKey, 2.5));
 
-        await ReplaceAsync(Change(Bolus(NewKey, 2.48), OldKey));
+        await ReplaceAsync(Change(Bolus(NewKey, 2.48), OldKey) with { StoredAmount = 2.5 });
 
         (await ShownAsync()).Should().ContainSingle();
         (await RowsAsync()).Should().HaveCount(2);

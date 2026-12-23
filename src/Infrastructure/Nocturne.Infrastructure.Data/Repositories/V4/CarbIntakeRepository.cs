@@ -54,6 +54,9 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     protected override void ApplyUpdate(CarbIntakeEntity target, CarbIntake source) => CarbIntakeMapper.UpdateEntity(target, source);
 
     /// <inheritdoc />
+    protected override bool HoldsAmount(CarbIntakeEntity row, double amount) => row.Carbs == amount;
+
+    /// <inheritdoc />
     /// <remarks>
     /// Reads with the history clamp lifted, as <see cref="V4RepositoryBase{TModel,TEntity}.GetCorrelationIdsByLegacyIdAsync"/>
     /// does: a meal whose bolus the clamp hides keeps its carbs keyed apart from the bolus in the bolus's group.

@@ -48,6 +48,9 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     /// <inheritdoc />
     protected override void ApplyUpdate(BolusEntity target, Bolus source) => BolusMapper.UpdateEntity(target, source);
 
+    /// <inheritdoc />
+    protected override bool HoldsAmount(BolusEntity row, double amount) => row.Insulin == amount;
+
     /// <summary>
     /// Gets bolus records based on filter criteria.
     /// Hides the non-primary copies of duplicate groups.

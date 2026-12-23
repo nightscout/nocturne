@@ -407,7 +407,7 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
         {
             changed = await scope.ServiceProvider.GetRequiredService<IBolusRepository>().ReplaceChangedAsync(
                 DataSources.GlookoConnector,
-                [new ChangedRecord<Bolus>([oldKey], new Bolus
+                [new ChangedRecord<Bolus>([oldKey], 0.7, new Bolus
                 {
                     Timestamp = slot.UtcDateTime, Insulin = 1.1, DataSource = DataSources.GlookoConnector,
                     LegacyId = newKey, SyncIdentifier = newKey,

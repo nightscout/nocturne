@@ -23,16 +23,34 @@ public sealed record GlookoDose(
 /// <param name="Unreadable">Whether the answer holds a bolus that cannot be read.</param>
 public sealed record GlookoDoses(IReadOnlyList<GlookoDose> Doses, bool Unreadable);
 
+/// <summary>What the changed amounts of an answer do to the stored rows.</summary>
+/// <param name="Boluses">The boluses to write onto their stored rows.</param>
+/// <param name="Carbs">The carb intakes to write onto their stored rows, which take the new id with their bolus.</param>
+/// <param name="Kept">The carb intakes whose stored rows keep their id, as their bolus does not take the new one.</param>
+public sealed record GlookoDoseChanges(
+    List<ChangedRecord<Bolus>> Boluses, List<ChangedRecord<CarbIntake>> Carbs, List<GlookoKeptCarbs> Kept);
+
+/// <summary>A carb intake of an answer, and the row it is stored in under an id with another amount.</summary>
+public sealed record GlookoKeptCarbs(CarbIntake Stored, CarbIntake Record);
+
 /// <summary>
 /// Finds the stored rows of boluses whose amount Glooko changed. The id of a row holds the amount, so a changed
 /// bolus arrives under a new id and a publish would store it a second time.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Glooko names no bolus, so a stored row and a new one are taken for one bolus only when nothing else can explain
 /// them: at one time and with one carbs value, exactly one record of a complete answer is not stored, and exactly one
 /// stored row is not in that answer. The id of that row must follow from the record with the amount the row
-/// holds, which a row with an amount that a person changed fails. In every other case both rows stay: a
-/// dose shown twice can be seen and deleted, and a dose that disappeared cannot be seen.
+/// holds. A row at that time whose id does not follow, as after a person changed its amount, could be any of the
+/// boluses, so it stops the match for all of them. In every doubtful case both rows stay: a dose shown twice can be
+/// seen and deleted, and a dose that disappeared cannot be seen.
+/// </para>
+/// <para>
+/// The id of a carbs row holds the amount of its bolus, and the amount in the bolus row is what finds it again. So a
+/// carbs row takes the new id only when its bolus row has it after this run. Carbs with no such bolus row, as when
+/// boluses are not synced, are found by their time and value (<see cref="GlookoV4TreatmentMapper.IsOfBolus"/>).
+/// </para>
 /// </remarks>
 public static class GlookoChangedDoses
 {
@@ -42,67 +60,146 @@ public static class GlookoChangedDoses
     /// </summary>
     public static readonly TimeSpan Reach = TimeSpan.FromHours(26);
 
+    /// <summary>
+    /// The times to read the stored rows of <paramref name="answer"/> between. They do not overlap, and each holds
+    /// the boluses of at most <paramref name="length"/>, so an answer of years is not one read.
+    /// </summary>
+    public static IEnumerable<(DateTime From, DateTime To)> StoredRanges(IReadOnlyList<GlookoDose> answer, TimeSpan length)
+    {
+        DateTime? readTo = null;
+        foreach (var part in answer.Select(dose => dose.At).GroupBy(at => at.Ticks / length.Ticks).OrderBy(part => part.Key))
+        {
+            var from = part.Min() - Reach;
+            var to = part.Max() + Reach;
+            // The store keeps microseconds, and both ends of a read are part of it.
+            yield return (readTo is { } last && from <= last ? last.AddMicroseconds(1) : from, to);
+            readTo = to;
+        }
+    }
+
     /// <param name="answer">The boluses of the answer.</param>
     /// <param name="window">The raw times the answer is complete between. A bolus on its edge is left alone.</param>
+    /// <param name="writesBoluses">Whether this run stores boluses.</param>
     /// <param name="boluses">The boluses mapped from the answer.</param>
     /// <param name="carbs">The carb intakes mapped from the answer.</param>
     /// <param name="storedBoluses">The live boluses of the source within <see cref="Reach"/> of the answer's.</param>
     /// <param name="storedCarbs">As <paramref name="storedBoluses"/>, for its carb intakes.</param>
-    public static (List<ChangedRecord<Bolus>> Boluses, List<ChangedRecord<CarbIntake>> Carbs) Find(
-        IReadOnlyList<GlookoDose> answer, (DateTime From, DateTime To) window,
+    public static GlookoDoseChanges Find(
+        IReadOnlyList<GlookoDose> answer, (DateTime From, DateTime To) window, bool writesBoluses,
         IReadOnlyList<Bolus> boluses, IReadOnlyList<CarbIntake> carbs,
         IReadOnlyList<Bolus> storedBoluses, IReadOnlyList<CarbIntake> storedCarbs)
     {
-        var changedBoluses = new List<ChangedRecord<Bolus>>();
-        var changedCarbs = new List<ChangedRecord<CarbIntake>>();
+        var changes = new GlookoDoseChanges([], [], []);
 
         var sent = answer.Select(dose => dose.Ids.Bolus).ToHashSet(StringComparer.Ordinal);
+        var sentCarbs = answer.Select(dose => dose.Ids.Carbs).ToHashSet(StringComparer.Ordinal);
         var bolusOf = BySyncKey(boluses);
         var carbsOf = BySyncKey(carbs);
         var storedKeys = storedBoluses.Select(row => KeyOf(row)).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var storedCarbKeys = storedCarbs.Select(row => KeyOf(row)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var carbRows = storedCarbs
+            .Where(row => KeyOf(row) is not null)
+            .GroupBy(row => KeyOf(row)!, StringComparer.Ordinal)
+            .ToDictionary(rows => rows.Key, rows => rows.First(), StringComparer.Ordinal);
         var unsentByDay = storedBoluses
             .Where(row => KeyOf(row) is { } key && !sent.Contains(key))
             .ToLookup(row => row.Timestamp.Date);
+        var unsentCarbsAt = storedCarbs
+            .Where(row => GlookoV4TreatmentMapper.IsOfBolus(row) && !sentCarbs.Contains(row.SyncIdentifier!))
+            .ToLookup(row => row.Timestamp);
 
-        foreach (var group in answer.DistinctBy(dose => dose.Ids.Bolus).GroupBy(dose => (dose.RawTime, dose.Carbs)))
+        foreach (var atOneTime in answer.DistinctBy(dose => dose.Ids.Bolus).GroupBy(dose => dose.RawTime))
         {
-            if (group.Key.RawTime <= window.From || group.Key.RawTime >= window.To)
+            if (atOneTime.Key <= window.From || atOneTime.Key >= window.To)
                 continue;
 
-            var notStored = group.Where(dose => !storedKeys.Contains(dose.Ids.Bolus)).Take(2).ToList();
-            if (notStored.Count != 1)
+            List<GlookoDose> doses = [.. atOneTime];
+            var at = doses[0].At;
+            var unsentRows = RowsNear(at).ToList();
+            if (unsentRows.Exists(row => row.Timestamp == at && !IsExtended(row) && !doses.Exists(dose => IsRowOf(row, dose))))
                 continue;
 
-            var dose = notStored[0];
-            var rows = RowsNear(dose.At).Where(row => dose.IdsWith(row.Insulin).Bolus == KeyOf(row)).Take(2).ToList();
-            if (rows.Count > 1 || (rows.Count == 1 && rows[0].Automatic != dose.Automatic))
-                continue;
+            foreach (var group in doses.GroupBy(dose => dose.Carbs))
+            {
+                var notStored = group.Where(dose => !storedKeys.Contains(dose.Ids.Bolus)).Take(2).ToList();
+                var rows = unsentRows.Where(row => IsRowOf(row, group.First())).Take(2).ToList();
+                if (notStored.Count > 1 || rows.Count > notStored.Count)
+                    continue;
 
-            if (rows.Count == 1 && bolusOf.TryGetValue(dose.Ids.Bolus, out var bolus))
-                changedBoluses.Add(new ChangedRecord<Bolus>([KeyOf(rows[0])!], bolus));
+                var changed = notStored.SingleOrDefault();
+                var stored = rows.SingleOrDefault();
+                if (changed is not null && stored is not null)
+                {
+                    if (stored.Automatic != changed.Automatic)
+                        continue;
+                    if (WillBeWritten(changed))
+                        changes.Boluses.Add(new ChangedRecord<Bolus>(
+                            [KeyOf(stored)!], stored.Insulin, bolusOf[changed.Ids.Bolus]));
+                }
 
-            // With no bolus row, the carbs can still be stored from when the dose was unknown.
-            List<string> carbKeys =
-            [
-                .. rows.Select(row => row.Insulin).Append(dose.UnitsWhileUnknown)
-                    .Select(dose.IdsWith)
-                    .Where(ids => !sent.Contains(ids.Bolus) && storedCarbKeys.Contains(ids.Carbs))
-                    .Select(ids => ids.Carbs)
-                    .Distinct(),
-            ];
-            if (carbKeys.Count == 1 && !storedCarbKeys.Contains(dose.Ids.Carbs)
-                && carbsOf.TryGetValue(dose.Ids.Carbs, out var intake))
-                changedCarbs.Add(new ChangedRecord<CarbIntake>(carbKeys, intake));
+                var newCarbs = group
+                    .Where(dose => !carbRows.ContainsKey(dose.Ids.Carbs) && carbsOf.ContainsKey(dose.Ids.Carbs))
+                    .Take(2).ToList();
+                if (newCarbs.Count != 1)
+                    continue;
+
+                var meal = newCarbs[0];
+                var carbsRow =
+                    (stored is not null && meal.Ids == changed?.Ids ? UnsentCarbs(meal, stored.Insulin) : null)
+                    ?? UnsentCarbs(meal, meal.UnitsWhileUnknown)
+                    ?? OnlyCarbsAt(at, meal.Carbs, doses);
+                if (carbsRow is null)
+                    continue;
+
+                var intake = carbsOf[meal.Ids.Carbs];
+                if (storedKeys.Contains(meal.Ids.Bolus) || WillBeWritten(meal))
+                    changes.Carbs.Add(new ChangedRecord<CarbIntake>([KeyOf(carbsRow)!], carbsRow.Carbs, intake));
+                else
+                    changes.Kept.Add(new GlookoKeptCarbs(carbsRow, intake));
+            }
         }
 
-        return (changedBoluses, changedCarbs);
+        return changes;
+
+        bool WillBeWritten(GlookoDose dose) => writesBoluses && bolusOf.ContainsKey(dose.Ids.Bolus);
 
         IEnumerable<Bolus> RowsNear(DateTime at) =>
             Enumerable.Range(-2, 5)
                 .SelectMany(days => unsentByDay[at.Date.AddDays(days)])
                 .Where(row => (row.Timestamp - at).Duration() <= Reach);
+
+        CarbIntake? UnsentCarbs(GlookoDose meal, double units) =>
+            meal.IdsWith(units).Carbs is var key && !sentCarbs.Contains(key) ? carbRows.GetValueOrDefault(key) : null;
+
+        // A row with a value that no bolus of this time has can be a row of any of them that a person changed.
+        CarbIntake? OnlyCarbsAt(DateTime at, double value, List<GlookoDose> doses)
+        {
+            var unsentRows = unsentCarbsAt[at].ToList();
+            var fitting = unsentRows.Where(row => row.Carbs == value).Take(2).ToList();
+            return fitting.Count == 1 && unsentRows.TrueForAll(row => doses.Exists(dose => dose.Carbs == row.Carbs))
+                ? fitting[0]
+                : null;
+        }
     }
+
+    /// <summary>
+    /// Gives each carb intake the ids of the row it is stored in, so the publish updates that row, time zone
+    /// correction included, and inserts none. Its bolus is not written in this run, so the row keeps its correlation id.
+    /// </summary>
+    public static void PublishOntoStoredRows(IEnumerable<GlookoKeptCarbs> kept)
+    {
+        foreach (var (stored, record) in kept)
+        {
+            record.SyncIdentifier = KeyOf(stored);
+            record.LegacyId = stored.LegacyId;
+            record.CorrelationId = stored.CorrelationId ?? record.CorrelationId;
+        }
+    }
+
+    /// <summary>Whether the id of <paramref name="row"/> is the one <paramref name="dose"/> would have with the row's amount.</summary>
+    private static bool IsRowOf(Bolus row, GlookoDose dose) => dose.IdsWith(row.Insulin).Bolus == KeyOf(row);
+
+    /// <summary>Whether a row comes from the feed of extended boluses, which an answer does not hold.</summary>
+    private static bool IsExtended(Bolus row) => row.BolusType is BolusType.Dual or BolusType.Square;
 
     /// <summary>The id a stored row is matched by. A row from before the sync key was written has only its legacy id.</summary>
     private static string? KeyOf<T>(T row) where T : IV4Record, ISyncIdentified => row.SyncIdentifier ?? row.LegacyId;

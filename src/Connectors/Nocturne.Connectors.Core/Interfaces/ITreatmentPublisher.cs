@@ -138,6 +138,14 @@ public interface ITreatmentPublisher
     Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);
 
+    /// <summary>The live boluses of <paramref name="source"/> stored under one of <paramref name="legacyIds"/>.</summary>
+    Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(
+        string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The live carb intakes of <paramref name="source"/> stored under one of <paramref name="legacyIds"/>.</summary>
+    Task<IReadOnlyList<CarbIntake>> GetStoredCarbIntakesAsync(
+        string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Writes boluses whose amount the source changed onto their stored rows, where a publish would insert a second
     /// bolus (<see cref="ISyncKeyedRepository{T}.ReplaceChangedAsync"/>). A row whose treatment Nightscout holds from

@@ -1697,12 +1697,28 @@ public class TreatmentPublisherTests
     #endregion
 
     private static readonly ChangedRecord<Bolus>[] OneChange =
-        [new(["glooko_old"], new Bolus { SyncIdentifier = "glooko_new", Insulin = 1.5 })];
+        [new(["glooko_old"], 6, new Bolus { SyncIdentifier = "glooko_new", Insulin = 1.5 })];
 
     private void Replaces(params Guid[] changed) =>
         _mockBolusRepository
             .Setup(r => r.ReplaceChangedAsync("glooko-connector", OneChange, WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync(changed);
+
+    [Fact]
+    public async Task GetStoredBolusesAsync_ByLegacyId_LeavesOutTheRowsOfOtherSources()
+    {
+        _mockBolusRepository
+            .Setup(r => r.GetByLegacyIdsAsync(It.Is<IEnumerable<string>>(ids => ids.Contains("a")), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new Bolus { LegacyId = "a", DataSource = "glooko-connector" },
+                new Bolus { LegacyId = "b", DataSource = "tidepool-connector" },
+            ]);
+
+        var stored = await _publisher.GetStoredBolusesAsync("glooko-connector", ["a", "b"]);
+
+        stored.Should().ContainSingle().Which.LegacyId.Should().Be("a");
+    }
 
     [Fact]
     public async Task ReplaceChangedBolusesAsync_AnnouncesTheRowsItChangedForWriteBack()
