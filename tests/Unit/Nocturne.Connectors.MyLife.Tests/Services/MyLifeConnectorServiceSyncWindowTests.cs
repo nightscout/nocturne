@@ -224,6 +224,28 @@ public class MyLifeConnectorServiceSyncWindowTests
     }
 
     /// <summary>
+    /// A temp basal publish deletes the stored spans its batch lacks, from its first start to its last. A batch is
+    /// one month as MyLife answered it, so a month that was not read must reach no batch, nor widen another.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenAMonthFails_PublishesTheMonthsBeforeItApart_AndNothingOfThatMonth()
+    {
+        DateTime[] starts = [new(2026, 3, 10, 9, 0, 0, DateTimeKind.Utc), new(2026, 4, 10, 9, 0, 0, DateTimeKind.Utc), new(2026, 5, 10, 9, 0, 0, DateTimeKind.Utc)];
+        var fixture = new Fixture([.. starts.Select(TempBasalAt)]);
+        fixture.Sync.FailingMonth = "202605";
+
+        var result = await fixture.RunAsync(new SyncRequest
+        {
+            From = TreatmentWatermark,
+            DataTypes = [SyncDataType.StateSpans],
+        });
+
+        result.Success.Should().BeFalse();
+        fixture.TempBasalBatches.Select(batch => batch.Should().ContainSingle().Subject.StartTimestamp)
+            .Should().Equal(starts[..2]);
+    }
+
+    /// <summary>
     /// The events are stored with an unknown rate, so they are not among the doses the sync says it left out. A
     /// temp basal program named by its percentage is no fault.
     /// </summary>
@@ -646,6 +668,8 @@ public class MyLifeConnectorServiceSyncWindowTests
 
         public List<TempBasal> TempBasals { get; } = [];
 
+        public List<List<TempBasal>> TempBasalBatches { get; } = [];
+
         public Mock<IMetadataPublisher> Metadata { get; } = new();
 
         public Fixture(params MyLifeEvent[] events)
@@ -685,7 +709,11 @@ public class MyLifeConnectorServiceSyncWindowTests
                     It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(),
                     It.IsAny<Func<string, SourcePosition?>?>()))
                 .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?, bool, Func<string, SourcePosition?>?>(
-                    (records, _, _, _, _, _, _) => TempBasals.AddRange(records))
+                    (records, _, _, _, _, _, _) =>
+                    {
+                        TempBasals.AddRange(records);
+                        TempBasalBatches.Add([.. records]);
+                    })
                 .ReturnsAsync(true);
 
             var glucose = new Mock<IGlucosePublisher>();
@@ -736,6 +764,9 @@ public class MyLifeConnectorServiceSyncWindowTests
         public DateTime Since { get; private set; }
         public DateTime Until { get; private set; }
 
+        /// <summary>The month whose request fails, or null.</summary>
+        public string? FailingMonth { get; set; }
+
         public override async IAsyncEnumerable<MyLifeMonthBatch> FetchEventsPerMonthAsync(
             string serviceUrl, string authToken, string patientId, DateTime since, DateTime until,
             [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -748,7 +779,11 @@ public class MyLifeConnectorServiceSyncWindowTests
                     .ToString("yyyyMM", CultureInfo.InvariantCulture))
                 .OrderBy(month => month.Key, StringComparer.Ordinal);
             foreach (var month in months)
+            {
+                if (month.Key == FailingMonth)
+                    throw new HttpRequestException("MyLife did not answer");
                 yield return new MyLifeMonthBatch(month.Key, [.. month]);
+            }
         }
     }
 }

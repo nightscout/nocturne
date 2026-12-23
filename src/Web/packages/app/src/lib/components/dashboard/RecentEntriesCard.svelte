@@ -7,7 +7,12 @@
     CardHeader,
     CardTitle,
   } from "#lib/components/ui/card/index.js";
-  import { EmptyState, ReadFailed, ReadGapNote } from "#lib/components/shared/index.js";
+  import {
+    EmptyState,
+    ReadFailed,
+    ReadGapNote,
+    ReadPending,
+  } from "#lib/components/shared/index.js";
 
   import { getRealtimeStore, RECENT_READINGS } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -90,6 +95,8 @@
       </ul>
     {:else if !entries && realtimeStore.readFailed("glucose")}
       <ReadFailed compact message="Could not load the glucose readings." />
+    {:else if !entries && realtimeStore.awaitsFirstRead("glucose")}
+      <ReadPending />
     {:else}
       <EmptyState art="clock" size="compact" title="No recent entries" />
     {/if}

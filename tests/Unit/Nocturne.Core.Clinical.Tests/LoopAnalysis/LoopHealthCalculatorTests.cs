@@ -543,6 +543,20 @@ public class LoopHealthCalculatorTests
     }
 
     [Fact]
+    public void AnExtendedBolusDeliveredAsATempBasal_IsPumpActivityAndNoZeroTemp()
+    {
+        var from = Day0;
+        var result = Calculate(from, from + 4 * Hour, delivered:
+        [
+            new(from, from + Hour, 2.0, BasalDeliveryOrigin.ExtendedBolus),
+            new(from + Hour, from + 4 * Hour, 1.0, BasalDeliveryOrigin.Inferred),
+        ]);
+
+        result.Activity.Pump!.Percent.Should().Be(25);
+        result.ZeroDelivery!.ManualZeroTemp.Percent.Should().Be(0);
+    }
+
+    [Fact]
     public void AutomaticBoluses_AreCountedPerDayAndSized()
     {
         var from = Day0;

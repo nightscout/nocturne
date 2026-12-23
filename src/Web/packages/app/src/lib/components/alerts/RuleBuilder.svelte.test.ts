@@ -26,7 +26,7 @@ vi.mock("#lib/api/predictions.remote.js", async () => {
 
 vi.mock("#lib/api/generated/profileActivations.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  const profileInUse = { name: "Default", isExternallyManaged: false };
+  const profileInUse = { name: "Default", source: "Entered" };
   return { getActivationStatus: () => remoteQuery(() => ({ profileInUse })) };
 });
 
@@ -146,7 +146,7 @@ describe("RuleBuilder with the forecast off", () => {
       .element(
         warning.getByRole("link", { name: "Set the insulin sensitivity in the therapy profile." })
       )
-      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile$/));
+      .toHaveAttribute("href", expect.stringMatching(/\/settings\/profile\?name=Default$/));
     expect(JSON.stringify(forecast.asked.at(-1))).toContain('"predicted"');
   });
 
