@@ -59,8 +59,13 @@ public class OidcProviderRepositoryTests : IDisposable
         var provider = await Providers().GetAsync(id, CancellationToken.None);
         provider.Should().BeEquivalentTo(new
         {
-            Name = "Keycloak", ProviderType = "oidc", IssuerUrl = "https://issuer.example", ClientId = "nocturne",
-            ClientSecretEncrypted = new byte[] { 1, 2, 3 }, ClaimMappingsJson = "{\"a\":\"b\"}", IsEnabled = true,
+            Name = "Keycloak",
+            ProviderType = "oidc",
+            IssuerUrl = "https://issuer.example",
+            ClientId = "nocturne",
+            ClientSecretEncrypted = new byte[] { 1, 2, 3 },
+            ClaimMappingsJson = "{\"a\":\"b\"}",
+            IsEnabled = true,
         });
         provider!.Scopes.Should().Equal("openid", "email");
         provider.DefaultRoles.Should().Equal("readable");
@@ -133,7 +138,7 @@ public class OidcProviderRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task AnEditKeepsTheSecretUnlessItBringsOne()
+    public async Task AnEditKeepsTheSecretUnlessItBringsOneOrRemovesIt()
     {
         var id = await Providers().CreateAsync(Keycloak(), CancellationToken.None);
         await AgeAsync(id);
@@ -143,13 +148,23 @@ public class OidcProviderRepositoryTests : IDisposable
         kept!.UpdatedAt.Should().BeAfter(Past);
         kept.Should().BeEquivalentTo(new
         {
-            Name = "KC", ProviderType = "oauth2", OAuth2SettingsJson = "{\"token\":\"t\"}", ClientId = "client2",
-            ClientSecretEncrypted = new byte[] { 1, 2, 3 }, IsEnabled = false, DisplayOrder = 3,
+            Name = "KC",
+            ProviderType = "oauth2",
+            OAuth2SettingsJson = "{\"token\":\"t\"}",
+            ClientId = "client2",
+            ClientSecretEncrypted = new byte[] { 1, 2, 3 },
+            IsEnabled = false,
+            DisplayOrder = 3,
         });
 
         var replaced = await Providers().UpdateAsync(id, new OidcProviderEdit(
             "KC", "oauth2", null, "https://issuer.example", "client2", [9], ["read"], "{}", ["admin"], true, 3), CancellationToken.None);
         replaced!.ClientSecretEncrypted.Should().Equal(9);
+
+        await Providers().UpdateAsync(id, new OidcProviderEdit(
+            "KC", "oauth2", null, "https://issuer.example", "client2", null, ["read"], "{}", ["admin"], true, 3,
+            RemovesClientSecret: true), CancellationToken.None);
+        (await Providers().GetAsync(id, CancellationToken.None))!.ClientSecretEncrypted.Should().BeNull();
         (await Providers().UpdateAsync(Guid.CreateVersion7(), new OidcProviderEdit("x", "oidc", null, "i", "c", null, [], "{}", [], true, 0), CancellationToken.None))
             .Should().BeNull();
     }
@@ -165,7 +180,9 @@ public class OidcProviderRepositoryTests : IDisposable
         (await Providers().CacheDiscoveryDocumentAsync(id, "{\"issuer\":\"x\"}", Now, CancellationToken.None)).Should().BeTrue();
         (await Providers().GetAsync(id, CancellationToken.None)).Should().BeEquivalentTo(new
         {
-            IsEnabled = true, DiscoveryDocumentJson = "{\"issuer\":\"x\"}", DiscoveryCachedAt = (DateTime?)Now,
+            IsEnabled = true,
+            DiscoveryDocumentJson = "{\"issuer\":\"x\"}",
+            DiscoveryCachedAt = (DateTime?)Now,
         });
 
         (await Providers().DeleteAsync(id, CancellationToken.None)).Should().BeTrue();
@@ -207,8 +224,11 @@ public class OidcProviderRepositoryTests : IDisposable
         var kept = await Providers().GetAsync(keep, CancellationToken.None);
         kept.Should().BeEquivalentTo(new
         {
-            Name = "Keycloak 2", ClientId = "renamed", DisplayOrder = 7,
-            ClientSecretEncrypted = new byte[] { 1, 2, 3 }, ClaimMappingsJson = "{\"a\":\"b\"}",
+            Name = "Keycloak 2",
+            ClientId = "renamed",
+            DisplayOrder = 7,
+            ClientSecretEncrypted = new byte[] { 1, 2, 3 },
+            ClaimMappingsJson = "{\"a\":\"b\"}",
         }, "the sync carries no secret or claim mapping, so the stored ones stay");
         kept!.Scopes.Should().Equal("openid");
         (await Providers().GetAsync(stale, CancellationToken.None)).Should().BeEquivalentTo(new { IsEnabled = false });
@@ -216,7 +236,11 @@ public class OidcProviderRepositoryTests : IDisposable
         kept.UpdatedAt.Should().NotBe(Now, "the save stamps a row whose columns changed, over the caller's time");
         (await Providers().GetAsync(added, CancellationToken.None)).Should().BeEquivalentTo(new
         {
-            Name = "GitHub", ProviderType = "oauth2", OAuth2SettingsJson = "{\"token\":\"t\"}", Icon = "github", IsEnabled = true,
+            Name = "GitHub",
+            ProviderType = "oauth2",
+            OAuth2SettingsJson = "{\"token\":\"t\"}",
+            Icon = "github",
+            IsEnabled = true,
         });
 
         var noId = () => Providers().SyncConfiguredAsync([new NewOidcProvider("x", "oidc", "i", "c")], Now, CancellationToken.None);

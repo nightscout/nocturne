@@ -129,7 +129,7 @@ describe("OidcProviderDialog", () => {
     await expect.element(page.getByLabelText("Name")).toBeVisible();
     await expect.element(page.getByLabelText("Issuer URL")).toBeVisible();
     await expect.element(page.getByLabelText("Client ID")).toBeVisible();
-    await expect.element(page.getByLabelText("Client secret")).toBeVisible();
+    await expect.element(page.getByLabelText("Client secret", { exact: true })).toBeVisible();
     await expect.element(page.getByLabelText("Scopes")).toBeVisible();
     await expect.element(page.getByLabelText("Default roles")).toBeVisible();
     await expect.element(page.getByLabelText("Icon")).toBeVisible();
@@ -238,7 +238,7 @@ describe("OidcProviderDialog", () => {
       .element(page.getByLabelText("Issuer URL"))
       .toHaveValue("https://accounts.google.com");
     await expect.element(page.getByLabelText("Client ID")).toHaveValue("google-client-id");
-    await expect.element(page.getByLabelText("Client secret")).toHaveValue("");
+    await expect.element(page.getByLabelText("Client secret", { exact: true })).toHaveValue("");
     await expect.element(page.getByLabelText("Scopes")).toHaveValue("openid, profile");
     await expect.element(page.getByLabelText("Default roles")).toHaveValue("readable, admin");
     await expect.element(page.getByLabelText("Icon")).toHaveValue("google");
@@ -269,6 +269,62 @@ describe("OidcProviderDialog", () => {
     await expect.element(page.getByLabelText("Default roles")).toHaveValue("readable");
   });
 
+  describe("removing the stored client secret", () => {
+    const removal = () => page.getByLabelText("Remove the stored client secret");
+
+    async function edit(overrides: Partial<OidcProviderResponse> = {}) {
+      const onSave = vi.fn(async (_data: Record<string, unknown>) => true);
+      await render(
+        OidcProviderDialog,
+        default_props({ open: true, onSave, editingProvider: make_provider(overrides) })
+      );
+      await opened();
+      return async () => {
+        await page.getByRole("button", { name: "Save changes" }).click();
+        await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+        return onSave.mock.calls[0][0];
+      };
+    }
+
+    it("keeps the secret unless the administrator asks to remove it", async () => {
+      const save = await edit();
+      await expect.element(removal()).not.toBeChecked();
+
+      expect(await save()).toMatchObject({
+        clientSecret: undefined,
+        removeClientSecret: undefined,
+      });
+    });
+
+    it("removes the secret when asked", async () => {
+      const save = await edit();
+      await removal().click();
+
+      expect(await save()).toMatchObject({ clientSecret: undefined, removeClientSecret: true });
+    });
+
+    it("replaces the secret, and does not remove it, once a new one is typed", async () => {
+      const save = await edit();
+      await removal().click();
+      await page.getByLabelText("Client secret", { exact: true }).fill("new-secret");
+      await expect.element(removal()).not.toBeInTheDocument();
+
+      expect(await save()).toMatchObject({
+        clientSecret: "new-secret",
+        removeClientSecret: undefined,
+      });
+    });
+
+    it.each([
+      ["the provider has no secret", { hasSecret: false }],
+      ["the provider is Apple", { providerType: OidcProviderType.Apple }],
+    ])("is not offered when %s", async (_name, overrides) => {
+      await edit(overrides);
+
+      expect(removal().elements()).toHaveLength(0);
+    });
+  });
+
   describe("Sign in with Apple", () => {
     const apple = () =>
       make_provider({
@@ -289,7 +345,9 @@ describe("OidcProviderDialog", () => {
       await expect.element(page.getByLabelText("Team ID")).toHaveValue("A1B2C3D4E5");
       await expect.element(page.getByLabelText("Key ID")).toHaveValue("F6G7H8I9J0");
       await expect.element(page.getByLabelText("Private key")).toHaveValue("");
-      await expect.element(page.getByLabelText("Client secret")).not.toBeInTheDocument();
+      await expect
+        .element(page.getByLabelText("Client secret", { exact: true }))
+        .not.toBeInTheDocument();
     });
 
     it("shows the URLs to register with Apple", async () => {

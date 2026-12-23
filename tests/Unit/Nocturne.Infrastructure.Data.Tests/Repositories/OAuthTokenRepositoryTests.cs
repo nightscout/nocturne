@@ -368,7 +368,10 @@ public class OAuthTokenRepositoryTests : IDisposable
         {
             other.OAuthGrants.Add(new OAuthGrantEntity
             {
-                Id = otherGrant, SubjectId = _subject, Scopes = ["glucose.read"], GrantType = "direct",
+                Id = otherGrant,
+                SubjectId = _subject,
+                Scopes = ["glucose.read"],
+                GrantType = "direct",
             });
             await other.SaveChangesAsync();
         }

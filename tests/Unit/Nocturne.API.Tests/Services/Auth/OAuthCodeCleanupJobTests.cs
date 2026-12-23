@@ -202,7 +202,10 @@ public class OAuthCodeCleanupJobTests : IDisposable
         {
             var grant = new OAuthGrantEntity
             {
-                Id = Guid.CreateVersion7(), SubjectId = _subjectId, Scopes = ["glucose.read"], GrantType = "app",
+                Id = Guid.CreateVersion7(),
+                SubjectId = _subjectId,
+                Scopes = ["glucose.read"],
+                GrantType = "app",
             };
             db.OAuthGrants.Add(grant);
             db.OAuthRefreshTokens.AddRange(

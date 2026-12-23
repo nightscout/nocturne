@@ -49,7 +49,10 @@ public sealed record NewOidcProvider(
     string? AppleSettingsJson = null,
     bool? TrustEmailForAccountMatching = null);
 
-/// <summary>An administrator's edit of a provider. A null <paramref name="ClientSecretEncrypted"/> keeps the stored secret.</summary>
+/// <summary>
+/// An administrator's edit of a provider. A null <paramref name="ClientSecretEncrypted"/> keeps the stored
+/// secret, or with <paramref name="RemovesClientSecret"/> leaves the provider without one.
+/// </summary>
 public sealed record OidcProviderEdit(
     string Name,
     string ProviderType,
@@ -65,7 +68,8 @@ public sealed record OidcProviderEdit(
     string? Icon = null,
     string? ButtonColor = null,
     string? AppleSettingsJson = null,
-    bool? TrustEmailForAccountMatching = null);
+    bool? TrustEmailForAccountMatching = null,
+    bool RemovesClientSecret = false);
 
 /// <summary>A global role to store.</summary>
 public sealed record NewRole(string Name, string? Description, IReadOnlyList<string> Permissions, bool IsSystemRole);

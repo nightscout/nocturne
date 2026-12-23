@@ -90,6 +90,13 @@
   let providerButtonColor = $state("");
   let providerDisplayOrder = $state(0);
   let providerIsEnabled = $state(true);
+  let removeSecretChecked = $state(false);
+  // A secret typed into the field replaces the stored one, so there is nothing left to remove.
+  const canRemoveSecret = $derived(
+    editingProvider?.hasSecret === true &&
+      providerType !== OidcProviderType.Apple &&
+      providerClientSecret === ""
+  );
   // The choice belongs to one issuer, so it holds only while the form has that issuer. Unset on a new
   // provider and on a new issuer: the API sets it from the issuer when it saves.
   let trustEmailChoice = $state<{ issuerUrl: string; trusted: boolean } | null>(null);
@@ -118,6 +125,7 @@
     providerButtonColor = "";
     providerDisplayOrder = 0;
     providerIsEnabled = true;
+    removeSecretChecked = false;
     trustEmailChoice = null;
     oauth2AuthEndpoint = "";
     oauth2TokenEndpoint = "";
@@ -247,6 +255,7 @@
         displayOrder: providerDisplayOrder,
         isEnabled: providerIsEnabled,
         trustEmailForAccountMatching: providerTrustEmail,
+        removeClientSecret: (canRemoveSecret && removeSecretChecked) || undefined,
         oAuth2: isOAuth2
           ? {
               authorizationEndpoint: oauth2AuthEndpoint,
@@ -301,6 +310,7 @@
       providerButtonColor = editingProvider.buttonColor ?? "";
       providerDisplayOrder = editingProvider.displayOrder ?? 0;
       providerIsEnabled = editingProvider.isEnabled ?? true;
+      removeSecretChecked = false;
       trustEmailChoice = {
         issuerUrl: editingProvider.issuerUrl ?? "",
         trusted: editingProvider.trustEmailForAccountMatching ?? false,
@@ -493,6 +503,18 @@
             placeholder={editingProvider ? "Leave blank to keep existing" : ""}
           />
         </div>
+        {#if canRemoveSecret}
+          <div class="space-y-1">
+            <div class="flex items-center gap-2">
+              <Checkbox id="provider-remove-secret" bind:checked={removeSecretChecked} />
+              <Label for="provider-remove-secret">Remove the stored client secret</Label>
+            </div>
+            <p class="text-xs text-muted-foreground">
+              Do this only if the provider does not use a client secret for Nocturne. If it does,
+              nobody can sign in with it until you enter the secret again.
+            </p>
+          </div>
+        {/if}
       {/if}
 
       <div class="space-y-2">

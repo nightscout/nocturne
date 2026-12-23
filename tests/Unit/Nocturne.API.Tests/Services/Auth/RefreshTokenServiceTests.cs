@@ -312,7 +312,8 @@ public class RefreshTokenServiceTests
                 id: tokenId,
                 revokedAt: DateTime.UtcNow.AddMinutes(-5),
                 replacedByTokenId: Guid.CreateVersion7(),
-                oidcSessionId: sessionId) with { TokenHash = "hash-presented" });
+                oidcSessionId: sessionId) with
+            { TokenHash = "hash-presented" });
         _repository.Setup(r => r.RedeemSessionTokenAsync(tokenId, It.IsAny<RefreshTokenRecord>(), default)).ReturnsAsync(standing);
     }
 

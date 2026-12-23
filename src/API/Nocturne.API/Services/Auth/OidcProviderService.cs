@@ -199,7 +199,7 @@ public class OidcProviderService : IOidcProviderService
     }
 
     /// <inheritdoc />
-    public async Task<OidcProvider?> UpdateProviderAsync(OidcProvider provider)
+    public async Task<OidcProvider?> UpdateProviderAsync(OidcProvider provider, bool removeClientSecret)
     {
         RefuseWhileConfigManaged();
         if (await IsRelayRowAsync(provider.Id))
@@ -221,7 +221,8 @@ public class OidcProviderService : IOidcProviderService
                 provider.Icon,
                 provider.ButtonColor,
                 SerializeApple(provider.Apple),
-                provider.TrustEmailForAccountMatching),
+                provider.TrustEmailForAccountMatching,
+                RemovesClientSecret: removeClientSecret),
             CancellationToken.None);
         return updated == null ? null : MapToModel(updated);
     }
@@ -462,7 +463,7 @@ public class OidcProviderService : IOidcProviderService
     private static List<string> EnsureOpenIdScope(List<string> scopes)
     {
         if (scopes.Contains("openid")) return scopes;
-        return ["openid", ..scopes];
+        return ["openid", .. scopes];
     }
 
     /// <summary>
