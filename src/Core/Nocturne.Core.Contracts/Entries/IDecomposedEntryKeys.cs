@@ -9,7 +9,7 @@ namespace Nocturne.Core.Contracts.Entries;
 /// calibrations) are stored under: which ids are held against a re-upload and by whom, which a source
 /// stored in a window, the upstream fingerprints its rows carry, and what write-back sent of them.
 /// </summary>
-public interface IDecomposedEntryKeys : IFingerprintedLegacyKeys, IWriteBackSends
+public interface IDecomposedEntryKeys : IFingerprintedLegacyKeys, IWriteBackSentKeys
 {
     /// <summary>
     /// The legacy ids of <paramref name="source"/>'s live readings whose time falls in

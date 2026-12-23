@@ -781,6 +781,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             Rssi = entry.Rssi,
             Quality = SensorGlucoseWireFields.ParseQuality(entry.Quality),
             SensorStatus = SensorGlucoseWireFields.FitSensorStatus(entry.SensorStatus),
+            OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(entry.OutsideSensorRange),
             Device = entry.Device,
             App = entry.App,
             AdditionalProperties = SensorGlucoseWireFields.Keep(entry, EntryUploadedFields.Keep(entry)),

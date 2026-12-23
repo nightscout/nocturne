@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -110,6 +111,18 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
                 .Where(r => r.DeletedAt == null || !EF.Property<bool>(r, NocturneDbContext.DeletedByUserProperty))
                 .Where(r => r.LegacyId != null && ids.Contains(r.LegacyId)).Select(r => r.LegacyId!).ToListAsync(ct))
             .Where(id => typeOf[id] != type);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetSentKeysAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return new HashSet<string>(
+        [
+            .. await db.SensorGlucose.Where(e => e.DataSource != DataSources.NightscoutConnector).SentKeysAsync(ids, ct),
+            .. await db.MeterGlucose.Where(e => e.DataSource != DataSources.NightscoutConnector).SentKeysAsync(ids, ct),
+            .. await db.Calibrations.Where(e => e.DataSource != DataSources.NightscoutConnector).SentKeysAsync(ids, ct),
+        ], StringComparer.Ordinal);
     }
 
     /// <inheritdoc />

@@ -61,7 +61,9 @@ public class TreatmentRowDeleteIntegrationTests(ApiIntegrationTestFixture fixtur
     [InlineData("Carb Correction", "nutrition/carbs")]
     [InlineData("Note", "observations/notes")]
     [InlineData("Site Change", "observations/device-events")]
-    public async Task A_v4_delete_by_sync_id_announces_the_removal_of_the_treatment(string eventType, string route)
+    [InlineData("Correction Bolus", "insulin/boluses", "/own")]
+    [InlineData("Carb Correction", "nutrition/carbs", "/own")]
+    public async Task A_v4_delete_by_sync_id_announces_the_removal_of_the_treatment(string eventType, string route, string own = "")
     {
         await UploadAsync(eventType);
         var row = await SingleRowAsync(route);
@@ -77,7 +79,7 @@ public class TreatmentRowDeleteIntegrationTests(ApiIntegrationTestFixture fixtur
         }
 
         var log = Broadcasts();
-        (await AuthenticatedClient.DeleteAsync($"/api/v4/{route}/by-sync-id?dataSource=loop&syncIdentifier=sync-1"))
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/{route}/by-sync-id{own}?dataSource=loop&syncIdentifier=sync-1"))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         log.DeletedTreatments.Should().Equal(row.ToString());

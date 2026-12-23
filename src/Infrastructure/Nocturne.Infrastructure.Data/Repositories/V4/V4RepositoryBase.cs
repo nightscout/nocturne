@@ -357,6 +357,28 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     protected abstract void ApplyUpdate(TEntity target, TModel source);
 
     /// <summary>
+    /// Runs <paramref name="write"/>, which applies a write onto the stored <paramref name="row"/>, by the rule of
+    /// <see cref="PersonEdits"/>. Every write that maps a record onto a stored row goes through it.
+    /// </summary>
+    protected void WriteOnto(TEntity row, Action write) => PersonEdits.Write(row, AuditContext, write);
+
+    /// <summary>
+    /// Runs <paramref name="write"/> a second time, on a context of its own, when a person's edit committed between its
+    /// read of a row and its save (<see cref="IPersonEditedEntity"/>).
+    /// </summary>
+    protected static async Task<T> AgainAfterAnEditAsync<T>(Func<Task<T>> write)
+    {
+        try
+        {
+            return await write();
+        }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(entry => entry.Entity is TEntity))
+        {
+            return await write();
+        }
+    }
+
+    /// <summary>
     /// Settles the device link a write left on <paramref name="written"/>: one that named no device takes
     /// <paramref name="stored"/>, and <see cref="PatientDeviceIds.None"/> becomes no link.
     /// </summary>
@@ -1078,7 +1100,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// overlap window, and without this gate a byte-identical re-send broadcasts as if it were a real
     /// change.
     /// </remarks>
-    public async Task<TModel> UpdateAsync(Guid id, TModel model, WriteOrigin origin, CancellationToken ct = default)
+    public Task<TModel> UpdateAsync(Guid id, TModel model, WriteOrigin origin, CancellationToken ct = default) =>
+        AgainAfterAnEditAsync(() => UpdateStoredAsync(id, model, origin, ct));
+
+    private async Task<TModel> UpdateStoredAsync(Guid id, TModel model, WriteOrigin origin, CancellationToken ct)
     {
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -1093,7 +1118,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var entity = await ctx.Set<TEntity>().FindAsync([id], ct)
             ?? throw new KeyNotFoundException($"{typeof(TModel).Name} {id} not found");
         var before = ToDomain(entity);
-        entity.EditKeepingSyncKey(() => ApplyUpdate(entity, model));
+        WriteOnto(entity, () => entity.EditKeepingSyncKey(() => ApplyUpdate(entity, model)));
         SettleDeviceLink(entity);
         V4RecordTables.CutRecordTimes(ctx.Entry(entity));
         var materiallyChanged = HasMaterialChange(ctx, entity);
@@ -1170,7 +1195,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
                 model.Id = entity.Id;
                 var before = ToDomain(entity);
-                entity.UpsertKeepingSyncKey(() => ApplyUpdate(entity, model));
+                WriteOnto(entity, () => entity.UpsertKeepingSyncKey(() => ApplyUpdate(entity, model)));
                 matched.Add((legacyId, entity, before));
             }
             else
@@ -1707,7 +1732,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// </summary>
     public Task<BulkWrite<TModel>> BulkCreateAsync(
         IEnumerable<TModel> records, WriteOrigin origin, CancellationToken ct = default)
-        => BulkWriteAsync(records.ToList(), origin, updateByLegacyId: false, replaced: [], ct);
+        => BulkWriteAgainAsync(records.ToList(), origin, updateByLegacyId: false, replaced: [], ct);
 
     /// <inheritdoc cref="IBulkUpsertRepository{TRecord}.BulkUpsertAsync" />
     /// <remarks>
@@ -1718,12 +1743,17 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// </remarks>
     public Task<BulkWrite<TModel>> BulkUpsertAsync(
         IEnumerable<TModel> records, WriteOrigin origin, CancellationToken ct = default)
-        => BulkWriteAsync(records.ToList(), origin, updateByLegacyId: true, replaced: [], ct);
+        => BulkWriteAgainAsync(records.ToList(), origin, updateByLegacyId: true, replaced: [], ct);
 
     /// <inheritdoc cref="IBulkUpsertRepository{TRecord}.BulkUpsertReplacingAsync" />
     public Task<BulkWrite<TModel>> BulkUpsertReplacingAsync(
         IEnumerable<TModel> records, IReadOnlyList<ReplacedRecords> replaced, WriteOrigin origin, CancellationToken ct = default)
-        => BulkWriteAsync(records.ToList(), origin, updateByLegacyId: true, replaced, ct);
+        => BulkWriteAgainAsync(records.ToList(), origin, updateByLegacyId: true, replaced, ct);
+
+    private Task<BulkWrite<TModel>> BulkWriteAgainAsync(
+        List<TModel> records, WriteOrigin origin, bool updateByLegacyId, IReadOnlyList<ReplacedRecords> replaced,
+        CancellationToken ct) =>
+        AgainAfterAnEditAsync(() => BulkWriteAsync(records, origin, updateByLegacyId, replaced, ct));
 
     /// <remarks>
     /// Runs with the history clamp lifted, as the upsert that follows matches: the rows a write replaces do
@@ -1978,7 +2008,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             var storedCorrelationId = entity.CorrelationId;
             var storedDeviceLink = DeviceLinkOf(entity);
             var storedSyncKey = (entity.DataSource, (entity as ISyncDedupable)?.SyncIdentifier);
-            entity.UpsertKeepingSyncKey(() => ApplyUpdate(entity, record));
+            WriteOnto(entity, () => entity.UpsertKeepingSyncKey(() => ApplyUpdate(entity, record)));
             SettleDeviceLink(entity, storedDeviceLink);
             if (sent is not null)
                 KeepCorrelationId(entity, storedCorrelationId);

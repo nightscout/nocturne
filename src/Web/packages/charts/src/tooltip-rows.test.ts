@@ -5,7 +5,12 @@ import { transformChartData } from "./transform.js";
 import { markerHoverPoint } from "./marker-hover.js";
 import { drawnForecast } from "./predictions.js";
 import { PredictionDisplayMode } from "./enums.js";
-import { bgCheckTooltipRow, glucoseTooltipRow, invalidReadingTooltipRow } from "./tooltip-rows.js";
+import {
+  bgCheckTooltipRow,
+  glucoseTooltipRow,
+  invalidReadingTooltipRow,
+  readingValue,
+} from "./tooltip-rows.js";
 import { createStaticChartView } from "./view/chart-data-view.svelte.js";
 import { TREATMENT_PROXIMITY_MS } from "./view/proximity.js";
 
@@ -147,6 +152,31 @@ describe("invalidReadingTooltipRow", () => {
   });
 });
 
+describe("readingValue", () => {
+  const labels = { belowSensorRange: "LOW", aboveSensorRange: "HIGH" } as ChartLabels;
+  const chart = { labels, glucoseUnits: "mg/dl" as GlucoseUnits, format };
+
+  it("is the word for a reading past the sensor's range, which the transform keeps", () => {
+    const [low, high, plain] = transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      glucoseData: [
+        { time: at(0).getTime(), sgv: 39, outsideSensorRange: "Below" },
+        { time: at(5).getTime(), sgv: 401, outsideSensorRange: "Above" },
+        { time: at(10).getTime(), sgv: 401 },
+      ],
+    }).glucoseData;
+
+    expect([low, high, plain].map((r) => readingValue(chart, r))).toEqual([
+      "LOW",
+      "HIGH",
+      "401 mg/dL",
+    ]);
+  });
+});
+
 describe("glucoseTooltipRow", () => {
   const chart = (thresholds?: { veryLow: number; low: number; high: number; veryHigh: number }) => {
     const view = createStaticChartView({
@@ -201,6 +231,18 @@ describe("glucoseTooltipRow", () => {
       }
     }
   );
+
+  it("writes a reading past the sensor's range as the word, in its own colour", () => {
+    const shown = chart();
+    const labels = { ...shown.labels, aboveSensorRange: "HIGH" };
+    const reading = { ...shown.view.glucoseData[4], outsideSensorRange: "Above" };
+
+    expect(glucoseTooltipRow({ ...shown, labels }, reading)).toEqual({
+      label: "Glucose",
+      value: "HIGH",
+      color: reading.color,
+    });
+  });
 
   it("has no row for a marker, nor for a reading the sensor marked invalid", () => {
     const shown = chart();
