@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -127,6 +128,75 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
         await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, carbs: 30, at: _at.AddSeconds(5)));
 
         (await ShownCarbsAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Equal_carbs_under_the_id_of_another_bolus_of_the_group_are_not_those_of_the_one_sent_again()
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        var other = await UploadBolusAsync(AuthenticatedClient);
+        await ExecuteAsync(
+            "UPDATE boluses SET correlation_id = (SELECT correlation_id FROM boluses WHERE legacy_id = @key) WHERE legacy_id = @other",
+            bolus, ("other", other));
+        await StoreCarbsAsync(bolus, AnotherGrant, key: other);
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false));
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, carbs: 30));
+
+        (await ShownCarbsAsync()).Should().HaveCount(2);
+    }
+
+    /// <summary>A held food log is served to no client, so carbs that are left out for it would count nowhere they are read.</summary>
+    [Fact]
+    public async Task Carbs_equal_to_a_held_food_log_are_stored_when_their_bolus_is_sent_again()
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, NoGrant);
+        await ExecuteAsync(
+            "UPDATE carb_intakes SET data_source = 'food-log', sync_identifier = @held WHERE tenant_id = @key",
+            Fixture.TenantId, ("held", FoodLogCarbs.Held(Guid.CreateVersion7())));
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false));
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, carbs: 30));
+
+        (await ServedAsync()).Should().ContainSingle().Subject!["carbs"]!.GetValue<double>().Should().Be(30);
+    }
+
+    /// <summary>A connector and a person both leave no writer, so only the source tells their records apart.</summary>
+    [Theory]
+    [InlineData("a connector", 0)]
+    [InlineData("a person", 1)]
+    public async Task A_connectors_bolus_taken_back_takes_only_the_carbs_of_its_source(string carbsSource, int left)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, NoGrant);
+        await ExecuteAsync(
+            """
+            UPDATE boluses SET data_source = 'a connector', writer_grant_id = NULL WHERE legacy_id = @key;
+            UPDATE carb_intakes SET data_source = @source;
+            """,
+            bolus, ("source", carbsSource));
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false));
+
+        (await LiveBolusesAsync(bolus)).Should().Be(0);
+        (await ShownCarbsAsync()).Should().HaveCount(left);
+    }
+
+    [Fact]
+    public async Task A_meal_edited_to_carbs_alone_is_served_under_the_id_it_was_edited_by()
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, AnotherGrant);
+        var edited = Bolus(await ServedIdAsync(), carbs: 25);
+        edited["eventType"] = "Carb Correction";
+        edited.Remove("insulin");
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", edited);
+
+        (await ServedAsync()).Should().ContainSingle().Subject!["carbs"]!.GetValue<double>().Should().Be(25);
+        (await ShownCarbsAsync()).Should().ContainSingle();
+        (await LiveBolusesAsync(bolus)).Should().Be(0);
     }
 
     [Theory]

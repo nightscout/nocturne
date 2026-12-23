@@ -729,7 +729,9 @@
         {...updateBasalInjectionForm.fields.id.as("hidden", existingBasalInjectionRecord.data.id)}
       />
     {/if}
-    <input {...basalInjectionPayload.timestamp.as("hidden", timestampOf(sections.basalInjection))} />
+    <input
+      {...basalInjectionPayload.timestamp.as("hidden", timestampOf(sections.basalInjection))}
+    />
     {#if correlationId}
       <input {...basalInjectionPayload.correlationId.as("hidden", correlationId)} />
     {/if}
