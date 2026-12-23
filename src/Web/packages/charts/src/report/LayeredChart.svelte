@@ -94,13 +94,17 @@
      * {@link SERVER_WIDTH} and its own height; the browser draws it at its box's size once it has
      * one. Until then the plot is shown only where the chart's own box is wide enough for that
      * width (a `@3xl` container, 768 px), and the box keeps its height where it is narrower, so no
-     * reader gets a plot wider than its card and nothing moves when the browser draws it.
+     * reader gets a plot wider than its card and nothing moves when the browser draws it. A browser
+     * that runs no JavaScript never draws it again, so there a narrower box scrolls sideways over
+     * the server's plot.
      */
     ssr?: boolean;
     /** Time after the panel's range that a time axis shows; see {@link ChartHorizon}. */
     horizon?: ChartHorizon;
     /** The colour the host draws a layer in, in place of the API's; see {@link LayerColors}. */
     layerColors?: LayerColors;
+    /** The host's words around the date a step was reached; the date alone without them. */
+    reachedText?: (date: string) => string;
   }
 
   let {
@@ -116,6 +120,7 @@
     ssr = false,
     horizon,
     layerColors,
+    reachedText,
   }: Props = $props();
 
   const panel = $derived(withLayerColors(withHorizon(given, horizon), layerColors));
@@ -299,6 +304,7 @@
       formatTick={(value, along) => tick(value, along)}
       {valueExtents}
       {horizon}
+      {reachedText}
       texture={(key) => `url(#${inkPatternId(key)})`}
       hover
     />
@@ -363,7 +369,8 @@
     <div
       class={[
         "h-(--plot-height) w-full rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        fixed && "overflow-hidden @max-3xl:invisible",
+        fixed &&
+          "overflow-hidden @max-3xl:invisible noscript:overflow-x-auto noscript:@max-3xl:visible",
       ]}
       data-server-size={fixed ? "" : undefined}
       style:--plot-height="{height}px"

@@ -1,7 +1,15 @@
 name: Sync Translations
 
 # Writes the extracted catalogues straight to main (.github/scripts/land-commit.cjs says how that
-# passes main's required checks).
+# passes main's required checks). Once a ruleset requires the merge queue, that needs the
+# MAIN_DEPLOY_KEY secret, a deploy key with write access that the ruleset lets bypass it: GitHub
+# accepts no bypass for GITHUB_TOKEN. The secret belongs to the `main-push` environment, which only
+# main may use, so that a workflow on another branch cannot read the key. Without the secret the
+# commit is landed with GITHUB_TOKEN.
+#
+# A direct push makes the queue rebuild and test again every group that waits, so nothing is landed
+# while the queue holds one. A later merge that changes a string, or a daily run that finds the
+# queue empty, syncs instead.
 
 on:
   push:
@@ -10,6 +18,8 @@ on:
       - "src/Web/**/*.svelte"
       - "src/Web/**/*.ts"
       - "src/Web/locales/en.po"
+  schedule:
+    - cron: "40 4 * * *"
   workflow_dispatch:
 
 # Queued rather than cancelled: GitHub keeps only the newest pending run, so a burst of merges
@@ -22,7 +32,7 @@ concurrency:
 permissions: {}
 
 jobs:
-  # Runs the install scripts of npm packages, so it holds no token that can write.
+  # Runs the install scripts of npm packages, so it holds neither the deploy key nor a token that can write.
   extract:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -80,6 +90,9 @@ jobs:
     if: needs.extract.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment:
+      name: main-push
+      deployment: false
     permissions:
       actions: write
       contents: write
@@ -91,7 +104,7 @@ jobs:
           sparse-checkout: .github/scripts
           persist-credentials: false
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: catalogues
           path: ${{ runner.temp }}/catalogues
@@ -100,12 +113,22 @@ jobs:
         uses: actions/github-script@v8
         env:
           BASE: ${{ needs.extract.outputs.base }}
+          MAIN_DEPLOY_KEY: ${{ secrets.MAIN_DEPLOY_KEY }}
         with:
           script: |
             const fs = require("fs");
             const path = require("path");
             const { landCommit } = require("./.github/scripts/land-commit.cjs");
+            const { pushWithDeployKey } = require("./.github/scripts/push-with-deploy-key.cjs");
+            const key = process.env.MAIN_DEPLOY_KEY;
+            delete process.env.MAIN_DEPLOY_KEY;
             const { owner, repo } = context.repo;
+
+            const queued = await github.paginate(github.rest.git.listMatchingRefs, { owner, repo, ref: "heads/gh-readonly-queue/main/", per_page: 100 });
+            if (queued.length > 0) {
+              return core.notice(`The merge queue is testing ${queued.length} groups, which a push to main would restart. A later run syncs the catalogues.`);
+            }
+
             const dir = path.join(process.env.RUNNER_TEMP, "catalogues");
             const names = fs.readdirSync(dir);
             const unexpected = names.filter((name) => !/^[A-Za-z-]+\.po$/.test(name));
@@ -123,6 +146,7 @@ jobs:
               message: "chore: sync translations [skip ci]",
               author: { name: actor, email: `${process.env.GITHUB_ACTOR_ID}+${actor}@users.noreply.github.com` },
               reason: "only the extracted translation catalogues changed",
+              moveBranch: key ? (move) => pushWithDeployKey({ ...move, key }) : undefined,
             });
             // The catalogues are extracted from the source, so a new run extracts them from the new main.
             // Landing these could undo another commit's change to a catalogue.

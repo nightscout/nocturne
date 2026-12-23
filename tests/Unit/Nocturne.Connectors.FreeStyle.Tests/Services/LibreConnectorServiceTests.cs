@@ -55,54 +55,6 @@ public class LibreConnectorServiceTests
         result.ItemsSynced[SyncDataType.Glucose].Should().Be(0);
     }
 
-    [Fact]
-    public async Task SyncDataAsync_WhenTheConnectionsLookupIsFinallyRefused_FailsAndNamesTheRefusal()
-    {
-        const string reason = "Nocturne will not send requests to that address.";
-        var logger = new Mock<ILogger<LibreConnectorService>>();
-        var fixture = new ServiceFixture(
-            connectionsFault: new OutboundRefusedException(reason, isFinal: true),
-            graphJson: "{\"data\":{\"graphData\":[]}}",
-            logger: logger.Object);
-
-        var result = await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
-
-        result.Success.Should().BeFalse();
-        result.Errors.Should().Contain(reason);
-        logger.Invocations.Select(i => i.Arguments[2]!.ToString())
-            .Should().Contain(m => m!.Contains("The connections lookup was not sent"));
-        logger.Invocations.Any(i => i.Arguments[0] is LogLevel.Error && i.Arguments[3] is Exception)
-            .Should().BeFalse("a refusal is not logged with a stack trace");
-    }
-
-    [Theory]
-    [InlineData(HttpStatusCode.TooManyRequests, ConnectorSyncReason.RateLimited)]
-    [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
-    public async Task SyncDataAsync_WhenTheConnectionsLookupFails_NamesItsCause(
-        HttpStatusCode status, ConnectorSyncReason expected)
-    {
-        var fixture = new ServiceFixture(connectionsStatus: status);
-
-        var result = await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
-
-        result.Success.Should().BeFalse();
-        result.Reason.Should().Be(expected);
-    }
-
-    [Fact]
-    public async Task SyncDataAsync_WhenTheConnectionsLookupGetsNoAnswer_SaysSo()
-    {
-        var fixture = new ServiceFixture(
-            connectionsFault: new HttpRequestException(HttpRequestError.ConnectionError));
-
-        var result = await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
-
-        result.Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
-    }
-
     private const string OneReading =
         "{\"data\":{\"connection\":{\"glucoseMeasurement\":"
         + "{\"factoryTimestamp\":\"1/1/2024 12:10:00 AM\",\"valueInMgPerDl\":110,\"trendArrow\":3}},"
@@ -243,6 +195,54 @@ public class LibreConnectorServiceTests
 
         result.Success.Should().BeFalse();
         signIns.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheConnectionsLookupIsFinallyRefused_FailsAndNamesTheRefusal()
+    {
+        const string reason = "Nocturne will not send requests to that address.";
+        var logger = new Mock<ILogger<LibreConnectorService>>();
+        var fixture = new ServiceFixture(
+            connectionsFault: new OutboundRefusedException(reason, isFinal: true),
+            graphJson: "{\"data\":{\"graphData\":[]}}",
+            logger: logger.Object);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Contain(reason);
+        logger.Invocations.Select(i => i.Arguments[2]!.ToString())
+            .Should().Contain(m => m!.Contains("The connections lookup was not sent"));
+        logger.Invocations.Any(i => i.Arguments[0] is LogLevel.Error && i.Arguments[3] is Exception)
+            .Should().BeFalse("a refusal is not logged with a stack trace");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, ConnectorSyncReason.RateLimited)]
+    [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    public async Task SyncDataAsync_WhenTheConnectionsLookupFails_NamesItsCause(
+        HttpStatusCode status, ConnectorSyncReason expected)
+    {
+        var fixture = new ServiceFixture(connectionsStatus: status);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheConnectionsLookupGetsNoAnswer_SaysSo()
+    {
+        var fixture = new ServiceFixture(
+            connectionsFault: new HttpRequestException(HttpRequestError.ConnectionError));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
     }
 
     /// <summary>
@@ -507,19 +507,79 @@ public class LibreConnectorServiceTests
             "the 11:40 reading is older than the first run's newest less five minutes");
     }
 
+    /// <summary>
+    /// Only the latest reading carries an arrow. When the graph already holds that reading, it takes
+    /// the arrow and does not come twice.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_TheLatestReadingIsAlsoInTheGraph_IsStoredOnceWithItsArrow()
+    {
+        var store = new StoringConnectorPublisher();
+        var fixture = new ServiceFixture(
+            connectionsJson: Connections,
+            graphJson: """
+                {"data":{"connection":{"glucoseMeasurement":
+                    {"FactoryTimestamp":"1/14/2026 11:55:00 AM","ValueInMgPerDl":110,"TrendArrow":1}},
+                 "graphData":[
+                    {"FactoryTimestamp":"1/14/2026 11:45:00 AM","ValueInMgPerDl":39},
+                    {"FactoryTimestamp":"1/14/2026 11:50:00 AM","ValueInMgPerDl":0},
+                    {"FactoryTimestamp":"1/14/2026 11:55:00 AM","ValueInMgPerDl":110}]}}
+                """,
+            publisher: store,
+            clock: new FakeTimeProvider(new DateTimeOffset(2026, 1, 14, 12, 0, 0, TimeSpan.Zero)));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.ItemsSynced[SyncDataType.Glucose].Should().Be(2);
+        store.Stored.Values.OfType<SensorGlucose>().OrderBy(sg => sg.Mills).Select(sg => (sg.Mgdl, sg.Direction))
+            .Should().Equal((39, GlucoseDirection.NotComputable), (110, GlucoseDirection.SingleDown));
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_TheGraphIsBusyOnce_AsksAgain()
+    {
+        var fixture = new ServiceFixture(connectionsJson: Connections, graphAnswers:
+        [
+            FakeHttpHandler.Json("{}", HttpStatusCode.ServiceUnavailable),
+            FakeHttpHandler.Json(GraphWithSensor("null")),
+        ]);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, SyncDataType.Glucose)]
+    [InlineData(HttpStatusCode.NotFound, SyncDataType.DeviceEvents)]
+    public async Task SyncDataAsync_TheGraphKeepsFailing_IsAFailedRunForEitherType(HttpStatusCode status, SyncDataType type)
+    {
+        var fixture = new ServiceFixture(
+            connectionsJson: Connections, graphAnswers: [FakeHttpHandler.Status(status)]);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [type] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("null")]
     [InlineData("{\"sn\":\"\",\"a\":1760000000}")]
     [InlineData("{\"sn\":\"0M0001ABCD\",\"a\":0}")]
     public async Task SyncDataAsync_WithNoActivatedSensor_PublishesNoStart(string sensorJson)
     {
-        var fixture = new ServiceFixture(connectionsJson: Connections, graphJson: GraphWithSensor(sensorJson));
+        var store = new StoringConnectorPublisher();
+        var fixture = new ServiceFixture(
+            connectionsJson: Connections, graphJson: GraphWithSensor(sensorJson), publisher: store);
 
-        await fixture.Service.SyncDataAsync(
+        var result = await fixture.Service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose, SyncDataType.DeviceEvents] }, fixture.Config, CancellationToken.None);
 
-        fixture.Publisher.Verify(p => p.Device.PublishDeviceEventsAsync(
-            It.IsAny<IEnumerable<DeviceEvent>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        store.Stored.Should().BeEmpty();
     }
 
     /// <summary>The LibreLinkUp logins of one test: the first <see cref="Accepted"/> each issue a new token.</summary>
@@ -563,6 +623,7 @@ public class LibreConnectorServiceTests
             SignIns? signIns = null,
             string? connectionsJson = null,
             string? graphJson = null,
+            HttpResponseMessage[]? graphAnswers = null,
             Exception? connectionsFault = null,
             HttpStatusCode? connectionsStatus = null,
             Func<CancellationToken, Task>? onGraph = null,
@@ -577,6 +638,8 @@ public class LibreConnectorServiceTests
             };
 
             var handler = Handler;
+            if (graphAnswers != null)
+                handler.On("/graph", graphAnswers);
             if (graphJson != null || onGraph != null)
                 handler.OnAsync("/graph", async (_, cancellationToken) =>
                 {

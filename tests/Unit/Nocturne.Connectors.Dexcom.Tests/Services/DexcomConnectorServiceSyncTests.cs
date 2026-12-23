@@ -83,6 +83,101 @@ public class DexcomConnectorServiceSyncTests
         requestAborted.Should().BeTrue("the caller's token has to reach the Share request");
     }
 
+    private static HttpResponseMessage ServerError(string body) => new(HttpStatusCode.InternalServerError)
+    {
+        Content = new StringContent(body, Encoding.UTF8, "application/json"),
+    };
+
+    private static string SessionOf(HttpRequestMessage request) =>
+        HttpUtility.ParseQueryString(request.RequestUri!.Query)["sessionID"]!;
+
+    /// <summary>
+    /// Dexcom Share can end a session hours before the expiry Nocturne caches it under, and says so with a
+    /// 500. The run signs in again and reads with the new session.
+    /// </summary>
+    [Theory]
+    [InlineData("SessionNotValid")]
+    [InlineData("SessionIdNotFound")]
+    public async Task SyncDataAsync_ShareEndedTheSession_SignsInAgainAndReadsWithTheNewSession(string code)
+    {
+        var sessions = new List<string>();
+        var signIns = new SignIns();
+        var service = Service((request, _) =>
+        {
+            sessions.Add(SessionOf(request));
+            return Task.FromResult(sessions.Count == 1
+                ? ServerError($$"""{"Code":"{{code}}","Message":"ended"}""")
+                : Json("[]"));
+        }, signIns: signIns);
+
+        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        sessions.Should().Equal("session-1", "session-2");
+        signIns.Count.Should().Be(2);
+
+        await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        sessions.Should().Equal("session-1", "session-2", "session-2");
+        signIns.Count.Should().Be(2, "the new session is held for the next run");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ShareRefusesTheNewSessionToo_EndsTheRunAfterOneNewSignIn()
+    {
+        var reads = 0;
+        var signIns = new SignIns();
+        var service = Service((_, _) =>
+        {
+            reads++;
+            return Task.FromResult(ServerError("""{"Code":"SessionNotValid"}"""));
+        }, signIns: signIns);
+
+        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable, "a session refused as soon as it was issued is a fault of Dexcom's");
+        result.ItemsSynced.Should().BeEmpty();
+        reads.Should().Be(2);
+        signIns.Count.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ShareEndedTheSessionAndRefusesTheSignIn_FailsWithTheSignInsReason()
+    {
+        var service = Service(
+            (_, _) => Task.FromResult(ServerError("""{"Code":"SessionNotValid"}""")),
+            signIns: new SignIns { Accepted = 1 });
+
+        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInAccountLocked);
+        result.ItemsSynced.Should().BeEmpty("the source was not read");
+    }
+
+    /// <summary>A 500 that names no ended session is a fault of the server, so the held session is asked again.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("<html>Internal Server Error</html>")]
+    [InlineData("""{"Code":"InternalError"}""")]
+    public async Task SyncDataAsync_AServerFaultThatNamesNoSession_IsRetriedOnTheSameSession(string body)
+    {
+        var sessions = new List<string>();
+        var signIns = new SignIns();
+        var service = Service((request, _) =>
+        {
+            sessions.Add(SessionOf(request));
+            return Task.FromResult(ServerError(body));
+        }, signIns: signIns);
+
+        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
+        sessions.Should().Equal("session-1", "session-1", "session-1");
+        signIns.Count.Should().Be(1);
+    }
+
     /// <summary>
     /// A lower bound is asked of Share as the gap to the service's clock, rounded up to a whole
     /// five-minute reading.
@@ -305,101 +400,6 @@ public class DexcomConnectorServiceSyncTests
             Times.Never);
     }
 
-    private static HttpResponseMessage ServerError(string body) => new(HttpStatusCode.InternalServerError)
-    {
-        Content = new StringContent(body, Encoding.UTF8, "application/json"),
-    };
-
-    private static string SessionOf(HttpRequestMessage request) =>
-        HttpUtility.ParseQueryString(request.RequestUri!.Query)["sessionID"]!;
-
-    /// <summary>
-    /// Dexcom Share can end a session hours before the expiry Nocturne caches it under, and says so with a
-    /// 500. The run signs in again and reads with the new session.
-    /// </summary>
-    [Theory]
-    [InlineData("SessionNotValid")]
-    [InlineData("SessionIdNotFound")]
-    public async Task SyncDataAsync_ShareEndedTheSession_SignsInAgainAndReadsWithTheNewSession(string code)
-    {
-        var sessions = new List<string>();
-        var signIns = new SignIns();
-        var service = Service((request, _) =>
-        {
-            sessions.Add(SessionOf(request));
-            return Task.FromResult(sessions.Count == 1
-                ? ServerError($$"""{"Code":"{{code}}","Message":"ended"}""")
-                : Json("[]"));
-        }, signIns: signIns);
-
-        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
-
-        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
-        sessions.Should().Equal("session-1", "session-2");
-        signIns.Count.Should().Be(2);
-
-        await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
-
-        sessions.Should().Equal("session-1", "session-2", "session-2");
-        signIns.Count.Should().Be(2, "the new session is held for the next run");
-    }
-
-    [Fact]
-    public async Task SyncDataAsync_ShareRefusesTheNewSessionToo_EndsTheRunAfterOneNewSignIn()
-    {
-        var reads = 0;
-        var signIns = new SignIns();
-        var service = Service((_, _) =>
-        {
-            reads++;
-            return Task.FromResult(ServerError("""{"Code":"SessionNotValid"}"""));
-        }, signIns: signIns);
-
-        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
-
-        result.Success.Should().BeFalse();
-        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable, "a session refused as soon as it was issued is a fault of Dexcom's");
-        result.ItemsSynced.Should().BeEmpty();
-        reads.Should().Be(2);
-        signIns.Count.Should().Be(2);
-    }
-
-    [Fact]
-    public async Task SyncDataAsync_ShareEndedTheSessionAndRefusesTheSignIn_FailsWithTheSignInsReason()
-    {
-        var service = Service(
-            (_, _) => Task.FromResult(ServerError("""{"Code":"SessionNotValid"}""")),
-            signIns: new SignIns { Accepted = 1 });
-
-        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
-
-        result.Success.Should().BeFalse();
-        result.Reason.Should().Be(ConnectorSyncReason.SignInAccountLocked);
-        result.ItemsSynced.Should().BeEmpty("the source was not read");
-    }
-
-    /// <summary>A 500 that names no ended session is a fault of the server, so the held session is asked again.</summary>
-    [Theory]
-    [InlineData("")]
-    [InlineData("<html>Internal Server Error</html>")]
-    [InlineData("""{"Code":"InternalError"}""")]
-    public async Task SyncDataAsync_AServerFaultThatNamesNoSession_IsRetriedOnTheSameSession(string body)
-    {
-        var sessions = new List<string>();
-        var signIns = new SignIns();
-        var service = Service((request, _) =>
-        {
-            sessions.Add(SessionOf(request));
-            return Task.FromResult(ServerError(body));
-        }, signIns: signIns);
-
-        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
-
-        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
-        sessions.Should().Equal("session-1", "session-1", "session-1");
-        signIns.Count.Should().Be(1);
-    }
-
     /// <summary>A read that failed for good is not an answer of no new readings.</summary>
     [Fact]
     public async Task SyncDataAsync_ShareRefusesTheRead_FailsAndCountsNothing()
@@ -423,6 +423,78 @@ public class DexcomConnectorServiceSyncTests
         result.Success.Should().BeFalse();
         result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
         result.ItemsSynced.Should().BeEmpty();
+    }
+
+    /// <summary>Share sends a trend as a number or as a name.</summary>
+    [Theory]
+    [InlineData("1", GlucoseDirection.DoubleUp)]
+    [InlineData("4", GlucoseDirection.Flat)]
+    [InlineData("6", GlucoseDirection.SingleDown)]
+    [InlineData("\"FortyFiveDown\"", GlucoseDirection.FortyFiveDown)]
+    [InlineData("\"DoubleUp\"", GlucoseDirection.DoubleUp)]
+    [InlineData("12", GlucoseDirection.NotComputable)]
+    [InlineData("\"Sideways\"", GlucoseDirection.NotComputable)]
+    [InlineData("null", GlucoseDirection.NotComputable)]
+    public async Task SyncDataAsync_ReadsTheTrend(string trend, GlucoseDirection expected)
+    {
+        var (_, stored) = await SyncAsync(_ => Json(
+            $$"""[{"WT":"Date(1781956800000)","Value":120,"Trend":{{trend}}}]"""));
+
+        stored.Should().ContainSingle().Which.Direction.Should().Be(expected);
+    }
+
+    /// <summary>39 is what Share sends for LOW, so it is kept.</summary>
+    [Fact]
+    public async Task SyncDataAsync_EntriesWithoutAValueOrATime_AreNotReadings()
+    {
+        var (_, stored) = await SyncAsync(_ => Json(
+            """
+            [{"WT":"Date(1781956800000)","Value":39,"Trend":4},
+             {"WT":"Date(1781957100000)","Value":0,"Trend":4},
+             {"WT":"Date(1781957400000)","Trend":4},
+             {"WT":"soon","Value":120,"Trend":4},
+             {"Value":121,"Trend":4}]
+            """));
+
+        stored.Should().ContainSingle().Which.Should().Match<SensorGlucose>(sg =>
+            sg.Mgdl == 39 && sg.Mills == 1781956800000);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ShareIsBusyOnce_AsksAgain()
+    {
+        var (result, stored) = await SyncAsync(call => call == 1
+            ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("{}") }
+            : Json("""[{"WT":"Date(1781956800000)","Value":120,"Trend":4}]"""));
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        stored.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ShareStaysBusy_FailsTheRunAfterEveryAttempt()
+    {
+        var calls = 0;
+        var (result, _) = await SyncAsync(call =>
+        {
+            calls = call;
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        });
+
+        result.Success.Should().BeFalse();
+        calls.Should().Be(3);
+    }
+
+    private static async Task<(SyncResult Result, IReadOnlyList<SensorGlucose> Stored)> SyncAsync(
+        Func<int, HttpResponseMessage> answer)
+    {
+        var store = new StoringConnectorPublisher();
+        var calls = 0;
+        var service = Service((_, _) => Task.FromResult(answer(++calls)), store);
+
+        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        return (result, [.. store.Stored.Values.OfType<SensorGlucose>()]);
     }
 
     private static readonly DateTimeOffset Instant = new(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);

@@ -70,6 +70,7 @@ public class HeartRateEntity
     /// </summary>
     [Column("device")]
     [MaxLength(RecordColumnLengths.HealthSampleLabel)]
+    [FitToColumn]
     public string? Device { get; set; }
 
     /// <summary>
@@ -77,6 +78,7 @@ public class HeartRateEntity
     /// </summary>
     [Column("entered_by")]
     [MaxLength(RecordColumnLengths.HealthSampleLabel)]
+    [FitToColumn]
     public string? EnteredBy { get; set; }
 
     /// <summary>
