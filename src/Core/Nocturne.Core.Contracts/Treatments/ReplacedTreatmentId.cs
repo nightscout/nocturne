@@ -1,10 +1,9 @@
-using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 
-namespace Nocturne.API.Services.Treatments;
+namespace Nocturne.Core.Contracts.Treatments;
 
 /// <summary>The id a document sent to replace a treatment is written under.</summary>
-internal static class ReplacedTreatmentId
+public static class ReplacedTreatmentId
 {
     /// <summary>
     /// <paramref name="documentId"/>, the document's own, when the treatment that <paramref name="routeId"/> names is
