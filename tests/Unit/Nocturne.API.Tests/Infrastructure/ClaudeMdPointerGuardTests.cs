@@ -51,9 +51,9 @@ public partial class ClaudeMdPointerGuardTests
     [GeneratedRegex(@"^```.*?^```", RegexOptions.Multiline | RegexOptions.Singleline)]
     private static partial Regex Fence();
 
-    /// <summary>A line comment that a person reads: not a shebang, a file directive or a tool's switch.</summary>
-    [GeneratedRegex(@"^\s*(//|#(?!!|:)|--(?!>))(?!\s*(@ts-|eslint-|oxlint-|prettier-|shellcheck ))")]
-    private static partial Regex LineComment();
+    /// <summary>The start of a comment that a person reads: not a shebang, a file directive or a tool's switch.</summary>
+    [GeneratedRegex(@"^\s*(//|/\*+|<!--|#(?!!|:)|--(?!>))(?!\s*(@ts-|eslint-|oxlint-|prettier-|shellcheck ))")]
+    private static partial Regex CommentStart();
 
     [GeneratedRegex(@"^\s*(-\s|(?<other>[*+]|\d+[.)])\s)")]
     private static partial Regex ListItem();
@@ -118,6 +118,7 @@ public partial class ClaudeMdPointerGuardTests
     [InlineData("- A: `a/block.ts` (`kept`)", 0)]
     [InlineData("- A: `a/block.ts`", 0)]
     [InlineData("- A: `a/directive.js`", 1)]
+    [InlineData("- A: `a/switch.js`", 1)]
     [InlineData("An intro.\n\n- A: `a/T.cs` (`Told`)", 0)]
     [InlineData("- A: `a/T.cs` (`Told`)\n* B: `a/Gone.cs` (`Told`)", 1)]
     [InlineData("1. B: `a/Gone.cs` (`Told`)\n- A: `a/T.cs` (`Told`)", 1)]
@@ -134,6 +135,7 @@ public partial class ClaudeMdPointerGuardTests
             ["a/bare.sh"] = "#!/usr/bin/env bash\nset -e\n",
             ["a/p.xml"] = "<P>\n  <!-- The rule,\n       in two lines. -->\n  <G>\n    <Target-Name />\n  </G>\n</P>\n",
             ["a/block.ts"] = "/**\n * about gone\n */\nconst kept = 1;\n",
+            ["a/switch.js"] = "/* eslint-disable no-x */\nimport x from \"x\"\n",
             ["a/directive.js"] = "// @ts-check\nimport x from \"x\"\n",
             ["a/x.ts"] = "/** The rule. */\nexport function rule() {}\n\nused();\nconst silent = 1;\n",
         };
@@ -257,7 +259,7 @@ public partial class ClaudeMdPointerGuardTests
                     : start.StartsWith("<!--", StringComparison.Ordinal) ? "-->"
                     : null;
 
-            yield return (line, end is not null || LineComment().IsMatch(line));
+            yield return (line, !open || CommentStart().IsMatch(line));
 
             if (end is not null && start.IndexOf(end, open ? 2 : 0, StringComparison.Ordinal) >= 0)
                 end = null;
