@@ -60,7 +60,7 @@ public class UploaderSnapshotRepository : SyncUpsertRepositoryBase<UploaderSnaps
     }
 
     /// <inheritdoc />
-    public async Task<UploaderSnapshot?> GetLatestWithUploaderBlockAsync(DateTime from, CancellationToken ct = default)
+    public async Task<UploaderSnapshot?> GetLatestWithUploaderAsync(DateTime from, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entity = await ctx.UploaderSnapshots.AsNoTracking()

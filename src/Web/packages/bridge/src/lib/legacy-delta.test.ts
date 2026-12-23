@@ -43,6 +43,14 @@ describe('oldestFirst', () => {
   });
 });
 
+describe('oldestFirst, for records of one time', () => {
+  it('keeps the one the API serves first as the last', () => {
+    const { sgvs } = oldestFirst({ sgvs: [{ _id: 'b', mills: 2 }, { _id: 'a', mills: 2 }, { _id: 'c', mills: 1 }] });
+
+    expect(sgvs).toEqual([{ _id: 'c', mills: 1 }, { _id: 'a', mills: 2 }, { _id: 'b', mills: 2 }]);
+  });
+});
+
 describe('deltaEntry', () => {
   it('reads an entry by its type', () => {
     expect(deltaEntry('create', { colName: 'entries', doc: { type: 'cal', date: 5 } })).toEqual({

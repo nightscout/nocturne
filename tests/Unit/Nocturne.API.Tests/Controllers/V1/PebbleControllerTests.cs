@@ -61,7 +61,7 @@ public class PebbleControllerTests
         var tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
 
         _uploaders
-            .Setup(u => u.GetLatestWithUploaderBlockAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(u => u.GetLatestWithUploaderAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, CancellationToken _) =>
                 _uploaderSnapshotsNewestFirst
                     .Where(u => (u.HasUploaderBlock || u.Battery != null) && u.Timestamp >= from)
@@ -412,7 +412,7 @@ public class PebbleControllerTests
     {
         var controller = NewController("mg/dl", Sgv(200, 0));
         _uploaders
-            .Setup(u => u.GetLatestWithUploaderBlockAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(u => u.GetLatestWithUploaderAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
 
         var result = await controller.GetPebbleData("mg/dl");
@@ -614,9 +614,11 @@ public class PebbleControllerTests
     [InlineData("-3", 1)]
     [InlineData("2.9", 2)]
     [InlineData(" 2abc", 2)]
+    [InlineData("+2", 2)]
+    [InlineData("++2", 1)]
     [InlineData("1e3", 1)]
     [InlineData("99999999999", 5)]
-    public async Task Count_IsReadAsParseIntReadsIt(string requested, int expectedBgs)
+    public async Task Count_IsTheWholeNumberTheTextStartsWith(string requested, int expectedBgs)
     {
         var controller = NewController("mg/dl", [.. Enumerable.Range(0, 5).Select(i => Sgv(100, i * 5))]);
 
@@ -638,7 +640,7 @@ public class PebbleControllerTests
     }
 
     [Fact]
-    public async Task BgdeltaOfAReadingAMinute_IsTheChangeOverFiveMinutes()
+    public async Task BgdeltaOfAReadingAMinute_IsTheChangeBetweenTheMeansOfTheBuckets()
     {
         var controller = NewController("mg/dl", [.. Enumerable.Range(0, 30).Select(i => Sgv(200 - 4 * i, i))]);
 
@@ -650,7 +652,7 @@ public class PebbleControllerTests
     [Theory]
     [InlineData(39, 80, 5)]
     [InlineData(150, 100, 21)]
-    public async Task Bgdelta_IsZeroForASensorErrorCodeAndAcrossALongGap(double newest, double previous, int minutesAgo)
+    public async Task Bgdelta_IsZeroWhenTheNewestIsNotAValidReadingAndAcrossALongGap(double newest, double previous, int minutesAgo)
     {
         var controller = NewController("mg/dl", Sgv(newest, 0), Sgv(previous, minutesAgo));
 

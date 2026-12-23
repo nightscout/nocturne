@@ -58,9 +58,9 @@ public class PebbleController : ControllerBase
 
     /// <summary>
     /// Fewest readings read for the delta: those of the 17.5 minutes before the newest that
-    /// <see cref="DirectionService.BuildBuckets"/> covers, at one reading a minute.
+    /// <see cref="DirectionService.BuildBuckets"/> covers, at up to three readings a minute.
     /// </summary>
-    private const int DeltaReadings = 20;
+    private const int DeltaReadings = 60;
 
     /// <summary>
     /// Initializes a new instance of <see cref="PebbleController"/>.
@@ -96,7 +96,7 @@ public class PebbleController : ControllerBase
     /// Returns current glucose, trend, delta, battery, IOB, and COB information
     /// </summary>
     /// <param name="units">Units for glucose display (mg/dl or mmol); the tenant's display units when omitted</param>
-    /// <param name="count">Number of glucose readings to return (default: 1, at most <see cref="MaxCount"/>), read as Nightscout's <c>parseInt</c> reads it</param>
+    /// <param name="count">Number of glucose readings to return (default: 1, at most <see cref="MaxCount"/>): the whole number the text starts with</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Pebble-formatted response with bgs, cals, and status</returns>
     [HttpGet("pebble")]
@@ -258,7 +258,7 @@ public class PebbleController : ControllerBase
     {
         try
         {
-            var newest = await _uploaderSnapshots.GetLatestWithUploaderBlockAsync(
+            var newest = await _uploaderSnapshots.GetLatestWithUploaderAsync(
                 _time.GetUtcNow().UtcDateTime - UploaderWindow, cancellationToken
             );
             return newest?.Battery is > 0 and var battery
@@ -273,9 +273,18 @@ public class PebbleController : ControllerBase
     }
 
     /// <summary>The whole number <paramref name="count"/> starts with, from 1 to <see cref="MaxCount"/>; 1 when it has none.</summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: a negative count is 1. Nightscout 15.0.9 passes it to <c>slice</c>, which serves
+    /// every reading but that many of the oldest.
+    /// </remarks>
     private static int ParseCount(string? count)
     {
-        var digits = (count ?? "").TrimStart().TrimStart('+').TakeWhile(char.IsAsciiDigit).ToArray();
+        var text = (count ?? "").AsSpan().TrimStart();
+        if (text is ['+', ..])
+            text = text[1..];
+
+        var end = text.IndexOfAnyExceptInRange('0', '9');
+        var digits = end < 0 ? text : text[..end];
         if (digits.Length == 0)
             return 1;
 

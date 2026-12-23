@@ -62,8 +62,9 @@ public interface IUploaderSnapshotRepository : ILegacyKeyedRepository<UploaderSn
     /// holds with an <c>uploader</c> object, or <c>null</c> if none is: one whose legacy status carried the
     /// object (<see cref="UploaderSnapshot.HasUploaderBlock"/>) or a top-level <c>uploaderBattery</c>, which
     /// Nightscout 15.0.9 turns into the object when it loads the status (<c>lib/data/dataloader.js</c>).
+    /// Of a status with both, Nightscout takes <c>uploaderBattery</c>; the snapshot holds <c>uploader.battery</c>.
     /// </summary>
-    Task<UploaderSnapshot?> GetLatestWithUploaderBlockAsync(DateTime from, CancellationToken ct = default);
+    Task<UploaderSnapshot?> GetLatestWithUploaderAsync(DateTime from, CancellationToken ct = default);
 
     /// <summary>
     /// Returns the most recent <see cref="UploaderSnapshot"/> of one <see cref="UploaderSnapshot.Type"/>,

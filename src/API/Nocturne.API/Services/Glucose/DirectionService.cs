@@ -11,10 +11,8 @@ namespace Nocturne.API.Services.Glucose;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <see cref="CalculateDelta"/> mirrors the legacy interpolation rule: when two consecutive
-/// readings are more than 9 minutes apart (<c>isInterpolated = true</c>) the 5-minute delta
-/// is computed via linear interpolation between the two readings rather than taking the raw
-/// difference. This prevents anomalously large deltas when readings arrive late.
+/// <see cref="CalculateDelta"/> compares the means of 5 minute buckets. When the readings it compares are
+/// more than 9 minutes apart (<c>isInterpolated = true</c>), it scales the change to 5 minutes.
 /// </para>
 /// <para>
 /// <see cref="CalculateDirection(double, double, double)"/> maps slope (mg/dL per minute) to
