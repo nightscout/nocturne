@@ -57,7 +57,7 @@ public class ConnectorHealthService(
             s => s.ConnectorName,
             StringComparer.OrdinalIgnoreCase);
 
-        // Historical data counts whether or not the connector is configured (glucose + treatments + state spans)
+        // Historical data counts whether or not the connector is configured
         var statsBySource = await dataSourceService.GetDataSourceStatsAsync(
             [.. connectors.Select(c => c.DataSourceId)], cancellationToken);
         var withRecentRecords = await dataSourceService.ConnectorsWithRecordsSinceAsync(
@@ -174,6 +174,7 @@ public class ConnectorHealthService(
             // ALWAYS use database stats for entry counts - sidecar stats may be stale/cached
             // DB is the single source of truth for how much data exists
             TotalEntries = dbStats.TotalItems,
+            HasGlucoseOrTreatment = dbStats.HasGlucoseOrTreatment,
             LastEntryTime = dbStats.LastItemTime,
             EntriesLast24Hours = dbStats.ItemsLast24Hours,
             TotalItemsBreakdown = totalBreakdown.Count > 0 ? totalBreakdown : null,

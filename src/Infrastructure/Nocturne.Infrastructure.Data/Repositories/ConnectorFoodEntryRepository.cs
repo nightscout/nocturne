@@ -680,6 +680,13 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         string connectorSource, DateTime? since, DateTime last24Hours, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        return await DescribeSourceAsync(db, connectorSource, since, last24Hours, ct);
+    }
+
+    /// <inheritdoc cref="DescribeSourceAsync(string, DateTime?, DateTime, CancellationToken)"/>
+    internal static async Task<ConnectorFoodEntryStats?> DescribeSourceAsync(
+        NocturneDbContext db, string connectorSource, DateTime? since, DateTime last24Hours, CancellationToken ct)
+    {
         var entries = db.ConnectorFoodEntries.AsNoTracking()
             .Where(e => e.ConnectorSource == connectorSource && e.Status != ConnectorFoodEntryStatus.Deleted);
         if (since is { } from)

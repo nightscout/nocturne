@@ -10,6 +10,7 @@ using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -77,8 +78,8 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     private static readonly IReadOnlyList<V4RecordTable> PurgedTables =
         [.. V4RecordTables.All.Where(t => t.Kind != V4RecordKind.Glucose)];
 
-    /// <summary>The types a source's stats report the latest and oldest times of.</summary>
-    private static readonly string[] ExtentTypes = [SourceDataTypes.Glucose, SourceDataTypes.StateSpans];
+    /// <summary>The tables a source's stats report the oldest time of too.</summary>
+    private static readonly Type[] ExtentTables = [typeof(SensorGlucoseEntity), typeof(StateSpanEntity)];
 
     /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<GlucoseDeviceStats>> GlucoseDevicesAsync(
@@ -208,8 +209,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         }
 
         var selector = RecordSelector.ForSource(source);
-        var opened = await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct);
-        long openedOverrides = opened.Live.Spans.Count == 0 ? 0 : await _overrides.CountUnheldAsync(opened.Live, selector, ct);
+        var openedOverrides = (await OpenedOverrideStartsAsync(db, selector, ct)).Count;
 
         // Only now: the keeper reads on contexts of its own.
         await db.HoldConnectionOpenAsync(ct);
@@ -227,16 +227,71 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         return counts;
     }
 
+    /// <summary>When each override span started that a purge of <paramref name="selector"/> removes with its status.</summary>
+    private async Task<IReadOnlyList<DateTime>> OpenedOverrideStartsAsync(
+        NocturneDbContext db, RecordSelector selector, CancellationToken ct)
+    {
+        var opened = (await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct)).Live;
+        if (opened.Spans.Count == 0)
+            return [];
+
+        var unheld = (await _overrides.FindUnheldAsync(opened, selector, ct)).ToHashSet();
+        return [.. opened.Spans.Where(o => unheld.Contains(o.Id)).Select(o => o.Span.StartTimestamp)];
+    }
+
     /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<SourceTypeStats>> StatsBySourceAsync(
         string source, DateTime last24Hours, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        var stats = new OrderedDictionary<string, SourceTypeStats>();
+        void Add(SourceTypeStats more) =>
+            stats[more.DataType] = stats.TryGetValue(more.DataType, out var held) ? held.Plus(more) : more;
+
+        var selector = RecordSelector.ForSource(source);
+        var openedOverrides = await OpenedOverrideStartsAsync(db, selector, ct);
+
+        // Only now: the keeper reads on contexts of its own.
         await db.HoldConnectionOpenAsync(ct);
-        var stats = new List<SourceTypeStats>();
-        foreach (var table in V4RecordTables.Counted)
-            stats.Add(await table.StatsAsync(db, source, last24Hours, ExtentTypes.Contains(table.Table.DataType), ct));
-        return stats;
+        foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))
+        {
+            if (ExtentTables.Contains(table.Entity) && table.Timed is { } timed)
+            {
+                Add(await timed.ExtentAsync(db, source, last24Hours, ct));
+                continue;
+            }
+
+            if (table.RecordKeys is not null)
+            {
+                Add(new SourceTypeStats(table.DataType, 0, 0, await table.LatestAsync(db, source, ct)));
+                continue;
+            }
+
+            var total = await table.CountAsync(db, source, ct);
+            var recent = total > 0 ? await table.CountAsync(db, source, ct, last24Hours) : 0;
+            var latest = total > 0 ? await table.LatestAsync(db, source, ct) : null;
+            Add(new SourceTypeStats(table.DataType, total, (int)recent, latest));
+        }
+
+        foreach (var (type, total) in await V4RecordTables.CountRecordsAsync(db, V4RecordTables.All, selector, ct))
+        {
+            if (total == 0)
+                continue;
+
+            var recent = await V4RecordTables.CountRecordsAsync(
+                db, V4RecordTables.All.Where(t => t.DataType == type), selector, ct, last24Hours);
+            stats[type] = stats[type] with { Count = total, CountLast24Hours = (int)recent[type] };
+        }
+
+        if (openedOverrides.Count > 0)
+            Add(new SourceTypeStats(
+                SourceDataTypes.StateSpans, openedOverrides.Count, openedOverrides.Count(start => start >= last24Hours),
+                openedOverrides.Max(), openedOverrides.Min()));
+
+        var food = await ConnectorFoodEntryRepository.DescribeSourceAsync(db, source, since: null, last24Hours, ct);
+        Add(new SourceTypeStats(
+            SourceDataTypes.Food, food?.Count ?? 0, food?.CountLast24Hours ?? 0, food?.Latest, food?.Oldest));
+        return [.. stats.Values];
     }
 
     /// <inheritdoc/>
@@ -245,10 +300,17 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     {
         await using var db = await _contexts.CreateAsync(ct);
         string[] asked = [.. sources];
-        var candidate = Expression.Parameter(typeof(AskedSource), "s");
+        // Ordered for the reason V4RecordTable.HoldsOwnedRow gives.
+        Expression<Func<AskedSource, bool>> holdsFood = s => db.ConnectorFoodEntries
+            .Where(e => e.ConnectorSource == s.Name && e.Status != ConnectorFoodEntryStatus.Deleted)
+            .OrderBy(e => e.ExternalEntryId)
+            .Select(e => e.ExternalEntryId)
+            .FirstOrDefault() != null;
+        var candidate = holdsFood.Parameters[0];
         var name = Expression.Property(candidate, nameof(AskedSource.Name));
-        var holdsAny = V4RecordTables.Counted
-            .SelectMany(table => table.Table.HoldsOwnedRow(db, name))
+        var holdsAny = V4RecordTables.All.Where(V4RecordTables.IsTallied)
+            .SelectMany(table => table.HoldsOwnedRow(db, name))
+            .Append(holdsFood.Body)
             .Aggregate(Expression.OrElse);
 
         return await db.Database

@@ -26,6 +26,7 @@ public static class SourceDataTypes
     public const string HeartRate = "HeartRate";
     public const string BodyWeight = "BodyWeight";
     public const string Hydration = "Hydration";
+    public const string Food = "Food";
 }
 
 /// <summary>
@@ -79,14 +80,24 @@ public sealed record ApsDeviceLastSeen(string Device, string? DataSource, DateTi
 
 /// <summary>One data type's rows of a source.</summary>
 /// <param name="DataType">A <see cref="SourceDataTypes"/> name.</param>
-/// <param name="Latest">Null when the read does not report it, or nothing is stored.</param>
+/// <param name="Latest">Null when nothing is stored.</param>
 /// <param name="Oldest">Null when the read does not report it, or nothing is stored.</param>
 public sealed record SourceTypeStats(
     string DataType,
     long Count,
     int CountLast24Hours,
     DateTime? Latest = null,
-    DateTime? Oldest = null);
+    DateTime? Oldest = null)
+{
+    /// <summary>These rows and <paramref name="more"/> of the same type.</summary>
+    public SourceTypeStats Plus(SourceTypeStats more) => this with
+    {
+        Count = Count + more.Count,
+        CountLast24Hours = CountLast24Hours + more.CountLast24Hours,
+        Latest = more.Latest is { } latest && !(Latest >= latest) ? latest : Latest,
+        Oldest = more.Oldest is { } oldest && !(Oldest <= oldest) ? oldest : Oldest,
+    };
+}
 
 /// <summary>What a soft delete of a source's rows removed.</summary>
 /// <param name="DeletedCounts">

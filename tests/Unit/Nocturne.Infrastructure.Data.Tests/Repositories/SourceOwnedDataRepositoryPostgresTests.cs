@@ -148,7 +148,6 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             { "writer buckets", c => Sources(c).WriterBucketsAsync(now.AddDays(-1), now, shownOnly: true, default) },
             { "rows by data source", c => Sources(c).HoldsRowsByDataSourceAsync("nobody", default) },
             { "rows by handle", c => Sources(c).HoldsRowsAsync("nobody", default) },
-            { "stats", c => Sources(c).StatsBySourceAsync(Source, now, default) },
             { "latest treatment", c => Sources(c).LatestTreatmentTimestampAsync(Source, default) },
             { "demo data", c => new DemoDataPurgeRepository(
                 c, TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()).HoldsDataAsync(default) },
@@ -175,35 +174,53 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
     {
         const string device = "openaps://rig";
         var tenant = await SeedTenantAsync();
-        var start = DateTime.UtcNow.AddHours(-1);
+        var now = DateTime.UtcNow;
+        var spans = new List<Guid>();
         await using (var db = Context(tenant))
         {
-            db.ApsSnapshots.Add(new ApsSnapshotEntity
+            foreach (var (key, start) in new[] { ("status-1", now.AddHours(-1)), ("status-2", now.AddDays(-2)), ("status-3", now.AddMinutes(-5)) })
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "status-1", DataSource = Source, Device = device,
-                AidAlgorithm = "OpenAps", Timestamp = start,
-            });
-            db.StateSpans.Add(new StateSpanEntity
-            {
-                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "status-1", Source = device,
-                Category = nameof(StateSpanCategory.Override), State = "Custom", StartTimestamp = start,
-            });
+                db.ApsSnapshots.Add(new ApsSnapshotEntity
+                {
+                    Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, DataSource = Source, Device = device,
+                    AidAlgorithm = "OpenAps", Timestamp = start,
+                });
+                spans.Add(Guid.CreateVersion7());
+                db.StateSpans.Add(new StateSpanEntity
+                {
+                    Id = spans[^1], TenantId = tenant, LegacyId = key, Source = device,
+                    Category = nameof(StateSpanCategory.Override), State = "Custom", StartTimestamp = start,
+                });
+            }
+
             await db.SaveChangesAsync();
         }
 
         var opens = new OpenCount();
         var atKeeper = (Open: -1, Opened: -1);
         var keeper = new Mock<IStatusOverrideKeeper>();
-        keeper.Setup(k => k.CountUnheldAsync(
+        keeper.Setup(k => k.FindUnheldAsync(
                 It.IsAny<OpenedStatusOverrides>(), It.IsAny<RecordSelector>(), It.IsAny<CancellationToken>()))
             .Callback(() => atKeeper = (opens.Open, opens.Opened))
-            .ReturnsAsync(1);
+            .ReturnsAsync([spans[0], spans[1]]);
+        var repository = new SourceOwnedDataRepository(
+            new SuppliedContextFactory(() => Context(tenant, opens)), User(), keeper.Object);
 
-        await new SourceOwnedDataRepository(new SuppliedContextFactory(() => Context(tenant, opens)), User(), keeper.Object)
-            .CountsBySourceAsync(Source, CancellationToken.None);
+        var counts = await repository.CountsBySourceAsync(Source, CancellationToken.None);
 
         atKeeper.Open.Should().Be(0);
         opens.Opened.Should().Be(atKeeper.Opened + 1);
+
+        var stats = await repository.StatsBySourceAsync(Source, now.AddHours(-24), CancellationToken.None);
+
+        atKeeper.Open.Should().Be(0);
+        opens.Opened.Should().Be(atKeeper.Opened + 1);
+        var statSpans = stats.Single(s => s.DataType == SourceDataTypes.StateSpans);
+        statSpans.Count.Should().Be(counts[SourceDataTypes.StateSpans], "a held span is not the source's in either count");
+        (await Repository(tenant).StatsBySourceAsync(Source, now.AddHours(-24), CancellationToken.None))
+            .Single(s => s.DataType == SourceDataTypes.StateSpans).Should().Match<SourceTypeStats>(
+                s => s.Count == statSpans.Count - 2 && s.CountLast24Hours == statSpans.CountLast24Hours - 1);
+        statSpans.Latest.Should().NotBeNull();
     }
 
     [Fact]
@@ -524,7 +541,9 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
 
         var stats = await repository.StatsBySourceAsync(Source, now.AddHours(-24), CancellationToken.None);
 
-        stats.Single(s => s.DataType == SourceDataTypes.Boluses).Should().Be(new SourceTypeStats(SourceDataTypes.Boluses, 5, 2));
+        var boluses = stats.Single(s => s.DataType == SourceDataTypes.Boluses);
+        (boluses.Count, boluses.CountLast24Hours).Should().Be((5, 2));
+        boluses.Latest.Should().BeCloseTo(now.AddMinutes(-30), TimeSpan.FromMilliseconds(1));
         var glucose = stats.Single(s => s.DataType == SourceDataTypes.Glucose);
         (glucose.Count, glucose.CountLast24Hours).Should().Be((3, 2));
         glucose.Latest.Should().BeCloseTo(now.AddMinutes(-10), TimeSpan.FromMilliseconds(1));
@@ -550,7 +569,9 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             db.Boluses.Add(new BolusEntity { Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "deleted", DataSource = "deleted", Timestamp = now, Insulin = 1, DeletedAt = now });
             db.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = "relay", Device = "by-device", Timestamp = now, Mgdl = 100 });
             db.StateSpans.Add(new StateSpanEntity { Id = Guid.CreateVersion7(), TenantId = tenant, Source = "by-span", Category = "PumpMode", State = "Automatic", StartTimestamp = now });
-            db.HeartRates.Add(new HeartRateEntity { Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = "uncounted", Timestamp = now, Bpm = 60 });
+            db.HeartRates.Add(new HeartRateEntity { Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = "by-heart-rate", Timestamp = now, Bpm = 60 });
+            db.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity { Id = Guid.CreateVersion7(), TenantId = tenant, ConnectorSource = "by-food", ExternalEntryId = "kept", ConsumedAt = now });
+            db.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity { Id = Guid.CreateVersion7(), TenantId = tenant, ConnectorSource = "deleted-food", ExternalEntryId = "gone", ConsumedAt = now, Status = ConnectorFoodEntryStatus.Deleted });
             await db.SaveChangesAsync();
         }
 
@@ -560,11 +581,11 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             await db.SaveChangesAsync();
         }
 
-        string[] asked = ["by-source", "by-device", "by-span", "deleted", "uncounted", "elsewhere", "nobody"];
+        string[] asked = ["by-source", "by-device", "by-span", "by-heart-rate", "by-food", "deleted", "deleted-food", "elsewhere", "nobody"];
         var repository = Repository(tenant);
 
         (await repository.SourcesWithStatsAsync(asked, CancellationToken.None))
-            .Should().BeEquivalentTo("by-source", "by-device", "by-span");
+            .Should().BeEquivalentTo("by-source", "by-device", "by-span", "by-heart-rate", "by-food");
         foreach (var source in asked)
         {
             var stats = await repository.StatsBySourceAsync(source, now.AddHours(-24), CancellationToken.None);

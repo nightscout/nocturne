@@ -42,15 +42,12 @@
   );
 
   /**
-   * Whether a reading has ever arrived. Read from the realtime store's recent history and each
-   * connector's lifetime import count — never the connector status, which says nothing about older
-   * records. Note the two counts differ: <c>ConnectorStatusDto.totalEntries</c> is genuinely
-   * lifetime, whereas the data-source count from the services overview is a trailing 30-day window,
-   * so it is not used here — the realtime recent-history fetch covers an uploader-only instance
-   * instead.
+   * Whether a reading has ever arrived. Read from the realtime store's recent history and whether a
+   * connector ever imported glucose or a treatment, never from its record count, which also counts
+   * types the dashboard does not chart, nor from its status, which says nothing about older records.
    */
   const hasEverReceivedReading = $derived(
-    hasRecentHistory || connectors.some((c) => (c.totalEntries ?? 0) > 0)
+    hasRecentHistory || connectors.some((c) => c.hasGlucoseOrTreatment)
   );
 
   const showEmpty = $derived(!loading && !hasEverReceivedReading);

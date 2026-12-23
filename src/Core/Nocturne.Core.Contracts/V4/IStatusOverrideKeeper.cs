@@ -43,7 +43,7 @@ public interface IStatusOverrideKeeper
     Task<IReadOnlyList<Guid>> KeepHeldAsync(
         OpenedStatusOverrides opened, RecordSelector leaving, CancellationToken ct = default);
 
-    /// <summary>How many spans of <paramref name="opened"/> <see cref="KeepHeldAsync"/> would return, writing nothing.</summary>
-    Task<int> CountUnheldAsync(
+    /// <summary>The row ids <see cref="KeepHeldAsync"/> would return, writing nothing.</summary>
+    Task<IReadOnlyList<Guid>> FindUnheldAsync(
         OpenedStatusOverrides opened, RecordSelector leaving, CancellationToken ct = default);
 }

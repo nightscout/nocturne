@@ -44,6 +44,10 @@ public class SourceOwnedDataTableListTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
+    [Fact]
+    public void TheSeedHasARowForEveryRecordTableButPlacements() =>
+        Rows().Keys.Should().BeEquivalentTo(V4RecordTables.All.Where(V4RecordTables.IsTallied).Select(t => t.Entity));
+
     private SourceOwnedDataRepository Repository() =>
         new(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), User(), Mock.Of<IStatusOverrideKeeper>(), _changes.Object);
 
@@ -67,16 +71,21 @@ public class SourceOwnedDataTableListTests : IDisposable
         [typeof(TempBasalEntity)] = at => new TempBasalEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, Rate = 0.5, Origin = "pump" },
         [typeof(BasalInjectionEntity)] = at => new BasalInjectionEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, Units = 10 },
         [typeof(StateSpanEntity)] = at => new StateSpanEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, Source = Source, StartTimestamp = at, Category = "PumpMode", State = "Automatic" },
-        [typeof(ProfileActivationEntity)] = at => new ProfileActivationEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, Phase = "Requested", Origin = "Uploader", BaseProfileName = "Day" },
+        [typeof(ProfileActivationEntity)] = at => new ProfileActivationEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, Phase = "Requested", Origin = "Uploader", BaseProfileName = Store(at) },
+        [typeof(SensorStateReportEntity)] = at => new SensorStateReportEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at },
+        [typeof(FluidIntakeEntity)] = at => new FluidIntakeEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at },
         [typeof(HeartRateEntity)] = at => new HeartRateEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, Bpm = 60 },
         [typeof(StepCountEntity)] = at => new StepCountEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, Metric = 10 },
         [typeof(BodyWeightEntity)] = at => new BodyWeightEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(), WeightKg = 70 },
-        [typeof(TherapySettingsEntity)] = at => new TherapySettingsEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, ProfileName = "Day" },
-        [typeof(BasalScheduleEntity)] = at => new BasalScheduleEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, ProfileName = "Day" },
-        [typeof(CarbRatioScheduleEntity)] = at => new CarbRatioScheduleEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, ProfileName = "Day" },
-        [typeof(SensitivityScheduleEntity)] = at => new SensitivityScheduleEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, ProfileName = "Day" },
-        [typeof(TargetRangeScheduleEntity)] = at => new TargetRangeScheduleEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, ProfileName = "Day" },
+        [typeof(TherapySettingsEntity)] = at => new TherapySettingsEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, ProfileName = Store(at) },
+        [typeof(BasalScheduleEntity)] = at => new BasalScheduleEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, ProfileName = Store(at) },
+        [typeof(CarbRatioScheduleEntity)] = at => new CarbRatioScheduleEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, ProfileName = Store(at) },
+        [typeof(SensitivityScheduleEntity)] = at => new SensitivityScheduleEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, ProfileName = Store(at) },
+        [typeof(TargetRangeScheduleEntity)] = at => new TargetRangeScheduleEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, ProfileName = Store(at) },
     };
+
+    /// <summary>A profile record is its rows of one store name, so each time is a record of its own.</summary>
+    private static string Store(DateTime at) => $"Day-{at.Ticks}";
 
     private static readonly Type[] TreatmentTables =
     [
@@ -129,12 +138,13 @@ public class SourceOwnedDataTableListTests : IDisposable
             (SourceDataTypes.DeviceEvents, 1L),
             (SourceDataTypes.BGChecks, 1L),
             (SourceDataTypes.Notes, 1L),
-            (SourceDataTypes.DeviceStatus, 3L),
+            (SourceDataTypes.DeviceStatus, 4L),
             (SourceDataTypes.TempBasals, 1L),
             (SourceDataTypes.BasalInjections, 1L),
             (SourceDataTypes.StateSpans, 2L),
             (SourceDataTypes.HeartRate, 1L),
             (SourceDataTypes.Steps, 1L),
+            (SourceDataTypes.Hydration, 1L),
             (SourceDataTypes.BodyWeight, 1L),
             (SourceDataTypes.Profiles, 1L));
     }
@@ -160,6 +170,7 @@ public class SourceOwnedDataTableListTests : IDisposable
             SourceDataTypes.StateSpans,
             SourceDataTypes.HeartRate,
             SourceDataTypes.Steps,
+            SourceDataTypes.Hydration,
             SourceDataTypes.BodyWeight);
         buckets.Should().OnlyContain(b => b.Key == Source && b.Count == 1);
         buckets.Single(b => b.DataType == SourceDataTypes.StateSpans).Handle.Should().BeNull();
@@ -168,27 +179,49 @@ public class SourceOwnedDataTableListTests : IDisposable
     }
 
     [Fact]
-    public async Task StatsListTheirTypesInTheirOrderWithEdgesForGlucoseAndSpansOnly()
+    public async Task StatsCountEveryTypeTheCountsNameAndFoodWithItsPartOfTheLast24HoursAndItsLatestTime()
     {
-        Seed(Now.AddHours(-1));
+        DateTime recent = Now.AddHours(-1), older = Now.AddDays(-3);
+        Seed(recent);
+        Seed(older);
+        SeedFood(recent, older);
 
-        var stats = await Repository().StatsBySourceAsync(Source, Now.AddHours(-24), CancellationToken.None);
+        var repository = Repository();
+        var counts = await repository.CountsBySourceAsync(Source, CancellationToken.None);
+        var stats = await repository.StatsBySourceAsync(Source, Now.AddHours(-24), CancellationToken.None);
 
-        stats.Select(s => (s.DataType, s.Count, s.CountLast24Hours)).Should().Equal(
-            (SourceDataTypes.Glucose, 1L, 1),
-            (SourceDataTypes.ManualBG, 1L, 1),
-            (SourceDataTypes.Boluses, 1L, 1),
-            (SourceDataTypes.CarbIntake, 1L, 1),
-            (SourceDataTypes.BolusCalculations, 1L, 1),
-            (SourceDataTypes.Notes, 1L, 1),
-            (SourceDataTypes.DeviceEvents, 1L, 1),
-            (SourceDataTypes.BGChecks, 1L, 1),
-            (SourceDataTypes.TempBasals, 1L, 1),
-            (SourceDataTypes.StateSpans, 1L, 1),
-            (SourceDataTypes.DeviceStatus, 1L, 1),
-            (SourceDataTypes.BasalInjections, 1L, 1));
-        stats.Where(s => s.Latest != null || s.Oldest != null).Select(s => s.DataType)
-            .Should().Equal(SourceDataTypes.Glucose, SourceDataTypes.StateSpans);
+        stats.Select(s => (s.DataType, s.Count)).Should().Equal(
+            [.. counts.Select(c => (c.Key, c.Value)), (SourceDataTypes.Food, 2L)]);
+        counts.Values.Should().OnlyContain(count => count % 2 == 0, "each table holds one recent and one older record");
+        stats.Should().OnlyContain(s => s.CountLast24Hours * 2 == s.Count);
+        stats.Should().OnlyContain(s => s.Latest != null && (s.Latest.Value - recent).Duration() < TimeSpan.FromMilliseconds(2));
+        stats.Where(s => s.Oldest != null).Select(s => s.DataType)
+            .Should().Equal(SourceDataTypes.Glucose, SourceDataTypes.StateSpans, SourceDataTypes.Food);
+        stats.Where(s => s.Oldest != null)
+            .Should().OnlyContain(s => (s.Oldest!.Value - older).Duration() < TimeSpan.FromMilliseconds(2));
+    }
+
+    [Fact]
+    public async Task StatsListEveryTypeAlsoOfASourceThatHoldsNothing()
+    {
+        Seed(Now);
+
+        var held = await Repository().StatsBySourceAsync(Source, Now.AddHours(-24), CancellationToken.None);
+        var nobody = await Repository().StatsBySourceAsync("nobody", Now.AddHours(-24), CancellationToken.None);
+
+        nobody.Should().Equal(held.Select(s => new SourceTypeStats(s.DataType, 0, 0)));
+    }
+
+    private void SeedFood(params DateTime[] consumed)
+    {
+        using var db = Context();
+        foreach (var at in consumed)
+            db.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = _tenant, ConnectorSource = Source,
+                ExternalEntryId = Guid.NewGuid().ToString(), ConsumedAt = at,
+            });
+        db.SaveChanges();
     }
 
     [Theory]
@@ -228,18 +261,19 @@ public class SourceOwnedDataTableListTests : IDisposable
             (SourceDataTypes.DeviceEvents, 1L),
             (SourceDataTypes.BGChecks, 1L),
             (SourceDataTypes.Notes, 1L),
-            (SourceDataTypes.DeviceStatus, 3L),
+            (SourceDataTypes.DeviceStatus, 4L),
             (SourceDataTypes.TempBasals, 1L),
             (SourceDataTypes.BasalInjections, 1L),
             (SourceDataTypes.StateSpans, 2L),
             (SourceDataTypes.HeartRate, 1L),
             (SourceDataTypes.Steps, 1L),
+            (SourceDataTypes.Hydration, 1L),
             (SourceDataTypes.BodyWeight, 1L),
             (SourceDataTypes.Profiles, 1L));
         _reports.Should().ContainSingle().Which.Should().BeEquivalentTo([
             typeof(Bolus), typeof(CarbIntake), typeof(BolusCalculation), typeof(DeviceEvent), typeof(BGCheck),
-            typeof(Note), typeof(ApsSnapshot), typeof(PumpSnapshot), typeof(UploaderSnapshot), typeof(TempBasal),
-            typeof(BasalInjection), typeof(StateSpan), typeof(ProfileActivation), typeof(HeartRate), typeof(StepCount), typeof(BodyWeight), typeof(TherapySettings),
+            typeof(Note), typeof(ApsSnapshot), typeof(PumpSnapshot), typeof(UploaderSnapshot), typeof(SensorStateReport), typeof(TempBasal),
+            typeof(BasalInjection), typeof(StateSpan), typeof(ProfileActivation), typeof(HeartRate), typeof(StepCount), typeof(FluidIntake), typeof(BodyWeight), typeof(TherapySettings),
             typeof(BasalSchedule), typeof(CarbRatioSchedule), typeof(SensitivitySchedule),
             typeof(TargetRangeSchedule),
         ]);
@@ -260,8 +294,8 @@ public class SourceOwnedDataTableListTests : IDisposable
         _reports.Should().ContainSingle().Which.Should().BeEquivalentTo([
             typeof(SensorGlucose), typeof(MeterGlucose), typeof(Calibration),
             typeof(Bolus), typeof(CarbIntake), typeof(BolusCalculation), typeof(DeviceEvent), typeof(BGCheck),
-            typeof(Note), typeof(ApsSnapshot), typeof(PumpSnapshot), typeof(UploaderSnapshot), typeof(TempBasal),
-            typeof(BasalInjection), typeof(StateSpan), typeof(ProfileActivation), typeof(HeartRate), typeof(StepCount), typeof(BodyWeight), typeof(TherapySettings),
+            typeof(Note), typeof(ApsSnapshot), typeof(PumpSnapshot), typeof(UploaderSnapshot), typeof(SensorStateReport), typeof(TempBasal),
+            typeof(BasalInjection), typeof(StateSpan), typeof(ProfileActivation), typeof(HeartRate), typeof(StepCount), typeof(FluidIntake), typeof(BodyWeight), typeof(TherapySettings),
             typeof(BasalSchedule), typeof(CarbRatioSchedule), typeof(SensitivitySchedule),
             typeof(TargetRangeSchedule),
         ]);
