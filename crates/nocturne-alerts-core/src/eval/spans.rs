@@ -4,10 +4,10 @@
 
 use chrono::{DateTime, Utc};
 
-use super::Env;
 use super::elapsed::{ClockLeaf, Elapsed, active_for};
+use super::{Env, Held};
 use crate::clock_anomaly::ClockAnchor;
-use crate::context::SensorContext;
+use crate::context::{SensorContext, StartedSpan};
 use crate::enums::{AlertStateKind, SensorState};
 use crate::facts::ContextFact;
 use crate::model::{
@@ -46,22 +46,44 @@ pub(super) fn alert_state(p: &AlertStatePayload, ctx: &SensorContext) -> ClockLe
     }
 }
 
-/// No `has_ever_*` guard: no override is the legitimate "no override" state.
-pub(super) fn override_active(p: &ActiveForPayload, ctx: &SensorContext) -> ClockLeaf {
+/// A span whose absence is an answer, "not active", unless the host could not
+/// read it: absent and `unread` is unknown by `fact`, whatever `is_active`.
+pub(super) fn active_unless_unread(
+    p: &ActiveForPayload,
+    active: Option<StartedSpan>,
+    unread: bool,
+    fact: ContextFact,
+    source: ClockAnchor,
+) -> ClockLeaf {
+    if active.is_none() && unread {
+        return ClockLeaf::Unknown(fact, UnknownReason::Absent);
+    }
     active_for(
         p.is_active,
         p.for_minutes,
-        ctx.active_override.map(|s| s.started_at),
+        active.map(|s| s.started_at),
+        source,
+    )
+}
+
+/// No `has_ever_*` guard: no override is the legitimate "no override" state.
+pub(super) fn override_active(p: &ActiveForPayload, ctx: &SensorContext) -> ClockLeaf {
+    active_unless_unread(
+        p,
+        ctx.active_override,
+        ctx.active_override_unknown,
+        ContextFact::StateSpans,
         ClockAnchor::ActiveOverride,
     )
 }
 
-/// A null snapshot means DND is off.
+/// A null snapshot means DND is off, unless the host could not read it.
 pub(super) fn do_not_disturb(p: &ActiveForPayload, ctx: &SensorContext) -> ClockLeaf {
-    active_for(
-        p.is_active,
-        p.for_minutes,
-        ctx.active_do_not_disturb.map(|s| s.started_at),
+    active_unless_unread(
+        p,
+        ctx.active_do_not_disturb,
+        ctx.active_do_not_disturb_unknown,
+        ContextFact::DoNotDisturb,
         ClockAnchor::ActiveDoNotDisturb,
     )
 }
@@ -72,7 +94,7 @@ pub(super) fn do_not_disturb(p: &ActiveForPayload, ctx: &SensorContext) -> Clock
 /// With the named mode absent, an active mode the crate cannot name may or may
 /// not be it: unknown wherever the answer depends on it, and with `is_active:
 /// true` and `for_minutes` false until the earliest such span has lasted that
-/// long.
+/// long. With the named mode absent and the modes unread it is unknown.
 pub(super) fn pump_state(p: &PumpStatePayload, ctx: &SensorContext) -> ClockLeaf {
     let named = ctx
         .active_pump_modes
@@ -86,6 +108,9 @@ pub(super) fn pump_state(p: &PumpStatePayload, ctx: &SensorContext) -> ClockLeaf
         .filter(|m| m.mode.is_none())
         .map(|m| m.started_at)
         .min();
+    if named.is_none() && ctx.active_pump_modes_unknown {
+        return ClockLeaf::Unknown(ContextFact::StateSpans, UnknownReason::Absent);
+    }
     match (named, unrecognised, p.for_minutes) {
         (None, Some(started_at), Some(m)) if p.is_active => ClockLeaf::UnknownOnceHeld(
             Elapsed::held_for(started_at, m, ClockAnchor::ActivePumpModes),
@@ -105,9 +130,12 @@ pub(super) fn pump_state(p: &PumpStatePayload, ctx: &SensorContext) -> ClockLeaf
 /// Generic state-span leaf. The lookup key is the exact `(category, state)`
 /// pair; a null state means "any state of this category". A span of a
 /// category the crate cannot name is not in the map, and cannot be the
-/// category the leaf names.
+/// category the leaf names. A key the host could not read is unknown.
 pub(super) fn state_span_active(p: &StateSpanPayload, ctx: &SensorContext) -> ClockLeaf {
     let span = ctx.active_state_spans.get(&(p.category, p.state.clone()));
+    if span.is_none() && ctx.state_span_unknown(p.category, p.state.as_deref()) {
+        return ClockLeaf::Unknown(ContextFact::StateSpans, UnknownReason::Absent);
+    }
     active_for(
         p.is_active,
         p.for_minutes,
@@ -116,9 +144,13 @@ pub(super) fn state_span_active(p: &StateSpanPayload, ctx: &SensorContext) -> Cl
     )
 }
 
-/// `is_active` true fires while a sleep session is active, false while none is.
-pub(super) fn sleep_session_active(p: &SleepSessionPayload, env: &Env) -> Truth {
-    (env.ctx.sleep_session_active == p.is_active).into()
+/// `is_active` true fires while a sleep session is active, false while none
+/// is; with none and the sessions unread it is unknown.
+pub(super) fn sleep_session_active(p: &SleepSessionPayload, env: &Env) -> Held {
+    if env.ctx.sleep_session_unknown && !env.ctx.sleep_session_active {
+        return Held::unknown(ContextFact::Sleep, UnknownReason::Absent);
+    }
+    Truth::from(env.ctx.sleep_session_active == p.is_active).into()
 }
 
 /// The sensor's state at `now` is one of `states`. With no state, a context

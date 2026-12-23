@@ -15,8 +15,8 @@ namespace Nocturne.API.Services.Alerts;
 /// gap ended (<see cref="AcknowledgementEndedHandler"/>, §6.5.8), whose evaluation has recorded the send already.
 /// </summary>
 /// <remarks>
-/// The quiet is ended through the caller's write: with null when Do Not Disturb covers the rule,
-/// which sends nothing, and otherwise with the instant of the send, which the same write records as
+/// The quiet is ended through the caller's write: with null and the suppression reason when Do Not
+/// Disturb covers the rule, which sends nothing, and otherwise with the instant of the send, which the same write records as
 /// the instance's latest send and holds the excursion's opening owed, so a run that dies after it is
 /// finished by the sweep. A write another run won first sends nothing. A repeat is not written at all
 /// when Do Not Disturb covers the rule: it stays due, and its level does not climb while nothing is
@@ -24,9 +24,11 @@ namespace Nocturne.API.Services.Alerts;
 /// the channels of the members who did not mute. An excursion that ended while
 /// the alert was sent has its close owed again before the opening is settled, so the sweep finishes
 /// a run that dies between; the caller runs that close
-/// (<see cref="IExcursionResolutionHandler.CloseAgainIfEndedAsync"/>). A <c>recorded</c> send has cleared the
-/// instance's suppression already, so one that Do Not Disturb covers marks it again, or every alarm
-/// that sounds would take it up.
+/// (<see cref="IExcursionResolutionHandler.CloseAgainIfEndedAsync"/>). A quiet that ends under Do Not
+/// Disturb marks an instance no channel has had, such as one that opened silent, as suppressed in the same write, or every
+/// alarm that sounds would take it up and its rule would silence others (docs/alerts/engine-semantics.md
+/// §6.5.6). A <c>recorded</c> send has cleared the mark already and has no quiet left to end, so it is
+/// marked before its opening is settled.
 /// </remarks>
 internal sealed class AlertRenotifier(
     ITenantAccessor tenantAccessor,
@@ -43,7 +45,7 @@ internal sealed class AlertRenotifier(
         Guid excursionId,
         Guid instanceId,
         DateTime now,
-        Func<DateTime?, Task<QuietEnd>> end,
+        Func<DateTime?, string?, Task<QuietEnd>> end,
         CancellationToken ct,
         bool repeat = false,
         bool recorded = false)
@@ -95,9 +97,10 @@ internal sealed class AlertRenotifier(
             logger.LogInformation(
                 "DND (scope {Scope}) covers rule {RuleName}; alert instance {InstanceId} is not re-notified",
                 scope, rule.Name, instanceId);
+            var reason = DndSuppressionGate.SuppressionReason(scope);
             if (recorded)
-                await repository.MarkInstanceSuppressedAsync(instanceId, DndSuppressionGate.SuppressionReason(scope), ct);
-            await end(null);
+                await repository.MarkInstanceSuppressedAsync(instanceId, reason, ct);
+            await end(null, reason);
             return Renotification.NotSent;
         }
 
@@ -105,7 +108,7 @@ internal sealed class AlertRenotifier(
         var payload = AlertPayloads.Build(
             rule, baseContext, tenantId, excursionId, instanceId, inputs.Tenant, inputs.ActiveExcursionCount, now);
 
-        var ended = await end(now);
+        var ended = await end(now, null);
         if (ended == QuietEnd.Lost)
         {
             logger.LogInformation(

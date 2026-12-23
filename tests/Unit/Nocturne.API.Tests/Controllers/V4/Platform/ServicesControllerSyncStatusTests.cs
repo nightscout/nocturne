@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Services;
+using Nocturne.API.Models;
 using System.Reflection;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
@@ -48,6 +50,21 @@ public class ServicesControllerSyncStatusTests
     }
 
     [Fact]
+    public async Task GetConnectorSyncStatus_AnswersTheStatusEverySurfaceShows()
+    {
+        var health = new Mock<IConnectorHealthService>();
+        health.Setup(h => h.GetConnectorStatusesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ConnectorStatusDto { Id = "dexcom", Name = "dexcom", Status = ConnectionStatus.Quiet }]);
+
+        var result = await CreateController(Mock.Of<IDataSourceService>(), health.Object)
+            .GetConnectorSyncStatus("dexcom", CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<ConnectorSyncStatus>()
+            .Which.Status.Should().Be(ConnectionStatus.Quiet);
+    }
+
+    [Fact]
     public async Task GetConnectorSyncStatus_UnknownConnector_Returns404()
     {
         var dataSources = new Mock<IDataSourceService>(MockBehavior.Strict);
@@ -58,11 +75,12 @@ public class ServicesControllerSyncStatusTests
         result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(404);
     }
 
-    private static ServicesController CreateController(IDataSourceService dataSources) =>
+    private static ServicesController CreateController(
+        IDataSourceService dataSources, IConnectorHealthService? health = null) =>
         new(
             dataSources,
             Mock.Of<IConnectionService>(),
-            Mock.Of<IConnectorHealthService>(),
+            health ?? Mock.Of<IConnectorHealthService>(),
             Mock.Of<IConnectorSyncService>(),
             Mock.Of<ILogger<ServicesController>>());
 }

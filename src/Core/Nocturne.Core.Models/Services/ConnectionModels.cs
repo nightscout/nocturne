@@ -42,13 +42,16 @@ public enum ConnectionStatus
 {
     [EnumMember(Value = "active"), JsonStringEnumMemberName("active")] Active,
 
-    /// <summary>Nothing recent, and nothing wrong.</summary>
+    /// <summary>
+    /// Nothing recent, and nothing wrong. For a connector: turned on, its last sync did not fail, and it
+    /// has no record from the last 24 hours.
+    /// </summary>
     [EnumMember(Value = "quiet"), JsonStringEnumMemberName("quiet")] Quiet,
 
     /// <summary>
     /// A connection that sent glucose or device status inside the window and has sent no record
     /// recently: a source of continuous data that went silent. For a connector, a CGM whose syncs
-    /// succeed but have stored no reading for too long (the connector state <c>Stalled</c>).
+    /// succeed but have stored no reading for too long.
     /// </summary>
     [EnumMember(Value = "stopped"), JsonStringEnumMemberName("stopped")] Stopped,
 

@@ -1,11 +1,12 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
 /// <summary>
-/// One thing done to an alarm (snoozed, acknowledged, muted) and who did it, appended in the same
+/// One thing done to an alarm (snoozed, acknowledged, muted, superseded) and who did it, appended in the same
 /// save as the change it records and never changed afterwards, but for <see cref="EndedAt"/>.
 /// </summary>
 /// <remarks>
@@ -63,6 +64,14 @@ public class AlertExcursionEventEntity : ITenantScoped, IIdentified
     /// </summary>
     [Column("ended_at")]
     public DateTime? EndedAt { get; set; }
+
+    /// <summary>
+    /// For <see cref="AlertExcursionEventKind.Superseded"/>, the name the superseding rule had then;
+    /// null for any other event.
+    /// </summary>
+    [Column("superseded_by")]
+    [MaxLength(ColumnLengths.AlertRule.Name)]
+    public string? SupersededBy { get; set; }
 
     public AlertExcursionEntity? AlertExcursion { get; set; }
 

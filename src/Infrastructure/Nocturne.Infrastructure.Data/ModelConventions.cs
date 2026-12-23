@@ -287,7 +287,7 @@ internal static class ModelConventions
         new(id => id, id => LegacyIdCase.StoredDocumentKey(id)!);
 
     private static readonly ValueConverter<string[], string> EditedFieldsConverter =
-        new(names => string.Join(',', names), names => names.Split(',', StringSplitOptions.None));
+        new(names => string.Join(',', names), names => names.Split(',', StringSplitOptions.RemoveEmptyEntries));
 
     private static readonly ValueComparer<string[]> EditedFieldsComparer = new(
         (left, right) => (left ?? Array.Empty<string>()).SequenceEqual(right ?? Array.Empty<string>()),

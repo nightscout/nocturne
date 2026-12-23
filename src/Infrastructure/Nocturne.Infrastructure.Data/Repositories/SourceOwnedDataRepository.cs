@@ -145,6 +145,24 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlySet<string>> SourcesSinceAsync(DateTime since, CancellationToken ct)
+    {
+        var sources = (await WriterBucketsAsync(since, since, shownOnly: false, ct))
+            .SelectMany(bucket => new[] { bucket.DataSource, bucket.Device })
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+
+        await using var db = await _contexts.CreateAsync(ct);
+        var from = new DateTimeOffset(DateTime.SpecifyKind(since, DateTimeKind.Utc));
+        sources.UnionWith(await db.ConnectorFoodEntries.AsNoTracking()
+            .Where(e => e.ConsumedAt >= from && e.Status != ConnectorFoodEntryStatus.Deleted)
+            .Select(e => e.ConnectorSource)
+            .Distinct()
+            .ToListAsync(ct));
+        return sources;
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<bool> HoldsRowsByDataSourceAsync(string dataSource, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);

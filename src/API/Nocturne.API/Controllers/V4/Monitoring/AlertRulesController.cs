@@ -293,7 +293,8 @@ public class AlertRulesController : ControllerBase
         {
             var rules = new AlertRuleRepository(unit, _time);
             await rules.LockRelationsAsync(token);
-            if (await _referenceService.CheckSupersedesAsync(null, request.Supersedes ?? [], token) is { } badSupersedes)
+            if (await _referenceService.CheckSupersedesAsync(
+                    null, request.Severity ?? AlertRuleSeverity.Warning, request.Supersedes, token) is { } badSupersedes)
                 return this.BadRequestProblem(badSupersedes);
 
             var channels = await ToWritesAsync(request.Channels ?? [], db, token);
@@ -417,8 +418,7 @@ public class AlertRulesController : ControllerBase
             await rules.LockRelationsAsync(token);
             if (await _referenceService.DetectCycleAsync(id, RuleTrees.AlertStateTargets(leaves).ToList(), token))
                 return this.BadRequestProblem("Cyclical alert_state reference detected.");
-            if (request.Supersedes is { } supersedes
-                && await _referenceService.CheckSupersedesAsync(id, supersedes, token) is { } badSupersedes)
+            if (await _referenceService.CheckSupersedesAsync(id, write.Severity, request.Supersedes, token) is { } badSupersedes)
                 return this.BadRequestProblem(badSupersedes);
 
             if (!await rules.UpdateAsync(id, write, token))
@@ -831,6 +831,7 @@ public class AlertRulesController : ControllerBase
         Supersedes = [.. (record.Rule.Supersedes ?? []).Where(tenantRuleIds.Contains)],
         CannotSupersede = [.. tenantRuleIds.Where(id =>
             RuleGraph.Reaches([id], record.Rule.Id, next => relation.GetValueOrDefault(next) ?? []))],
+        SupersededBySeverities = [.. SupersedesSeverity.AllowedOver(record.Rule.Severity)],
     };
 
     /// <summary>
@@ -1107,6 +1108,9 @@ public class AlertRuleResponse
     /// <summary>The tenant's rules this rule cannot supersede: itself, and each rule that supersedes it
     /// directly or through other rules, since that would close a cycle.</summary>
     public List<Guid> CannotSupersede { get; set; } = [];
+    /// <summary>The severities a rule may have to supersede this one: a rule never supersedes a more
+    /// severe rule.</summary>
+    public List<AlertRuleSeverity> SupersededBySeverities { get; set; } = [];
 }
 
 public class CreateAlertRuleRequest

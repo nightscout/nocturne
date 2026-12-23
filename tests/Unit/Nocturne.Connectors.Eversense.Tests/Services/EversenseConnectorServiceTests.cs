@@ -270,8 +270,11 @@ public class EversenseConnectorServiceTests
             It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task SyncDataAsync_PatientListUnreachable_ReportsFailureWithoutCredentialWording()
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.AccessRefused)]
+    public async Task SyncDataAsync_PatientListUnreachable_ReportsFailureWithoutCredentialWording(
+        HttpStatusCode status, ConnectorSyncReason expected)
     {
         // Arrange — the API call fails at the transport layer, not as a refused credential, so the
         // error must not send the tenant to re-enter a working password.
@@ -283,7 +286,7 @@ public class EversenseConnectorServiceTests
             httpResponses: new Dictionary<string, HttpResponseMessage>
             {
                 [EversenseConstants.Endpoints.GetFollowingPatientList] =
-                    new HttpResponseMessage(HttpStatusCode.NotFound)
+                    new HttpResponseMessage(status)
             },
             publisher: publisherMock.Object);
 
@@ -296,7 +299,7 @@ public class EversenseConnectorServiceTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
             .Which.Should().NotContain("password").And.NotContain("email");
-        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
+        result.Reason.Should().Be(expected);
     }
 
     [Theory]

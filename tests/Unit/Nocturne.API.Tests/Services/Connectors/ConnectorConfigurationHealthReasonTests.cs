@@ -101,22 +101,26 @@ public class ConnectorConfigurationHealthReasonTests : IDisposable
     }
 
     [Fact]
-    public async Task AHealthyWriteWithNeitherMessageNorReasonClearsTheReason()
+    public async Task AHealthyWriteWithNeitherMessageNorReasonClearsBoth()
     {
         await Fail(ConnectorSyncReason.SignInFailed);
 
         await _service.UpdateHealthStateAsync(ConnectorName, lastSuccessfulSync: DateTime.UtcNow, isHealthy: true);
 
-        (await _service.GetHealthStateAsync(ConnectorName))!.LastErrorReason.Should().BeNull();
+        var state = await _service.GetHealthStateAsync(ConnectorName);
+        state!.LastErrorReason.Should().BeNull();
+        state.LastErrorMessage.Should().BeNull();
     }
 
     [Fact]
-    public async Task AnUnhealthyWriteWithNeitherMessageNorReasonKeepsTheReason()
+    public async Task AnUnhealthyWriteWithNeitherMessageNorReasonKeepsBoth()
     {
         await Fail(ConnectorSyncReason.SignInFailed);
 
         await _service.UpdateHealthStateAsync(ConnectorName, lastSyncAttempt: DateTime.UtcNow, isHealthy: false);
 
-        (await _service.GetHealthStateAsync(ConnectorName))!.LastErrorReason.Should().Be(ConnectorSyncReason.SignInFailed);
+        var state = await _service.GetHealthStateAsync(ConnectorName);
+        state!.LastErrorReason.Should().Be(ConnectorSyncReason.SignInFailed);
+        state.LastErrorMessage.Should().Be("detail");
     }
 }

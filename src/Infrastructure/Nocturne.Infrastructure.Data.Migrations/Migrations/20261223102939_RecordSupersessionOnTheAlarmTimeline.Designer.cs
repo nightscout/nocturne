@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261223124518_AddEditedFields")]
-    partial class AddEditedFields
+    [Migration("20261223102939_RecordSupersessionOnTheAlarmTimeline")]
+    partial class RecordSupersessionOnTheAlarmTimeline
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -413,6 +413,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("SnoozedUntil")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("snoozed_until");
+
+                    b.Property<string>("SupersededBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("superseded_by");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -9362,11 +9367,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("device");
 
-                    b.Property<string>("EditedFields")
-                        .IsConcurrencyToken()
-                        .HasColumnType("text")
-                        .HasColumnName("edited_fields");
-
                     b.Property<double>("Glucose")
                         .HasColumnType("double precision")
                         .HasColumnName("glucose");
@@ -10013,11 +10013,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("duration");
 
-                    b.Property<string>("EditedFields")
-                        .IsConcurrencyToken()
-                        .HasColumnType("text")
-                        .HasColumnName("edited_fields");
-
                     b.Property<double>("Insulin")
                         .HasColumnType("double precision")
                         .HasColumnName("insulin");
@@ -10361,11 +10356,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("device");
 
-                    b.Property<string>("EditedFields")
-                        .IsConcurrencyToken()
-                        .HasColumnType("text")
-                        .HasColumnName("edited_fields");
-
                     b.Property<double?>("FatGrams")
                         .HasColumnType("double precision")
                         .HasColumnName("fat_grams");
@@ -10708,11 +10698,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<Guid?>("DeviceId")
                         .HasColumnType("uuid")
                         .HasColumnName("device_id");
-
-                    b.Property<string>("EditedFields")
-                        .IsConcurrencyToken()
-                        .HasColumnType("text")
-                        .HasColumnName("edited_fields");
 
                     b.Property<string>("EventType")
                         .IsRequired()

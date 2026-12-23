@@ -178,7 +178,8 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
             }
             // The claim stands even when the orchestrator skipped rules: it skips only a rule a
             // newer context has decided, which a repeat of this reading would skip too. A rule that
-            // threw is undecided, so its reading is released for the next write or the sweep.
+            // threw is undecided, and one decided without a fact that could not be read is worth
+            // deciding again, so the reading is released for the next write or the sweep.
             completed = outcome != AlertPassOutcome.Failed;
         }
         finally
