@@ -113,7 +113,7 @@ public class RefreshTokenRotationPersistenceTests : IDisposable
                 break;
             case SuccessorRevocation.ReuseDetection:
                 var stale = await service.CreateRefreshTokenAsync(_subjectId, "session-a");
-                await service.RotateRefreshTokenAsync(stale);
+                await service.RotateRefreshTokenAsync((await service.RotateRefreshTokenAsync(stale))!);
                 await Backdate(stale, RefreshTokenRotation.GracePeriod * 2);
                 (await service.RotateRefreshTokenAsync(stale)).Should().BeNull();
                 break;
@@ -210,6 +210,121 @@ public class RefreshTokenRotationPersistenceTests : IDisposable
 
         (await service.RotateRefreshTokenAsync(presented)).Should().Be(successor);
     }
+
+    [Theory]
+    [InlineData("session-a")]
+    [InlineData(null)]
+    public async Task A_browser_that_lost_the_answer_and_returns_after_the_grace_stays_signed_in(string? sessionId)
+    {
+        var service = Service(_db.Options);
+        var presented = await service.CreateRefreshTokenAsync(_subjectId, sessionId);
+        var owner = await service.FindOwnerAsync(presented);
+        var lost = await service.RotateRefreshTokenAsync(presented);
+        await PassTheGraceOf(presented);
+
+        var recovered = await service.RotateRefreshTokenAsync(presented);
+
+        recovered.Should().NotBeNull().And.NotBe(lost);
+        (await service.ValidateRefreshTokenAsync(recovered!)).Should().Be(owner);
+        (await service.ValidateRefreshTokenAsync(lost!)).Should().BeNull("a session has one live token");
+        (await service.RotateRefreshTokenAsync(presented)).Should().Be(recovered, "a request beside the retry joins it");
+    }
+
+    [Fact]
+    public async Task Each_further_lost_answer_is_recovered_with_the_same_token()
+    {
+        var service = Service(_db.Options);
+        var presented = await service.CreateRefreshTokenAsync(_subjectId, "session-a");
+        string? held = null;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            held = await service.RotateRefreshTokenAsync(presented);
+            await PassTheGraceOf(presented);
+        }
+
+        (await service.RotateRefreshTokenAsync(held!)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task An_old_token_whose_replacement_was_used_ends_its_session_and_no_other()
+    {
+        var service = Service(_db.Options);
+        var other = await service.CreateRefreshTokenAsync(_subjectId, "session-b");
+        var presented = await service.CreateRefreshTokenAsync(_subjectId, "session-a");
+        var current = await service.RotateRefreshTokenAsync((await service.RotateRefreshTokenAsync(presented))!);
+        await PassTheGraceOf(presented);
+
+        (await service.RotateRefreshTokenAsync(presented)).Should().BeNull();
+
+        (await service.ValidateRefreshTokenAsync(current!)).Should().BeNull();
+        (await service.ValidateRefreshTokenAsync(other)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_replacement_used_without_being_rotated_counts_as_used()
+    {
+        var service = Service(_db.Options);
+        var presented = await service.CreateRefreshTokenAsync(_subjectId, "session-a");
+        var replacement = await service.RotateRefreshTokenAsync(presented);
+        await service.UpdateLastUsedAsync(replacement!);
+        await PassTheGraceOf(presented);
+
+        (await service.RotateRefreshTokenAsync(presented)).Should().BeNull();
+
+        (await service.ValidateRefreshTokenAsync(replacement!)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_retired_replacement_that_someone_holds_after_all_ends_the_session(bool afterTheGrace)
+    {
+        var service = Service(_db.Options);
+        var presented = await service.CreateRefreshTokenAsync(_subjectId, "session-a");
+        var held = await service.RotateRefreshTokenAsync(presented);
+        await PassTheGraceOf(presented);
+        var recovered = await service.RotateRefreshTokenAsync(presented);
+        if (afterTheGrace)
+            await PassTheGraceOf(held!);
+
+        (await service.RotateRefreshTokenAsync(held!)).Should().BeNull();
+
+        (await service.ValidateRefreshTokenAsync(recovered!)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_replacement_that_ended_by_sign_out_is_not_brought_back(bool afterTheGrace)
+    {
+        var service = Service(_db.Options);
+        var presented = await service.CreateRefreshTokenAsync(_subjectId, "session-a");
+        var replacement = await service.RotateRefreshTokenAsync(presented);
+        await service.RevokeRefreshTokenAsync(replacement!, "User logout");
+        if (afterTheGrace)
+            await PassTheGraceOf(presented);
+
+        (await service.RotateRefreshTokenAsync(presented)).Should().BeNull();
+
+        await using var db = _db.CreateContext();
+        (await db.RefreshTokens.ToListAsync()).Should().HaveCount(2).And.OnlyContain(t => t.RevokedAt != null);
+    }
+
+    [Fact]
+    public async Task A_sign_out_with_the_old_token_after_a_recovery_ends_the_recovered_session()
+    {
+        var service = Service(_db.Options);
+        var presented = await service.CreateRefreshTokenAsync(_subjectId, "session-a");
+        await service.RotateRefreshTokenAsync(presented);
+        await PassTheGraceOf(presented);
+        var recovered = await service.RotateRefreshTokenAsync(presented);
+
+        await service.RevokeRefreshTokenAsync(presented, "User logout");
+
+        (await service.ValidateRefreshTokenAsync(recovered!)).Should().BeNull();
+    }
+
+    private Task PassTheGraceOf(string rotated) => Backdate(rotated, RefreshTokenRotation.GracePeriod * 2);
 
     public enum SuccessorRevocation
     {

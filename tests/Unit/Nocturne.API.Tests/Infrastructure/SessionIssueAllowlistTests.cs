@@ -127,14 +127,14 @@ public partial class SessionIssueAllowlistTests
 
     private const string SessionIssue = "the row of the session IssueSessionAsync issues";
     private const string Rotation =
-        "rotation: the successor of a live, unexpired row of the same session, for an active subject, written in "
-        + "the transaction that revokes the row it replaces; it continues a session and starts none";
+        "rotation: the successor of an unexpired row of the same session that is live or whose replacement was never used, for an active subject, written in "
+        + "the transaction that revokes the rows it replaces; it continues a session and starts none";
 
     private static readonly string[] RefreshRowCalls =
     [
         nameof(IRefreshTokenService.CreateRefreshTokenAsync),
         nameof(IRefreshTokenService.RotateRefreshTokenAsync),
-        nameof(IFirstPartyTokenRepository.TryRotateAsync),
+        nameof(IFirstPartyTokenRepository.RedeemSessionTokenAsync),
     ];
 
     /// <summary>
@@ -153,7 +153,7 @@ public partial class SessionIssueAllowlistTests
             [Api + "Services/Auth/SessionService.cs: SessionService.RotateSessionAsync"] = Rotation,
             [Api + "Services/Auth/RefreshTokenService.cs: RefreshTokenService.RotateRefreshTokenAsync"] = Rotation,
             [Repositories + "EfFirstPartyTokenRepository.cs: EfFirstPartyTokenRepository.AddAsync"] =
-                "the one place a row is added, for CreateAsync and TryRotateAsync",
+                "the one place a row is added, for CreateAsync and RedeemSessionTokenAsync",
         },
         source => SourceMentions.Calling(source, RefreshRowCalls)
             .Concat(SourceMentions.Constructing(source, ["RefreshTokenRecord", "RefreshTokenEntity"]))
@@ -369,7 +369,7 @@ public partial class SessionIssueAllowlistTests
 
     [Theory]
     [InlineData("class C { Task M(IRefreshTokenService r) => r.CreateRefreshTokenAsync(id); }", "C.M")]
-    [InlineData("class C { Task M(IFirstPartyTokenRepository r) => r.TryRotateAsync(id, s); }", "C.M")]
+    [InlineData("class C { Task M(IFirstPartyTokenRepository r) => r.RedeemSessionTokenAsync(id, s); }", "C.M")]
     [InlineData("class C { object M() => new RefreshTokenRecord(id, h, s, null, null, null, t, t, null, null, null, null); }", "C.M")]
     [InlineData("class C { object M() => new Nocturne.Infrastructure.Data.Entities.RefreshTokenEntity { Id = id }; }", "C.M")]
     [InlineData("class C { void M(NocturneDbContext db) => db.RefreshTokens.Add(e); }", "C.M")]

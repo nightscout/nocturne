@@ -247,7 +247,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         await new EfFirstPartyTokenRepository(site.Seeding).CreateAsync(presented);
 
         Task<bool> adoption;
-        Task<bool> refresh;
+        Task<RefreshTokenStanding> refresh;
         if (adoptFirst)
         {
             await using var holding = Context(database.AppConnectionString, Guid.Empty);
@@ -255,7 +255,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
             await holding.LockMembershipAsync(site.Tenant, holder, Ct);
             adoption = AdoptAsync(site, holder, identity);
             await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 1, adoption);
-            refresh = new EfFirstPartyTokenRepository(site.Seeding).TryRotateAsync(presented.Id, SessionToken(holder));
+            refresh = new EfFirstPartyTokenRepository(site.Seeding).RedeemSessionTokenAsync(presented.Id, SessionToken(holder));
             await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 2, adoption, refresh);
             await held.RollbackAsync();
         }
@@ -264,7 +264,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
             var gate = new HoldAfterStatement(BeforeStatement.UpdateOf("refresh_tokens"));
             var gated = new SuppliedContextFactory(
                 () => TestContexts.Context(database.AppConnectionString, Guid.Empty, [gate]));
-            refresh = new EfFirstPartyTokenRepository(gated).TryRotateAsync(presented.Id, SessionToken(holder));
+            refresh = new EfFirstPartyTokenRepository(gated).RedeemSessionTokenAsync(presented.Id, SessionToken(holder));
             await gate.Reached.Task.WaitAsync(Eventually.DefaultPatience);
             adoption = AdoptAsync(site, holder, identity);
             await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, adoption);
@@ -272,7 +272,7 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         }
 
         (await adoption.WaitAsync(Eventually.DefaultPatience)).Should().BeTrue();
-        (await refresh.WaitAsync(Eventually.DefaultPatience)).Should().Be(!adoptFirst);
+        (await refresh.WaitAsync(Eventually.DefaultPatience)).Should().Be(adoptFirst ? RefreshTokenStanding.SignedOut : RefreshTokenStanding.Live);
         await ShouldHoldOnlyEndedSessionsAsync(holder);
     }
 
