@@ -48,8 +48,8 @@ const item = (name: string) => page.getByRole("option", { name, exact: true });
 const report = (title: string) => page.getByRole("option", { name: new RegExp(`^${title}`) });
 
 /**
- * The dialog moves focus to its search box one frame after it opens, by which time an item can already be
- * highlighted. A key pressed before then reaches neither.
+ * The dialog moves focus to its search box one frame after it opens, by which time an item can
+ * already be highlighted. A key pressed before then reaches neither.
  */
 async function opened() {
   await expect.element(page.getByPlaceholder("Search commands...")).toHaveFocus();

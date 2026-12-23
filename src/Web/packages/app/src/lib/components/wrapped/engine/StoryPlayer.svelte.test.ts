@@ -245,9 +245,7 @@ describe("StoryPlayer", () => {
       await userEvent.keyboard("{ArrowRight}");
       await expect.element(next).toBeVisible();
       // The slide before it lets go of its formation when it has faded out and leaves the page.
-      await expect
-        .poll(() => document.querySelectorAll("[data-story-slide]"))
-        .toHaveLength(1);
+      await expect.poll(() => document.querySelectorAll("[data-story-slide]")).toHaveLength(1);
       expect(registry.regs).toHaveLength(1);
     }
   });
