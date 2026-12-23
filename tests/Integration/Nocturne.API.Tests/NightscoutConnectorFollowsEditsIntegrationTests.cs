@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Castle.DynamicProxy;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +40,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     private readonly FakeNightscoutTreatments _upstream = new("15.0.8");
     private readonly InMemoryConnectorStateStore _state = new();
     private readonly NightscoutLookups _lookups = new();
+    private bool _refusesBatches;
     private readonly DateTimeOffset _started = DateTimeOffset.UtcNow.AddDays(-3).AddMinutes(-Random.Shared.Next(0, 600));
     private readonly NightscoutConnectorConfiguration _config = new()
     {
@@ -59,7 +61,9 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.Glucose).Returns(store.Glucose);
-        publisher.Setup(p => p.Treatments).Returns(store.Treatments);
+        publisher.Setup(p => p.Treatments).Returns(_refusesBatches
+            ? new ProxyGenerator().CreateInterfaceProxyWithTarget(store.Treatments, new RefusesRecentBatches())
+            : store.Treatments);
         publisher.Setup(p => p.Device).Returns(store.Device);
         publisher.Setup(p => p.Metadata).Returns(store.Metadata);
         publisher.Setup(p => p.State).Returns(_state);
@@ -83,14 +87,17 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     /// <summary>Imports what the upstream holds by a ranged sync from before <see cref="_started"/>, which reads no open spans.</summary>
     private async Task ImportAsync()
     {
+        await CrawlAsync();
+        _upstream.IdReads.Should().BeEmpty();
+    }
+
+    private async Task CrawlAsync() =>
         (await SyncAsync(new SyncRequest
         {
             From = _started.UtcDateTime.AddHours(-1),
             To = DateTime.UtcNow,
             DataTypes = [SyncDataType.CarbIntake],
         })).Success.Should().BeTrue();
-        _upstream.IdReads.Should().BeEmpty();
-    }
 
     private async Task<SyncResult> CatchUpAsync()
     {
@@ -170,7 +177,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     /// The newest treatment is the canary and is looked up once, by its <c>_id</c> as the source served
     /// it. One the source served is never looked up as missing, whichever id the store has since given
     /// it. Only the treatment the source deleted is, by each field it can be found under, near its stored time and
-    /// then at any date.
+    /// then at any date. Last, the ids of those the source served are compared.
     /// </summary>
     [Fact]
     public async Task A_treatment_the_source_served_is_not_looked_up_as_missing_and_the_one_it_deleted_is()
@@ -187,7 +194,8 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await ServedNearAsync(gone)).Should().BeEmpty();
         _upstream.IdReads.Select(read => read[(read.LastIndexOf('&') + 1)..]).Should().Equal(
             $"find[_id]={recent}", $"find[_id]={goneId}", $"find[id]={goneId}", $"find[identifier][$in][0]={goneId}",
-            $"find[_id][$in][0]={goneId}", $"find[id]={goneId}", $"find[identifier][$in][0]={goneId}");
+            $"find[_id][$in][0]={goneId}", $"find[id]={goneId}", $"find[identifier][$in][0]={goneId}",
+            $"find[_id][$in][1]={recent}");
     }
 
     /// <summary>A meal of three hours ago, stored, with the hourly full check done, so the next catch-up reads 12 hours.</summary>
@@ -1088,5 +1096,115 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         var served = (await ServedAtStartAsync()).Should().ContainSingle().Subject;
         served["reason"]!.GetValue<string>().Should().Be("Exercise");
         served["durationType"]!.GetValue<string>().Should().Be("indefinite");
+    }
+
+    /// <summary>Refuses every recent publish of more than one treatment, so the connector sends each alone.</summary>
+    private sealed class RefusesRecentBatches : IInterceptor
+    {
+        public void Intercept(Castle.DynamicProxy.IInvocation invocation)
+        {
+            if (invocation.Method.Name == nameof(ITreatmentPublisher.PublishRecentTreatmentsAsync)
+                && ((IEnumerable<Treatment>)invocation.Arguments[0]!).Count() > 1)
+                invocation.ReturnValue = Task.FromResult<int?>(null);
+            else
+                invocation.Proceed();
+        }
+    }
+
+    private const string CrawledPages = "in two pages of a crawl";
+    private const string RecentBatches = "in two batches of the recent publish";
+    private const string OneAtATime = "one at a time after a refused batch";
+
+    /// <summary>
+    /// Two documents of one dose, stored and linked as copies, in the time the sync of <paramref name="calls"/> reads.
+    /// </summary>
+    /// <returns>The id of the document that stays a dose, and of the one to re-type.</returns>
+    private async Task<(string Kept, string Copy)> StoreLinkedCopiesAsync(string calls, bool copyNewer)
+    {
+        var at = calls == CrawledPages ? _started : DateTimeOffset.UtcNow.AddHours(-3);
+        var (kept, copy) = (MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId());
+        _upstream.Add(kept, at, t => Correction(t, 5));
+        _upstream.Add(copy, at.AddMinutes(copyNewer ? 1 : -1), t => Correction(t, 5));
+        AddRecentCarbs();
+        await ImportAsync();
+
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var rows = await db.Boluses.Where(b => b.LegacyId == kept || b.LegacyId == copy).ToListAsync();
+            rows.Should().HaveCount(2);
+            Guid[] ids = [.. rows.Select(b => b.Id)];
+            await db.LinkedRecords.Where(l => ids.Contains(l.RecordId)).ExecuteDeleteAsync();
+            var canonical = Guid.CreateVersion7();
+            foreach (var row in rows)
+            {
+                row.IsDuplicate = row.LegacyId == kept;
+                db.LinkedRecords.Add(new LinkedRecordEntity
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = Fixture.TenantId,
+                    CanonicalId = canonical,
+                    RecordType = RecordTypeKeys.Key(RecordType.Bolus),
+                    RecordId = row.Id,
+                    SourceTimestamp = new DateTimeOffset(row.Timestamp).ToUnixTimeMilliseconds(),
+                    DataSource = "nightscout-connector",
+                    IsPrimary = !row.IsDuplicate,
+                });
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        _refusesBatches = calls == OneAtATime;
+        _config.MaxCount = calls == OneAtATime ? _config.MaxCount : 1;
+        return (kept, copy);
+    }
+
+    private Task ReadAgainAsync(string calls) => calls == CrawledPages ? CrawlAsync() : CatchUpAsync();
+
+    private static void Retype(JsonObject treatment)
+    {
+        treatment.Remove("insulin");
+        treatment["eventType"] = "Note";
+        treatment["notes"] = "synthetic text";
+    }
+
+    [Theory]
+    [InlineData(CrawledPages, false)]
+    [InlineData(CrawledPages, true)]
+    [InlineData(RecentBatches, false)]
+    [InlineData(RecentBatches, true)]
+    [InlineData(OneAtATime, false)]
+    [InlineData(OneAtATime, true)]
+    public async Task A_bolus_the_source_still_serves_stays_and_leads_when_another_call_of_the_sync_retypes_its_copy(
+        string calls, bool copyNewer)
+    {
+        var (kept, copy) = await StoreLinkedCopiesAsync(calls, copyNewer);
+        var before = (await DosesAsync(kept)).Boluses;
+
+        _upstream.Edit(copy, Retype);
+        await ReadAgainAsync(calls);
+
+        (await DosesAsync(kept)).Boluses.Should().ContainSingle().And.Equal(before);
+        (await DosesAsync(copy)).Boluses.Should().BeEmpty();
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Notes.CountAsync(n => n.LegacyId == copy)).Should().Be(1);
+        (await db.Boluses.Where(b => b.LegacyId == kept).Select(b => b.IsDuplicate).SingleAsync()).Should().BeFalse();
+        (await db.LinkedRecords.Where(l => l.RecordId == before[0].Id).Select(l => l.IsPrimary).SingleAsync()).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(CrawledPages)]
+    [InlineData(RecentBatches)]
+    [InlineData(OneAtATime)]
+    public async Task A_bolus_the_source_no_longer_holds_goes_with_its_retyped_copy(string calls)
+    {
+        var (gone, copy) = await StoreLinkedCopiesAsync(calls, copyNewer: true);
+
+        _upstream.Edit(copy, Retype);
+        _upstream.Remove(gone);
+        await ReadAgainAsync(calls);
+
+        (await DosesAsync(gone)).Boluses.Should().BeEmpty();
+        (await DosesAsync(copy)).Boluses.Should().BeEmpty();
     }
 }

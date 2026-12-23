@@ -33,7 +33,6 @@
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { CompletionReason, type TrackerInstanceDto } from "#lib/api/index.js";
 
-  import type { PageData } from "./$types";
   import NotificationItem from "#lib/components/layout/NotificationItem.svelte";
   import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import NotificationDialogs from "#lib/components/layout/NotificationDialogs.svelte";
@@ -44,8 +43,6 @@
   import { refreshHistoryOnTrackerChange } from "#lib/components/trackers/refresh-history-on-tracker-change.svelte.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import { untrack } from "svelte";
-
-  const { data }: { data: PageData } = $props();
 
   // Get the realtime store for reactive tracker data
   const realtimeStore = getRealtimeStore();
@@ -189,7 +186,7 @@
   </div>
 
   <div class="space-y-6">
-    {#if data.canViewRealtimeData && !realtimeStore.isReady}
+    {#if realtimeStore.awaitsFirstRead("notifications", "trackers")}
       <Skeleton class="h-40 w-full rounded-lg" data-testid="notifications-loading" />
     {:else if totalActiveCount === 0 && (notificationsFailed || trackersFailed)}
       <ReadFailed

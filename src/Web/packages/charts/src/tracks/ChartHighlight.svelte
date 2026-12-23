@@ -18,6 +18,7 @@
         color: point.color,
         direction: point.direction,
         invalid: ctx.view.finders.isInvalidReading(point),
+        outsideSensorRange: point.outsideSensorRange,
       },
       point.dataSource
     );

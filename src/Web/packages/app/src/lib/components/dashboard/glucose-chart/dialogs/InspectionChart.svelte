@@ -6,7 +6,13 @@
 
   interface Props {
     glucoseUnits?: GlucoseUnits;
-    glucoseData: { time: Date; sgv: number; color: string; startsRun?: boolean }[];
+    glucoseData: {
+      time: Date;
+      sgv: number;
+      color: string;
+      startsRun?: boolean;
+      outsideSensorRange?: string;
+    }[];
     centerTime: Date;
     predictionData: PredictionData | null;
     /** Null while the person's are not known. */

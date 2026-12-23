@@ -39,6 +39,15 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
     /// <param name="ct">Cancellation token.</param>
     Task<IReadOnlyList<DateTime>> GetUpsertTargetTimestampsAsync(
         IReadOnlyCollection<T> records, CancellationToken ct = default);
+
+    /// <summary>
+    /// The records of <paramref name="records"/> whose (DataSource, SyncIdentifier) a live row the reader sees
+    /// holds and that row is in a group (<see cref="Nocturne.Core.Models.V4.IV4Record.CorrelationId"/>), so a create
+    /// updates the row in place and can leave its group to it.
+    /// </summary>
+    /// <param name="records">The records about to be created.</param>
+    /// <param name="ct">Cancellation token.</param>
+    Task<IEnumerable<T>> OfStoredGroupsAsync(IReadOnlyCollection<T> records, CancellationToken ct = default);
 }
 
 /// <summary>

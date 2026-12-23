@@ -41,7 +41,6 @@ public class PlatformSettingsController : ControllerBase
     /// Returns a single platform setting category.
     /// </summary>
     [HttpGet("{category}")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(PlatformSettingsSummary), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Get(string category)

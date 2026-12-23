@@ -91,6 +91,7 @@
   const tenantless: boolean = data.tenantless === true;
 
   const realtimeStore = createRealtimeStore(config);
+  realtimeStore.readsLiveData = () => data.canViewRealtimeData;
   // svelte-ignore state_referenced_locally
   if (data.canViewRealtimeData) {
     realtimeStore.firstReading ??= page.data.firstReading ?? null;
@@ -253,6 +254,7 @@
     const delta = glucose.bgDelta;
     const dir = glucose.direction;
     const variant = getGlucoseTileVariant(glucose.status);
+    const side = glucose.outsideSensorRange;
 
     if (enabled && bg > 0) {
       titleFaviconService.update(
@@ -263,7 +265,8 @@
         variant,
         isDisconnected,
         isStale,
-        title
+        title,
+        side
       );
     }
   });

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
-import { GlucoseStatus } from "@nocturne/api-client";
+import { GlucoseStatus, SensorRangeSide } from "@nocturne/api-client";
 import { PAIR_HOLD_MS, displayedGlucose, keepSummaryFresh } from "./current-glucose-status.svelte";
 
 interface Summary {
@@ -23,7 +23,8 @@ const summaryState = $state<{ current?: Summary }>({});
 holder.state = summaryState;
 
 const source = $state({
-  currentEntry: null as { mills: number; sgv: number } | null,
+  currentEntry: null as { mills: number; sgv: number; outsideSensorRange?: string } | null,
+  firstReading: null,
   currentBG: 0,
   direction: "",
   statusRevision: 0,
@@ -131,6 +132,21 @@ describe("displayedGlucose", () => {
 
     summaryLands(1_300_000, GlucoseStatus.High, 150);
     expect([pair.currentBG, pair.bgDelta]).toEqual([250, 150]);
+  });
+
+  it("keeps LOW or HIGH with the reading it belongs to while the next one waits", () => {
+    const pair = mount();
+    source.currentEntry = { mills: 1_000_000, sgv: 401, outsideSensorRange: "Above" };
+    source.currentBG = 401;
+    flushSync();
+    expect(pair.outsideSensorRange).toBe(SensorRangeSide.Above);
+    summaryLands(1_000_000, GlucoseStatus.UrgentHigh);
+
+    reading(1_300_000, 390);
+    expect([pair.currentBG, pair.outsideSensorRange]).toEqual([401, SensorRangeSide.Above]);
+
+    summaryLands(1_300_000, GlucoseStatus.UrgentHigh);
+    expect([pair.currentBG, pair.outsideSensorRange]).toEqual([390, undefined]);
   });
 
   it("shows no change, not the previous one, once the hold expires", () => {
