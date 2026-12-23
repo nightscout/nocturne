@@ -152,11 +152,15 @@ public class GlookoConnectorServicePublishFailureTests
         var matched = new ConnectorFoodEntry { Id = Guid.NewGuid(), Carbs = 12m };
         var alreadyMatched = new ConnectorFoodEntry
         {
-            Id = Guid.NewGuid(), Status = ConnectorFoodEntryStatus.Matched, Carbs = 5m,
+            Id = Guid.NewGuid(),
+            Status = ConnectorFoodEntryStatus.Matched,
+            Carbs = 5m,
         };
         var unmatched = new ConnectorFoodEntry
         {
-            Id = Guid.NewGuid(), ExternalEntryId = "no-such-food", Carbs = 7m,
+            Id = Guid.NewGuid(),
+            ExternalEntryId = "no-such-food",
+            Carbs = 7m,
         };
 
         var metadata = new Mock<IMetadataPublisher>();

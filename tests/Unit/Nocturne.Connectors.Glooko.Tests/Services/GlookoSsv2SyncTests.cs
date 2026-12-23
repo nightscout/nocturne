@@ -711,7 +711,8 @@ public class GlookoSsv2SyncTests
             : base(new HttpClient(), new ConnectorTokenCache(TimeProvider.System),
                    new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
                    ResolvedTenant.Accessor(), NullLogger<GlookoAuthTokenProvider>.Instance,
-                   Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System) { }
+                   Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
+        { }
 
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
             GlookoConnectorConfiguration config, CancellationToken cancellationToken)

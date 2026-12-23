@@ -25,7 +25,8 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     /// <summary>When a background run's backfill crawls stop taking pages; null outside one.</summary>
     private DateTimeOffset? _backfillDeadline;
 
-    private bool BackfillBudgetSpent => _backfillDeadline is { } deadline && Clock.GetUtcNow() >= deadline;
+    /// <summary>Whether a background run has spent <see cref="BackfillBudget"/>; never so on a range.</summary>
+    protected bool BackfillBudgetSpent => _backfillDeadline is { } deadline && Clock.GetUtcNow() >= deadline;
 
     /// <summary>
     ///     Starts the backfill budget when <paramref name="armed"/>, for a run that crawls like the

@@ -1973,16 +1973,16 @@ public class NocturneRemoteConnectorServiceCrawlTests
         bool syncGlucose = true,
         bool syncActivity = true,
         int maxRetryAttempts = 1) => new()
-    {
-        Url = RemoteFakeHandler.BaseUrl,
-        AccessToken = "direct-grant-token",
-        MaxCount = RemoteFakeHandler.PageSize,
-        // One attempt unless a test is about the budget, so each scripted response answers exactly
-        // one request and a crawl script reads in the order the crawl makes them.
-        MaxRetryAttempts = maxRetryAttempts,
-        SyncGlucose = syncGlucose,
-        SyncActivity = syncActivity,
-    };
+        {
+            Url = RemoteFakeHandler.BaseUrl,
+            AccessToken = "direct-grant-token",
+            MaxCount = RemoteFakeHandler.PageSize,
+            // One attempt unless a test is about the budget, so each scripted response answers exactly
+            // one request and a crawl script reads in the order the crawl makes them.
+            MaxRetryAttempts = maxRetryAttempts,
+            SyncGlucose = syncGlucose,
+            SyncActivity = syncActivity,
+        };
 
     /// <summary>Wires the connector service and a recording publisher onto one fake handler.</summary>
     private sealed class ServiceFixture

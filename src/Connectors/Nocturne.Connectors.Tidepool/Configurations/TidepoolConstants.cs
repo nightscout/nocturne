@@ -10,12 +10,18 @@ public static class TidepoolConstants
 
     /// <summary>
     ///     How often a scheduled run reads the whole <see cref="LookBack"/>, and so how long a dose behind a
-    ///     newer one can wait after its upload. A read that failed is made again on the next run.
+    ///     newer one can wait after its upload.
     /// </summary>
     public static readonly TimeSpan LookBackInterval = TimeSpan.FromHours(3);
 
+    /// <summary>How long after a look-back read that failed the next one is made.</summary>
+    public static readonly TimeSpan LookBackRetryInterval = TimeSpan.FromHours(1);
+
     /// <summary>The resume-state key the last look-back read that succeeded is recorded under.</summary>
     public const string LookBackReadStamp = "lookback-read";
+
+    /// <summary>The resume-state key the last look-back read that was started is recorded under.</summary>
+    public const string LookBackAttemptStamp = "lookback-attempt";
 
     public static class Servers
     {

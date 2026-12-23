@@ -67,20 +67,109 @@ public class TidepoolConnectorService
         new Dictionary<string, IReadOnlyCollection<SyncDataType>>
         {
             [TidepoolConstants.LookBackReadStamp] = TreatmentTypes,
+            [TidepoolConstants.LookBackAttemptStamp] = TreatmentTypes,
         };
 
+    private Task<DateTime?> LookBackStampAsync(string stamp, CancellationToken cancellationToken) =>
+        ReadStateBestEffortAsync(
+            "read when the treatments were last read again; reading them again", (DateTime?)null,
+            () => ResumeStampAsync(stamp, cancellationToken), cancellationToken);
+
+    private Task RecordLookBackAsync(string stamp, DateTime at, CancellationToken cancellationToken) =>
+        WriteStateBestEffortAsync(
+            $"record the look-back ({stamp})", () => SetResumeStampAsync(stamp, at, cancellationToken), cancellationToken);
+
     /// <summary>
-    ///     Whether this run reads the treatments of the whole <see cref="TidepoolConstants.LookBack"/>. A pump
-    ///     is often uploaded by hand, days after its doses, and a newer dose from a phone or another device
-    ///     has by then moved the resume point past them. A store that cannot be read looks back.
+    ///     Reads the treatments of a scheduled run: each type from its own resume point, then, once per
+    ///     <see cref="TidepoolConstants.LookBackInterval"/>, both over <see cref="TidepoolConstants.LookBack"/>.
+    ///     A pump is often uploaded by hand, days after its doses, and a newer dose from a phone or another
+    ///     device has by then moved the resume point past them.
     /// </summary>
-    private async Task<bool> LooksBackAsync(SyncRequest request, DateTime now, CancellationToken cancellationToken) =>
-        request.Resume.Scheduled
-        && FullWalkSchedule.IsDue(
-            await ReadStateBestEffortAsync(
-                "read when the treatments were last read again; reading them again", (DateTime?)null,
-                () => ResumeStampAsync(TidepoolConstants.LookBackReadStamp, cancellationToken), cancellationToken),
-            TidepoolConstants.LookBackInterval, now);
+    /// <remarks>
+    ///     The look-back is a read of its own after the short one, so a look-back that fails holds back no
+    ///     new dose. It then waits <see cref="TidepoolConstants.LookBackRetryInterval"/>.
+    /// </remarks>
+    private async Task SyncScheduledTreatmentsAsync(
+        TreatmentSync sync, SyncRequest request, CancellationToken cancellationToken)
+    {
+        var now = Clock.GetUtcNow().UtcDateTime;
+        var lastRead = await LookBackStampAsync(TidepoolConstants.LookBackReadStamp, cancellationToken);
+        var nothingStored = FirstSyncStart(sync.Config);
+
+        // A run narrowed to some types leaves the look-back to one that reads them all.
+        var looksBack = FullWalkSchedule.IsDue(lastRead, TidepoolConstants.LookBackInterval, now)
+            && FullWalkSchedule.IsDue(
+                await LookBackStampAsync(TidepoolConstants.LookBackAttemptStamp, cancellationToken),
+                TidepoolConstants.LookBackRetryInterval, now)
+            && ResolveActiveTypes(new SyncRequest(), sync.Config).Intersect(TreatmentTypes).All(sync.ActiveTypes.Contains);
+        if (looksBack)
+            await RecordLookBackAsync(TidepoolConstants.LookBackAttemptStamp, now, cancellationToken);
+
+        // A type with nothing stored has no resume point, and would be read from the first-sync start on
+        // every run. All of that was read by the last look-back, so it goes on from there.
+        DateTime? StartOf(SyncDataType type)
+        {
+            var start = WindowStart(request, ResumeOf(type));
+            return lastRead is { } read && start <= nothingStored ? read - CatchUpOverlap : start;
+        }
+
+        // A type that is off is read only to correlate the other, so it is read over the other's window.
+        var bolusFrom = StartOf(sync.ActiveTypes.Contains(SyncDataType.Boluses) ? SyncDataType.Boluses : SyncDataType.CarbIntake);
+        var foodFrom = StartOf(sync.ActiveTypes.Contains(SyncDataType.CarbIntake) ? SyncDataType.CarbIntake : SyncDataType.Boluses);
+
+        // Before the first look-back one of the two may be owed a long stretch, whose meals are paired only
+        // with doses read beside them.
+        if (looksBack && lastRead is null)
+            bolusFrom = foodFrom = TimeBounds.Earlier(bolusFrom, foodFrom);
+
+        if (!await SyncTreatmentsAsync(sync, bolusFrom, foodFrom, null, cancellationToken) || !looksBack)
+            return;
+
+        DateTime? lookBackFrom = now - TidepoolConstants.LookBack;
+        if ((bolusFrom <= lookBackFrom && foodFrom <= lookBackFrom)
+            || await SyncTreatmentsAsync(sync, lookBackFrom, lookBackFrom, null, cancellationToken))
+            await RecordLookBackAsync(TidepoolConstants.LookBackReadStamp, now, cancellationToken);
+    }
+
+    /// <summary>What every treatment read of one run works with.</summary>
+    private sealed record TreatmentSync(
+        SyncResult Result, HashSet<SyncDataType> ActiveTypes, TidepoolConnectorConfiguration Config, TokenSession Session);
+
+    /// <summary>Reads the boluses and foods of one window each and publishes them.</summary>
+    /// <returns>Whether every active type was read and saved.</returns>
+    private async Task<bool> SyncTreatmentsAsync(
+        TreatmentSync sync, DateTime? bolusFrom, DateTime? foodFrom, DateTime? to, CancellationToken cancellationToken)
+    {
+        var (result, activeTypes, config, session) = sync;
+        var bolusTask = FetchDataAsync<TidepoolBolus[]>(config, session, TidepoolConstants.DataTypes.Bolus, bolusFrom, to, cancellationToken);
+        var foodTask = FetchDataAsync<TidepoolFood[]>(config, session, TidepoolConstants.DataTypes.Food, foodFrom, to, cancellationToken);
+        await Task.WhenAll(bolusTask, foodTask);
+
+        var (boluses, bolusRefusal, bolusFailure) = await bolusTask;
+        var (foods, foodRefusal, foodFailure) = await foodTask;
+
+        var (mappedBoluses, mappedCarbs, _) = _v4TreatmentMapper.MapTreatments(boluses, foods);
+
+        // Both fetches are issued whenever either type is active, because the correlation
+        // that pairs a carb intake with a bolus needs the boluses even when boluses
+        // themselves are not being synced.
+        if (boluses is null)
+            RecordFetchFailure(result, SyncDataType.Boluses, activeTypes, bolusRefusal, bolusFailure);
+        if (foods is null)
+            RecordFetchFailure(result, SyncDataType.CarbIntake, activeTypes, foodRefusal, foodFailure);
+
+        // Boluses come from the bolus fetch and carb intakes from the food fetch, so each
+        // type is reported only when its own fetch came back.
+        var bolusesLanded = boluses is not null
+            && (await PublishRecordTypeAsync(result, activeTypes, mappedBoluses, config, cancellationToken)
+                || mappedBoluses.Count == 0);
+        var carbsLanded = foods is not null
+            && (await PublishRecordTypeAsync(result, activeTypes, mappedCarbs, config, cancellationToken)
+                || mappedCarbs.Count == 0);
+
+        return (!activeTypes.Contains(SyncDataType.Boluses) || bolusesLanded)
+               && (!activeTypes.Contains(SyncDataType.CarbIntake) || carbsLanded);
+    }
 
     protected override async Task<SyncResult> SyncWithTokenAsync(
         SyncRequest request,
@@ -124,50 +213,11 @@ public class TidepoolConnectorService
         {
             try
             {
-                var now = Clock.GetUtcNow().UtcDateTime;
-                var looksBack = await LooksBackAsync(request, now, cancellationToken);
-                DateTime? StartOf(SyncDataType type) =>
-                    WindowStart(request, ResumeOf(type)) is not { } start ? null
-                    : looksBack ? TimeBounds.Earlier(start, now - TidepoolConstants.LookBack)
-                    : start;
-
-                // A type that is off is read only to correlate the other, so it is read over the other's window.
-                var bolusFrom = StartOf(activeTypes.Contains(SyncDataType.Boluses) ? SyncDataType.Boluses : SyncDataType.CarbIntake);
-                var foodFrom = StartOf(activeTypes.Contains(SyncDataType.CarbIntake) ? SyncDataType.CarbIntake : SyncDataType.Boluses);
-
-                var bolusTask = FetchDataAsync<TidepoolBolus[]>(config, session, TidepoolConstants.DataTypes.Bolus, bolusFrom, request.To, cancellationToken);
-                var foodTask = FetchDataAsync<TidepoolFood[]>(config, session, TidepoolConstants.DataTypes.Food, foodFrom, request.To, cancellationToken);
-                await Task.WhenAll(bolusTask, foodTask);
-
-                var (boluses, bolusRefusal, bolusFailure) = await bolusTask;
-                var (foods, foodRefusal, foodFailure) = await foodTask;
-
-                var (mappedBoluses, mappedCarbs, _) = _v4TreatmentMapper.MapTreatments(boluses, foods);
-
-                // Both fetches are issued whenever either type is active, because the correlation
-                // that pairs a carb intake with a bolus needs the boluses even when boluses
-                // themselves are not being synced.
-                if (boluses is null)
-                    RecordFetchFailure(result, SyncDataType.Boluses, activeTypes, bolusRefusal, bolusFailure);
-                if (foods is null)
-                    RecordFetchFailure(result, SyncDataType.CarbIntake, activeTypes, foodRefusal, foodFailure);
-
-                // Boluses come from the bolus fetch and carb intakes from the food fetch, so each
-                // type is reported only when its own fetch came back.
-                var bolusesLanded = boluses is not null
-                    && (await PublishRecordTypeAsync(result, activeTypes, mappedBoluses, config, cancellationToken)
-                        || mappedBoluses.Count == 0);
-                var carbsLanded = foods is not null
-                    && (await PublishRecordTypeAsync(result, activeTypes, mappedCarbs, config, cancellationToken)
-                        || mappedCarbs.Count == 0);
-
-                if (looksBack
-                    && ResolveActiveTypes(new SyncRequest(), config).Intersect(TreatmentTypes).All(type =>
-                        activeTypes.Contains(type) && (type == SyncDataType.Boluses ? bolusesLanded : carbsLanded)))
-                    await WriteStateBestEffortAsync(
-                        "record that the treatments were read again",
-                        () => SetResumeStampAsync(TidepoolConstants.LookBackReadStamp, now, cancellationToken),
-                        cancellationToken);
+                var treatments = new TreatmentSync(result, activeTypes, config, session);
+                if (request.Resume.Scheduled)
+                    await SyncScheduledTreatmentsAsync(treatments, request, cancellationToken);
+                else
+                    await SyncTreatmentsAsync(treatments, request.From, request.From, request.To, cancellationToken);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {

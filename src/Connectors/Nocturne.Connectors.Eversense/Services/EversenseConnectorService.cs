@@ -67,7 +67,7 @@ public class EversenseConnectorService
     protected override bool NeedsSignIn(SyncRequest request, EversenseConnectorConfiguration config) =>
         ResolveActiveTypes(request, config).Contains(SyncDataType.Glucose);
 
-    /// <remarks>A range reads the point too: see <see cref="FetchHistoryAsync"/>.</remarks>
+    /// <remarks>A range reads the point too: see <see cref="SyncHistoryAsync"/>.</remarks>
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, EversenseConnectorConfiguration config) =>
         [ResumeFamily.Glucose];
 
@@ -132,38 +132,19 @@ public class EversenseConnectorService
             }
 
             var now = Clock.GetUtcNow().UtcDateTime;
-            var history = await FetchHistoryAsync(config, session, patient, request, now, cancellationToken);
-            if (history.Failure is { } failure)
-                RecordFetchFailure(
-                    result, "Eversense did not give all of the glucose history. Nocturne will ask for it again.", failure);
-
-            // The publish moves the resume point past what was not read, so what is owed is stored first and
-            // what has been read is taken off it only once it is stored.
-            var owedAtLeast = history.Owed?.Hull(history.OwedBefore) ?? history.OwedBefore;
-            if (owedAtLeast != history.OwedBefore)
-                await OweHistoryAsync(owedAtLeast, cancellationToken);
-
-            var records = MergeReadings(history.Records, _mapper.Map(patient, config.Server));
-            if (records.Count == 0)
+            var latest = _mapper.Map(patient, config.Server);
+            if (patient.UserId <= 0)
             {
-                if (history.Owed != owedAtLeast)
-                    await OweHistoryAsync(history.Owed, cancellationToken);
-                _logger.LogDebug(
-                    "[{ConnectorSource}] No readings for patient {Patient}",
-                    ConnectorSource,
-                    patient.UserName);
+                _logger.LogWarning(
+                    "[{ConnectorSource}] Followed patient has no user id; skipping glucose history",
+                    ConnectorSource);
+                if (latest is not null)
+                    await PublishRecordTypeAsync(result, activeTypes, [latest], config, cancellationToken);
                 return result;
             }
 
-            _logger.LogInformation(
-                "[{ConnectorSource}] Publishing {Count} reading(s), {HistoryCount} from history",
-                ConnectorSource,
-                records.Count,
-                history.Records.Count);
-
-            if (await PublishRecordTypeAsync(result, activeTypes, records, config, cancellationToken)
-                && history.Owed != owedAtLeast)
-                await OweHistoryAsync(history.Owed, cancellationToken);
+            await SyncHistoryAsync(
+                new HistorySync(result, activeTypes, config, session, patient, latest), request, now, cancellationToken);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
@@ -210,178 +191,187 @@ public class EversenseConnectorService
         return windows;
     }
 
-    /// <summary>
-    ///     The latest reading wins over a history row at the same instant, since only it carries a trend.
-    /// </summary>
-    internal static List<SensorGlucose> MergeReadings(IEnumerable<SensorGlucose> history, SensorGlucose? latest)
-    {
-        var byMills = new Dictionary<long, SensorGlucose>();
-        foreach (var record in history)
-            byMills[record.Mills] = record;
-        if (latest != null)
-            byMills[latest.Mills] = latest;
-
-        return byMills.Values.OrderBy(r => r.Mills).ToList();
-    }
-
-    /// <summary>The resume-state keys of the ends of the glucose history still owed (<see cref="OwedHistory"/>).</summary>
-    private const string OwedFromKey = "history-owed-from";
-
-    /// <inheritdoc cref="OwedFromKey"/>
-    private const string OwedToKey = "history-owed-to";
+    /// <summary>The vendor-state key <see cref="OwedHistory"/> is kept under.</summary>
+    private const string OwedHistoryKey = "history-owed";
 
     /// <summary>
-    ///     A stretch of glucose history no run has read, although a newer reading is stored: the newest
-    ///     reading comes from the patient list, so it moves the resume point past a history that failed.
-    ///     A scheduled run asks for it again until it is read or older than the source's reach.
+    ///     How long one history request may take. Shorter than the client's own timeout, so that a history
+    ///     feed that hangs ends inside the time a run has rather than failing the run.
     /// </summary>
-    /// <remarks>
-    ///     Not in <see cref="BaseConnectorService{TConfig}.ResumeStamps"/>: a cursor reset must not give up
-    ///     history the store does not hold.
-    /// </remarks>
-    private sealed record OwedHistory(DateTime From, DateTime To)
+    internal static readonly TimeSpan HistoryRequestTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>How many windows of one read may fail before the read stops asking.</summary>
+    internal const int FailedWindowLimit = 3;
+
+    /// <summary>
+    ///     The glucose history of one patient that no run has stored, although a newer reading may be: the
+    ///     newest reading comes from the patient list, and moves the resume point past a history that failed.
+    ///     A scheduled run asks for it again until it is stored or older than the source's reach.
+    /// </summary>
+    /// <param name="UserId">The patient. The history of another one the account follows is not owed.</param>
+    /// <param name="From">Where it starts.</param>
+    /// <param name="To">Where it ends.</param>
+    private sealed record OwedHistory(long UserId, DateTime From, DateTime To)
     {
         /// <summary>One stretch covering this one and <paramref name="other"/>.</summary>
         public OwedHistory Hull(OwedHistory? other) =>
-            other is null ? this : new(TimeBounds.Earlier(From, other.From), TimeBounds.Later(To, other.To));
+            other is null ? this : this with { From = TimeBounds.Earlier(From, other.From), To = TimeBounds.Later(To, other.To) };
     }
 
-    private async Task<OwedHistory?> OwedHistoryAsync(CancellationToken cancellationToken) =>
-        await ResumeStampAsync(OwedFromKey, cancellationToken) is { } from
-        && await ResumeStampAsync(OwedToKey, cancellationToken) is { } to
-            ? new OwedHistory(from, to)
-            : null;
-
-    private Task OweHistoryAsync(OwedHistory? owed, CancellationToken cancellationToken) =>
-        SetResumeStampsAsync(
-            new Dictionary<string, DateTime?> { [OwedFromKey] = owed?.From, [OwedToKey] = owed?.To }, cancellationToken);
-
-    /// <summary>What one run read of the glucose history.</summary>
-    /// <param name="Records">The readings of every window that answered.</param>
-    /// <param name="OwedBefore">The history owed when the run began.</param>
-    /// <param name="Owed">The history owed once <paramref name="Records"/> are stored.</param>
-    /// <param name="Failure">Why a window did not answer, or null when each did.</param>
-    private sealed record HistoryRead(
-        IReadOnlyList<SensorGlucose> Records, OwedHistory? OwedBefore, OwedHistory? Owed, ConnectorSyncReason? Failure);
+    /// <summary>What every step of one run's history sync works with.</summary>
+    private sealed record HistorySync(
+        SyncResult Result,
+        HashSet<SyncDataType> ActiveTypes,
+        EversenseConnectorConfiguration Config,
+        TokenSession Session,
+        EversensePatientDatum Patient,
+        SensorGlucose? Latest);
 
     /// <summary>
-    ///     Reads the glucose history of <paramref name="patient"/> over the request's window, then, on a
-    ///     scheduled run that read all of it, the history still owed. What the run leaves unread above
-    ///     the resume point is owed, on a range too, since its newest reading moves that point as well.
+    ///     Stores the latest reading, then the history of the request's window, then on a scheduled run the
+    ///     history still owed. Each is published before the next is asked for, so history that is slow or
+    ///     does not answer holds back no newer reading.
     /// </summary>
-    private async Task<HistoryRead> FetchHistoryAsync(
-        EversenseConnectorConfiguration config,
-        TokenSession session,
-        EversensePatientDatum patient,
-        SyncRequest request,
-        DateTime now,
-        CancellationToken cancellationToken)
+    /// <remarks>
+    ///     Everything above the resume point is recorded as owed before the latest reading moves that point,
+    ///     and taken off again once it is stored, so a run that ends anywhere leaves no gap unrecorded. A
+    ///     range moves the point as well, and owes what it did not read above it.
+    /// </remarks>
+    private async Task SyncHistoryAsync(
+        HistorySync sync, SyncRequest request, DateTime now, CancellationToken cancellationToken)
     {
-        var owed = await OwedHistoryAsync(cancellationToken);
-        if (patient.UserId <= 0)
-        {
-            _logger.LogWarning(
-                "[{ConnectorSource}] Followed patient has no user id; skipping glucose history",
-                ConnectorSource);
-            return new([], owed, owed, null);
-        }
-
-        var records = new List<SensorGlucose>();
-        var end = HistoryEnd(now);
-        var readTo = request.To ?? end;
-        var (readFrom, failure) = await ReadHistoryAsync(
-            config, session, patient, ConcreteWindowStart(request, ResumeFamily.Glucose), readTo, records, cancellationToken);
-
-        var unreadBelow = readTo < now ? end : readFrom;
+        var reach = HistoryStart(sync.Config);
+        var stored = await VendorStateAsync<OwedHistory>(OwedHistoryKey, cancellationToken);
+        var earlier = stored?.UserId == sync.Patient.UserId && (reach is null || stored.To > reach) ? stored : null;
         var resumePoint = TimeBounds.Later(
-            request.Resume.Point(ResumeFamily.Glucose) ?? DefaultInitialSyncFloor(), HistoryStart(config));
-        if (resumePoint < unreadBelow)
-            return new(records, owed, new OwedHistory(resumePoint, unreadBelow).Hull(owed), failure);
+            request.Resume.Point(ResumeFamily.Glucose) ?? DefaultInitialSyncFloor(), reach);
+        var since = new OwedHistory(sync.Patient.UserId, resumePoint, HistoryEnd(now));
 
-        if (owed is null || !request.Resume.Scheduled)
-            return new(records, owed, owed, failure);
+        await SetVendorStateAsync(OwedHistoryKey, since.Hull(earlier), cancellationToken);
+        if (sync.Latest is not null
+            && !await PublishRecordTypeAsync(sync.Result, sync.ActiveTypes, [sync.Latest], sync.Config, cancellationToken))
+            return;
 
-        (readFrom, failure) = await ReadHistoryAsync(
-            config, session, patient, owed.From, owed.To, records, cancellationToken);
-        return new(records, owed, failure is null ? null : owed with { To = readFrom }, failure);
+        var asked = since with
+        {
+            From = ConcreteWindowStart(request, ResumeFamily.Glucose),
+            To = request.To ?? since.To,
+        };
+        var unread = await ReadAndStoreAsync(sync, asked, sync.Config.MaxRetryAttempts, cancellationToken);
+
+        // A range that ends in the past, or starts after the resume point, leaves the rest of the stretch owed.
+        var owed = asked.To >= now && asked.From <= resumePoint
+            ? unread is null || unread.To <= resumePoint ? null : unread with { From = TimeBounds.Later(unread.From, resumePoint) }
+            : since;
+        if (owed is null && earlier is not null && request.Resume.Scheduled)
+            // One attempt: the next run asks again, and the delays between attempts would hold up this one.
+            owed = await ReadAndStoreAsync(sync, earlier, attempts: 1, cancellationToken);
+        else
+            owed = owed?.Hull(earlier) ?? earlier;
+
+        await SetVendorStateAsync(OwedHistoryKey, owed, cancellationToken);
+    }
+
+    /// <summary>Reads <paramref name="stretch"/> and publishes what answered.</summary>
+    /// <returns>The part of the stretch that is not stored, or null when all of it is.</returns>
+    private async Task<OwedHistory?> ReadAndStoreAsync(
+        HistorySync sync, OwedHistory stretch, int attempts, CancellationToken cancellationToken)
+    {
+        var (records, unread, failure) = await ReadHistoryAsync(sync, stretch, attempts, cancellationToken);
+        if (failure is { } reason)
+            RecordFetchFailure(
+                sync.Result, "Eversense did not give all of the glucose history.", reason);
+
+        // Only the latest reading carries a trend, so the history row at its instant is left out. A row on
+        // the edge of two windows is in both.
+        records.RemoveAll(record => record.Mills == sync.Latest?.Mills);
+        if (records.Count == 0)
+            return unread;
+
+        _logger.LogInformation(
+            "[{ConnectorSource}] Publishing {Count} reading(s) from history",
+            ConnectorSource,
+            records.Count);
+
+        return await PublishRecordTypeAsync(
+            sync.Result, sync.ActiveTypes, [.. records.DistinctBy(record => record.Mills).OrderBy(record => record.Mills)], sync.Config, cancellationToken)
+            ? unread
+            : stretch;
     }
 
     /// <summary>
-    ///     Reads the windows from <paramref name="from"/> to <paramref name="to"/> into
-    ///     <paramref name="records"/>, newest first, and stops at one that fails: a window the source never
-    ///     answers then holds back only what is older.
+    ///     Reads the windows of <paramref name="stretch"/>, newest first. A window that fails is passed over,
+    ///     and the ones after it get one attempt each. The read stops after <see cref="FailedWindowLimit"/>
+    ///     failures, or when a scheduled run has spent its backfill time.
     /// </summary>
-    /// <returns>Where the stretch read starts, and why the window below it failed, null when none did.</returns>
-    private async Task<(DateTime ReadFrom, ConnectorSyncReason? Failure)> ReadHistoryAsync(
-        EversenseConnectorConfiguration config,
-        TokenSession session,
-        EversensePatientDatum patient,
-        DateTime from,
-        DateTime to,
-        List<SensorGlucose> records,
-        CancellationToken cancellationToken)
+    private async Task<(List<SensorGlucose> Records, OwedHistory? Unread, ConnectorSyncReason? Failure)> ReadHistoryAsync(
+        HistorySync sync, OwedHistory stretch, int attempts, CancellationToken cancellationToken)
     {
-        foreach (var (start, end) in HistoryWindows(from, to, HistoryStart(config)).Reverse())
+        var records = new List<SensorGlucose>();
+        OwedHistory? unread = null;
+        ConnectorSyncReason? failure = null;
+        var failures = 0;
+        foreach (var (start, end) in HistoryWindows(stretch.From, stretch.To, HistoryStart(sync.Config)).Reverse())
         {
-            IReadOnlyList<EversenseUserEvent>? events;
-            ConnectorSyncReason? failure;
+            if (failures == FailedWindowLimit || BackfillBudgetSpent)
+                return (records, new OwedHistory(stretch.UserId, stretch.From, end).Hull(unread), failure);
+
             try
             {
-                events = await FetchHistoryWindowAsync(config, session, patient, start, end, cancellationToken);
-                failure = events is null ? RequestFailure : null;
+                var events = await FetchHistoryWindowAsync(
+                    sync, start, end, failures == 0 ? attempts : 1, cancellationToken);
+                if (events is not null)
+                {
+                    records.AddRange(_mapper.MapHistory(events));
+                    continue;
+                }
+
+                failure ??= RequestFailure;
             }
             // The retry loop throws once its attempts are spent.
             catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
             {
-                events = null;
-                failure = ConnectorFaults.ReasonOf(ex) ?? RequestFailure;
+                failure ??= ConnectorFaults.ReasonOf(ex) ?? RequestFailure;
             }
 
-            if (events is null)
-            {
-                _logger.LogWarning(
-                    "[{ConnectorSource}] Glucose history from {Start:O} to {End:O} was not answered",
-                    ConnectorSource,
-                    start,
-                    end);
-                return (end, failure);
-            }
-
-            records.AddRange(_mapper.MapHistory(events));
+            failures++;
+            unread = new OwedHistory(stretch.UserId, start, end).Hull(unread);
+            _logger.LogWarning(
+                "[{ConnectorSource}] Glucose history from {Start:O} to {End:O} was not answered",
+                ConnectorSource,
+                start,
+                end);
         }
 
-        return (from, null);
+        return (records, unread, failure);
     }
 
     private Task<List<EversenseUserEvent>?> FetchHistoryWindowAsync(
-        EversenseConnectorConfiguration config,
-        TokenSession session,
-        EversensePatientDatum patient,
-        DateTime start,
-        DateTime end,
-        CancellationToken cancellationToken)
+        HistorySync sync, DateTime start, DateTime end, int attempts, CancellationToken cancellationToken)
     {
-        var url = $"{EversenseConstants.DataBaseUrl(config.Server)}{EversenseConstants.Endpoints.GetFollowingUserSensorGlucose}" +
-                  $"?UserID={patient.UserId}" +
+        var url = $"{EversenseConstants.DataBaseUrl(sync.Config.Server)}{EversenseConstants.Endpoints.GetFollowingUserSensorGlucose}" +
+                  $"?UserID={sync.Patient.UserId}" +
                   $"&startDate={Uri.EscapeDataString(start.ToString(EversenseConstants.HistoryDateFormat, CultureInfo.InvariantCulture))}" +
                   $"&endDate={Uri.EscapeDataString(end.ToString(EversenseConstants.HistoryDateFormat, CultureInfo.InvariantCulture))}";
 
         return ExecuteWithRetryAsync(
             async () =>
             {
+                using var timeout = new CancellationTokenSource(HistoryRequestTimeout, Clock);
+                using var either = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
                 using var httpRequest = new HttpRequestMessage(HttpMethod.Get, url);
-                httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Token);
-                var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
+                httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sync.Session.Token);
+                var response = await _httpClient.SendAsync(httpRequest, either.Token);
                 if (!response.IsSuccessStatusCode)
                     throw new HttpRequestException(
                         $"HTTP {(int)response.StatusCode} {response.StatusCode}",
                         null,
                         response.StatusCode);
 
-                return await DeserializeResponseAsync<List<EversenseUserEvent>>(response, cancellationToken) ?? [];
+                return await DeserializeResponseAsync<List<EversenseUserEvent>>(response, either.Token) ?? [];
             },
-            reAuthenticateOnUnauthorized: session.ReauthenticateAsync,
-            maxRetries: config.MaxRetryAttempts,
+            reAuthenticateOnUnauthorized: sync.Session.ReauthenticateAsync,
+            maxRetries: attempts,
             operationName: "FetchEversenseGlucoseHistory",
             cancellationToken: cancellationToken
         );
