@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Treatments;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -70,7 +71,7 @@ public class ConnectorPublisherPurificationTests
         var publisher = new DevicePublisher(
             Mock.Of<IDeviceStatusService>(), events.Object, Mock.Of<IPatientDeviceStamper>(),
             new TestAuditActor(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(),
-            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), new PublishSkipTally(),
+            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), new PublishSkipTally(),
             new SettableTenantAccessor(), PurifyingMetadataPublisher.Processing, NullLogger<DevicePublisher>.Instance);
 
         (await publisher.PublishDeviceEventsAsync(
@@ -167,7 +168,7 @@ public class ConnectorPublisherPurificationTests
         var publisher = new DevicePublisher(
             Mock.Of<IDeviceStatusService>(), Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(),
             new TestAuditActor(), Mock.Of<IApsSnapshotRepository>(), devices.Object,
-            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), new PublishSkipTally(),
+            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), new PublishSkipTally(),
             new SettableTenantAccessor(), PurifyingMetadataPublisher.Processing, NullLogger<DevicePublisher>.Instance);
 
         (await publisher.PublishPatientDevicesAsync(

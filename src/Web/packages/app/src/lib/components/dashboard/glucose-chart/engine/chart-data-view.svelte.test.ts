@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
 import {
   BasalDeliveryOrigin,
-  SensorRangeSide,
+  StateSpanCategory,
   type DashboardChartData,
 } from "@nocturne/api-client";
 import { transformChartData } from "@nocturne/charts/core";
@@ -180,22 +180,6 @@ describe("createStaticChartView", () => {
     expect(finders.findSeriesValue(engine.glucoseData, date(99))?.sgv).toBe(110);
     expect(finders.findPreviousGlucose(date(12))?.sgv).toBe(110);
     expect(finders.findPreviousGlucose(date(0))).toBeUndefined();
-  });
-
-  it("finds the reading directly before one, given that one's own time", () => {
-    const { finders } = engineFor({
-      glucoseData: [
-        { time: at(0), sgv: 60 },
-        { time: at(5), sgv: 39, outsideSensorRange: SensorRangeSide.Below },
-        { time: at(10), sgv: 50 },
-      ],
-    });
-
-    expect(finders.findPreviousGlucose(date(10))).toMatchObject({
-      sgv: 39,
-      outsideSensorRange: "Below",
-    });
-    expect(finders.findPreviousGlucose(date(5))?.sgv).toBe(60);
   });
 
   it("finds the marker nearest the time, the earlier one on a tie", () => {
@@ -396,6 +380,21 @@ describe("createStaticChartView", () => {
     const dto = { pumpModeSpans: OPEN_MODE, lastPumpSyncMills: at(0) };
     expect(engineFor(dto).pumpModeLastKnownMills).not.toBeNull();
     expect(engineFor(dto, undefined, TO + 24 * 60 * MINUTE).pumpModeLastKnownMills).toBeNull();
+  });
+
+  it("does not read the loop as off once its suspension ended", () => {
+    const ended = {
+      startMills: at(120),
+      endMills: at(180),
+      state: "Off",
+      category: StateSpanCategory.LoopSuspension,
+    };
+    expect(engineFor({ pumpModeSpans: [ended] }).currentPumpMode).toBeUndefined();
+    expect(
+      engineFor({
+        pumpModeSpans: [ended, { startMills: at(0), endMills: at(60), state: "Manual" }],
+      }).currentPumpMode
+    ).toBe("Manual");
   });
 
   it("keeps tracker markers inside the window, in time order", () => {

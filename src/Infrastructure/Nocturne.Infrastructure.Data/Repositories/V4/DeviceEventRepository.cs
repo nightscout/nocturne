@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
@@ -194,24 +195,24 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<StoredArrival>> GetDecomposedArrivalsAsync(
+    public async Task<IReadOnlyList<StoredArrival>> GetKeyedArrivalsAsync(
         DateTime from, DateTime? storedAfter, IReadOnlyCollection<DeviceEventType> eventTypes, int count,
         CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await StoredArrivals.ReadAsync(
-            Decomposed(ctx, eventTypes).Where(e => e.Timestamp >= from),
+            Keyed(ctx, eventTypes).Where(e => e.Timestamp >= from),
             e => new StoredArrival(e.Id, e.SysCreatedAt, e.Timestamp, e.LegacyId),
             storedAfter, count, ct);
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<DeviceEvent>> GetDecomposedTimelineAsync(
+    public async Task<IReadOnlyList<DeviceEvent>> GetKeyedTimelineAsync(
         DateTime from, DateTime through, IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? storedBy = null,
         CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var events = Decomposed(ctx, eventTypes);
+        var events = Keyed(ctx, eventTypes);
         if (storedBy is { } by)
             events = events.Where(e => e.SysCreatedAt <= by);
         var entities = await events
@@ -229,7 +230,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     /// can be as many as a backfill's events, so the probe is planned for its arrays (<see cref="ArrayFilterPlans"/>).
     /// Elsewhere it reads every candidate and picks them out.
     /// </remarks>
-    public async Task<IReadOnlyList<DeviceEvent>> GetFirstDecomposedAfterAsync(
+    public async Task<IReadOnlyList<DeviceEvent>> GetFirstKeyedAfterAsync(
         DeviceEventType eventType, IReadOnlyCollection<DateTime> after, IReadOnlyCollection<Guid> except,
         DateTime? storedBy = null, CancellationToken ct = default)
     {
@@ -241,7 +242,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         var excluded = except.Distinct().ToArray();
         if (!ctx.Database.IsNpgsql())
         {
-            var events = Decomposed(ctx, [eventType]).Where(e => !excluded.Contains(e.Id));
+            var events = Keyed(ctx, [eventType]).Where(e => !excluded.Contains(e.Id));
             if (storedBy is { } by)
                 events = events.Where(e => e.SysCreatedAt <= by);
             var candidates = (await events.ToListAsync(ct)).OrderBy(e => e.Timestamp).ThenBy(e => e.Id).ToList();
@@ -260,7 +261,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
                     CROSS JOIN LATERAL (
                         SELECT e.id FROM device_events e
                         WHERE LIVE_ROWS(e) AND e.event_type = {type} AND e."timestamp" > a.at
-                          AND e.correlation_id IS NOT NULL AND e.legacy_id <> ''
+                          AND e.legacy_id <> '' AND e.data_source IS DISTINCT FROM {PumpSuspensionEvents.MirroredSource}
                           AND NOT (e.id = ANY({excluded}))
                           AND ({storedBy}::timestamptz IS NULL OR e.sys_created_at <= {storedBy}::timestamptz)
                         ORDER BY e."timestamp", e.id
@@ -272,12 +273,15 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         return [.. entities.Select(DeviceEventMapper.ToDomainModel)];
     }
 
-    /// <summary>The live events of <paramref name="eventTypes"/> a treatment was decomposed into, hidden copies included.</summary>
-    private static IQueryable<DeviceEventEntity> Decomposed(NocturneDbContext ctx, IReadOnlyCollection<DeviceEventType> eventTypes)
+    /// <summary><see cref="PumpSuspensionEvents.Reads"/> in SQL, but for the type of the event.</summary>
+    internal static readonly Expression<Func<DeviceEventEntity, bool>> ReadByTheSuspensionFold =
+        e => e.LegacyId != null && e.LegacyId != "" && e.DataSource != PumpSuspensionEvents.MirroredSource;
+
+    /// <summary>The live events of <paramref name="eventTypes"/> the suspension fold may read, hidden copies included.</summary>
+    private static IQueryable<DeviceEventEntity> Keyed(NocturneDbContext ctx, IReadOnlyCollection<DeviceEventType> eventTypes)
     {
         var typeNames = eventTypes.Select(t => t.ToString()).ToList();
-        return ctx.DeviceEvents.AsNoTracking().Where(e => typeNames.Contains(e.EventType)
-            && e.CorrelationId != null && e.LegacyId != null && e.LegacyId != "");
+        return ctx.DeviceEvents.AsNoTracking().Where(e => typeNames.Contains(e.EventType)).Where(ReadByTheSuspensionFold);
     }
 
     /// <inheritdoc />

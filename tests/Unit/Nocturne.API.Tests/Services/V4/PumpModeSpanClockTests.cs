@@ -360,7 +360,7 @@ public class PumpModeSpanClockTests
     [Theory]
     [InlineData(PumpSuspensionSpanKeys.StatusPrefix, 60, true)]
     [InlineData(PumpSuspensionSpanKeys.StatusPrefix, 40, false)]
-    [InlineData(PumpSuspensionSpanKeys.TreatmentPrefix, 60, false)]
+    [InlineData(PumpSuspensionSpanKeys.DeviceEventPrefix, 60, false)]
     public void ASuspensionEndedWhereAnotherStarts_IsARecordsEnd_WhenAStatusOpenedIt(
         string prefix, int nextEndMinute, bool expected)
     {

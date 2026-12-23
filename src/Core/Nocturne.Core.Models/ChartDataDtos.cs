@@ -102,7 +102,7 @@ public class DashboardChartData
 
     // === State spans ===
 
-    /// <summary>Pump mode spans from <see cref="StateSpan"/> records with <see cref="StateSpanCategory.PumpMode"/>.</summary>
+    /// <summary>Pump mode spans from <see cref="StateSpan"/> records with <see cref="StateSpanCategory.PumpMode"/>, and loop suspensions as <see cref="PumpModeState.Off"/>.</summary>
     public List<ChartStateSpanDto> PumpModeSpans { get; set; } = new();
 
     /// <summary>

@@ -66975,3 +66975,28 @@ msgstr ""
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 msgid "{0}, {1}"
 msgstr ""
+
+#: src/lib/utils/extended-bolus-text.svelte.ts
+msgid "Counted as given all at once, because its details are not known. The IOB can be too high or too low."
+msgstr ""
+
+#. 0: extendedBolusCountedWholeText()
+#: src/lib/components/reports/RetrospectiveStats.svelte
+msgid "Extended bolus: {0}"
+msgstr ""
+
+#: src/lib/components/status-pills/IOBPill.svelte
+msgid "Extended bolus"
+msgstr ""
+
+#: src/lib/components/alerts/alert-labels.svelte.ts
+msgid "Loop suspension"
+msgstr ""
+
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Loop suspended"
+msgstr ""
+
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Loop not suspended"
+msgstr ""

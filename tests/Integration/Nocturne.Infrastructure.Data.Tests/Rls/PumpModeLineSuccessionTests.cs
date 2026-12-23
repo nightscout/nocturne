@@ -112,14 +112,14 @@ public class PumpModeLineSuccessionTests : IAsyncLifetime
     public async Task TheSuspensionFoldsQueries_ReadASuspensionInAnotherCase()
     {
         var now = new DateTime(DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond * TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
-        await UpsertAsync(Mode(PumpSuspensionSpanKeys.TreatmentPrefix + "real", "suspended", now.AddHours(-1), null));
-        await UpsertAsync(Mode(PumpSuspensionSpanKeys.TreatmentPrefix + "ahead", "SUSPENDED", now.AddDays(1), null));
+        await UpsertAsync(Mode(PumpSuspensionSpanKeys.DeviceEventPrefix + "real", "suspended", now.AddHours(-1), null));
+        await UpsertAsync(Mode(PumpSuspensionSpanKeys.DeviceEventPrefix + "ahead", "SUSPENDED", now.AddDays(1), null));
         await using var scope = _provider.CreateAsyncScope();
         var repository = Repository(scope);
 
         var cutShort = await repository.GetFirstCutShortPumpSuspensionAsync(TimeSpan.FromHours(1));
 
-        cutShort!.Id.Should().Be((await ReadAsync(PumpSuspensionSpanKeys.TreatmentPrefix + "real")).Id);
+        cutShort!.Id.Should().Be((await ReadAsync(PumpSuspensionSpanKeys.DeviceEventPrefix + "real")).Id);
         (await repository.GetPumpModeWindowStartAsync(now, PumpFoldSpans.SuspensionsAndLoopModes)).Should().Be(now.AddHours(-1));
     }
 

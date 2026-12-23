@@ -215,6 +215,42 @@ public class DtoMappingStageTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_DrawsALoopSuspensionAsTheLoopOffInThePumpModeLane()
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        StateSpan Span(string id, StateSpanCategory category, string state, int from, int? to) => new()
+        {
+            Id = id, Category = category, State = state, StartTimestamp = start.AddMinutes(from),
+            EndTimestamp = to is { } end ? start.AddMinutes(end) : null,
+            Metadata = new() { ["notes"] = "private" },
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+                {
+                    [StateSpanCategory.PumpMode] = [Span("auto", StateSpanCategory.PumpMode, "Automatic", 0, null)],
+                    [StateSpanCategory.LoopSuspension] =
+                    [
+                        Span("no-length", StateSpanCategory.LoopSuspension, "Suspended", 50, 50),
+                        Span("running", StateSpanCategory.LoopSuspension, "Running", 40, 45),
+                        Span("off", StateSpanCategory.LoopSuspension, "Suspended", 10, 40),
+                    ],
+                },
+            },
+            CancellationToken.None);
+
+        result.PumpModeSpans.Select(s => (s.Id, s.State)).Should().Equal(("off", "Off"), ("auto", "Automatic"));
+        var off = result.PumpModeSpans[0];
+        off.Category.Should().Be(StateSpanCategory.LoopSuspension);
+        (off.EndMills - off.StartMills).Should().Be(30 * 60_000);
+        off.Metadata.Should().BeNull("the lane is read without the treatments scope");
+    }
+
+    [Fact]
     public async Task ExecuteAsync_DrawsExactlyTheDrawnActivityCategories()
     {
         var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;

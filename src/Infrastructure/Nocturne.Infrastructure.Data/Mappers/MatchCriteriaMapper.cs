@@ -86,12 +86,19 @@ public static class MatchCriteriaMapper
         return new()
         {
             Category = category,
-            State = entity.State,
+            State = category is StateSpanCategory.LoopSuspension ? LoopSuspensionState(entity) : entity.State,
             Metadata = category is StateSpanCategory.Override or StateSpanCategory.TemporaryTarget
                 ? MapperHelpers.DeserializeJson<Dictionary<string, object>>(entity.MetadataJson)
                 : null
         };
     }
+
+    /// <summary>
+    /// The state with the running mode it was uploaded with, since one state holds several: a pump disconnected moments
+    /// after its loop was suspended is a second change, not a copy of the first.
+    /// </summary>
+    private static string LoopSuspensionState(StateSpanEntity entity) =>
+        $"{entity.State}:{MapperHelpers.DeserializeJson<Dictionary<string, object>>(entity.MetadataJson).TryReadString(OfflineMarkers.ModeKey)}";
 
     /// <summary>
     /// Criteria for a note. Whitespace runs collapse so a copy re-wrapped by another source still
