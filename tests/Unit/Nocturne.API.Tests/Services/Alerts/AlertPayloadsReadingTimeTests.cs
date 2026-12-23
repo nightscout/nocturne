@@ -11,11 +11,10 @@ public class AlertPayloadsReadingTimeTests
 {
     private static readonly DateTime Now = new(2026, 11, 29, 3, 0, 0, DateTimeKind.Utc);
 
-    /// <summary>A person who reads the message must be able to tell an old reading from a new one.</summary>
     [Theory]
     [InlineData(-9, -9)]
     [InlineData(null, 0)]
-    public void An_alert_gives_the_time_of_its_reading_and_only_without_one_the_time_it_was_made(
+    public void Build_dates_the_payload_by_the_contexts_reading_and_without_one_by_now(
         int? readingMinutes, int expectedMinutes)
     {
         var tenant = Guid.CreateVersion7();

@@ -314,6 +314,26 @@ public class AlertRuleRepositoryTests
         (await check.AlertRuleChannels.SingleAsync(c => c.AlertRuleId == id)).Secret.Should().BeNull();
     }
 
+    /// <summary>The save cannot name the member once their chat link is gone, so the stored one is what stops the channel.</summary>
+    [Theory]
+    [InlineData(ChannelType.WhatsAppDm, "+15550001111")]
+    [InlineData(ChannelType.DiscordDm, "123456789012345678")]
+    public async Task ARuleSavedAgainKeepsTheMemberADirectMessageGoesTo(ChannelType type, string account)
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var member = Guid.CreateVersion7();
+        var id = await repo.CreateAsync(
+            new NewAlertRule(Low(), [new AlertRuleChannelWrite(type, account, null, null, RecipientSubjectId: member)]),
+            CancellationToken.None);
+
+        await repo.ReplaceChannelsAsync(
+            id, [new AlertRuleChannelWrite(type, account, null, null, RecipientSubjectId: null)], null, CancellationToken.None);
+
+        await using var check = Db();
+        (await check.AlertRuleChannels.SingleAsync()).RecipientSubjectId.Should().Be(member);
+    }
+
     [Fact]
     public async Task ASecretIsRetainedThoughAnotherChannelOfItsPairHasNone()
     {
