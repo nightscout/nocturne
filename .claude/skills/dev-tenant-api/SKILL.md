@@ -99,6 +99,22 @@ secret. Development startup re-inserts fixture subjects+credentials, and
 seed-tenant adds them as owners of every new tenant. Only valid while the base
 domain (rp.id `nocturne.localhost`) is unchanged.
 
+## A second member
+
+To test what someone other than the owner sees, add a member with one of the
+tenant's roles (`owner`, `admin`, `caretaker`, `clinician`, `viewer`, `denied`;
+`caretaker` when left out):
+
+```bash
+curl -s -X POST http://localhost:1610/api/v4/dev-only/admin/tenants/$TENANT_ID/members \
+  -H "Content-Type: application/json" -d '{"username":"sam","role":"caretaker"}'
+```
+
+Response: `{tenantId, subjectId, username, role, loginLink}`. The `loginLink`
+signs a browser in as that member; use a second browser context to keep the
+owner signed in beside them. For a token, `POST .../dev-only/auth/login` with
+the tenant and the username. 409 when the tenant has a member of that name.
+
 ## Other one-call operations
 
 - `POST /api/v4/dev-only/admin/tenants/{id}/seed-sample-data` `{"days":7}` —
