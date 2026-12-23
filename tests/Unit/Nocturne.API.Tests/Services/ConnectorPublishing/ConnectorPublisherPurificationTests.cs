@@ -72,7 +72,7 @@ public class ConnectorPublisherPurificationTests
         var publisher = new DevicePublisher(
             Mock.Of<IDeviceStatusService>(), events.Object, Mock.Of<IPatientDeviceStamper>(),
             new AuditContext(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(),
-            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), new PublishSkipTally(),
+            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), Mock.Of<IDecomposedDeviceStatusKeys>(), new PublishSkipTally(),
             new SettableTenantAccessor(), PurifyingMetadataPublisher.Processing, NullLogger<DevicePublisher>.Instance);
 
         (await publisher.PublishDeviceEventsAsync(
@@ -169,7 +169,7 @@ public class ConnectorPublisherPurificationTests
         var publisher = new DevicePublisher(
             Mock.Of<IDeviceStatusService>(), Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(),
             new AuditContext(), Mock.Of<IApsSnapshotRepository>(), devices.Object,
-            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), new PublishSkipTally(),
+            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), Mock.Of<IDecomposedDeviceStatusKeys>(), new PublishSkipTally(),
             new SettableTenantAccessor(), PurifyingMetadataPublisher.Processing, NullLogger<DevicePublisher>.Instance);
 
         (await publisher.PublishPatientDevicesAsync(

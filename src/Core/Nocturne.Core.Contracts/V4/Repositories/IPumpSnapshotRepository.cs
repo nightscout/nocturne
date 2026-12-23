@@ -15,7 +15,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IApsSnapshotRepository"/>
 /// <seealso cref="IUploaderSnapshotRepository"/>
 /// <seealso cref="IV4Repository{T}"/>
-public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
+public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>, IRepeatableCreateRepository<PumpSnapshot>
 {
     /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     new Task<IEnumerable<PumpSnapshot>> GetAsync(DateTime? from, DateTime? to, string? device, string? source, int limit = 100, int offset = 0, bool descending = true, CancellationToken ct = default);

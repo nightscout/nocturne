@@ -12,7 +12,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// </remarks>
 /// <seealso cref="BGCheck"/>
 /// <seealso cref="IV4Repository{T}"/>
-public interface IBGCheckRepository : ILegacyKeyedRepository<BGCheck>, ISyncKeyedRepository<BGCheck>
+public interface IBGCheckRepository : ILegacyKeyedRepository<BGCheck>, ISyncKeyedRepository<BGCheck>, IRepeatableCreateRepository<BGCheck>
 {
     /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     new Task<IEnumerable<BGCheck>> GetAsync(

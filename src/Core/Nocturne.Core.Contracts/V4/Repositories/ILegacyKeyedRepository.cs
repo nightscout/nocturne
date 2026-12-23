@@ -57,6 +57,20 @@ public interface IBulkUpsertRepository<TRecord>
     /// <inheritdoc cref="BulkUpsertAsync" path="/returns"/>
     Task<BulkWrite<TRecord>> BulkUpsertReplacingAsync(
         IEnumerable<TRecord> records, IReadOnlyList<ReplacedRecords> replaced, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// The ones of <paramref name="records"/> whose upsert the caller's 24 hour history clamp refuses: each would move a
+    /// stored row the clamp hides into the window. None for a caller it does not limit.
+    /// </summary>
+    /// <remarks>
+    /// For a caller that writes one upload to more than one table, so the refusal is known before the first write.
+    /// The upsert refuses such a record whether or not it was asked.
+    /// </remarks>
+    /// <param name="records">The records about to be written.</param>
+    /// <param name="replaced">The rows <see cref="BulkUpsertReplacingAsync"/> deletes first, which refuse nothing.</param>
+    /// <param name="ct">Cancellation token.</param>
+    Task<IEnumerable<TRecord>> FindRefusedMovesAsync(
+        IReadOnlyCollection<TRecord> records, IReadOnlyList<ReplacedRecords> replaced, CancellationToken ct = default);
 }
 
 /// <summary>

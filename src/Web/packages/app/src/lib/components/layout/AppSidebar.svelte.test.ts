@@ -199,7 +199,7 @@ describe("AppSidebar", () => {
 
   it("offers Wrapped, marked new, just above Goals while the year in review is open", async () => {
     pageState.data = { effectivePermissions: ["*"] };
-    wrapped.availability = { available: true, year: 2026, final: false };
+    wrapped.availability = { available: true, year: 2026 };
 
     await render(Harness, { user: MEMBER });
     await expect.element(link("Goals")).toBeVisible();

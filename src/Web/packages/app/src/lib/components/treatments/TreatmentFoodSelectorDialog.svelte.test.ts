@@ -66,6 +66,31 @@ describe("TreatmentFoodSelectorDialog", () => {
     expect(onSubmit.mock.calls[0][1]).toBe("Toast");
   });
 
+  it("adds under one id until it opens again, so that an add sent twice is one entry", async () => {
+    recentFoods = [toast];
+    allFoods = [toast];
+    const onSubmit = vi.fn();
+    const props = { open: true, onOpenChange: vi.fn(), onSubmit };
+    const { rerender } = await render(TreatmentFoodSelectorDialog, { props });
+    const add = async () => {
+      await page.getByRole("option", { name: /Toast/ }).click();
+      await page.getByRole("button", { name: "Add food" }).click();
+    };
+    await add();
+    await page.getByRole("button", { name: "Add food" }).click();
+
+    await rerender({ open: false });
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await rerender({ open: true });
+    await add();
+
+    const [first, second, reopened] = onSubmit.mock.calls.map(([request]) => request.recordId);
+    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    expect(second).toBe(first);
+    expect(reopened).not.toBe(first);
+    expect(onSubmit.mock.calls.map(([request]) => request.isRepeat)).toEqual([false, true, false]);
+  });
+
   it("logs carbs without saving a food, with the search text as the note", async () => {
     const onSubmit = await renderDialog();
 
@@ -82,6 +107,7 @@ describe("TreatmentFoodSelectorDialog", () => {
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      recordId: expect.any(String),
       foodId: undefined,
       carbs: 40,
       note: "Birthday cake",

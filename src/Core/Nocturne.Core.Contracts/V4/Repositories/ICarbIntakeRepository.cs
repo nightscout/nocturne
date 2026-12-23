@@ -16,7 +16,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IBolusRepository"/>
 /// <seealso cref="IV4Repository{T}"/>
 public interface ICarbIntakeRepository
-    : ILegacyKeyedRepository<CarbIntake>, ISyncKeyedRepository<CarbIntake>
+    : ILegacyKeyedRepository<CarbIntake>, ISyncKeyedRepository<CarbIntake>, IRepeatableCreateRepository<CarbIntake>
 {
     /// <summary>
     /// The page <see cref="IV4Repository{T}.GetAsync"/> describes. <paramref name="afterTimestamp"/> and

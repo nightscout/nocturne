@@ -42,7 +42,6 @@ import { dayMonthYearText, parseIsoDate } from "#lib/components/wrapped/slides/s
 const open: WrappedAvailability = {
   available: true,
   year: 2026,
-  final: true,
   from: "2025-12-01",
   to: "2026-11-30",
   opensOn: "2026-12-01",
@@ -52,7 +51,6 @@ const open: WrappedAvailability = {
 function story(unit: WrappedUnit): WrappedStory {
   return {
     year: 2026,
-    final: true,
     from: "2025-12-01",
     to: "2026-11-30",
     timeZone: "Australia/Sydney",

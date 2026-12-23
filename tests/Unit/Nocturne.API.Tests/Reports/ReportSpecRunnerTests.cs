@@ -426,6 +426,24 @@ public class ReportSpecRunnerTests
     }
 
     [Fact]
+    public void A_marker_is_read_from_any_number_type_and_never_from_a_value_that_is_not_finite()
+    {
+        var markers = ReportSpecRunner.Markers(
+            [
+                new Dictionary<string, object?> { ["time"] = 1000m, ["insulin"] = 2.5m },
+                new Dictionary<string, object?> { ["time"] = 2000L, ["insulin"] = 1.5f },
+                new Dictionary<string, object?> { ["time"] = 3000L, ["insulin"] = double.PositiveInfinity },
+                new Dictionary<string, object?> { ["time"] = double.NaN, ["insulin"] = 4.0 },
+            ],
+            new ReportLayerBindings { X = "time", Y = ["insulin"] },
+            new TreatmentsDataset().Fields);
+
+        markers.Should().Equal(
+            new ReportMarker(1000, ReportMarkerKind.Bolus, 2.5),
+            new ReportMarker(2000, ReportMarkerKind.Bolus, 1.5));
+    }
+
+    [Fact]
     public async Task A_gridded_layer_is_folded_by_each_fields_aggregate()
     {
         var (runner, context, _, _) = Arrange(Registry, Scope.GlucoseRead, Scope.TreatmentsRead);

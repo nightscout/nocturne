@@ -108,7 +108,7 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         other.OriginalId = "tandem_usermode_1800";
 
         BulkWrite<StateSpan> written;
-        using (UpstreamFingerprintScope.OpenUnfingerprinted())
+        using (UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>()))
             written = await _repository.CreateActivitiesAsStateSpansAsync(
                 [Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), end: null), other], WriteOrigin.Live);
 
@@ -214,7 +214,7 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         }
 
         BulkWrite<StateSpan> written;
-        using (UpstreamFingerprintScope.OpenUnfingerprinted())
+        using (UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>()))
             written = await _repository.CreateActivitiesAsStateSpansAsync(
                 [Span(Tandem, "Exercise", Start, End)], WriteOrigin.Live);
 
@@ -228,7 +228,7 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         await SeedAsync(Glooko);
 
         IReadOnlyList<StateSpanUpsert> written;
-        using (UpstreamFingerprintScope.OpenUnfingerprinted())
+        using (UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>()))
             written = await _repository.BulkUpsertAsync(
                 [Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), End)], WriteOrigin.Live);
 
@@ -244,7 +244,7 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         await SeedAsync(Glooko);
 
         BulkWrite<StateSpan> written;
-        using (UpstreamFingerprintScope.OpenUnfingerprinted())
+        using (UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>()))
             written = await _repository.CreateActivitiesAsStateSpansAsync(
                 [Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), End)], WriteOrigin.Live);
 
@@ -279,7 +279,7 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         {
             await _repository.UpsertStateSpanAsync(
                 Span(DataSources.NightscoutConnector, "Exercise (Timed)", Start.AddMinutes(5), End), WriteOrigin.Live);
-            using (UpstreamFingerprintScope.OpenUnfingerprinted())
+            using (UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>()))
                 await _repository.BulkUpsertAsync(
                     [Span(DataSources.NightscoutConnector, "Exercise (Stopped)", Start.AddMinutes(10), End)], WriteOrigin.Live);
         }

@@ -61,6 +61,7 @@ public class DevicePublisherTests
             _mockPumpSnapshotRepository.Object,
             _mockUploaderSnapshotRepository.Object,
             _mockTreatments.Object,
+            Mock.Of<IDecomposedDeviceStatusKeys>(),
             new PublishSkipTally(),
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance
         );

@@ -103,7 +103,7 @@ public class DeviceStatusStoragePurificationTests
         var publisher = new DevicePublisher(
             service, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(),
             new AuditContext(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(),
-            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), new PublishSkipTally(),
+            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), Mock.Of<IDecomposedDeviceStatusKeys>(), new PublishSkipTally(),
             new SettableTenantAccessor(), Processing, NullLogger<DevicePublisher>.Instance);
 
         (await publisher.PublishDeviceStatusAsync(

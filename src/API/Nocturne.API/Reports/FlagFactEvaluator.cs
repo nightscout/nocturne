@@ -649,34 +649,25 @@ internal sealed class FlagFactEvaluator(
         var row = figures.Row;
         var window = condition.Fact.Kind == ReportFlagFactKind.Period ? figures.Window : null;
         var bound = condition.Fact.BoundFields is { } edges
-            && Number(row.GetValueOrDefault(edges.Low)) is { } low
-            && Number(row.GetValueOrDefault(edges.High)) is { } high
+            && SourceNumber.Of(row.GetValueOrDefault(edges.Low)) is { } low
+            && SourceNumber.Of(row.GetValueOrDefault(edges.High)) is { } high
                 ? new FlagBound(low, high, row.GetValueOrDefault(edges.Varies) is "yes")
                 : null;
         var consensus = condition.Fact.RangeFields is { } range
-            && Number(row.GetValueOrDefault(range.Low)) is { } rangeLow
-            && Number(row.GetValueOrDefault(range.High)) is { } rangeHigh
+            && SourceNumber.Of(row.GetValueOrDefault(range.Low)) is { } rangeLow
+            && SourceNumber.Of(row.GetValueOrDefault(range.High)) is { } rangeHigh
                 ? new FlagBound(rangeLow, rangeHigh, false)
                 : null;
-        if (Number(row.GetValueOrDefault(condition.Field.Name)) is not { } value)
+        if (SourceNumber.Of(row.GetValueOrDefault(condition.Field.Name)) is not { } value)
             return new FlagJudgement(FlagOutcome.NoData, false, null, window, bound, null, null, null) { ConsensusRange = consensus };
 
-        var coverage = condition.Fact.CoverageField is { } field ? Number(row.GetValueOrDefault(field)) : null;
+        var coverage = condition.Fact.CoverageField is { } field ? SourceNumber.Of(row.GetValueOrDefault(field)) : null;
         var matches = condition.Matches(value);
         var outcome = coverage < DataSufficiencyAssessment.MinimumCompleteness
             ? FlagOutcome.TooLittleData
             : matches ? FlagOutcome.Matched : FlagOutcome.NotMatched;
         return new FlagJudgement(outcome, matches, value, window, bound, coverage, null, null) { ConsensusRange = consensus };
     }
-
-    private static double? Number(object? value) => value switch
-    {
-        double d => d,
-        int i => i,
-        long l => l,
-        decimal m => (double)m,
-        _ => null,
-    };
 
     /// <summary>
     /// The person's read-audit row: what the figures the caller was judged on, and has no row for, took from the tenant,

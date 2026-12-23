@@ -14,7 +14,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// </remarks>
 /// <seealso cref="Note"/>
 /// <seealso cref="IV4Repository{T}"/>
-public interface INoteRepository : ILegacyKeyedRepository<Note>, ISyncKeyedRepository<Note>
+public interface INoteRepository : ILegacyKeyedRepository<Note>, ISyncKeyedRepository<Note>, IRepeatableCreateRepository<Note>
 {
     /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     new Task<IEnumerable<Note>> GetAsync(

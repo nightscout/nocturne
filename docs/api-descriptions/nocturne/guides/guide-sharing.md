@@ -41,7 +41,8 @@ For a limited reader:
 - A read returns only the records of the last 24 hours. Older records are absent, not refused: a list is shorter, and an older record is not found by its id.
 - A state that started earlier and is still in effect, such as the active profile or a pump mode, is still returned to a member or a token. A share link never shows pump modes, overrides, profile switches or sleep.
 - Statistics and reports cover only what the reader can see.
-- A limited reader can create a record with any time. It cannot change, delete or restore a record older than 24 hours: the record is not found.
+- A limited reader can create a record with any time. It cannot change, delete or restore a record older than 24 hours: the record is not found. A create that names such a record by its key, and would move it into the last 24 hours, is refused.
+- When a limited credential moves or deletes a state, an older state that it had ended can be in effect again. A limited reader then gets the older state without its `source`.
 
 The limit is applied in the database, so it is the same for every read, including the legacy Nightscout API.
 
