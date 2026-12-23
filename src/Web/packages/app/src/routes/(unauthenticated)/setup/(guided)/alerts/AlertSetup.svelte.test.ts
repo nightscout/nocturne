@@ -102,7 +102,7 @@ describe("alerts guided page", () => {
   });
 
   it("offers the four starter rules at the common starting points, in the owner's units", async () => {
-    render(AlertSetup, {
+    await render(AlertSetup, {
       status: status({
         glucoseUnits: "mmol",
         rules: [
@@ -135,7 +135,7 @@ describe("alerts guided page", () => {
   });
 
   it("says the thresholds came from Nightscout when they did, and shows them", async () => {
-    render(AlertSetup, {
+    await render(AlertSetup, {
       status: status({
         thresholdsFrom: AlertThresholdSource.Nightscout,
         rules: [
@@ -165,7 +165,7 @@ describe("alerts guided page", () => {
   });
 
   it("shows a rule set in the rule editor with no level, and sends no level for it", async () => {
-    render(AlertSetup, {
+    await render(AlertSetup, {
       status: status({
         saved: true,
         rules: [
@@ -180,7 +180,7 @@ describe("alerts guided page", () => {
 
     await expect
       .element(page.getByTestId("starter-rule-Low-from-editor"))
-      .toHaveTextContent("Set in the rule editor");
+      .toMatchTextContent("Set in the rule editor");
     await expect
       .element(page.getByRole("spinbutton", { name: "Low threshold", exact: true }))
       .not.toBeInTheDocument();
@@ -195,7 +195,7 @@ describe("alerts guided page", () => {
   });
 
   it("notes, without blocking, that urgent lows go unalerted once urgent low is off", async () => {
-    render(AlertSetup, { status: status(), voice: self });
+    await render(AlertSetup, { status: status(), voice: self });
     await expect.element(note()).not.toBeInTheDocument();
 
     await urgentLowSwitch().click();
@@ -207,7 +207,7 @@ describe("alerts guided page", () => {
   });
 
   it("saves, sends a test to this device, and is done only when the owner says it arrived", async () => {
-    render(AlertSetup, { status: status(), voice: self });
+    await render(AlertSetup, { status: status(), voice: self });
 
     await page.getByRole("button", { name: "Send a test alert" }).click();
 
@@ -238,26 +238,26 @@ describe("alerts guided page", () => {
     api.requestPermission.mockResolvedValue("denied");
     api.send.mockResolvedValue({ ...sentTest, deliveries: [failed] });
     api.test = { ...sentTest, deliveries: [failed] };
-    render(AlertSetup, { status: status(), voice: self });
+    await render(AlertSetup, { status: status(), voice: self });
 
     await page.getByRole("button", { name: "Send a test alert" }).click();
     await page.getByRole("button", { name: "No" }).click();
 
-    await expect.element(page.getByTestId("troubleshoot-permission")).toHaveTextContent(/blocked/);
+    await expect.element(page.getByTestId("troubleshoot-permission")).toMatchTextContent(/blocked/);
     await expect.element(page.getByText(/Do Not Disturb/)).toBeVisible();
     const delivery = page.getByTestId("troubleshoot-delivery");
-    await expect.element(delivery).toHaveTextContent(/Nocturne could not send it\./);
-    await expect.element(delivery).not.toHaveTextContent(providerText);
+    await expect.element(delivery).toMatchTextContent(/Nocturne could not send it\./);
+    await expect.element(delivery).not.toMatchTextContent(providerText);
     expect(api.confirm).not.toHaveBeenCalled();
     await expect.element(page.getByRole("button", { name: "Send another test" })).toBeVisible();
   });
 
   it("warns that this device cannot wake anyone, and puts other channels behind Send somewhere else", async () => {
-    render(AlertSetup, { status: status(), voice: self });
+    await render(AlertSetup, { status: status(), voice: self });
     await expect.element(page.getByTestId("this-device")).toBeVisible();
     await expect
       .element(page.getByTestId("this-device-limit"))
-      .toHaveTextContent(/Nocturne cannot wake you with this/);
+      .toMatchTextContent(/Nocturne cannot wake you with this/);
 
     await page.getByRole("button", { name: "Send somewhere else" }).click();
 
@@ -273,7 +273,7 @@ describe("alerts guided page", () => {
         needsDeliveryWhileClosed: true,
       })
     );
-    render(AlertSetup, {
+    await render(AlertSetup, {
       status: status({
         routing: AlertRouting.ToYouAsCaregiver,
         toThisDevice: false,
@@ -285,10 +285,10 @@ describe("alerts guided page", () => {
     await expect.element(page.getByRole("button", { name: "Add channel" })).toBeVisible();
     await expect
       .element(page.getByTestId("alerts-caregiver-note"))
-      .toHaveTextContent("Alerts about Sam's glucose come to you.");
+      .toMatchTextContent("Alerts about Sam's glucose come to you.");
     await expect
       .element(page.getByTestId("alerts-starting-points"))
-      .toHaveTextContent("Set them to what you and Sam's care team agreed.");
+      .toMatchTextContent("Set them to what you and Sam's care team agreed.");
 
     await page.getByRole("button", { name: "Send to this device instead" }).click();
     await page.getByRole("button", { name: "Send a test alert" }).click();
@@ -298,7 +298,7 @@ describe("alerts guided page", () => {
   });
 
   it("says overnight only once a caregiver's alerts go somewhere that works while Nocturne is closed", async () => {
-    render(AlertSetup, {
+    await render(AlertSetup, {
       status: status({
         saved: true,
         routing: AlertRouting.ToYouAsCaregiver,
@@ -311,11 +311,14 @@ describe("alerts guided page", () => {
 
     await expect
       .element(page.getByTestId("alerts-caregiver-note"))
-      .toHaveTextContent("Alerts about Sam's glucose come to you, including overnight.");
+      .toMatchTextContent("Alerts about Sam's glucose come to you, including overnight.");
   });
 
   it("leaves a helper's alerts to the person they hand over to", async () => {
-    render(AlertSetup, { status: status({ routing: AlertRouting.LeftForRecipient }), voice: self });
+    await render(AlertSetup, {
+      status: status({ routing: AlertRouting.LeftForRecipient }),
+      voice: self,
+    });
 
     await expect
       .element(page.getByText("The person you hand this over to will choose where alerts go"))
@@ -327,14 +330,14 @@ describe("alerts guided page", () => {
   });
 
   it("offers a patient to alert someone else to urgent lows once the rules are saved", async () => {
-    render(AlertSetup, { status: status({ saved: true }), voice: self });
+    await render(AlertSetup, { status: status({ saved: true }), voice: self });
 
     await expect.element(page.getByTestId("alerts-someone-else")).toBeVisible();
     await expect.element(page.getByRole("link", { name: "Go to Sharing" })).toBeVisible();
   });
 
   it("tells a patient what a member added to urgent lows sees, and that it needs Nocturne open", async () => {
-    render(AlertSetup, {
+    await render(AlertSetup, {
       status: status({
         saved: true,
         members: [{ subjectId: "m1", name: "Partner", alertedToUrgentLows: true }],
@@ -345,7 +348,7 @@ describe("alerts guided page", () => {
     await expect.element(page.getByRole("switch", { name: "Partner" })).toBeChecked();
     await expect
       .element(page.getByTestId("alerts-member-limit"))
-      .toHaveTextContent(/including your glucose value.*only show while they have Nocturne open/);
+      .toMatchTextContent(/including your glucose value.*only show while they have Nocturne open/);
   });
 
   describe("the state of a saved channel", () => {

@@ -96,7 +96,9 @@ public class GlucosePublisherTests
         var quality = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1, Quality = "Invalid" });
         var status = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1, SensorStatus = "Invalid" });
 
-        new[] { plain, quality, status }.Distinct().Should().HaveCount(3);
+        var outside = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1, OutsideSensorRange = "Above" });
+        var below = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1, OutsideSensorRange = "Below" });
+        new[] { plain, quality, status, outside, below }.Distinct().Should().HaveCount(5);
     }
 
     [Fact]

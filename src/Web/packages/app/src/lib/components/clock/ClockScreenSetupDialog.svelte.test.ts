@@ -14,7 +14,7 @@ function parts(missing?: string): ClockPartAccessDto[] {
   ];
 }
 
-function show(
+async function show(
   settings: ClockSettings | undefined,
   missing?: string,
   extra: {
@@ -23,7 +23,7 @@ function show(
     settingsFailed?: boolean;
   } = {}
 ) {
-  render(ClockScreenSetupDialog, {
+  await render(ClockScreenSetupDialog, {
     open: true,
     onOpenChange: () => {},
     faceId,
@@ -39,7 +39,7 @@ const alertsSection = () => page.getByTestId("clock-screen-setup-alerts");
 
 describe("ClockScreenSetupDialog", () => {
   it("gives the link as a QR code and as text, and says the device does not sign in", async () => {
-    show({ showAlerts: false });
+    await show({ showAlerts: false });
 
     await expect
       .element(page.getByText("Open this on the device. It does not need to sign in."))
@@ -54,7 +54,7 @@ describe("ClockScreenSetupDialog", () => {
   });
 
   it("says who can see the clock and how to stop it", async () => {
-    show({ showAlerts: false });
+    await show({ showAlerts: false });
 
     await expect
       .element(
@@ -74,14 +74,14 @@ describe("ClockScreenSetupDialog", () => {
   });
 
   it("says a face without alerts shows none, and has nothing on alerts to say", async () => {
-    show({ showAlerts: false });
+    await show({ showAlerts: false });
 
     await expect.element(page.getByText(/It does not show alerts\./)).toBeVisible();
     expect(alertsSection().query()).toBeNull();
   });
 
   it("says a face that only shows alerts cannot stop them", async () => {
-    show({ showAlerts: true });
+    await show({ showAlerts: true });
 
     await expect.element(alertsSection()).toBeVisible();
     await expect
@@ -101,7 +101,12 @@ describe("ClockScreenSetupDialog", () => {
   });
 
   it("says what acknowledge and snooze do when the face allows them", async () => {
-    show({ showAlerts: true, allowAcknowledge: true, allowSnooze: true, allowMarkSeen: true });
+    await show({
+      showAlerts: true,
+      allowAcknowledge: true,
+      allowSnooze: true,
+      allowMarkSeen: true,
+    });
 
     await expect
       .element(
@@ -127,7 +132,7 @@ describe("ClockScreenSetupDialog", () => {
   });
 
   it("gives no length for a snooze when the API does not name one", async () => {
-    show({ showAlerts: true, allowSnooze: true }, undefined, {
+    await show({ showAlerts: true, allowSnooze: true }, undefined, {
       parts: [{ type: "settings", feature: "allowSnooze" }],
     });
 
@@ -142,7 +147,7 @@ describe("ClockScreenSetupDialog", () => {
   });
 
   it("says the clock does not offer an action the owner may no longer give", async () => {
-    show({ showAlerts: true, allowAcknowledge: true }, "alerts.readwrite");
+    await show({ showAlerts: true, allowAcknowledge: true }, "alerts.readwrite");
 
     await expect
       .element(alertsSection().getByText(/The clock does not offer acknowledge now\./))
@@ -153,7 +158,7 @@ describe("ClockScreenSetupDialog", () => {
   });
 
   it("says nothing of what the screen can do until it knows what the owner may give", async () => {
-    show({ showAlerts: true, allowAcknowledge: true, allowSnooze: true }, undefined, {
+    await show({ showAlerts: true, allowAcknowledge: true, allowSnooze: true }, undefined, {
       parts: null,
     });
 
@@ -171,7 +176,7 @@ describe("ClockScreenSetupDialog", () => {
   });
 
   it("says it could not read what the owner may give", async () => {
-    show({ showAlerts: true, allowAcknowledge: true }, undefined, {
+    await show({ showAlerts: true, allowAcknowledge: true }, undefined, {
       parts: null,
       partsFailed: true,
     });
@@ -185,13 +190,13 @@ describe("ClockScreenSetupDialog", () => {
   });
 
   it("says it could not read the face's settings, in place of the wait", async () => {
-    show(undefined, undefined, { settingsFailed: true });
+    await show(undefined, undefined, { settingsFailed: true });
 
     await expect.element(page.getByTestId("clock-screen-setup-settings-failed")).toBeVisible();
   });
 
   it("says Seen does not stop the alert, and that sound needs the page open and the screen on", async () => {
-    show({ showAlerts: true, allowMarkSeen: true });
+    await show({ showAlerts: true, allowMarkSeen: true });
 
     await expect
       .element(alertsSection().getByText(words("It does not stop the alert.")))
@@ -206,7 +211,7 @@ describe("ClockScreenSetupDialog", () => {
   });
 
   it("waits for the face's settings before it describes the screen", async () => {
-    show(undefined);
+    await show(undefined);
 
     await expect.element(page.getByRole("textbox", { name: "Clock link" })).toBeVisible();
     expect(page.getByText(/Anyone with this link/).query()).toBeNull();

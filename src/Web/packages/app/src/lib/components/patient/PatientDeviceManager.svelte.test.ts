@@ -62,7 +62,7 @@ describe("PatientDeviceManager", () => {
         lastSeen: new Date().toISOString(),
       },
     ];
-    render(PatientDeviceManager, { variant: "dialog" });
+    await render(PatientDeviceManager, { variant: "dialog" });
 
     await expect.element(page.getByText("Discovered sources")).toBeVisible();
     await expect.element(page.getByText("G7-ABC")).toBeVisible();
@@ -78,7 +78,7 @@ describe("PatientDeviceManager", () => {
         model: "Omnipod",
       }),
     ];
-    render(PatientDeviceManager, { variant: "dialog" });
+    await render(PatientDeviceManager, { variant: "dialog" });
 
     const link = page.getByRole("link", { name: "Sensor change detection" });
     await expect.element(link).toHaveAttribute("href", "/settings/data-quality");
@@ -90,7 +90,7 @@ describe("PatientDeviceManager", () => {
     const a = "11111111-1111-1111-1111-111111111111";
     const b = "22222222-2222-2222-2222-222222222222";
     devicesCurrent = [makeDevice(a, { rank: 0 }), makeDevice(b, { rank: 1 })];
-    render(PatientDeviceManager, { variant: "dialog" });
+    await render(PatientDeviceManager, { variant: "dialog" });
 
     // Move the first device down: [a, b] -> [b, a] -> rank b=0, a=1.
     await page.getByRole("button", { name: "Move device down in priority" }).first().click();
@@ -120,7 +120,7 @@ describe("PatientDeviceManager", () => {
         cgm: { hasSeparateTransmitter: false },
       },
     ];
-    render(PatientDeviceManager, { variant: "dialog" });
+    await render(PatientDeviceManager, { variant: "dialog" });
 
     await page.getByRole("button", { name: "Add device" }).click();
     await page.getByRole("combobox", { name: "Device" }).click();
@@ -145,7 +145,7 @@ describe("PatientDeviceManager", () => {
     catalogCurrent = [
       { id: "custom-pump", name: "Custom Pump", manufacturer: "Custom", category: "InsulinPump" },
     ];
-    render(PatientDeviceManager, { variant: "dialog" });
+    await render(PatientDeviceManager, { variant: "dialog" });
 
     await page.getByRole("button", { name: "Add device" }).click();
     await page.getByRole("combobox", { name: "Device" }).click();
@@ -159,11 +159,74 @@ describe("PatientDeviceManager", () => {
     expect(form.get("catalogId")).toBeNull();
   });
 
+  describe.each(["inline", "dialog"] as const)("deleting a device in the %s variant", (variant) => {
+    const id = "11111111-1111-1111-1111-111111111111";
+
+    beforeEach(async () => {
+      devicesCurrent = [makeDevice(id)];
+      await render(PatientDeviceManager, { variant });
+      await page.getByRole("button", { name: "Delete Dexcom G7" }).click();
+    });
+
+    it("deletes only after the reader confirms, with nothing to type", async () => {
+      const confirm = page.getByRole("alertdialog");
+      await expect.element(confirm).toBeVisible();
+      expect(confirm.getByRole("textbox").elements()).toHaveLength(0);
+      expect(deleteDevice).not.toHaveBeenCalled();
+
+      await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+
+      expect(deleteDevice).toHaveBeenCalledExactlyOnceWith(id);
+      await expect.element(confirm).not.toBeInTheDocument();
+    });
+
+    it("names the device in the question", async () => {
+      await expect.element(page.getByRole("alertdialog")).toMatchTextContent("Dexcom G7");
+    });
+
+    it("keeps the device when the reader cancels", async () => {
+      await page.getByRole("button", { name: "Cancel" }).click();
+
+      await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+      expect(deleteDevice).not.toHaveBeenCalled();
+    });
+
+    it("says why the delete was refused, and stays open", async () => {
+      deleteDevice.mockRejectedValueOnce({ status: 409, body: { message: "The pump is in use." } });
+
+      await page.getByRole("button", { name: "Delete", exact: true }).click();
+
+      await expect.element(page.getByRole("alert")).toHaveTextContent("The pump is in use.");
+      await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    });
+  });
+
+  it("leaves the question about another device open when an earlier delete is complete", async () => {
+    let finish = () => {};
+    deleteDevice.mockReturnValueOnce(new Promise<void>((resolve) => (finish = () => resolve())));
+    devicesCurrent = [
+      makeDevice("11111111-1111-1111-1111-111111111111"),
+      makeDevice("22222222-2222-2222-2222-222222222222", { model: "ONE+" }),
+    ];
+    await render(PatientDeviceManager, { variant: "dialog" });
+    await page.getByRole("button", { name: "Delete Dexcom G7" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Delete Dexcom ONE+" }).click();
+    const confirm = page.getByRole("button", { name: "Delete", exact: true });
+    await expect.element(confirm).toBeDisabled();
+
+    finish();
+
+    await expect.element(confirm).toBeEnabled();
+    await expect.element(page.getByRole("alertdialog")).toMatchTextContent("Dexcom ONE+");
+  });
+
   describe("usage dates", () => {
     const reason = "The end date is before the start date.";
 
     it("shows the reason at the end date and offers no save until it is corrected", async () => {
-      render(PatientDeviceManager, { variant: "dialog" });
+      await render(PatientDeviceManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Add device" }).click();
       const save = page.getByRole("button", { name: "Add Device", exact: true });
@@ -189,7 +252,7 @@ describe("PatientDeviceManager", () => {
           endDate: "2026-03-09",
         }),
       ];
-      render(PatientDeviceManager, { variant: "dialog" });
+      await render(PatientDeviceManager, { variant: "dialog" });
 
       await page.getByRole("button", { name: "Edit device" }).click();
       const save = page.getByRole("button", { name: "Update Device", exact: true });
@@ -209,14 +272,14 @@ describe("PatientDeviceManager", () => {
         makeDevice("11111111-1111-1111-1111-111111111111"),
         makeDevice("22222222-2222-2222-2222-222222222222", { manufacturer: null, model: null }),
       ];
-      render(PatientDeviceManager, { variant: "inline" });
+      await render(PatientDeviceManager, { variant: "inline" });
 
       await expect.element(page.getByText("Dexcom G7")).toBeVisible();
       await expect.element(page.getByText("Unknown device")).toBeVisible();
     });
 
     it("opens the add form with the add button disabled until it is complete", async () => {
-      render(PatientDeviceManager, { variant: "inline" });
+      await render(PatientDeviceManager, { variant: "inline" });
 
       await page.getByRole("button", { name: "Add device" }).click();
 
@@ -227,7 +290,7 @@ describe("PatientDeviceManager", () => {
     });
 
     it("asks for the AID algorithm once the category is an insulin pump", async () => {
-      render(PatientDeviceManager, { variant: "inline" });
+      await render(PatientDeviceManager, { variant: "inline" });
 
       await page.getByRole("button", { name: "Add device" }).click();
       await page.getByText("Select category").click();
@@ -247,7 +310,7 @@ describe("PatientDeviceManager", () => {
           cgm: { hasSeparateTransmitter: false },
         },
       ];
-      render(PatientDeviceManager, { variant: "inline" });
+      await render(PatientDeviceManager, { variant: "inline" });
 
       await page.getByRole("button", { name: "Add device" }).click();
       await page.getByRole("combobox", { name: "Device" }).click();
@@ -271,14 +334,16 @@ describe("PatientDeviceManager", () => {
           cgm: { hasSeparateTransmitter: false },
         },
       ];
-      render(PatientDeviceManager, { variant: "inline" });
+      await render(PatientDeviceManager, { variant: "inline" });
 
       await page.getByRole("button", { name: "Add device" }).click();
       await page.getByRole("combobox", { name: "Device" }).click();
       await page.getByRole("option", { name: /Dexcom G7/ }).click();
       await page.getByRole("button", { name: "Add device" }).click();
 
-      await expect.element(page.getByRole("alert")).toHaveTextContent("That device already exists");
+      await expect
+        .element(page.getByRole("alert"))
+        .toMatchTextContent("That device already exists");
       await expect.element(page.getByLabelText("Manufacturer")).toHaveValue("Dexcom");
     });
   });

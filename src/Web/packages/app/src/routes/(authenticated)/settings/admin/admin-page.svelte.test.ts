@@ -65,7 +65,7 @@ describe("administration page: editing an identity provider", () => {
   });
 
   async function switchOffAndSave() {
-    render(AdminPage);
+    await render(AdminPage);
 
     await page.getByRole("button", { name: "Edit" }).click();
     await page.getByLabelText("Enabled", { exact: true }).click();
@@ -127,7 +127,7 @@ describe("administration page: editing an identity provider", () => {
       status: 409,
       body: { message: "Members would be locked out.", code: "would_lock_out_users" },
     });
-    render(AdminPage);
+    await render(AdminPage);
 
     await page.getByRole("button", { name: "Edit" }).click();
     await page.getByLabelText("Name").fill("Google renamed");
@@ -169,7 +169,7 @@ describe("administration page: an identity provider action that does not go thro
 
   it("shows a failed Delete beside the list", async () => {
     mocks.remove.mockRejectedValue({ status: 500, body: { message: "boom" } });
-    render(AdminPage);
+    await render(AdminPage);
     await expectProviderStillListed();
     const loadsBefore = mocks.loads.mock.calls.length;
 
@@ -182,7 +182,7 @@ describe("administration page: an identity provider action that does not go thro
 
   it("shows a failed Disable beside the list", async () => {
     mocks.disable.mockRejectedValue({ status: 500, body: { message: "boom" } });
-    render(AdminPage);
+    await render(AdminPage);
     await expectProviderStillListed();
     const loadsBefore = mocks.loads.mock.calls.length;
 
@@ -198,7 +198,7 @@ describe("administration page: an identity provider action that does not go thro
   it("says Nocturne did not change the provider when the override on Disable is declined", async () => {
     vi.mocked(window.confirm).mockReturnValue(false);
     mocks.disable.mockRejectedValueOnce(lockedOut);
-    render(AdminPage);
+    await render(AdminPage);
 
     await page.getByRole("button", { name: "Disable" }).click();
 
@@ -210,7 +210,7 @@ describe("administration page: an identity provider action that does not go thro
   it("says Nocturne did not change the provider when the override on Delete is declined", async () => {
     vi.mocked(window.confirm).mockReturnValueOnce(true).mockReturnValue(false);
     mocks.remove.mockRejectedValueOnce(lockedOut);
-    render(AdminPage);
+    await render(AdminPage);
 
     await page.getByRole("button", { name: "Delete" }).click();
 
@@ -227,7 +227,7 @@ describe("administration page: an identity provider action that does not go thro
         code: "oidc_provider_config_managed",
       },
     });
-    render(AdminPage);
+    await render(AdminPage);
 
     await page.getByRole("button", { name: "Disable" }).click();
 
@@ -241,7 +241,7 @@ describe("administration page: an identity provider action that does not go thro
   it("reloads the list after a successful action and clears an earlier notice", async () => {
     mocks.disable.mockRejectedValueOnce({ status: 500, body: { message: "boom" } });
     mocks.disable.mockResolvedValueOnce(undefined);
-    render(AdminPage);
+    await render(AdminPage);
 
     await page.getByRole("button", { name: "Disable" }).click();
     await expect

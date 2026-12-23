@@ -55,6 +55,19 @@ public class StateSpanRepositoryKeyedOrEndingTests : IDisposable
         read.Select(s => s.OriginalId).Should().BeEquivalentTo(["ahead-3"]);
     }
 
+    [Fact]
+    public async Task PastTheClamp_AWriterItDoesNotLimitReadsTheSameSpans()
+    {
+        await SeedAheadChainAsync();
+
+        var keyed = await _spans.GetStateSpansKeyedOrEndingPastClampAsync(StateSpanCategory.PumpMode, ["ahead-3"], [], []);
+        var around = await _spans.GetStateSpansAroundPastClampAsync(StateSpanCategory.PumpMode, At(0), At(160), [], 0);
+
+        keyed.Select(s => s.OriginalId).Should().BeEquivalentTo(["ahead-3"]);
+        around.Should().NotBeEmpty().And.BeEquivalentTo(
+            await _spans.GetStateSpansAroundAsync(StateSpanCategory.PumpMode, At(0), At(160), [], 0));
+    }
+
     /// <summary>
     /// Asked for ends, the read takes the spans ending there that start no earlier than the first end, then the
     /// spans the store ended where one of those starts, back to the first end: one that starts at it, and none

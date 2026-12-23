@@ -62,7 +62,8 @@
   );
 
   // Group consecutive basal points by origin for proper layered rendering
-  // This ensures each origin type (Scheduled, Algorithm, Manual, Suspended) is rendered as a distinct segment
+  // This ensures each origin type (Scheduled, Algorithm, Manual, Suspended) is rendered as a distinct segment.
+  // A gap ends the segment before it and is drawn from the view's `basalGaps`.
   const basalSegmentsByOrigin = $derived.by(() => {
     type BasalDataPoint = (typeof basalData)[number];
     type Segment = { origin: BasalDeliveryOrigin; points: BasalDataPoint[] };
@@ -105,7 +106,7 @@
       }
     }
 
-    return segments;
+    return segments.filter((segment) => segment.origin !== BasalDeliveryOrigin.Unknown);
   });
 
   // Get opacity based on basal delivery origin
@@ -206,10 +207,11 @@
         x={staleBasalData.start.getTime()}
         y={basalScale(maxBasalRate)}
         label={ctx.labels.lastPumpSync}
-        labelPlacement={chartCtx.width - chartCtx.xScale(staleBasalData.start) <
-        LAST_SYNC_LABEL_ROOM
-          ? "bottom-left"
-          : "bottom-right"}
+        labelPlacement={
+          chartCtx.width - chartCtx.xScale(staleBasalData.start) < LAST_SYNC_LABEL_ROOM
+            ? "bottom-left"
+            : "bottom-right"
+        }
         fill="var(--warning)"
         class="hover:bg-background hover:text-foreground"
       />
@@ -234,6 +236,30 @@
   {#if variant === "default" && showAxis}
     <TrackAxis scale={basalAxisScale} unit={ctx.labels.unitsPerHour} />
     <TrackLabel label={ctx.labels.basal} top={basalLayout.top} bottom={basalLayout.bottom} />
+  {/if}
+
+  {#if ctx.view.basalGaps.length > 0}
+    {@const gapTop = chartCtx.yScale(basalScale(maxBasalRate))}
+    {@const gapBottom = chartCtx.yScale(basalZero)}
+    <ChartClipPath>
+      <!-- Leans the other way from the inferred and stale hatching. -->
+      <Pattern size={8} lines={{ rotate: 45, color: "var(--insulin-basal-unknown)", opacity: 0.6 }}>
+        {#snippet children({ pattern }: { pattern: string })}
+          {#each ctx.view.basalGaps as gap (gap.start.getTime())}
+            {@const left = chartCtx.xScale(gap.start)}
+            <!-- Native rect: same measured cost as the temp basal spans above. -->
+            <rect
+              data-testid="basal-gap"
+              x={left}
+              y={Math.min(gapTop, gapBottom)}
+              width={chartCtx.xScale(gap.end) - left}
+              height={Math.abs(gapBottom - gapTop)}
+              fill={pattern}
+            />
+          {/each}
+        {/snippet}
+      </Pattern>
+    </ChartClipPath>
   {/if}
 
   <!-- Basal area - render each segment by origin with actual delivered rate -->
@@ -312,9 +338,9 @@
         return basalScale(nearest.rate);
       }}
       points={{ class: "fill-iob-basal" }}
-      onPointClick={effectiveOnPointClick
-        ? (_e, { data }) => effectiveOnPointClick(data.time)
-        : undefined}
+      onPointClick={
+        effectiveOnPointClick ? (_e, { data }) => effectiveOnPointClick(data.time) : undefined
+      }
     />
   </ChartClipPath>
 {/if}

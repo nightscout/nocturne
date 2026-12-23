@@ -571,9 +571,11 @@
         </Button>
         <Button
           type="submit"
-          disabled={isLoading ||
+          disabled={
+            isLoading ||
             (activeRecord?.kind === "deviceEvent" &&
-              deviceEventForm.eventType === DeviceEventType.Unknown)}
+              deviceEventForm.eventType === DeviceEventType.Unknown)
+          }
         >
           {isLoading ? "Saving..." : isCreate ? "Create record" : "Save changes"}
         </Button>

@@ -6,10 +6,10 @@ afterEach(() => {
   delete document.documentElement.dataset.oldDocument;
 });
 
-it("shows an old document's values again once the page is live", () => {
+it("shows an old document's values again once the page is live", async () => {
   document.documentElement.dataset.oldDocument = "";
 
-  render(ServedAtGuard, { servedAt: null });
+  await render(ServedAtGuard, { servedAt: null });
 
   expect(document.documentElement.dataset.oldDocument).toBeUndefined();
 });

@@ -267,6 +267,8 @@ internal sealed class AlertReplayService(
         // change history), so — as before D5 — replay considers windows only.
         var dndWindows = await dndWindowRepository.GetReceivedByAsync(windowEnd, ct);
 
+        var sensorReports = await enricher.ReadSensorReportsAsync(rules, windowStart, windowEnd, ct);
+
         // Per-tick fact snapshots (site age, IOB, temp basal rate, etc.). Keyed by snake_case
         // fact name; same compression as the leaf log — emit baseline + on rounded-value flip.
         // The previous-value map stores the rounded value to keep the change-detection cheap
@@ -344,7 +346,7 @@ internal sealed class AlertReplayService(
             // a recurring schedule's past state is not reconstructible from the settings row.
             var tickDnd = DndWindowResolver.Resolve(dndWindows, tickUtc, receiptGated: true);
             var enrichedBase = (await enricher.EnrichAsOfAsync(
-                baseContext, rules, tickUtc, ct))
+                baseContext, rules, tickUtc, sensorReports, ct))
                 with
             {
                 ActiveDndScopes = tickDnd.Scopes,

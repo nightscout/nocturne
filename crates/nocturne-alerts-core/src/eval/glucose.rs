@@ -96,6 +96,21 @@ pub(super) fn judged_value<T>(fact: Option<T>, env: &mut Env) -> Result<T, Held>
     fresh(fact, env).map_err(|reason| Held::unknown(ContextFact::Glucose, reason))
 }
 
+/// The time of the newest reading, at most `now`, when it is usable: it has a
+/// value, is known to be fresh by `bound`, and its sensor's state leaves a
+/// judged leaf known.
+pub(crate) fn usable_reading_at(
+    ctx: &SensorContext,
+    bound: TimeDelta,
+    now: DateTime<Utc>,
+) -> Option<DateTime<Utc>> {
+    let at = ctx.latest_timestamp?;
+    let usable = ctx.latest_value.is_some()
+        && sensor_gate(ctx, now).is_none()
+        && expiry(ctx, bound).is_none_or(|e| e.truth(now).is_false());
+    usable.then(|| at.min(now))
+}
+
 /// A judged glucose leaf: `test` of the fresh fact, holding since the newest
 /// reading's timestamp, the instant the context says it held at
 /// (engine-semantics.md §3). A timestamp after `now` is no earlier start than

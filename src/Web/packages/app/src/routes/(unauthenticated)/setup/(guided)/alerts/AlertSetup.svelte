@@ -212,9 +212,9 @@
 {#if status.routing === AlertRouting.LeftForRecipient}
   <Alert.Root data-testid="alerts-left-for-recipient">
     <Info />
-    <Alert.Description
-      >The person you hand this over to will choose where alerts go</Alert.Description
-    >
+    <Alert.Description>
+      The person you hand this over to will choose where alerts go
+    </Alert.Description>
   </Alert.Root>
 {:else}
   <div class="flex flex-col gap-8">
@@ -464,8 +464,10 @@
             to set up their own way to be alerted, such as Telegram or WhatsApp, in
             <a
               class="text-primary underline underline-offset-4"
-              href={resolve("/(authenticated)/alerts")}>Alerts</a
-            >.
+              href={resolve("/(authenticated)/alerts")}
+            >
+              Alerts
+            </a>.
           </p>
         {:else}
           <p class="text-sm text-muted-foreground">

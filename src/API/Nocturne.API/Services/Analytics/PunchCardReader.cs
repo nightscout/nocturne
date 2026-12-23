@@ -93,7 +93,10 @@ public sealed class PunchCardReader(
         {
             card.IsBasalEstimated = basal.IsEstimated;
             foreach (var day in card.Months.SelectMany(m => m.Days))
+            {
                 day.IsBasalEstimated = basal.IsEstimatedWithin(day.Timestamp, day.EndTimestamp);
+                day.BasalScheduleMissingHours = basal.ScheduleMissingHoursWithin(day.Timestamp, day.EndTimestamp);
+            }
         }
 
         return new PunchCardRead(card, glucose, insulin, carbs, basal.ScheduleRead);

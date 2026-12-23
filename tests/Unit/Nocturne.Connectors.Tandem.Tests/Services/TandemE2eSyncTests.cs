@@ -2055,8 +2055,17 @@ public partial class TandemE2eSyncTests
                 .FirstOrDefault();
     }
 
+    [Fact]
+    public async Task ASessionThatNamesNoPumperSaysTandemCouldNotBeSignedInTo()
+    {
+        var result = await new Fixture(namesPumper: false).RunAsync();
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+    }
+
     /// <summary>Skips the real OIDC dance, mirroring upstream's <c>_fake_login</c>.</summary>
-    private sealed class FakeTandemAuthTokenProvider() : TandemAuthTokenProvider(
+    private sealed class FakeTandemAuthTokenProvider(bool namesPumper) : TandemAuthTokenProvider(
         new HttpClient(),
         new ConnectorTokenCache(TimeProvider.System),
         new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
@@ -2069,7 +2078,9 @@ public partial class TandemE2eSyncTests
             Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>((
                 "fake-token",
                 DateTime.UtcNow.AddHours(1),
-                new Dictionary<string, string> { [PumperIdKey] = "pumper-1", [AccountIdKey] = "account-1" }));
+                namesPumper
+                    ? new Dictionary<string, string> { [PumperIdKey] = "pumper-1", [AccountIdKey] = "account-1" }
+                    : new Dictionary<string, string>()));
     }
 
     /// <summary>Records every published record; the Nocturne analog of upstream's FakeNightscout.</summary>
@@ -2173,7 +2184,8 @@ public partial class TandemE2eSyncTests
             return Record(TempBasals, TempBasalBatches[^1]);
         }
         public Task<bool> CompleteTempBasalsAsync(
-            IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
+            IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default,
+            DateTime? resumedAt = null) =>
             Task.FromResult(true);
         public List<bool> TempBasalsReconciled { get; } = [];
         public List<Func<string, SourcePosition?>?> TempBasalsPositionOf { get; } = [];
@@ -2242,10 +2254,16 @@ public partial class TandemE2eSyncTests
 
         public Task<bool> PublishProfilesAsync(IEnumerable<Profile> profiles, string source, WriteOrigin origin, CancellationToken ct = default) =>
             FailProfiles ? Task.FromResult(false) : Record(Profiles, profiles);
+        public Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(string source, IReadOnlyCollection<string> profileNames, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<BasalSchedule>>([]);
         public Task<bool> PublishFoodAsync(IEnumerable<Food> foods, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
         public Task<IReadOnlyList<ConnectorFoodEntry>?> PublishConnectorFoodEntriesAsync(IEnumerable<ConnectorFoodEntryImport> entries, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ConnectorFoodEntry>?>([]);
+        public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(string source, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, StoredFoodEntry>>(new Dictionary<string, StoredFoodEntry>());
+        public Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<string>?>([]);
         public Task<int?> ReconcileConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult<int?>(0);
         public Task<bool> PublishActivityAsync(IEnumerable<Activity> activities, string source, WriteOrigin origin, CancellationToken ct = default) =>
@@ -2272,7 +2290,7 @@ public partial class TandemE2eSyncTests
             OpenStateSpanReads.Add(category);
             return Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>(OpenStateSpans));
         }
-        public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(StateSpanCategory category, IReadOnlyCollection<string> originalIds, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(IReadOnlyCollection<string> originalIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<StateSpan>>([]);
         public Task<bool> PublishProfileActivationsAsync(IEnumerable<ProfileActivation> activations, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
@@ -2351,6 +2369,7 @@ public partial class TandemE2eSyncTests
             DateTime? latestTreatment = null,
             bool servesEveryWindow = false,
             TimeProvider? clock = null,
+            bool namesPumper = true,
             string? timesOutOn = null,
             CancellationTokenSource? cancellation = null,
             Action<CancellationToken>? stateOnRead = null,
@@ -2414,7 +2433,7 @@ public partial class TandemE2eSyncTests
                 new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
                 logger ?? NullLogger<TandemConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
-                new FakeTandemAuthTokenProvider(),
+                new FakeTandemAuthTokenProvider(namesPumper),
                 clock ?? TimeProvider.System,
                 publisher ?? Publisher,
                 therapySettings,

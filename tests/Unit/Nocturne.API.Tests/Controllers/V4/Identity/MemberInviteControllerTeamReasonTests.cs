@@ -97,8 +97,6 @@ public sealed class MemberInviteControllerTeamReasonTests
         _members.Setup(m => m.ListRolePermissionsAsync(TenantId, It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, IReadOnlyCollection<Guid> roleIds, CancellationToken _) =>
                 roleIds.Where(id => id != ForeignRole).Select(IReadOnlyList<string> (id) => [.. PermissionsOf(id)]).ToList());
-        _members.Setup(m => m.WithLimitOfLinkAsync(It.IsAny<TenantMemberRecord>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((TenantMemberRecord member, CancellationToken _) => member);
         return new MemberInviteController(
             Mock.Of<IMemberInviteService>(), _tenantService.Object, roles.Object, Mock.Of<ITenantMemberService>(),
             tenantAccessor, _members.Object)

@@ -255,7 +255,7 @@ internal static class PumpModeSpanRefold
         if (!input.Status)
         {
             if (input.Record.LegacyId is { } legacyId)
-                yield return PumpSuspensionSpanKeys.OfTreatment(legacyId);
+                yield return PumpSuspensionSpanKeys.OfDeviceEvent(legacyId);
             yield break;
         }
 

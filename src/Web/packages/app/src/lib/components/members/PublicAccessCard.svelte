@@ -30,11 +30,7 @@
   import { dataCategoryDescription, dataCategoryName } from "./data-category-labels.svelte";
   import { accessEndDate } from "./access-end";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
-  import {
-    describeSubmitError,
-    errorCode,
-    type ProblemCodeMessages,
-  } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorCode } from "#lib/forms/submit-error.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { FormError } from "#lib/forms/index.js";
@@ -150,7 +146,7 @@
     pendingEnabled = on;
     try {
       if (on) {
-        await mint(rotateShareLink);
+        await mint({ replace: false });
         onEnabled?.();
       } else {
         await disableShareLink();
@@ -175,18 +171,21 @@
     errorMessage = null;
     confirmingRotate = false;
     try {
-      await mint(rotateShareLink);
+      await mint({ replace: true });
     } catch (err) {
-      confirmIdentity.askAfterRefusal(err);
-      errorMessage = describeSubmitError(err, "Could not regenerate the link. Try again.");
+      await showRefusal(
+        err,
+        "Could not regenerate the link. Try again.",
+        "Public access is off, so there is no link to replace."
+      );
     } finally {
       busy = false;
     }
   }
 
   /** Takes a freshly minted link onto the screen: the owner just asked for it. */
-  async function mint(rotate: typeof rotateShareLink) {
-    revealedUrl = (await rotate()).url ?? null;
+  async function mint({ replace }: { replace: boolean }) {
+    revealedUrl = (await rotateShareLink({ replace })).url ?? null;
     plainVisible = revealedUrl != null;
     revealSucceeded = null;
   }
@@ -199,6 +198,11 @@
     errorMessage = null;
     try {
       const link = await revealShareLink();
+      if (link.enabled === false) {
+        errorMessage = "Public access is off, so there is no link to show or copy.";
+        await showAsOff();
+        return null;
+      }
       revealedUrl = link.url ?? null;
       // Settles what the card could only guess at until now, which is what withdraws the show and
       // copy controls when the stored copy turns out not to decrypt.
@@ -221,19 +225,19 @@
     plainVisible = (await loadUrl()) != null;
   }
 
-  const changeProblemMessages: ProblemCodeMessages = {
-    share_link_off: "Public access is off, so your change was not saved.",
-  };
-
-  /**
-   * Says why a change to what the link shares was refused. A link that was turned off elsewhere is
-   * read again, so the card shows it as off.
-   */
-  async function showChangeRefusal(err: unknown, fallback: string) {
+  /** Says why a change was refused, with `whenOff` for a link that was turned off elsewhere. */
+  async function showRefusal(err: unknown, fallback: string, whenOff: string) {
     confirmIdentity.askAfterRefusal(err);
-    errorMessage = describeSubmitError(err, fallback, changeProblemMessages);
-    if (errorCode(err) !== "share_link_off") return;
+    errorMessage = describeSubmitError(err, fallback, { share_link_off: whenOff });
+    if (errorCode(err) === "share_link_off") await showAsOff();
+  }
 
+  async function showChangeRefusal(err: unknown, fallback: string) {
+    await showRefusal(err, fallback, "Public access is off, so your change was not saved.");
+  }
+
+  /** Reads a link that was turned off elsewhere again, and drops what the card holds of it. */
+  async function showAsOff() {
     revealedUrl = null;
     plainVisible = false;
     revealSucceeded = null;
@@ -311,7 +315,7 @@
         <Switch
           data-testid="public-access-toggle"
           checked={enabled}
-          disabled={busy || locked || !share || (!enabled && withheld)}
+          disabled={busy || revealing || locked || !share || (!enabled && withheld)}
           onCheckedChange={(v: boolean) => setEnabled(v)}
           aria-label="Public access"
           aria-describedby={!enabled && withheld ? withheldId : lockedDescribedBy}
@@ -380,9 +384,7 @@
               {:else}
                 <!-- The optimistic toggle turns this section on before the refreshed share
                      arrives, so this is the moment between the two, not a steady state. -->
-                <span class="truncate font-sans text-muted-foreground">
-                  Fetching your link...
-                </span>
+                <span class="truncate font-sans text-muted-foreground">Fetching your link...</span>
               {/if}
             </div>
             <div class="flex gap-2">
@@ -423,7 +425,7 @@
               <Button
                 variant="ghost"
                 class="shrink-0"
-                disabled={busy || locked || handOutLocked}
+                disabled={busy || revealing || locked || handOutLocked}
                 aria-describedby={handOutDescribedBy}
                 onclick={() => (confirmingRotate = true)}
               >
@@ -447,7 +449,7 @@
                 <Button
                   variant="default"
                   size="sm"
-                  disabled={busy || locked || handOutLocked}
+                  disabled={busy || revealing || locked || handOutLocked}
                   onclick={regenerate}
                 >
                   {#if busy}
@@ -460,17 +462,15 @@
           {:else if recoverable}
             <p class="text-xs text-muted-foreground">
               Anyone you send this link to can open the read-only view without signing in. It stays
-              hidden here until you show or copy it. Last viewed {formatDate(
-                share?.lastAccessedAt
-              )}.
+              hidden here until you show or copy it. Last viewed
+              {formatDate(share?.lastAccessedAt)}.
             </p>
           {:else}
             <p class="text-xs text-muted-foreground">
               Anyone who already has your link can still open the read-only view without signing in.
               Nocturne can no longer show you what the link is. To get a link you can send,
-              regenerate it. This stops the current link from working. Last viewed {formatDate(
-                share?.lastAccessedAt
-              )}.
+              regenerate it. This stops the current link from working. Last viewed
+              {formatDate(share?.lastAccessedAt)}.
             </p>
           {/if}
         </div>
@@ -573,7 +573,7 @@
           <p class="text-sm leading-relaxed">
             {#if scopes.length === 0}
               <strong class="font-semibold">Your link is live, but nothing is shared yet.</strong>
-              <span class="text-muted-foreground"> Enable a category above to start sharing. </span>
+              <span class="text-muted-foreground">Enable a category above to start sharing.</span>
             {:else}
               <strong class="font-semibold">Anyone with the link can see</strong>
               data from
@@ -596,8 +596,8 @@
         </div>
         <p class="text-sm text-muted-foreground">
           <strong class="font-medium text-foreground">Public access is off.</strong>
-          Only signed-in members and people with a guest link from you can see your data. Turn it on to
-          share a read-only public link.
+          Only signed-in members and people with a guest link from you can see your data. Turn it on
+          to share a read-only public link.
           {#if newLinkLabels.length > 0}
             <span data-testid="public-access-new-link">
               A new link shares data from {windowPhrase}: {formatList(newLinkLabels)}.

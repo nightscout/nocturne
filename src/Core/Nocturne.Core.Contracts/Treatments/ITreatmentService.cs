@@ -339,6 +339,21 @@ public interface ITreatmentService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Folds <paramref name="stored"/>, device events a connector just wrote, into the pump suspensions as one upload:
+    /// those the fold reads (<see cref="PumpSuspensionEvents.Reads"/>), in the order given. Events folded before write
+    /// nothing.
+    /// </summary>
+    Task FoldPumpSuspensionsAsync(IReadOnlyList<DeviceEvent> stored, WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Moves what <paramref name="redated"/>, device events of a connector about to be written at another time than they
+    /// are stored at, gave the pump suspensions: the start of a span its suspend opened, and an end or a start a resume
+    /// gave. A time a person set stays. Call it before the events are written, since it reads the times they are stored
+    /// at; run again after them it moves nothing.
+    /// </summary>
+    Task MovePumpSuspensionsAsync(IReadOnlyCollection<DeviceEvent> redated, WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Delete multiple treatments with optional filtering
     /// </summary>
     /// <param name="find">Optional MongoDB query filter</param>
@@ -359,6 +374,15 @@ public sealed record TreatmentRepublish(IReadOnlyList<Treatment> Decompose, IRea
 {
     /// <summary>The write-back echoes among the treatments delivered, which are not written.</summary>
     public IReadOnlyList<Treatment> Echoes { get; init; } = [];
+
+    /// <summary>
+    /// The treatments delivered that are left as they are stored, since the source has not changed them. The stored
+    /// record may be of another type than the treatment: an edit made in Nocturne stands.
+    /// </summary>
+    public IReadOnlyList<Treatment> Unchanged { get; init; } = [];
+
+    /// <summary>The other treatments delivered that are not decomposed again, <see cref="Spans"/> among them.</summary>
+    public IReadOnlyList<Treatment> Unwritten { get; init; } = [];
 
     public int Count => Decompose.Count + Spans.Count;
 }

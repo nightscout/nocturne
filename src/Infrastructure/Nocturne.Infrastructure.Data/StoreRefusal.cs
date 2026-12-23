@@ -13,13 +13,14 @@ namespace Nocturne.Infrastructure.Data;
 /// or malformed (22007, 22008), and text the database encoding cannot hold (22021, 22P05). Every
 /// other state, a missing required value (23502) or a malformed cast (22P02) among them, means a
 /// Nocturne bug or a store fault, and must not be answered as the client's data. The reason is a
-/// fixed sentence: PostgreSQL's own message can name tables and columns.
+/// fixed sentence: PostgreSQL's own message can name tables and columns. A
+/// <see cref="HistoryClampRefusalException"/>, which Nocturne raises itself, is refused the same way.
 /// </remarks>
 public static class StoreRefusal
 {
     /// <returns>A reason fit to show the client for a refused write, otherwise <c>null</c>.</returns>
     public static string? ReasonFor(DbUpdateException ex) =>
-        (ex.InnerException as PostgresException)?.SqlState switch
+        ex is HistoryClampRefusalException ? ex.Message : (ex.InnerException as PostgresException)?.SqlState switch
         {
             "22001" => "A text value is longer than Nocturne can store",
             "22003" => "A number is outside the range Nocturne can store",
@@ -36,6 +37,7 @@ public static class StoreRefusal
     /// <param name="records">The records to write.</param>
     /// <param name="write">Writes the records it is given.</param>
     /// <param name="reject">Receives a record the store refuses, with the refusal.</param>
+    /// <param name="refuses">Which failures count as a refusal; every one with a <see cref="ReasonFor"/> when not given.</param>
     /// <returns>
     /// What each write that landed returned: one result for the whole batch, or one per record written
     /// alone. A failure that is not a refusal propagates, and the results before it are lost to the caller
@@ -44,8 +46,10 @@ public static class StoreRefusal
     public static async Task<IReadOnlyList<TResult>> WriteEachRefusedAloneAsync<T, TResult>(
         IReadOnlyList<T> records,
         Func<IReadOnlyList<T>, Task<TResult>> write,
-        Action<T, DbUpdateException>? reject)
+        Action<T, DbUpdateException>? reject,
+        Func<DbUpdateException, bool>? refuses = null)
     {
+        refuses ??= ex => ReasonFor(ex) is not null;
         if (reject is null)
             return [await write(records)];
 
@@ -53,7 +57,7 @@ public static class StoreRefusal
         {
             return [await write(records)];
         }
-        catch (DbUpdateException ex) when (ReasonFor(ex) is not null)
+        catch (DbUpdateException ex) when (refuses(ex))
         {
             if (records.Count == 1)
             {
@@ -69,7 +73,7 @@ public static class StoreRefusal
             {
                 written.Add(await write([record]));
             }
-            catch (DbUpdateException refused) when (ReasonFor(refused) is not null)
+            catch (DbUpdateException refused) when (refuses(refused))
             {
                 reject(record, refused);
             }

@@ -343,9 +343,9 @@
           return iobScale(cob.value / ratio);
         }}
         points={{ class: "fill-carbs" }}
-        onPointClick={effectiveOnPointClick
-          ? (_e, { data }) => effectiveOnPointClick(data.time)
-          : undefined}
+        onPointClick={
+          effectiveOnPointClick ? (_e, { data }) => effectiveOnPointClick(data.time) : undefined
+        }
       />
     {/if}
 
@@ -359,9 +359,9 @@
           return iobScale(iob.value);
         }}
         points={{ class: "fill-iob-basal" }}
-        onPointClick={effectiveOnPointClick
-          ? (_e, { data }) => effectiveOnPointClick(data.time)
-          : undefined}
+        onPointClick={
+          effectiveOnPointClick ? (_e, { data }) => effectiveOnPointClick(data.time) : undefined
+        }
       />
     {/if}
   </ChartClipPath>

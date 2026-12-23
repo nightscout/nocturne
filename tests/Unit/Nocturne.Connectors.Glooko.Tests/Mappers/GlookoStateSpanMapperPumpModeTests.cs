@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Glooko.Configurations;
@@ -113,6 +114,19 @@ public class GlookoStateSpanMapperPumpModeTests
     }
 
     [Fact]
+    public void A_time_without_sensor_data_is_no_state_of_the_pump()
+    {
+        const string point = "[{\"x\":1779230416,\"duration\":600}]";
+        var response = JsonSerializer.Deserialize<GlookoV3GraphResponse>(
+            $"{{\"series\":{{\"pumpCamapsNoCgmMode\":{point},\"pumpCamapsNoPumpConnectivityMode\":{point}}}}}")!;
+
+        var spans = _mapper.TransformV3ToStateSpans(response)
+            .Concat(_mapper.TransformV3PumpModeToStateSpans(response));
+
+        spans.Should().ContainSingle().Which.Metadata!["glookoType"].Should().Be("camaps_no_pump");
+    }
+
+    [Fact]
     public void TransformV3PumpModeToStateSpans_NullSeriesReturnsEmpty()
     {
         var response = new GlookoV3GraphResponse { Series = null };
@@ -134,6 +148,23 @@ public class GlookoStateSpanMapperPumpModeTests
         spans.Should().HaveCount(1);
         spans[0].EndTimestamp.Should().BeNull(
             because: "a null or zero duration means the span has no known end");
+    }
+
+    [Theory]
+    [InlineData("PumpCamapsNoPumpConnectivityMode")]
+    [InlineData("PumpCamapsBluetoothTurnedOffMode")]
+    public void TransformV3PumpModeToStateSpans_ConnectivityOfNoLength_EndsAtItsStart(string series)
+    {
+        var span = _mapper.TransformV3PumpModeToStateSpans(BuildResponse(series, "connectivity", 0)).Should().ContainSingle().Subject;
+
+        span.EndTimestamp.Should().Be(span.StartTimestamp);
+    }
+
+    [Fact]
+    public void TransformV3PumpModeToStateSpans_ConnectivityWithNoDuration_StaysOpen()
+    {
+        _mapper.TransformV3PumpModeToStateSpans(BuildResponse("PumpCamapsNoPumpConnectivityMode", "connectivity", null))
+            .Should().ContainSingle().Which.EndTimestamp.Should().BeNull();
     }
 
     private static GlookoV3GraphResponse BuildResponse(string seriesProperty, string type, int? duration)

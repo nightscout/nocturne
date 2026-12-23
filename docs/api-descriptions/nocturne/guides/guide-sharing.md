@@ -22,9 +22,10 @@ A share link is a host name: `https://<token>.share.<base-domain>`. A request to
 - The owner selects which categories the link shows. A new link shows glucose only.
 - The link is read-only.
 - The link shows the last 24 hours, unless the owner turns on full history.
-- `POST /api/v4/share/rotate` replaces the token. The old link stops working.
+- `POST /api/v4/share/rotate` replaces the token. The old link stops working. While the link is off, this call turns it on.
+- `POST /api/v4/share/rotate?replace=true` only replaces a link that is on. While the link is off, the answer is `409` with the code `share_link_off`, and the link stays off. `replace` is read from the query only, not from a request body.
 - `DELETE /api/v4/share` turns the link off. While it is off, `fullHistory` is false. If you turn it on again, the new link does not keep the categories or the full history of the old link.
-- `PUT /api/v4/share/scopes` and `PUT /api/v4/share/full-history` change a link that is on. While the link is off, the answer is `409` with the code `share_link_off`, and nothing is stored.
+- `PUT /api/v4/share/scopes` and `PUT /api/v4/share/full-history` change a link that is on. While the link is off, the answer is `409` with the code `share_link_off`, and nothing is stored. `PATCH /api/v4/member-invites/members/{id}`, and the calls for the roles, the permissions and the 24-hour limit of a member, give the same answer for the Public member.
 - A person can only share the categories that they can read. If the link shares another category, they cannot show the link, replace it or turn on full history. `GET /api/v4/share` lists those categories in `callerMayNotShareScopes`.
 
 ## Guest link

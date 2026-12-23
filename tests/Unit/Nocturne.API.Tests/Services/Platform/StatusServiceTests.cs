@@ -26,6 +26,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Cache.Abstractions;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
@@ -1399,6 +1400,88 @@ public class StatusServiceTests : IDisposable
         var act = () => service.GetSystemStatusAsync();
 
         await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    private static TenantMemberRecord PublicMember(string[] rolePermissions, string[] directPermissions) => new(
+        Guid.NewGuid(), SettableTenantAccessor.DefaultTenantId, Guid.NewGuid(), "Public", null, true, true, false,
+        SubjectKind.Local, null, false, false,
+        rolePermissions.Length == 0 ? [] : [new TenantMemberRoleRecord(Guid.NewGuid(), "Shared", "shared", [.. rolePermissions])],
+        directPermissions, null, null, true, null, null, null, DateTime.UnixEpoch, []);
+
+    private static PublicAccessCacheService PublicAccessOf(Func<TenantMemberRecord?> member)
+    {
+        var members = new Mock<ITenantMembershipRepository>();
+        members
+            .Setup(m => m.FindPublicMemberAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(member);
+        return new PublicAccessCacheService(
+            new MemoryCache(new MemoryCacheOptions()), members.Object, NullLogger<PublicAccessCacheService>.Instance);
+    }
+
+    [Theory]
+    [InlineData("glucose.read")]
+    [InlineData("treatments.read")]
+    [InlineData("devices.read")]
+    [InlineData("reports.read")]
+    [InlineData("alerts.read")]
+    [InlineData("api:entries:read")]
+    [InlineData("api:*:read")]
+    [InlineData("readable")]
+    [InlineData("health.read")]
+    [InlineData("*")]
+    public async Task GetSystemStatusAsync_WhenTheShareLinkShowsACategory_ReportsAnonymousAccess(string permission)
+    {
+        var service = CreateStatusService(
+            _configuration, publicAccess: PublicAccessOf(() => PublicMember([], [permission])));
+
+        (await service.GetSystemStatusAsync()).AnonymousReadAccess.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GetSystemStatusAsync_WhenThePublicMembershipHoldsNoSharedCategory_ReportsNoAnonymousAccess()
+    {
+        var service = CreateStatusService(
+            _configuration, publicAccess: PublicAccessOf(() => PublicMember([], ["members.manage"])));
+
+        (await service.GetSystemStatusAsync()).AnonymousReadAccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetSystemStatusAsync_WhenAlertsComeOnlyThroughARole_ReportsNoAnonymousAccess()
+    {
+        var service = CreateStatusService(
+            _configuration, publicAccess: PublicAccessOf(() => PublicMember(["alerts.read"], [])));
+
+        (await service.GetSystemStatusAsync()).AnonymousReadAccess.Should().BeFalse(
+            "a share link shows alerts only when the owner shared them directly");
+    }
+
+    [Fact]
+    public async Task GetSystemStatusAsync_WhenTheShareLinkIsOff_ReportsNoAnonymousAccess()
+    {
+        var emptied = CreateStatusService(_configuration, publicAccess: PublicAccessOf(() => PublicMember([], [])));
+        var absent = CreateStatusService(_configuration, publicAccess: PublicAccessOf(() => null));
+
+        (await emptied.GetSystemStatusAsync()).AnonymousReadAccess.Should().BeFalse();
+        (await absent.GetSystemStatusAsync()).AnonymousReadAccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetSystemStatusAsync_AfterTheOwnerChangesTheSharedCategories_TheNextGeneratedAnswerFollows()
+    {
+        string[] shared = [];
+        var publicAccess = PublicAccessOf(() => PublicMember([], shared));
+        var service = CreateStatusService(_configuration, publicAccess: publicAccess);
+        async Task<bool> AfterSharing(params string[] categories)
+        {
+            shared = categories;
+            publicAccess.Evict(SettableTenantAccessor.DefaultTenantId);
+            return (await service.GetSystemStatusAsync()).AnonymousReadAccess;
+        }
+
+        (await AfterSharing("treatments.read")).Should().BeTrue();
+        (await AfterSharing()).Should().BeFalse();
+        (await AfterSharing("devices.read")).Should().BeTrue();
     }
 
     private static void AddThresholdRule(

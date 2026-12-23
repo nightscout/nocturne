@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.V4;
 
@@ -46,9 +47,26 @@ namespace Nocturne.API.Services.V4;
 /// <para>A status that repeats the state before it is no transition, so a suspension that a late status, or one whose
 /// pump clock jumped, opens past the resumes sent after it has no resume left to end it. Once the newest two
 /// statuses say delivering, the delivering statuses sent since end it (<see cref="EndContradictedAsync"/>).</para>
+/// <para>A status that does not say whether the pump is suspended says nothing: it opens and ends no suspension, and
+/// each status is compared with the newest before it that says, whichever device sent either. So a suspension whose app
+/// stopped, while another app sends statuses that do not say, stays open for <see cref="Expiry"/>. The first such status
+/// after that ends it (<see cref="ReportedSuspensions"/>), at the first status after the last that said suspended or
+/// sooner (<see cref="PumpModeSpanClock"/>). A status with no pump part is not stored and does not count.
+/// While the span is open the basal pill, insulin on board and <c>pump_suspended</c> read it as suspended for as long as
+/// <see cref="PumpSuspensions"/> lets an open one, which a delivery ends sooner; <c>pump_suspended</c> also needs a recent
+/// pump status, from any app. Once it expired they read the pump as delivering, and the time after its end as
+/// delivered. Where no delivery was recorded and that end is before the one they gave the open span, that raises insulin
+/// on board once, by the scheduled basal withheld between the two that still acts, and a report over that day counts
+/// it. If the pump was in fact suspended for longer, insulin on board, the day's basal and its total dose are too
+/// high and its suspended time too low: the direction <see cref="PumpSuspensions.Until"/> calls the safe one. A status that says delivering then adds nothing,
+/// and one that says suspended opens a new suspension. When no status at all comes, nothing expires, and the next that
+/// says delivering ends the suspension at its own time, however late.</para>
 /// </remarks>
 internal sealed class PumpSuspensionFold
 {
+    /// <summary>How long a suspension of a status holds while the statuses after it do not say: as long as an open one is read.</summary>
+    public static readonly TimeSpan Expiry = TempBasal.MaxDuration;
+
     private static readonly string Suspended = PumpModeState.Suspended.ToString();
     private static readonly IReadOnlySet<PumpTransition.Suspend> NoSuspends = new HashSet<PumpTransition.Suspend>();
 
@@ -89,16 +107,20 @@ internal sealed class PumpSuspensionFold
 
     /// <summary>
     /// Adds to <paramref name="spans"/> the stored pump-mode spans it does not hold yet that
-    /// <see cref="IStateSpanService.GetStateSpansKeyedOrEndingAsync"/> reads.
+    /// <see cref="IStateSpanService.GetStateSpansKeyedOrEndingAsync"/> reads, or with <paramref name="pastClamp"/>
+    /// <see cref="IStateSpanService.GetStateSpansKeyedOrEndingPastClampAsync"/>.
     /// </summary>
     public static async Task ReadSpansAsync(
         IStateSpanService service, SpanState spans, IReadOnlyCollection<string> keys, IReadOnlyCollection<DateTime> endingAt,
-        IReadOnlyCollection<DateTime> firstSuspensionAfter, CancellationToken ct)
+        IReadOnlyCollection<DateTime> firstSuspensionAfter, CancellationToken ct, bool pastClamp = false)
     {
         var pumpModes = spans[StateSpanCategory.PumpMode];
         var held = pumpModes.Select(s => s.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var read = await service.GetStateSpansKeyedOrEndingAsync(
-            StateSpanCategory.PumpMode, keys, endingAt, firstSuspensionAfter, ct);
+        var read = pastClamp
+            ? await service.GetStateSpansKeyedOrEndingPastClampAsync(
+                StateSpanCategory.PumpMode, keys, endingAt, firstSuspensionAfter, ct)
+            : await service.GetStateSpansKeyedOrEndingAsync(
+                StateSpanCategory.PumpMode, keys, endingAt, firstSuspensionAfter, ct);
         pumpModes.AddRange(read.Where(s => s.Id is not { } id || !held.Contains(id)));
     }
 

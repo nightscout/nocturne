@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Alerts;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Connections.Features;
@@ -56,6 +57,6 @@ public class AlertHubAcknowledgeTests
 
         await Hub(service.Object, new ClaimsPrincipal(identity)).Acknowledge("Bob");
 
-        service.Verify(s => s.AcknowledgeAllAsync(Tenant, recorded, It.IsAny<CancellationToken>()), Times.Once);
+        service.Verify(s => s.AcknowledgeAllAsync(Tenant, recorded, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()), Times.Once);
     }
 }

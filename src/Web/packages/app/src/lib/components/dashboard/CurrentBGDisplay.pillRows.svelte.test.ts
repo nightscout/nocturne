@@ -30,6 +30,7 @@ const store = reactiveFields({
   pills: { ...NO_PILLS } as Record<string, unknown>,
   currentReservoir: null as number | null,
   currentLinkBatteryVoltage: null as number | null,
+  pumpValuesMills: Date.now() as number | null,
   isReady: false,
   readFailed: () => false,
 });
@@ -99,7 +100,7 @@ describe("CurrentBGDisplay pill rows", () => {
 
   it("records the rows the loaded pills filled, not the placeholders' one", async () => {
     await page.viewport(WIDTH, 900);
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
     await settle();
 
     expect(storedRows()).toBeNull();
@@ -112,7 +113,7 @@ describe("CurrentBGDisplay pill rows", () => {
   it("holds the remembered rows through the placeholders until the pills arrive", async () => {
     await page.viewport(WIDTH, 900);
     serverRows("2.1");
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
     const before = pillsHeight();
     await settle();
 
@@ -128,7 +129,7 @@ describe("CurrentBGDisplay pill rows", () => {
   it("reserves at most four rows however many are stored", async () => {
     await page.viewport(WIDTH, 900);
     serverRows("9.1");
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     expect(pillsHeight()).toBe((4 * 2.75 + 3 * 0.25) * rem);
@@ -138,7 +139,7 @@ describe("CurrentBGDisplay pill rows", () => {
     await page.viewport(1600, 900);
     document.cookie = `${PILL_ROWS_COOKIE}=2.1; Path=/`;
     serverRows("2.1");
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     await arrive();
 

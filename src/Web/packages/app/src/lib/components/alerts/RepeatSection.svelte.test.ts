@@ -45,7 +45,7 @@ const show = (
 
 describe("RepeatSection", () => {
   it("shows only the switch while the alert is sent once", async () => {
-    show({ renotify: null, channels: [inApp] });
+    await show({ renotify: null, channels: [inApp] });
 
     await expect
       .element(
@@ -56,7 +56,7 @@ describe("RepeatSection", () => {
   });
 
   it("turns on with an interval and no steps, and hides the channel levels", async () => {
-    show({ renotify: null, channels: [inApp] });
+    await show({ renotify: null, channels: [inApp] });
 
     await page
       .getByRole("switch", { name: "Send the alert again until someone acknowledges it" })
@@ -67,16 +67,16 @@ describe("RepeatSection", () => {
   });
 
   it("shows each step and a level choice for each channel when the alert has steps", async () => {
-    show({ renotify: withSteps, channels: [inApp, webhook] });
+    await show({ renotify: withSteps, channels: [inApp, webhook] });
 
     expect(page.getByTestId("alert-repeat-step").elements()).toHaveLength(2);
     await expect.element(page.getByTestId("alert-repeat-channel-levels")).toBeVisible();
-    await expect.element(page.getByLabelText("Webhook: Pager")).toHaveTextContent("Level 2");
-    await expect.element(page.getByLabelText("In-app")).toHaveTextContent("Level 0 (every alert)");
+    await expect.element(page.getByLabelText("Webhook: Pager")).toMatchTextContent("Level 2");
+    await expect.element(page.getByLabelText("In-app")).toMatchTextContent("Level 0 (every alert)");
   });
 
   it("adds a step after the last one, at the next level", async () => {
-    show({ renotify: withSteps, channels: [inApp] });
+    await show({ renotify: withSteps, channels: [inApp] });
 
     await page.getByRole("button", { name: "Add a step" }).click();
 
@@ -85,7 +85,7 @@ describe("RepeatSection", () => {
   });
 
   it("removes a step", async () => {
-    show({ renotify: withSteps, channels: [inApp] });
+    await show({ renotify: withSteps, channels: [inApp] });
 
     await page.getByRole("button", { name: "Remove step 1" }).click();
 
@@ -100,7 +100,7 @@ describe("RepeatSection", () => {
         level: i + 1,
       })),
     };
-    show({ renotify: full, channels: [inApp] });
+    await show({ renotify: full, channels: [inApp] });
 
     await expect.element(page.getByRole("button", { name: "Add a step" })).toBeDisabled();
     await expect
@@ -109,7 +109,7 @@ describe("RepeatSection", () => {
   });
 
   it("refuses an interval that is not a whole number within the served limits, and says why", async () => {
-    show({ renotify: { intervalMinutes: 0, steps: [] }, channels: [inApp] });
+    await show({ renotify: { intervalMinutes: 0, steps: [] }, channels: [inApp] });
 
     const interval = page.getByLabelText("Minutes between alerts");
     await expect.element(interval).toHaveAttribute("aria-invalid", "true");
@@ -127,7 +127,7 @@ describe("RepeatSection", () => {
   });
 
   it("refuses a step that does not start after more repeats than the step before it", async () => {
-    show({
+    await show({
       renotify: {
         intervalMinutes: 10,
         steps: [
@@ -147,7 +147,7 @@ describe("RepeatSection", () => {
   });
 
   it("disables the levels of a step that are not above the level of the step before it", async () => {
-    show({ renotify: withSteps, channels: [inApp] });
+    await show({ renotify: withSteps, channels: [inApp] });
 
     await page.getByLabelText("times, use").nth(1).click();
 
@@ -160,7 +160,7 @@ describe("RepeatSection", () => {
   });
 
   it("disables adding a step after a step at the highest level and says why", async () => {
-    show({
+    await show({
       renotify: {
         intervalMinutes: 5,
         steps: [{ after: 1, level: limits.maxRenotifyLevel! }],
@@ -176,7 +176,7 @@ describe("RepeatSection", () => {
   });
 
   it("keeps the only channel at level 0 there, and says why", async () => {
-    show({ renotify: withSteps, channels: [inApp, webhook] });
+    await show({ renotify: withSteps, channels: [inApp, webhook] });
 
     const first = page.getByLabelText("In-app");
     await expect
@@ -192,30 +192,30 @@ describe("RepeatSection", () => {
   });
 
   it("says the first alert goes to no channel when no channel is at level 0", async () => {
-    show({
+    await show({
       renotify: withSteps,
       channels: [{ ...inApp, fromLevel: 1 }, webhook],
     });
 
     await expect
       .element(page.getByTestId("alert-repeat-no-first-alert"))
-      .toHaveTextContent("The first alert goes to no channel. Set one channel to level 0.");
+      .toMatchTextContent("The first alert goes to no channel. Set one channel to level 0.");
   });
 
   it("tells a reader who cannot change the rule only that the first alert goes to no channel", async () => {
-    show({
+    await show({
       renotify: withSteps,
       channels: [{ ...inApp, fromLevel: 1 }, webhook],
       canEdit: false,
     });
 
     const line = page.getByTestId("alert-repeat-no-first-alert");
-    await expect.element(line).toHaveTextContent("The first alert goes to no channel.");
-    await expect.element(line).not.toHaveTextContent("Set one channel");
+    await expect.element(line).toMatchTextContent("The first alert goes to no channel.");
+    await expect.element(line).not.toMatchTextContent("Set one channel");
   });
 
   it("says a stopped level 0 channel does not get the first alert, and where the first alert goes", async () => {
-    show({
+    await show({
       renotify: withSteps,
       channels: [
         { ...storedInApp, state: AlertChannelState.Stopped },
@@ -230,7 +230,7 @@ describe("RepeatSection", () => {
       );
     await expect
       .element(page.getByTestId("alert-repeat-first-alert-falls-back"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "No level 0 channel sends, so the first alert goes to the next level that has a channel that sends."
       );
   });
@@ -255,7 +255,7 @@ describe("RepeatSection", () => {
   });
 
   it("does not say the first alert goes higher while another level 0 channel sends", async () => {
-    show({
+    await show({
       renotify: withSteps,
       channels: [
         { ...storedInApp, state: AlertChannelState.NoRecipient },
@@ -273,7 +273,7 @@ describe("RepeatSection", () => {
   });
 
   it("does not say the first alert goes higher when no channel at a higher level sends", async () => {
-    show({
+    await show({
       renotify: withSteps,
       channels: [
         { ...storedInApp, state: AlertChannelState.Stopped },
@@ -285,7 +285,7 @@ describe("RepeatSection", () => {
   });
 
   it("bounds the interval input, steps and levels by the limits it is given, not by fixed numbers", async () => {
-    show({
+    await show({
       renotify: {
         intervalMinutes: 31,
         steps: [
@@ -309,7 +309,7 @@ describe("RepeatSection", () => {
   });
 
   it("says a single step is the most in the singular", async () => {
-    show({
+    await show({
       renotify: { intervalMinutes: 10, steps: [{ after: 4, level: 2 }] },
       channels: [inApp],
       options: { ...tight, maxRenotifySteps: 1 },
@@ -321,7 +321,7 @@ describe("RepeatSection", () => {
   });
 
   it("holds the first step to the fewest repeats and the lowest level the engine serves", async () => {
-    show({
+    await show({
       renotify: { intervalMinutes: 10, steps: [{ after: 2, level: 1 }] },
       channels: [inApp],
       options: tight,
@@ -336,7 +336,7 @@ describe("RepeatSection", () => {
   });
 
   it("invents no number before the limits load, and leaves the bound to the server", async () => {
-    show({
+    await show({
       renotify: { intervalMinutes: 5000, steps: [] },
       channels: [inApp],
       options: null,
@@ -351,7 +351,7 @@ describe("RepeatSection", () => {
   });
 
   it("shows a refusal of the interval beside the field, tied to it by aria-describedby", async () => {
-    show({
+    await show({
       renotify: { intervalMinutes: 10, steps: [] },
       channels: [inApp],
       intervalRefusal: "The minutes between alerts must be a whole number from 1 to 5.",

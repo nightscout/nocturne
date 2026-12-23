@@ -93,7 +93,7 @@
           </Popover.Trigger>
           <Popover.Content class="w-56 p-3" align="end">
             <div class="mb-2 flex items-center justify-between">
-              <span class="text-xs font-medium text-muted-foreground"> Show data types </span>
+              <span class="text-xs font-medium text-muted-foreground">Show data types</span>
               {#if hiddenDataTypes.size > 0}
                 <Button variant="link" size="inline" onclick={showAllDataTypes}>Show all</Button>
               {/if}

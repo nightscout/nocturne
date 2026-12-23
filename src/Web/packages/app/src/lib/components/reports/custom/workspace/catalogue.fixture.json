@@ -7056,6 +7056,18 @@
      "aggregate": "last",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "startsRun",
+     "label": "Starts a run",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [

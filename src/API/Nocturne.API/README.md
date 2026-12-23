@@ -195,5 +195,5 @@ missing. To force a regeneration:
 dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true
 ```
 
-The frontend reads the API through remote functions, not through the client directly. `CLAUDE.md` describes the
-pipeline ("API Client Generation Pipeline") and where its output goes ("Generated Files").
+The frontend reads the API through remote functions, not through the client directly. The comment
+above the generation targets in `Nocturne.API.csproj` describes the pipeline.

@@ -43,11 +43,11 @@
     "@nocturne/eslint-config": "workspace:*",
     "@types/node": "^20.10.6",
     "@types/tough-cookie": "^4.0.5",
-    "@vitest/coverage-v8": "4.1.6",
+    "@vitest/coverage-v8": "5.1.2",
     "eslint": "^10.3.0",
     "rimraf": "^5.0.5",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.6",
+    "vitest": "^5.1.2",
     "ws": "8.20.1",
     "@types/ws": "8.18.1",
     "socket.io-client": "4.8.3"

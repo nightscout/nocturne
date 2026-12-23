@@ -8,9 +8,10 @@
 import { browser } from "$app/env";
 import type { TitleFaviconSettings } from "#lib/components/settings/title-favicon-settings.js";
 import { bg as formatBg, bgDelta as formatBgDelta } from "#lib/utils/formatting.js";
+import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
 import { directionGlyph, type GlucoseTileVariant } from "@nocturne/ui/glucose";
 import { renderGlucoseIcon } from "@nocturne/ui/glucose-icon";
-import type { AlarmVisualSettings, GlucoseStatus } from "@nocturne/api-client";
+import type { AlarmVisualSettings, GlucoseStatus, SensorRangeSide } from "@nocturne/api-client";
 import { getGlucoseTileVariant, getGlucoseVariantProperty } from "#lib/utils/glucose-status.js";
 import { getEngineHost } from "water-ui";
 
@@ -54,6 +55,7 @@ export class TitleFaviconService {
 
   // Current values for flashing
   private currentBg = 0;
+  private currentSide: SensorRangeSide | undefined;
   private currentStatus: GlucoseTileVariant = "neutral";
   private currentTitle = "";
 
@@ -108,6 +110,8 @@ export class TitleFaviconService {
    * @param isDisconnected - Whether the client is disconnected from server
    * @param isStale - Whether the data is stale (old)
    * @param timeSinceReading - Human-readable time since last reading (e.g., "5m ago")
+   * @param side - The side of the sensor's range the reading was past. The favicon then has no
+   *   value, since the word does not fit in it and the number is a stand-in
    */
   update(
     bg: number,
@@ -117,7 +121,8 @@ export class TitleFaviconService {
     variant: GlucoseTileVariant,
     isDisconnected: boolean = false,
     isStale: boolean = false,
-    timeSinceReading: string = ""
+    timeSinceReading: string = "",
+    side?: SensorRangeSide
   ): void {
     if (!browser || !this.initialized) return;
     if (!settings.enabled) {
@@ -127,12 +132,12 @@ export class TitleFaviconService {
 
     // Store current values for flashing
     this.currentBg = bg;
+    this.currentSide = side;
     this.currentStatus = variant;
 
     // Update title
     if (settings.showBgValue || settings.showDirection || settings.showDelta) {
       this.currentTitle = this.buildTitle(
-        bg,
         direction,
         delta,
         settings,
@@ -151,7 +156,7 @@ export class TitleFaviconService {
       this.lastFavicon = null;
     } else if (this.canvas && this.ctx && this.linkElement) {
       this.lastFavicon = {
-        bg: settings.faviconShowBg ? bg : null,
+        bg: settings.faviconShowBg && !side ? bg : null,
         variant,
         muted: isDisconnected || isStale || !settings.faviconColorCoded,
       };
@@ -223,12 +228,12 @@ export class TitleFaviconService {
       // Flash ON - show warning state
       const statusLabel = STATUS_LABELS[this.currentStatus];
       if (statusLabel) {
-        document.title = `${statusLabel} - ${formatBg(this.currentBg)}`;
+        document.title = this.currentSide ? statusLabel : `${statusLabel} - ${this.titleValue()}`;
       }
 
       // Update favicon with alarm color
       if (this.canvas && this.ctx && this.linkElement && this.currentAlarmVisual) {
-        const bg = this.currentBg;
+        const bg = this.currentSide ? null : this.currentBg;
         const color = this.currentAlarmVisual.flashColor || statusColor(this.currentStatus);
         this.paintFavicon(() => this.generateFaviconDataUrl(bg, color));
       }
@@ -243,7 +248,7 @@ export class TitleFaviconService {
           this.linkElement.href = this.originalFavicon;
         } else if (this.canvas && this.ctx) {
           // Generate dim favicon
-          const bg = this.currentBg;
+          const bg = this.currentSide ? null : this.currentBg;
           const color = resolveCssVar("--muted-foreground");
           this.paintFavicon(() => this.generateFaviconDataUrl(bg, color));
         }
@@ -251,9 +256,14 @@ export class TitleFaviconService {
     }
   }
 
+  private titleValue(): string {
+    return this.currentSide
+      ? shownGlucose(this.currentBg, this.currentSide)
+      : String(formatBg(this.currentBg));
+  }
+
   /** Build the browser title string */
   private buildTitle(
-    bg: number,
     direction: string,
     delta: number | null,
     settings: TitleFaviconSettings,
@@ -277,7 +287,7 @@ export class TitleFaviconService {
     const bgParts: string[] = [];
 
     if (settings.showBgValue) {
-      bgParts.push(String(formatBg(bg)));
+      bgParts.push(this.titleValue());
     }
 
     if (settings.showDirection && !isDisconnected && direction) {

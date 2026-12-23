@@ -18,14 +18,16 @@ public class GlookoConnectorServiceUnknownDoseTests
     private readonly StoringConnectorPublisher _store = new();
     private readonly ListLogger<GlookoConnectorService> _log = new();
 
+    private IEnumerable<string> DoseLines => _log.Messages.Where(message => message.Contains("v3 boluses Glooko sent"));
+
     private int Stored<T>() => _store.Stored.Keys.Count(key => key.Type == typeof(T).Name);
 
     private Task<SyncResult> SyncAsync(
         GlookoEndpointHandler handler, bool useV3Api, StaticGlookoTokenProvider? tokenProvider = null,
-        params SyncDataType[] types) =>
+        int days = 3, params SyncDataType[] types) =>
         GlookoSyncHarness.Service(handler, publisher: _store, tokenProvider: tokenProvider, logger: _log)
             .SyncDataAsync(
-                new SyncRequest { DataTypes = [.. types], From = DateTime.UtcNow.AddDays(-3) },
+                new SyncRequest { DataTypes = [.. types], From = DateTime.UtcNow.AddDays(-days) },
                 GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
 
     private static GlookoEndpointHandler UnknownDoses(params string[] forbiddenPaths) =>
@@ -65,10 +67,27 @@ public class GlookoConnectorServiceUnknownDoseTests
 
         var result = await SyncAsync(
             UnknownDoses(GlookoConstants.V3DeviceSettingsPath), useV3Api, tokenProvider,
-            SyncDataType.Boluses, SyncDataType.Profiles);
+            types: [SyncDataType.Boluses, SyncDataType.Profiles]);
 
         tokenProvider.AcquireCount.Should().Be(2);
         result.DosesUnreadable.Should().Be(1);
+        DoseLines.Should().HaveCount(useV3Api ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData("\"y\":null", 2, SyncDataType.Boluses, SyncDataType.BasalInjections)]
+    [InlineData("\"y\":null", 1, SyncDataType.Boluses)]
+    [InlineData("\"y\":null", 1, SyncDataType.BasalInjections)]
+    [InlineData("\"y\":null", 0, SyncDataType.CarbIntake)]
+    [InlineData("\"y\":0", 0, SyncDataType.Boluses, SyncDataType.BasalInjections)]
+    public async Task A_v3_pen_dose_with_no_amount_is_counted_under_its_type(
+        string amounts, int counted, params SyncDataType[] types)
+    {
+        var result = await SyncAsync(new GlookoEndpointHandler(v3PenAmounts: amounts), useV3Api: true, types: types);
+
+        result.Success.Should().BeTrue();
+        result.DosesUnreadable.Should().Be(counted);
+        _log.Warnings.Count(message => message.Contains("with no known amount")).Should().Be(counted);
     }
 
     [Fact]
@@ -79,17 +98,35 @@ public class GlookoConnectorServiceUnknownDoseTests
         _log.Warnings.Should().ContainSingle(message => message.Contains("deliveredBolus"))
             .Which.Should().EndWith(
                 "deliveredBolus: 1 boluses, 1 with no deliveredUnits "
-                + "(1 of them with programmedUnits, 0 read from y), 1 left out");
+                + "(1 of them with programmedUnits, 0 read from y), 1 left out, "
+                + "y agrees with only deliveredUnits in 0 and with only programmedUnits in 0");
     }
 
     [Fact]
-    public async Task A_v3_sync_whose_doses_are_all_known_logs_nothing_about_them()
+    public async Task A_v3_sync_whose_doses_are_all_known_logs_the_counts_of_every_chunk_in_one_line_that_is_no_warning()
     {
-        var result = await SyncAsync(
-            new GlookoEndpointHandler(withBolusAndGlucose: true), useV3Api: true, types: [SyncDataType.Boluses]);
+        var handler = new GlookoEndpointHandler(
+            withBolusAndGlucose: true, v3BolusAmounts: "\"programmedUnits\":2.5,\"deliveredUnits\":1.25");
+
+        var result = await SyncAsync(handler, useV3Api: true, days: 20, types: [SyncDataType.Boluses]);
 
         result.DosesUnreadable.Should().Be(0);
-        Stored<Bolus>().Should().Be(1);
-        _log.Warnings.Should().NotContain(message => message.Contains("deliveredBolus"));
+        handler.WindowCount.Should().Be(2);
+        Stored<Bolus>().Should().Be(2);
+        DoseLines.Should().ContainSingle().Which.Should().EndWith(
+            "sent: deliveredBolus: 2 boluses, 0 with no deliveredUnits "
+            + "(0 of them with programmedUnits, 0 read from y), 0 left out, "
+            + "y agrees with only deliveredUnits in 0 and with only programmedUnits in 2");
+        _log.Warnings.Should().NotContain(message => message.Contains("v3 boluses Glooko sent"));
+    }
+
+    [Theory]
+    [InlineData(false, SyncDataType.Boluses)]
+    [InlineData(true, SyncDataType.CarbIntake)]
+    public async Task A_v3_sync_that_reads_no_bolus_logs_no_counts(bool withBoluses, SyncDataType type)
+    {
+        await SyncAsync(new GlookoEndpointHandler(withBolusAndGlucose: withBoluses), useV3Api: true, types: [type]);
+
+        DoseLines.Should().BeEmpty();
     }
 }

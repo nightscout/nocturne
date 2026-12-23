@@ -1,43 +1,67 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect } from "vitest";
-import { ChannelType, type AlertRuleResponse } from "@nocturne/api-client";
+import { AlertRuleSeverity, ChannelType, type AlertRuleResponse } from "@nocturne/api-client";
 import SupersedesSection from "./SupersedesSection.svelte";
 import type { ChannelDef } from "./types";
 
 const low: AlertRuleResponse = {
   id: "low",
   name: "Low",
+  supersededBySeverities: [AlertRuleSeverity.Critical, AlertRuleSeverity.Warning],
   channels: [
     { channelType: ChannelType.InApp, destination: "member" },
     { channelType: ChannelType.TelegramDm, destination: "chat" },
   ],
 };
-const high: AlertRuleResponse = { id: "high", name: "High", channels: [] };
+const high: AlertRuleResponse = {
+  id: "high",
+  name: "High",
+  supersededBySeverities: [AlertRuleSeverity.Critical, AlertRuleSeverity.Warning],
+  channels: [],
+};
+const urgent: AlertRuleResponse = {
+  id: "urgent",
+  name: "Urgent low",
+  supersededBySeverities: [AlertRuleSeverity.Critical],
+  channels: [{ channelType: ChannelType.TelegramDm, destination: "chat" }],
+};
+const severity = AlertRuleSeverity.Warning;
 
 const inApp: ChannelDef = { channelType: ChannelType.InApp, destination: "member" } as ChannelDef;
 
 describe("SupersedesSection", () => {
   it("lists the other alerts and checks the ones this alert replaces", async () => {
-    render(SupersedesSection, { supersedes: ["low"], rules: [low, high], channels: [inApp] });
+    await render(SupersedesSection, {
+      supersedes: ["low"],
+      rules: [low, high],
+      channels: [inApp],
+      severity,
+    });
 
     await expect.element(page.getByRole("checkbox", { name: "Low" })).toBeChecked();
     await expect.element(page.getByRole("checkbox", { name: "High" })).not.toBeChecked();
   });
 
   it("warns when a replaced alert uses a channel this alert does not", async () => {
-    render(SupersedesSection, { supersedes: ["low"], rules: [low, high], channels: [inApp] });
+    await render(SupersedesSection, {
+      supersedes: ["low"],
+      rules: [low, high],
+      channels: [inApp],
+      severity,
+    });
 
     await expect
       .element(page.getByTestId("alert-supersedes-channels"))
-      .toHaveTextContent("Telegram DM");
+      .toMatchTextContent("Telegram DM");
   });
 
   it("gives no warning when this alert uses every channel of the alerts it replaces", async () => {
-    render(SupersedesSection, {
+    await render(SupersedesSection, {
       supersedes: ["low"],
       rules: [low],
       channels: [inApp, { channelType: ChannelType.TelegramDm, destination: "chat" } as ChannelDef],
+      severity,
     });
 
     await expect.element(page.getByRole("checkbox", { name: "Low" })).toBeChecked();
@@ -45,10 +69,11 @@ describe("SupersedesSection", () => {
   });
 
   it("disables an alert this alert cannot replace and says why", async () => {
-    render(SupersedesSection, {
+    await render(SupersedesSection, {
       supersedes: [],
       rules: [low, high],
       channels: [inApp],
+      severity,
       blocked: ["high"],
     });
 
@@ -61,8 +86,50 @@ describe("SupersedesSection", () => {
     await expect.element(page.getByRole("checkbox", { name: "Low" })).toBeEnabled();
   });
 
+  it("disables a more severe alert, says why, and enables it when this alert is as severe", async () => {
+    const view = await render(SupersedesSection, {
+      supersedes: [],
+      rules: [low, urgent],
+      channels: [inApp],
+      severity,
+    });
+    const checkbox = page.getByRole("checkbox", { name: "Urgent low" });
+
+    await expect.element(checkbox).toBeDisabled();
+    await expect
+      .element(checkbox)
+      .toHaveAccessibleDescription(
+        "That alert is more severe than this alert. This alert cannot replace it."
+      );
+    await expect.element(page.getByRole("checkbox", { name: "Low", exact: true })).toBeEnabled();
+
+    await view.rerender({ severity: AlertRuleSeverity.Critical });
+    await expect.element(checkbox).toBeEnabled();
+  });
+
+  it("lets a person clear a more severe alert stored as replaced, with no channel warning", async () => {
+    await render(SupersedesSection, {
+      supersedes: ["urgent"],
+      rules: [urgent],
+      channels: [inApp],
+      severity,
+    });
+    const checkbox = page.getByRole("checkbox", { name: "Urgent low" });
+
+    await expect.element(checkbox).toBeChecked();
+    expect(page.getByTestId("alert-supersedes-channels").elements()).toHaveLength(0);
+    await checkbox.click();
+
+    await expect.element(checkbox).not.toBeChecked();
+  });
+
   it("adds an alert when it is checked", async () => {
-    render(SupersedesSection, { supersedes: [], rules: [low, high], channels: [inApp] });
+    await render(SupersedesSection, {
+      supersedes: [],
+      rules: [low, high],
+      channels: [inApp],
+      severity,
+    });
 
     await page.getByRole("checkbox", { name: "High" }).click();
 

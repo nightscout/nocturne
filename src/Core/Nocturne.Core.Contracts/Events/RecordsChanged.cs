@@ -51,13 +51,26 @@ public sealed record RecordTypeChange(
     /// <summary>
     /// The created records the write linked into a duplicate group that held another record already, whether
     /// reads hide them or show them in its place. Clients may hold that group, also where the writer cannot read it.
-    /// A group whose other live records v1 and v3 never serve is one no client holds, so it is not counted.
+    /// A group whose other live records v1 and v3 never serve is one no client holds, so it is not counted, and neither
+    /// is one a backfill started while the write was under way, as a backfill tells no client.
     /// </summary>
     public IReadOnlyCollection<Guid> Joined { get; init; } = [];
+
+    /// <summary>
+    /// The records of <see cref="Deleted"/> that reads already hid as copies. The records that reads show in place of
+    /// deleted ones are in <see cref="Updated"/>.
+    /// </summary>
+    public IReadOnlyCollection<Guid> DeletedCopies { get; init; } = [];
 
     /// <summary>
     /// The records of <see cref="Hidden"/> the write only replaced, for a type whose clients hold a record
     /// under another id than its row's (<see cref="Nocturne.Core.Models.StateSpan"/>); empty for every other.
     /// </summary>
     public IReadOnlyList<object> Replaced { get; init; } = [];
+
+    /// <summary>
+    /// The updated records a live write changed without being given them: the state spans another one ended or
+    /// released. The caller of the write knows of the records it gave, and learns of these only here.
+    /// </summary>
+    public IReadOnlyCollection<Guid> Settled { get; init; } = [];
 }

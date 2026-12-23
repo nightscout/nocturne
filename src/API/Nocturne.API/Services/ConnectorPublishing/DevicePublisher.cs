@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -29,6 +30,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     private readonly IPatientDeviceRepository _patientDeviceRepository;
     private readonly IPumpSnapshotRepository _pumpSnapshotRepository;
     private readonly IUploaderSnapshotRepository _uploaderSnapshotRepository;
+    private readonly ITreatmentService _treatments;
 
     public DevicePublisher(
         IDeviceStatusService deviceStatuses,
@@ -39,6 +41,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         IPatientDeviceRepository patientDeviceRepository,
         IPumpSnapshotRepository pumpSnapshotRepository,
         IUploaderSnapshotRepository uploaderSnapshotRepository,
+        ITreatmentService treatments,
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
@@ -52,6 +55,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         _patientDeviceRepository = patientDeviceRepository ?? throw new ArgumentNullException(nameof(patientDeviceRepository));
         _pumpSnapshotRepository = pumpSnapshotRepository ?? throw new ArgumentNullException(nameof(pumpSnapshotRepository));
         _uploaderSnapshotRepository = uploaderSnapshotRepository ?? throw new ArgumentNullException(nameof(uploaderSnapshotRepository));
+        _treatments = treatments ?? throw new ArgumentNullException(nameof(treatments));
     }
 
     public async Task<bool> PublishPatientDevicesAsync(
@@ -126,18 +130,38 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             ids => HeldAsync(_pumpSnapshotRepository, ids, cancellationToken),
             ids => HeldAsync(_uploaderSnapshotRepository, ids, cancellationToken));
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// The suspends and resumes fold in the order the connector sent them, which is what orders two of one instant: a
+    /// pump that resumed in the second it suspended would otherwise read as suspended still.
+    /// </remarks>
     public Task<bool> PublishDeviceEventsAsync(
         IEnumerable<DeviceEvent> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-        => PublishAsync(
-            records, _deviceEventRepository, source, origin, cancellationToken,
-            beforeWrite: recordList => _patientDeviceStamper.StampDeviceEventsAsync(
-                recordList, source, cancellationToken));
+    {
+        var sent = records.ToList();
+        return PublishAsync(
+            sent, _deviceEventRepository, source, origin, cancellationToken,
+            beforeWrite: async recordList =>
+            {
+                await _patientDeviceStamper.StampDeviceEventsAsync(recordList, source, cancellationToken);
+                await _treatments.MovePumpSuspensionsAsync(recordList, origin, cancellationToken);
+            },
+            afterWrite: written =>
+            {
+                var order = sent.Select((e, index) => (Id: LegacyIdCase.Stored(e.LegacyId), index)).Where(e => e.Id is not null)
+                    .DistinctBy(e => e.Id).ToDictionary(e => e.Id!, e => e.index, StringComparer.Ordinal);
+                return _treatments.FoldPumpSuspensionsAsync(
+                    [.. written.OrderBy(e => LegacyIdCase.Stored(e.LegacyId) is { } id ? order.GetValueOrDefault(id, int.MaxValue) : int.MaxValue)],
+                    origin, cancellationToken);
+            });
+    }
 
     public Task<bool> RedateDeviceEventsAsync(
         IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default)
-        => RedateAsync(records, _deviceEventRepository, source, StoredRedate.Record, cancellationToken);
+        => RedateAsync(records, _deviceEventRepository, source, StoredRedate.Record, cancellationToken,
+            beforeWrite: (moved, ct) => _treatments.MovePumpSuspensionsAsync(moved, WriteOrigin.Backfill, ct));
 
     public Task<bool> RedatePumpSnapshotsAsync(
         IEnumerable<PumpSnapshot> records, string source, CancellationToken cancellationToken = default)

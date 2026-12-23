@@ -120,11 +120,18 @@ public class BaseV3ControllerDeletedDocumentTests
 
     [Fact]
     public async Task Put_ADeletedDocument_IsGone() =>
-        ShouldBeGone(await Treatments(DeletedByUser).UpdateTreatment("t1", new Treatment()));
+        ShouldBeGone(await PutTreatmentAsync(DeletedByUser));
 
     [Fact]
     public async Task Put_ADocumentNeverStored_IsNotFound() =>
-        ShouldBeNotFound(await Treatments([]).UpdateTreatment("t1", new Treatment()));
+        ShouldBeNotFound(await PutTreatmentAsync([]));
+
+    private static Task<ActionResult> PutTreatmentAsync(IReadOnlyList<StoredTombstone> tombstones)
+    {
+        var controller = Treatments(tombstones);
+        controller.Request.Body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new { notes = "x" }));
+        return controller.UpdateTreatment("t1", new Treatment { Notes = "x" });
+    }
 
     [Fact]
     public async Task Patch_ADeletedDocument_IsGone() =>

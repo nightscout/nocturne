@@ -374,28 +374,32 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
 
     /// <summary>
     /// The shown copy's uploader resyncs its suspend, open. The hold reads the shown copy as the upload leaves
-    /// it, not as the clamp hides it stored, ended.
+    /// it, not as the clamp hides it stored, ended, so the write would open a row the clamp hides.
     /// </summary>
     [Fact]
-    public async Task ClampedWriterUpsert_OfTheShownCopyOpenAgain_OpensIt()
+    public async Task ClampedWriterUpsert_OfTheShownCopyOpenAgain_IsRefused()
     {
         var (shown, _) = await SeedSuspensionEndedADayAgoAsync();
 
         await using (var scope = _provider.CreateAsyncScope())
-            await ClampedRepository(scope).BulkUpsertAsync([Resent(shown)], WriteOrigin.Live);
+        {
+            var write = () => ClampedRepository(scope).BulkUpsertAsync([Resent(shown)], WriteOrigin.Live);
+            await write.Should().ThrowAsync<HistoryClampRefusalException>();
+        }
 
-        (await ReadAsync(shown.Id)).EndTimestamp.Should().BeNull();
+        (await ReadAsync(shown.Id)).EndTimestamp.Should().BeCloseTo(shown.EndTimestamp!.Value, TimeSpan.FromMilliseconds(1));
     }
 
     /// <summary>
     /// One batch ends the shown copy and sends the hidden copy, ended before the clamp's window, open again. The
-    /// hidden copy takes the shown copy's end, as it does for a writer the clamp does not narrow.
+    /// hidden copy takes the shown copy's end, as it does for a writer the clamp does not narrow. That end is
+    /// before the window too, so the hidden copy stays out of it.
     /// </summary>
     [Fact]
     public async Task ClampedWriterUpsert_EndingTheShownCopyAndOpeningTheHiddenCopy_EndsThemTogether()
     {
         var (shown, hidden) = await SeedSuspensionEndedADayAgoAsync(shownOpen: true);
-        var resumedAt = DateTime.UtcNow.AddHours(-1);
+        var resumedAt = DateTime.UtcNow.AddHours(-24.5);
         var resumed = Resent(shown);
         resumed.EndTimestamp = resumedAt;
 
@@ -403,6 +407,33 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
             await ClampedRepository(scope).BulkUpsertAsync([resumed, Resent(hidden)], WriteOrigin.Live);
 
         (await ReadAsync(hidden.Id)).EndTimestamp.Should().BeCloseTo(resumedAt, TimeSpan.FromMilliseconds(1));
+    }
+
+    /// <summary>
+    /// The shown copy ends inside the window, which would bring the hidden copy into it. The batch is refused,
+    /// and the shown copy's end is written when it is sent alone.
+    /// </summary>
+    [Fact]
+    public async Task ClampedWriterUpsert_EndingTheShownCopyInTheWindowAndOpeningTheHiddenCopy_IsRefused_AndTheShownCopyEndsAlone()
+    {
+        var (shown, hidden) = await SeedSuspensionEndedADayAgoAsync(shownOpen: true);
+        var resumedAt = DateTime.UtcNow.AddHours(-1);
+        var resumed = Resent(shown);
+        resumed.EndTimestamp = resumedAt;
+
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            var write = () => ClampedRepository(scope).BulkUpsertAsync([resumed, Resent(hidden)], WriteOrigin.Live);
+            await write.Should().ThrowAsync<HistoryClampRefusalException>();
+        }
+
+        (await ReadAsync(shown.Id)).EndTimestamp.Should().BeNull();
+
+        await using (var scope = _provider.CreateAsyncScope())
+            await ClampedRepository(scope).BulkUpsertAsync([resumed], WriteOrigin.Live);
+
+        (await ReadAsync(shown.Id)).EndTimestamp.Should().BeCloseTo(resumedAt, TimeSpan.FromMilliseconds(1));
+        (await ReadAsync(hidden.Id)).EndTimestamp.Should().BeCloseTo(hidden.EndTimestamp!.Value, TimeSpan.FromMilliseconds(1));
     }
 
     public enum Writer
@@ -500,7 +531,10 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
             new() { ["a"] = (10, "b"), ["b"] = (12, null) }),
     };
 
-    /// <summary>Every case by every writer. The upstream rewrite writes no pump mode.</summary>
+    /// <summary>
+    /// Every case by every writer. The upstream rewrite writes no pump mode, and a fold hands back the category it read
+    /// (<see cref="StateSpanRepository.UpdateStateSpansAsync"/>).
+    /// </summary>
     public static TheoryData<string, Writer> SettleCasesByWriter()
     {
         var data = new TheoryData<string, Writer>();
@@ -508,7 +542,14 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         {
             foreach (var writer in Enum.GetValues<Writer>())
             {
-                if (writer != Writer.Rewrite || settle.Sent.All(s => s.Category != StateSpanCategory.PumpMode))
+                var written = writer switch
+                {
+                    Writer.Rewrite => settle.Sent.All(s => s.Category != StateSpanCategory.PumpMode),
+                    Writer.Fold => settle.Sent.All(s =>
+                        settle.Seeded.Single(row => row.Key == s.Key).Category == s.Category.ToString()),
+                    _ => true,
+                };
+                if (written)
                     data.Add(name, writer);
             }
         }

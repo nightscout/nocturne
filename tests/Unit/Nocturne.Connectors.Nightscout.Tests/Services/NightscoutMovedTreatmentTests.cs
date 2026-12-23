@@ -97,6 +97,33 @@ public class NightscoutMovedTreatmentTests
         harness.Deleted.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// 15.0.8 serves a treatment an older release stored under a string <c>_id</c>, and finds it by no <c>_id</c>, so it
+    /// cannot say that one is gone while it holds others like it. 15.0.6 finds both forms.
+    /// </summary>
+    [Theory]
+    [InlineData("15.0.8", false)]
+    [InlineData("15.0.6", true)]
+    public async Task Missing_treatments_go_only_from_a_source_that_can_find_each_form_of_id_it_holds(string version, bool goes)
+    {
+        const string gone = "dddddddddddddddddddddddd";
+        var harness = new Harness(version);
+        harness.AddBoth(Subject, asObjectId: false);
+        harness.AddBoth("bbbbbbbbbbbbbbbbbbbbbbb1", asObjectId: false);
+        harness.AddBoth("bbbbbbbbbbbbbbbbbbbbbbb2");
+        for (var i = 0; i < 30; i++)
+            harness.Upstream.Add($"cccccccccccccccccccc{i:x4}", Now.AddMinutes(-9), Carbs);
+        harness.Store[gone] = StoredAt.UtcDateTime;
+        harness.Upstream.Edit(Subject, t => MoveTo(t, StoredAt.AddDays(-10)));
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Store.Should().ContainKey(Subject);
+        harness.Store.ContainsKey(gone).Should().Be(!goes);
+        string[] deleted = goes ? [gone] : [];
+        harness.Deleted.Should().Equal(deleted);
+    }
+
     /// <summary>The source keeps a treatment Nocturne sent under an <c>_id</c> of its own, with the stored key as <c>identifier</c>.</summary>
     [Fact]
     public async Task A_moved_treatment_stored_under_the_key_write_back_sent_is_found_by_its_identifier()
@@ -201,12 +228,12 @@ public class NightscoutMovedTreatmentTests
         harness.Deleted.Should().BeEmpty();
     }
 
-    /// <summary>The searches of every date are shared, so their number follows the groups of five and not the treatments.</summary>
+    /// <summary>The searches of every date are shared, so their number follows the groups of five and not the treatments. One more compares ids.</summary>
     [Theory]
-    [InlineData(1, 3)]
-    [InlineData(5, 3)]
-    [InlineData(6, 6)]
-    [InlineData(10, 6)]
+    [InlineData(1, 4)]
+    [InlineData(5, 4)]
+    [InlineData(6, 7)]
+    [InlineData(10, 7)]
     public async Task Treatments_the_source_deleted_are_deleted_in_one_sync_for_a_limited_number_of_searches(int missing, int searches)
     {
         var harness = new Harness();
@@ -269,6 +296,45 @@ public class NightscoutMovedTreatmentTests
         harness.Deleted.Should().BeEmpty();
 
         harness.Upstream.FailsWithBadGateway = null;
+        await harness.SyncAsync();
+        harness.Deleted.Should().Equal(Subject);
+    }
+
+    /// <summary>
+    /// The search runs until its request is cancelled, as on a source that reads its whole collection for it. It is cut off
+    /// after ten seconds, so what follows in the sync still has its time.
+    /// </summary>
+    [Fact]
+    public async Task A_search_of_every_date_that_does_not_end_is_cut_off_and_sent_again_only_after_six_hours()
+    {
+        var harness = new Harness();
+        harness.Store[Subject] = StoredAt.UtcDateTime;
+        harness.State.Resume.Remove(harness.FullReconcileKey);
+        bool? cutOffEarly = null;
+        harness.Upstream.BeforeAnswer = async (query, ct) =>
+        {
+            if (!SearchesEveryDate(query))
+                return;
+            harness.Clock.Advance(TimeSpan.FromSeconds(9));
+            cutOffEarly = ct.IsCancellationRequested;
+            harness.Clock.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(TimeSpan.FromSeconds(30), ct);
+        };
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        cutOffEarly.Should().BeFalse();
+        harness.Upstream.IdReads.Count(SearchesEveryDate).Should().Be(1, "it is tried once, and the first cut off ends them");
+        harness.Deleted.Should().BeEmpty();
+        harness.State.Resume.Should().ContainKey(harness.FullReconcileKey, "a held row does not make every sync a full one");
+
+        harness.Clock.Advance(TimeSpan.FromMinutes(61));
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+        harness.Upstream.IdReads.Count(SearchesEveryDate).Should().Be(1);
+        harness.Deleted.Should().BeEmpty();
+
+        harness.Upstream.BeforeAnswer = null;
+        harness.Clock.Advance(TimeSpan.FromHours(5));
         await harness.SyncAsync();
         harness.Deleted.Should().Equal(Subject);
     }
@@ -339,7 +405,6 @@ public class NightscoutMovedTreatmentTests
     private sealed class Harness
     {
         private readonly NightscoutLookups _lookups = new();
-        private readonly InMemoryConnectorStateStore _state = new();
         private readonly NightscoutConnectorConfiguration _config = new()
         {
             Url = $"https://{Guid.NewGuid():N}.ns.example",
@@ -349,12 +414,18 @@ public class NightscoutMovedTreatmentTests
         public Harness(string version = "15.0.8")
         {
             Upstream = new FakeNightscoutTreatments(version) { Now = Now };
-            _state.Resume["TreatmentsFullReconcile"] = Now.UtcDateTime.AddMinutes(-20);
+            State.Resume[FullReconcileKey] = Now.UtcDateTime.AddMinutes(-20);
             Upstream.Add(Canary, Now.AddMinutes(-10), Carbs);
             Store[Canary] = Now.UtcDateTime.AddMinutes(-10);
         }
 
         public FakeNightscoutTreatments Upstream { get; }
+
+        public FakeTimeProvider Clock { get; } = new(Now);
+
+        public InMemoryConnectorStateStore State { get; } = new();
+
+        public string FullReconcileKey => "TreatmentsFullReconcile";
 
         /// <summary>The time of each stored treatment, by the id it is stored under.</summary>
         public Dictionary<string, DateTime> Store { get; } = new(StringComparer.Ordinal);
@@ -457,7 +528,7 @@ public class NightscoutMovedTreatmentTests
             publisher.Setup(p => p.Treatments).Returns(treatments.Object);
             publisher.Setup(p => p.Device).Returns(Mock.Of<IDevicePublisher>());
             publisher.Setup(p => p.Metadata).Returns(Mock.Of<IMetadataPublisher>());
-            publisher.Setup(p => p.State).Returns(_state);
+            publisher.Setup(p => p.State).Returns(State);
 
             var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
             registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());
@@ -470,7 +541,7 @@ public class NightscoutMovedTreatmentTests
                 registration.Object,
                 _lookups,
                 SettableTenantAccessor.Resolved(),
-                new FakeTimeProvider(Now),
+                Clock,
                 publisher.Object);
         }
     }

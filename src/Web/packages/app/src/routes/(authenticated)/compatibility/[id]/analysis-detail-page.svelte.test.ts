@@ -30,7 +30,7 @@ describe("the analysis detail error card", () => {
       discrepancies: [],
     };
 
-    render(AnalysisDetailPage);
+    await render(AnalysisDetailPage);
 
     await expect.element(page.getByText("The comparison failed.")).toBeVisible();
     await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
@@ -39,7 +39,7 @@ describe("the analysis detail error card", () => {
   it("shows no error card for an analysis that did not fail", async () => {
     read.analysis = { id: "a1", hasError: false, discrepancies: [] };
 
-    render(AnalysisDetailPage);
+    await render(AnalysisDetailPage);
 
     await expect.element(page.getByText("Overview")).toBeVisible();
     await expect.element(page.getByText(/The comparison failed/)).not.toBeInTheDocument();

@@ -35,7 +35,7 @@ async function pickHour(strip: string, hour: number) {
 
 describe("LoopHealthBody", () => {
   it("shows every figure as the API measured it, and the hour strips", async () => {
-    render(LoopHealthBody, { props: { response: loopHealthResponse() } });
+    await render(LoopHealthBody, { props: { response: loopHealthResponse() } });
 
     await tile("Closed loop").toContain("91.1%");
     await tile("Closed loop").not.toContain("AID active");
@@ -65,7 +65,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("gives every hour strip a text value, so the marks it draws are read as text", async () => {
-    render(LoopHealthBody, { props: { response: loopHealthResponse() } });
+    await render(LoopHealthBody, { props: { response: loopHealthResponse() } });
 
     for (const title of STRIPS) {
       const slider = page.getByRole("slider", { name: title });
@@ -75,7 +75,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("lists each kind of gap longest first, each linked to Day in Review where it began", async () => {
-    render(LoopHealthBody, { props: { response: loopHealthResponse() } });
+    await render(LoopHealthBody, { props: { response: loopHealthResponse() } });
 
     await expect.element(page.getByRole("heading", { name: "Loop gaps" })).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Unrecorded delivery" })).toBeVisible();
@@ -90,11 +90,11 @@ describe("LoopHealthBody", () => {
     await expect
       .element(links.nth(2))
       .toHaveAttribute("href", "/reports/day-in-review?date=2026-10-08&time=06:00");
-    await expect.element(links.nth(2)).toHaveTextContent("5h");
+    await expect.element(links.nth(2)).toMatchTextContent("5h");
   });
 
   it("shows the longest ten of a long list, and the rest on asking", async () => {
-    render(LoopHealthBody, { props: { response: loopHealthResponse({ loopGapCount: 12 }) } });
+    await render(LoopHealthBody, { props: { response: loopHealthResponse({ loopGapCount: 12 }) } });
 
     const more = page.getByRole("button", { name: "Show all 12" });
     await expect.element(more).toHaveAttribute("aria-expanded", "false");
@@ -109,7 +109,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("narrows the gap lists to an hour picked on a strip, and says how many began in it", async () => {
-    render(LoopHealthBody, { props: { response: loopHealthResponse() } });
+    await render(LoopHealthBody, { props: { response: loopHealthResponse() } });
     await pickHour("Closed loop by hour", 3);
 
     await expect.element(page.getByText("1 gap started in this hour")).toBeInTheDocument();
@@ -124,7 +124,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("reads gaps as unknown, never as none, when no loop cycle ran", async () => {
-    render(LoopHealthBody, { props: { response: loopHealthResponse({ noCycles: true }) } });
+    await render(LoopHealthBody, { props: { response: loopHealthResponse({ noCycles: true }) } });
 
     for (const label of ["Loop gaps", "Unrecorded delivery"]) {
       await tile(label).toContain("Unknown");
@@ -138,7 +138,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("reads a cap no cycle vouched for as unknown, never as zero, with the API's reason", async () => {
-    render(LoopHealthBody, { props: { response: loopHealthResponse({ capUnknown: true }) } });
+    await render(LoopHealthBody, { props: { response: loopHealthResponse({ capUnknown: true }) } });
 
     await tile("At max basal").toContain("Unknown");
     await tile("At max basal").toContain(
@@ -156,7 +156,7 @@ describe("LoopHealthBody", () => {
   it("says when filters left out everything a figure is measured on", async () => {
     const response = loopHealthResponse({ capUnknown: true });
     response.primary!.unknown!.maxBasal = LoopHealthUnknownReason.MaskedOut;
-    render(LoopHealthBody, { props: { response } });
+    await render(LoopHealthBody, { props: { response } });
 
     await tile("At max basal").toContain(
       "All the data for this figure is in time that the filters exclude"
@@ -164,7 +164,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("reads figures a system did not record as unknown, without naming the system", async () => {
-    render(LoopHealthBody, { props: { response: loopHealthResponse({ system: "loop" }) } });
+    await render(LoopHealthBody, { props: { response: loopHealthResponse({ system: "loop" }) } });
 
     await tile("At max IOB").toContain("Unknown");
     await tile("Requested, not done").toContain("Unknown");
@@ -180,7 +180,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("reads an oref range's unmeasured max IOB and suggestions as unknown with a neutral reason", async () => {
-    render(LoopHealthBody, {
+    await render(LoopHealthBody, {
       props: { response: loopHealthResponse({ unmeasured: ["atMaxIob", "suggestedNotEnacted"] }) },
     });
 
@@ -199,7 +199,7 @@ describe("LoopHealthBody", () => {
     const response = loopHealthResponse();
     response.primary!.limits!.orefMaxIob = undefined;
     response.primary!.unknown!.orefMaxIob = LoopHealthUnknownReason.NoReasonRecorded;
-    render(LoopHealthBody, { props: { response } });
+    await render(LoopHealthBody, { props: { response } });
 
     await tile("Max IOB").toContain(
       "This figure shows only when the loop reports that max IOB limited a dose. The loop did not report this in this range."
@@ -208,17 +208,17 @@ describe("LoopHealthBody", () => {
   });
 
   it("counts the loop cycles behind each hour's sensitivity ratio", async () => {
-    render(LoopHealthBody, { props: { response: loopHealthResponse() } });
+    await render(LoopHealthBody, { props: { response: loopHealthResponse() } });
 
     (
       page.getByRole("slider", { name: "Sensitivity ratio by hour" }).element() as HTMLElement
     ).focus();
-    await expect.element(page.getByRole("tooltip")).toHaveTextContent("14 loop cycles");
-    await expect.element(page.getByRole("tooltip")).not.toHaveTextContent("readings");
+    await expect.element(page.getByRole("tooltip")).toMatchTextContent("14 loop cycles");
+    await expect.element(page.getByRole("tooltip")).not.toMatchTextContent("readings");
   });
 
   it("never reads unmeasured delivery or boluses as zero", async () => {
-    render(LoopHealthBody, {
+    await render(LoopHealthBody, {
       props: { response: loopHealthResponse({ unmeasured: ["zeroDelivery", "automaticBoluses"] }) },
     });
 
@@ -233,7 +233,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("hides what the caller's access withholds, and says so", async () => {
-    render(LoopHealthBody, {
+    await render(LoopHealthBody, {
       props: {
         response: loopHealthResponse({
           scopes: ["glucose.read", "treatments.read", "reports.read"],
@@ -271,7 +271,7 @@ describe("LoopHealthBody", () => {
     const response = loopHealthResponse();
     response.withheldSeries = [LoopAnalysisSeries.UnrecordedDelivery];
     response.primary!.cadence!.unrecordedDelivery = undefined;
-    render(LoopHealthBody, { props: { response } });
+    await render(LoopHealthBody, { props: { response } });
 
     await tile("Unrecorded delivery").toContain(HIDDEN);
     await tile("Loop gaps").toMatch(/2\s*periods/);
@@ -282,7 +282,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("withholds max basal without therapy settings, since Loop's hours at its cap show the setting", async () => {
-    render(LoopHealthBody, {
+    await render(LoopHealthBody, {
       props: {
         response: loopHealthResponse({
           scopes: ["glucose.read", "treatments.read", "devices.read", "reports.read"],
@@ -295,7 +295,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("puts the comparison beside each figure and over each hour, with a key", async () => {
-    render(LoopHealthBody, { props: { response: loopHealthResponse({ comparison: true }) } });
+    await render(LoopHealthBody, { props: { response: loopHealthResponse({ comparison: true }) } });
 
     await tile("Closed loop").toContain("Compared: 45.6%");
     await tile("Automatic boluses a day").toContain("Compared: 27.0");
@@ -306,12 +306,12 @@ describe("LoopHealthBody", () => {
     await expect.poll(() => page.getByTestId("compared-hour").elements().length).toBeGreaterThan(0);
 
     (page.getByRole("slider", { name: "Closed loop by hour" }).element() as HTMLElement).focus();
-    await expect.element(page.getByRole("tooltip")).toHaveTextContent("Compared, all days");
-    await expect.element(page.getByRole("tooltip")).toHaveTextContent("Days counted");
+    await expect.element(page.getByRole("tooltip")).toMatchTextContent("Compared, all days");
+    await expect.element(page.getByRole("tooltip")).toMatchTextContent("Days counted");
   });
 
   it("draws hours resting on too few days faded, and keys them", async () => {
-    render(LoopHealthBody, { props: { response: loopHealthResponse({ sparse: true }) } });
+    await render(LoopHealthBody, { props: { response: loopHealthResponse({ sparse: true }) } });
 
     await expect.poll(() => page.getByTestId("sparse-hour").elements().length).toBeGreaterThan(0);
     await expect.poll(() => page.getByTestId("hour").elements().length).toBe(0);
@@ -321,7 +321,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("says there is nothing to show when no time was analysed", async () => {
-    render(LoopHealthBody, {
+    await render(LoopHealthBody, {
       props: { response: { ...loopHealthResponse(), primary: { days: [] } } },
     });
 
@@ -330,7 +330,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("explains a missing time zone in place of every figure", async () => {
-    render(LoopHealthBody, {
+    await render(LoopHealthBody, {
       props: {
         response: {
           ...loopHealthResponse(),
@@ -345,7 +345,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("says a clamped viewer sees only the last 24 hours", async () => {
-    render(LoopHealthBody, {
+    await render(LoopHealthBody, {
       props: { response: loopHealthResponse({ historyClamped: true, days: 1 }) },
     });
 
@@ -356,7 +356,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("reads each hour's share and days counted as the strip's value", async () => {
-    render(LoopHealthBody, { props: { response: loopHealthResponse() } });
+    await render(LoopHealthBody, { props: { response: loopHealthResponse() } });
 
     await expect
       .element(page.getByRole("slider", { name: "Closed loop by hour" }))
@@ -364,7 +364,7 @@ describe("LoopHealthBody", () => {
   });
 
   it("tells a keyboard user what Enter does on this page", async () => {
-    render(LoopHealthBody, { props: { response: loopHealthResponse() } });
+    await render(LoopHealthBody, { props: { response: loopHealthResponse() } });
 
     const strip = page.getByRole("slider", { name: "Closed loop by hour" });
     await expect.element(strip).toHaveAccessibleDescription(/up arrow to go to the previous chart/);

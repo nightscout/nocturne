@@ -164,7 +164,10 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
         await PullAsync(Document(eventType, isValid: false));
 
         (await LiveRowsAsync()).Should().Be(0);
-        (await SelectAsync(Document(eventType, isValid: false))).Count.Should().Be(0, "it is already deleted");
+        var again = await SelectAsync(Document(eventType, isValid: false));
+        again.Count.Should().Be(0, "it is already deleted");
+        again.Unchanged.Should().BeEmpty("it names no record that must stay");
+        again.Unwritten.Should().ContainSingle();
 
         (await SelectAsync(Document(eventType))).Decompose.Should().ContainSingle();
         await PullAsync(Document(eventType));
@@ -373,7 +376,7 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
     }
 
     private static IDisposable AsksNothing() =>
-        ServedMealCarbs.Open((_, _) => throw new InvalidOperationException("The source has nothing to say of these carbs."));
+        ServedRecords.Open((_, _) => throw new InvalidOperationException("The source has nothing to say of these carbs."));
 
     [Fact]
     public async Task An_invalid_meal_takes_its_carbs_stored_under_another_key()
@@ -381,9 +384,9 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
         var carbs = await SeedMealAsync();
         var asked = new List<StoredMealCarbs>();
 
-        using (ServedMealCarbs.Open((question, _) =>
+        using (ServedRecords.Open((question, _) =>
         {
-            asked.Add(question);
+            asked.Add((StoredMealCarbs)question);
             return Task.FromResult(false);
         }))
             await PullAsync(Document("Meal Bolus", isValid: false));
@@ -418,7 +421,7 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
     {
         await SeedSentMealAsync();
 
-        using (ServedMealCarbs.Open((_, _) => Task.FromResult(false)))
+        using (ServedRecords.Open((_, _) => Task.FromResult(false)))
             await PullAsync(Document("Meal Bolus", isValid: false));
 
         (await LiveRowsAsync()).Should().Be(0);
@@ -429,7 +432,7 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
     {
         var carbs = await SeedSentMealAsync();
 
-        using (ServedMealCarbs.Open((_, _) => Task.FromResult(true)))
+        using (ServedRecords.Open((_, _) => Task.FromResult(true)))
             await PullAsync(Document("Meal Bolus", isValid: false));
 
         await ShouldHoldOnlyAsync(carbs);
@@ -470,13 +473,17 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
         await ShouldHoldOnlyAsync(carbs);
     }
 
-    [Fact]
-    public async Task An_invalid_bolus_leaves_carbs_whose_echo_the_pull_left_out()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_invalid_bolus_leaves_carbs_whose_echo_or_unchanged_document_the_pull_left_out(bool echo)
     {
         var carbs = await SeedMealAsync();
+        var own = Document("Carb Correction");
+        own.Id = own.UpstreamIdentifier = CarbsKey;
 
         using (AsksNothing())
-        using (EchoedTreatments.Open([CarbsKey]))
+        using (LeftOutTreatments.Open(echo ? [own] : [], echo ? [] : [own], []))
             await PullAsync(Document("Correction Bolus", isValid: false));
 
         await ShouldHoldOnlyAsync(carbs);
@@ -487,7 +494,7 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
     {
         var carbs = await SeedMealAsync();
 
-        using (ServedMealCarbs.Open((_, _) => Task.FromResult(true)))
+        using (ServedRecords.Open((_, _) => Task.FromResult(true)))
             await PullAsync(Document("Correction Bolus", isValid: false));
 
         await ShouldHoldOnlyAsync(carbs);
@@ -498,11 +505,11 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
     {
         await SeedMealAsync();
 
-        using (ServedMealCarbs.Open((_, _) =>
-            throw new MealCarbsUnansweredException(new HttpRequestException("bad gateway"), sourceResponded: false)))
+        using (ServedRecords.Open((_, _) =>
+            throw new RecordUnansweredException(new HttpRequestException("bad gateway"), sourceResponded: false)))
         {
             var pull = () => PullAsync(Document("Correction Bolus", isValid: false));
-            await pull.Should().ThrowAsync<MealCarbsUnansweredException>();
+            await pull.Should().ThrowAsync<RecordUnansweredException>();
         }
 
         _context.ChangeTracker.Clear();

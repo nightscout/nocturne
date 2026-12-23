@@ -61,7 +61,7 @@ describe("RuleSidebar", () => {
       ],
     });
 
-    render(RuleSidebar, {
+    await render(RuleSidebar, {
       rules: [rule],
       editingRuleId: "R1",
       treeByRule: new Map([["R1", tree]]),
@@ -93,7 +93,7 @@ describe("RuleSidebar", () => {
         { leafId: 1, points: [{ atMs: 0, value: false }] },
       ],
     });
-    render(RuleSidebar, {
+    await render(RuleSidebar, {
       rules: [rule],
       editingRuleId: "R1",
       treeByRule: new Map([["R1", tree]]),
@@ -117,7 +117,7 @@ describe("RuleSidebar", () => {
         { leafId: 1, points: [{ atMs: 0, value: true }] },
       ],
     });
-    render(RuleSidebar, {
+    await render(RuleSidebar, {
       rules: [rule],
       editingRuleId: "R1",
       treeByRule: new Map([["R1", tree]]),
@@ -138,7 +138,7 @@ describe("RuleSidebar", () => {
     const log = new LeafTransitionLog({
       R1: [{ leafId: 0, points: [{ atMs: 0, value: true }] }],
     });
-    render(RuleSidebar, {
+    await render(RuleSidebar, {
       rules: [rule],
       editingRuleId: "R1",
       treeByRule: new Map([["R1", tree]]),
@@ -160,7 +160,7 @@ describe("RuleSidebar", () => {
       makeRule("R2", "Night low", editingTree),
     ];
 
-    render(RuleSidebar, {
+    await render(RuleSidebar, {
       rules,
       editingRuleId: "R2",
       treeByRule: new Map([
@@ -192,7 +192,7 @@ describe("RuleSidebar", () => {
   it("names no alert as under edit when none is", async () => {
     const tree = and("g", leaf("a"));
 
-    render(RuleSidebar, {
+    await render(RuleSidebar, {
       rules: [makeRule("R1", "Saved one", tree)],
       treeByRule: new Map([["R1", tree]]),
       leafIdsByRule: new Map([["R1", assignLeafIds(tree)]]),

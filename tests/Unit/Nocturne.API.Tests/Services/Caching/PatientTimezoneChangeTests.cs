@@ -100,7 +100,7 @@ public sealed class PatientTimezoneChangeTests : IDisposable
                 null, null, null, null, DateTime.UtcNow, DateTime.UtcNow, null, []));
         return new UnitsAndTimezoneService(
             subjects.Object, Mock.Of<ITenantService>(), _repo, Mock.Of<IConnectorConfigurationService>(),
-            Mock.Of<IMigrationJobService>(), Mock.Of<ICacheService>(), NullLogger<UnitsAndTimezoneService>.Instance);
+            Mock.Of<IMigrationJobService>(), Mock.Of<ICacheService>(), new CacheFlights(), NullLogger<UnitsAndTimezoneService>.Instance);
     }
 
     private async Task SaveByAsync(string path, string? timezone)
@@ -204,6 +204,7 @@ public sealed class PatientTimezoneChangeTests : IDisposable
             .AddLogging()
             .AddSingleton<INocturneDbContextFactory>(new TestNocturneDbContextFactory(_context))
             .AddSingleton(Mock.Of<IDuplicateLinker>())
+            .AddSingleton(Mock.Of<ITenantAccessor>())
             .AddScoped<IRecordChangePublisher, RecordChangePublisher>()
             .AddSingleton<IAuditContext>(new SystemAuditContext())
             .AddSingleton(TimeProvider.System)

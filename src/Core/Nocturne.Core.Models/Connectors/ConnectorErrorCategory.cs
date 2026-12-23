@@ -8,15 +8,10 @@ namespace Nocturne.Core.Models.Connectors;
 /// address it failed on, so only the category it maps to leaves the instance.
 /// </summary>
 /// <remarks>
-/// A stored <see cref="ConnectorSyncReason"/> decides the category alone, except the two that name no
-/// cause, <see cref="ConnectorSyncReason.Failed"/> and <see cref="ConnectorSyncReason.FetchFailed"/>:
-/// those read the message like a row with no reason does. The exception is deliberate and temporary.
-/// The writers store one of the two for almost every failure, so text is the only source of the cause
-/// until they store specific reasons (#5808). A message is read for HTTP status codes, exception names
-/// and the phrases the connector base writes (<c>AuthTokenProviderBase</c>,
-/// <c>ConnectorBackgroundService</c>). Rules are tried in order and the first match wins, so a status
-/// code decides before a word that several kinds share. A message nothing matches is
-/// <see cref="Unknown"/>.
+/// A stored <see cref="ConnectorSyncReason"/> decides the category alone. Only a row an older version
+/// wrote without one has its message read, for HTTP status codes, exception names and the phrases the
+/// connector base wrote. Rules are tried in order and the first match wins, so a status code decides
+/// before a word that several kinds share. A message nothing matches is <see cref="Unknown"/>.
 /// </remarks>
 public static partial class ConnectorErrorCategory
 {
@@ -40,32 +35,25 @@ public static partial class ConnectorErrorCategory
     ];
 
     /// <summary>
-    /// The category of a connector's current error. A stored reason decides, except
-    /// <see cref="ConnectorSyncReason.Failed"/> and <see cref="ConnectorSyncReason.FetchFailed"/>, which
-    /// name no cause and read the message until the writers store specific reasons (#5808); with no
-    /// message, or one no rule matches, they give <see cref="OfReason"/>. A healthy connector with no reason and no message has
-    /// none; an unhealthy one with neither is <see cref="Unknown"/>.
+    /// The category of a connector's current error. A healthy connector with no reason and no message
+    /// has none; an unhealthy one with neither is <see cref="Unknown"/>.
     /// </summary>
     public static string Classify(bool isHealthy, ConnectorSyncReason? lastErrorReason, string? lastErrorMessage)
     {
-        var text = string.IsNullOrWhiteSpace(lastErrorMessage) ? null : lastErrorMessage;
-        if (lastErrorReason is { } reason && !(text is not null && NamesNoCause(reason)))
+        if (lastErrorReason is { } reason)
             return OfReason(reason);
 
-        if (text is null)
+        if (string.IsNullOrWhiteSpace(lastErrorMessage))
             return isHealthy ? None : Unknown;
 
         foreach (var (category, pattern) in Rules)
         {
-            if (pattern.IsMatch(text))
+            if (pattern.IsMatch(lastErrorMessage))
                 return category;
         }
 
-        return lastErrorReason is { } catchAll ? OfReason(catchAll) : Unknown;
+        return Unknown;
     }
-
-    private static bool NamesNoCause(ConnectorSyncReason reason) =>
-        reason is ConnectorSyncReason.Failed or ConnectorSyncReason.FetchFailed;
 
     /// <summary>
     /// Every member is mapped by name, so a member added to <see cref="ConnectorSyncReason"/> throws here
@@ -92,6 +80,11 @@ public static partial class ConnectorErrorCategory
             ConnectorSyncReason.SignInSavedAccountUnusable => Config,
             ConnectorSyncReason.SignInUnavailable => Upstream,
             ConnectorSyncReason.FetchFailed => Upstream,
+            ConnectorSyncReason.AccessRefused => Auth,
+            ConnectorSyncReason.RateLimited => RateLimited,
+            ConnectorSyncReason.SourceUnreachable => Network,
+            ConnectorSyncReason.SourceUnavailable => Upstream,
+            ConnectorSyncReason.AnswerUnreadable => Upstream,
             ConnectorSyncReason.PublishFailed => Unknown,
             ConnectorSyncReason.RequestRefused => Config,
             ConnectorSyncReason.TimedOut => Network,
@@ -99,6 +92,8 @@ public static partial class ConnectorErrorCategory
             ConnectorSyncReason.AlreadyRunning => Unknown,
             ConnectorSyncReason.ConnectorUnavailable => Config,
             ConnectorSyncReason.InvalidRange => Config,
+            ConnectorSyncReason.ReimportCutShort => Upstream,
+            ConnectorSyncReason.SyncCutShort => Upstream,
             ConnectorSyncReason.GlookoInsulinHeld => Upstream,
             ConnectorSyncReason.GlookoTimeZonesUnreadable => Config,
             ConnectorSyncReason.GlookoTimeZoneUnknown => Config,

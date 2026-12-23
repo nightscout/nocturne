@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Services;
@@ -211,6 +212,7 @@ public class GlookoProfilePumpOwnerSyncTests
         run.Activations.Should().BePositive();
         run.Result.Errors.Should().ContainMatch("*Profiles*");
         run.Result.Success.Should().BeFalse();
+        run.Result.Reason.Should().Be(ConnectorSyncReason.PublishFailed);
     }
 
     [Fact]

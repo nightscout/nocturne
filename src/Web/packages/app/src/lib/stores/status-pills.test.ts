@@ -16,7 +16,12 @@ vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({ getSummary:
 
 const MINUTE = 60_000;
 const NOW = Date.UTC(2026, 5, 14, 9, 30, 0);
-const NO_RECORDS = { boluses: [], carbIntakes: [], lacksRowsSince: () => false };
+const NO_RECORDS = {
+  boluses: [],
+  carbIntakes: [],
+  lacksRowsSince: () => false,
+  awaitsFirstRead: () => false,
+};
 
 const pills = (summary: V4SummaryResponse, now = NOW) => pillsOf(summary, NO_RECORDS, now);
 
@@ -69,6 +74,13 @@ describe("pillsOf with nothing served", () => {
     expect(noInsulinActionTime).toBe(true);
     expect(cobMissingSettings).toEqual([MissingTherapySetting.CarbRatio]);
   });
+});
+
+it("passes on that the IOB counts an extended bolus whole", () => {
+  expect(pills(onBoard({ extendedBolusCountedWhole: true })).iob?.extendedBolusCountedWhole).toBe(
+    true
+  );
+  expect(pills(onBoard()).iob?.extendedBolusCountedWhole).toBe(false);
 });
 
 describe("pillsOf with what a public share is served", () => {
@@ -167,12 +179,41 @@ describe("IOB and COB pills", () => {
         ],
         carbIntakes: [{ mills: at(24 * 60), carbs: 30 }],
         lacksRowsSince: () => false,
+        awaitsFirstRead: () => false,
       },
       NOW
     );
 
     expect(iob?.lastBolus).toEqual({ mills: at(40), insulin: 3 });
     expect(cob?.lastCarbs).toBeUndefined();
+  });
+
+  it("say that the last record is pending while its own list waits for the first read", () => {
+    const waitingFor = (list: "boluses" | "carbIntakes") => {
+      const { iob, cob } = pillsOf(
+        onBoard(),
+        { ...NO_RECORDS, awaitsFirstRead: (asked) => asked === list },
+        NOW
+      );
+      return { lastBolus: iob?.lastBolus, lastCarbs: cob?.lastCarbs };
+    };
+
+    expect(waitingFor("boluses")).toEqual({ lastBolus: "pending", lastCarbs: undefined });
+    expect(waitingFor("carbIntakes")).toEqual({ lastBolus: undefined, lastCarbs: "pending" });
+  });
+
+  it("give a last record the store has before its first read lands", () => {
+    const { iob } = pillsOf(
+      onBoard(),
+      {
+        ...NO_RECORDS,
+        boluses: [{ mills: NOW - MINUTE, insulin: 3 }],
+        awaitsFirstRead: () => true,
+      },
+      NOW
+    );
+
+    expect(iob?.lastBolus).toEqual({ mills: NOW - MINUTE, insulin: 3 });
   });
 
   describe("while a list has a gap", () => {
@@ -184,6 +225,7 @@ describe("IOB and COB pills", () => {
           boluses: [{ mills, insulin: 3 }],
           carbIntakes: [{ mills, carbs: 30 }],
           lacksRowsSince: (sinceMs, asked) => asked === list && gapToMs > sinceMs,
+          awaitsFirstRead: () => false,
         },
         NOW
       );

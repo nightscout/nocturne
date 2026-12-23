@@ -4,6 +4,7 @@
   import { readGapText } from "#lib/utils/read-gap-text.svelte.js";
   import StatusPill from "./StatusPill.svelte";
   import { missingSettingInfo } from "#lib/utils/missing-therapy-setting.svelte.js";
+  import { extendedBolusCountedWholeText } from "#lib/utils/extended-bolus-text.svelte.js";
   import type { IOBPillData, PillInfoItem } from "#lib/types/status-pills.js";
 
   interface IOBPillProps {
@@ -27,6 +28,8 @@
     // Last bolus info
     if (data.lastBolus === null) {
       items.push({ label: "Last bolus", value: readGapText() });
+    } else if (data.lastBolus === "pending") {
+      items.push({ label: "Last bolus", value: "Loading…" });
     } else if (data.lastBolus) {
       const when = time(data.lastBolus.mills);
       const amount = `${formatInsulinDisplay(data.lastBolus.insulin)}U`;
@@ -36,6 +39,10 @@
     // Basal IOB
     if (data.basalIob != null) {
       items.push({ label: "Basal IOB", value: `${data.basalIob.toFixed(2)}U` });
+    }
+
+    if (data.extendedBolusCountedWhole) {
+      items.push({ label: "Extended bolus", value: extendedBolusCountedWholeText() });
     }
 
     // Source information

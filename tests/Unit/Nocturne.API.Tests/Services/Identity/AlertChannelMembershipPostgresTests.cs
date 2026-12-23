@@ -1,3 +1,7 @@
+using Nocturne.Core.Models.V4;
+using Nocturne.Core.Models.SetupHub;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.API.Services.Profiles;
 using System.Net;
 using System.Text.Json;
 using FluentAssertions;
@@ -155,7 +159,8 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         .Single();
 
     /// <summary>Fires the rule once through its channel and returns the delivery row the fire left.</summary>
-    private async Task<AlertDeliveryEntity> FireAsync(Site site, Guid ruleId)
+    private async Task<AlertDeliveryEntity> FireAsync(
+        Site site, Guid ruleId, MissingTherapySetting? missingSetting = null, IServiceCollection? services = null)
     {
         var instanceId = Guid.CreateVersion7();
         await using (var db = Context(site.Tenant))
@@ -178,7 +183,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
             await db.SaveChangesAsync();
         }
 
-        await Delivery(site).DispatchAsync(instanceId, [await ChannelAsync(site, ruleId)], new AlertPayload
+        await Delivery(site, services).DispatchAsync(instanceId, [await ChannelAsync(site, ruleId)], new AlertPayload
         {
             AlertType = AlertConditionType.Threshold,
             RuleName = "Urgent low",
@@ -192,13 +197,15 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
             ExcursionId = Guid.NewGuid(),
             InstanceId = instanceId,
             ActiveExcursionCount = 1,
+            Kind = missingSetting is null ? AlertPayloadKind.Excursion : AlertPayloadKind.ForecastOff,
+            MissingSetting = missingSetting,
         }, CancellationToken.None);
 
         await using var read = Context(site.Tenant);
         return await read.AlertDeliveries.AsNoTracking().SingleAsync(d => d.AlertInstanceId == instanceId);
     }
 
-    private static AlertDeliveryService Delivery(Site site)
+    private static AlertDeliveryService Delivery(Site site, IServiceCollection? more = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -211,7 +218,7 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         var http = new Mock<IHttpClientFactory>();
         http.Setup(f => f.CreateClient("ChatBot")).Returns(() => new HttpClient(site.Bot, disposeHandler: false));
 
-        var services = new ServiceCollection()
+        var services = (more ?? new ServiceCollection())
             .AddSingleton(new ChatBotProvider(http.Object, configuration, tenantAccessor, NullLogger<ChatBotProvider>.Instance))
             .BuildServiceProvider();
 
@@ -302,6 +309,32 @@ public class AlertChannelMembershipPostgresTests(AlertChannelMembershipPostgresT
         site.Bot.Bodies.Select(RecipientIn).Should().Equal(
             (canSetTherapy, canChangeRule, hasFullAccess),
             (false, false, false));
+    }
+
+    [Theory]
+    [InlineData(RoleSeeds.Owner, MissingTherapySetting.CarbRatio, "Synced", "Loop")]
+    [InlineData(RoleSeeds.Owner, MissingTherapySetting.AbsorptionRate, null, null)]
+    [InlineData(RoleSeeds.Clinician, MissingTherapySetting.CarbRatio, null, null)]
+    public async Task A_forecast_notice_tells_who_manages_the_profile_only_to_someone_who_can_set_therapy(
+        string role, MissingTherapySetting missing, string? source, string? app)
+    {
+        var site = await SeedAsync($"origin-{role}-{missing}".ToLowerInvariant(), accessEndsAt: null, role);
+        var profiles = new Mock<IActiveProfileResolver>();
+        profiles.Setup(p => p.GetProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync("Default");
+        var origins = new Mock<IProfileOrigins>();
+        origins.Setup(o => o.OfAsync("Default", It.IsAny<CancellationToken>())).ReturnsAsync(new ProfileOrigin
+        {
+            ProfileName = "Default", Source = TherapySource.Synced, SourceName = "Loop",
+        });
+
+        await FireAsync(
+            site, await SaveRuleAsync(site, ChannelType.DiscordDm, await LinkDiscordAsync(site)), missing,
+            new ServiceCollection().AddSingleton(profiles.Object).AddSingleton(origins.Object));
+
+        using var document = JsonDocument.Parse(site.Bot.Bodies.Single());
+        var recipient = document.RootElement.GetProperty("recipient");
+        recipient.GetProperty("profileSource").GetString().Should().Be(source);
+        recipient.GetProperty("profileApp").GetString().Should().Be(app);
     }
 
     private static (bool CanSetTherapy, bool CanChangeRule, bool HasFullAccess) RecipientIn(string body)

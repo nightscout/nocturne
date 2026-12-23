@@ -6,7 +6,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// Has PostgreSQL plan each statement left in the caller's transaction for the values it is given.
 /// A transaction that filters by an id list as long as the data it acts on (a source's readings, a
 /// chunk of them, the duplicate groups they lead) calls <see cref="PlanForEachArrayAsync"/> once,
-/// before its first such statement, with the length of its longest list.
+/// before its first such statement, with the length of its longest list. A long read with no transaction
+/// goes through <see cref="ReadPlannedForAsync"/>, a duplicate lookup through <see cref="LookUpPlannedForAsync"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,7 +26,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// planning auto-prepare is there to save.
 /// </para>
 /// </remarks>
-internal static class ArrayFilterPlans
+public static class ArrayFilterPlans
 {
     /// <summary>
     /// The shortest list worth a plan of its own. PostgreSQL hashes an <c>= ANY</c> array from nine
