@@ -22,6 +22,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Serializers;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
@@ -2182,6 +2183,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var models = new BatchModels();
         using var sentKeys = new SentKeyAnswer(result, models);
         var upstreamEdits = new List<(BatchTreatment Treatment, PlannedIdentity Edit)>();
+        // The halves of a split meal are refused together: carbs stored without their insulin would count alone.
+        static string? MealOf(BatchTreatment half) => LegacyIdCase.Stored(half.Treatment.PreBolusMealId) ?? half.Treatment.Id;
+        var refusedMeals = writing.Where(w => stored.MovesHiddenRow(w, mealCarbs)).Select(MealOf).ToHashSet(StringComparer.Ordinal);
         foreach (var treatment in writing)
         {
             var pulledSource = treatment.Treatment.DataSource;
@@ -2193,9 +2197,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
             try
             {
+                if (refusedMeals.Contains(MealOf(treatment)))
+                    throw new HistoryClampRefusalException();
                 Build(treatment, devices, links, stored, storedCorrelations, mealCarbs, models);
             }
             catch (TreatmentMappingException ex)
+            {
+                result.Reject(treatment.Index, ex);
+            }
+            catch (HistoryClampRefusalException ex)
             {
                 result.Reject(treatment.Index, ex);
             }
@@ -2333,6 +2343,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
             await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct, (span, refusal) =>
             {
+                // The clamp hides the suspension's stored span, which has ended: it stays so, as a re-send that
+                // reads it leaves it.
+                if (refusal is HistoryClampRefusalException && span.Category == StateSpanCategory.PumpMode)
+                    return;
                 if (sources.TryGetValue(span, out var source))
                     result.Reject(source.Index, refusal);
                 else
@@ -2909,17 +2923,45 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// The live rows stored under the batch's legacy ids, one query per table, the span keys among them,
     /// and the rows of the groups they are in, which hold the rows the caller's history clamp hides too
-    /// (<see cref="IDecomposedTreatmentKeys.GetStoredGroupRowsAsync"/>). <c>Clamped</c> is whether that clamp
-    /// limits the caller, so the rest may leave rows out. The sync keys of the parts a treatment is written
-    /// as are read from the group rows (<see cref="KeyOf{TRecord}"/>, <see cref="SyncKeyOfAddedPart"/>), so a
-    /// clamped writer's parts take the keys an unclamped writer's would.
+    /// (<see cref="IDecomposedTreatmentKeys.GetStoredGroupRowsAsync"/>). <c>WindowStart</c> is where that clamp's
+    /// window starts, null when it does not limit the caller; when it does, the rest may leave rows out. A part
+    /// written before the window takes its sync key from the group rows (<see cref="KeyOf{TRecord}"/>,
+    /// <see cref="SyncKeyOfAddedPart"/>), as an unclamped writer's part would: the window only moves forward, so
+    /// the writer never reads it. A part the writer can read takes the key of a row the clamp shows only.
     /// </summary>
     private sealed record StoredRows(
         IReadOnlyDictionary<Type, IReadOnlyList<V4Models.IV4Record>> Records,
         IReadOnlyList<StoredGroupRow> Group,
-        bool Clamped,
+        DateTime? WindowStart,
         IReadOnlyDictionary<string, List<(string Category, string? Source)>> SpanRows)
     {
+        /// <summary>Whether the caller's history clamp limits it.</summary>
+        public bool Clamped => WindowStart is not null;
+
+        /// <summary>
+        /// Whether the caller's history clamp shows a part written with <paramref name="recency"/> in the column the
+        /// clamp reads: its time, or for a span or a profile activation its end, null while it runs.
+        /// </summary>
+        private bool ClampShows(DateTime? recency) => WindowStart is { } start && !(recency < start);
+
+        /// <summary>
+        /// Whether writing <paramref name="written"/> would move a row the caller's history clamp hides into the
+        /// window: a row of a table it writes, or the meal carbs keyed apart that its carbs are written onto. A
+        /// stored profile activation the clamp hides stays as stored (<see cref="WriteActivationsAsync"/>), and the
+        /// span store judges its spans, whose ends it settles.
+        /// </summary>
+        public bool MovesHiddenRow(BatchTreatment written, IReadOnlyDictionary<string, StoredCarbIntake> mealCarbs)
+        {
+            if (written.Treatment.Id is not { } id || !ClampShows(written.Start))
+                return false;
+
+            bool ShowsRow(Type model) => Records.GetValueOrDefault(model, []).Any(r => r.LegacyId == id);
+            return Group.Any(r => r.LegacyId == id && r.Model != typeof(V4Models.ProfileActivation)
+                    && written.Classification.Tables.Contains(r.Model) && !ShowsRow(r.Model))
+                || (written.Classification.Writes<V4Models.CarbIntake>() && !ShowsRow(typeof(V4Models.CarbIntake))
+                    && mealCarbs.GetValueOrDefault(id) is { Hidden: true });
+        }
+
         /// <summary>
         /// The carbs stored for each meal the batch writes, by the meal's legacy id, under whatever legacy id they
         /// hold (<see cref="LoadMealCarbsAsync"/>).
@@ -2946,16 +2988,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         /// (<see cref="StoredDataSourceExtensions.SyncKeyOfAddedPart"/>). The stored siblings are read table by table
         /// in <see cref="LegacyTreatmentTables.CorrelationRank"/> order, the one that names the group's
         /// correlation id, then its state span, so which sibling decides does not depend on the
-        /// order a read returned the tables' rows in. A sibling the caller's history clamp hides counts, as
-        /// the upsert that writes the treatment reaches it; a span it hides is not read.
+        /// order a read returned the tables' rows in. A sibling the caller's history clamp hides counts only for
+        /// a part whose <paramref name="recency"/> is before the window; a span it hides is not read.
         /// </summary>
-        public (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPart(string? legacyId, string? uploadedSource, bool edit) =>
-            SyncKeyOfAddedPartAmong(
+        public (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPart(
+            string? legacyId, DateTime? recency, string? uploadedSource, bool edit) =>
+            ClampShows(recency) ? SyncKeyOfAddedPartFromShownRows(legacyId, uploadedSource, edit) : SyncKeyOfAddedPartAmong(
                 Group.Select(r => (r.Model, (string?)r.LegacyId, r.DataSource, r.SyncIdentifier)), legacyId, uploadedSource, edit);
 
         /// <summary>As <see cref="SyncKeyOfAddedPart"/>, from the rows the caller's history clamp shows only.</summary>
         public (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPartFromShownRows(
-            string legacyId, string? uploadedSource, bool edit) =>
+            string? legacyId, string? uploadedSource, bool edit) =>
             SyncKeyOfAddedPartAmong(
                 Records.SelectMany(table => table.Value.Select(r => (table.Key, r.LegacyId, r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier))),
                 legacyId, uploadedSource, edit);
@@ -2978,12 +3021,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         /// <summary>
-        /// The sync key of the live <typeparamref name="TRecord"/> stored under <paramref name="legacyId"/>, whether
-        /// or not the caller's history clamp shows it, or <see langword="null"/> when none is.
+        /// The sync key of the live <typeparamref name="TRecord"/> stored under <paramref name="legacyId"/>, or
+        /// <see langword="null"/> when none is. One the caller's history clamp hides counts only for a part whose
+        /// <paramref name="recency"/> is before the window.
         /// </summary>
-        public (string? DataSource, string? SyncIdentifier)? KeyOf<TRecord>(string? legacyId)
+        public (string? DataSource, string? SyncIdentifier)? KeyOf<TRecord>(string? legacyId, DateTime? recency)
             where TRecord : V4Models.IV4Record =>
-            Group.FirstOrDefault(r => r.Model == typeof(TRecord) && r.LegacyId == legacyId) is { } row
+            ClampShows(recency)
+                ? StoredUnder(Of<TRecord>(), legacyId) is { } shown ? KeyHeldBy(shown) : null
+                : Group.FirstOrDefault(r => r.Model == typeof(TRecord) && r.LegacyId == legacyId) is { } row
                 ? (row.DataSource, row.SyncIdentifier)
                 : null;
 
@@ -3048,10 +3094,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var ids = legacyIds.OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
         if (ids.Length == 0)
-            // Stryker disable once Boolean : no legacy id means no stored row, so nothing reads Clamped
             return new StoredRows(
                 new Dictionary<Type, IReadOnlyList<V4Models.IV4Record>>(), [],
-                Clamped: false, new Dictionary<string, List<(string Category, string? Source)>>());
+                WindowStart: null, new Dictionary<string, List<(string Category, string? Source)>>());
 
         Dictionary<string, List<(string Category, string? Source)>> spanRows;
         await using (var db = await _contexts.CreateAsync(ct))
@@ -3076,7 +3121,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .Select(r => new StoredGroupRow(
                     table.Key, r.LegacyId!, r.CorrelationId, r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier)))];
 
-        return new StoredRows(records, group, Clamped: lifted is not null, spanRows);
+        DateTime? windowStart = lifted is null ? null : _time.GetUtcNow().UtcDateTime - HistoryClamp.Window;
+        return new StoredRows(records, group, windowStart, spanRows);
     }
 
     /// <summary>
@@ -3680,19 +3726,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var deviceId = devices.GetValueOrDefault(batched.Index);
         var patientDeviceId = links.Resolve(deviceId, treatment.Mills);
         var edit = batched.Edits;
-        var added = stored.SyncKeyOfAddedPart(id, treatment.DataSource, edit);
-        var addedFrom = id;
-        if (added is null && edit && treatment.PreBolusMealId is { Length: > 0 } mealId)
-        {
-            // A split's new half can lie inside the window its meal is hidden before, and whoever reads the half
-            // reads its key, so it takes the key of a meal row the clamp shows only.
-            added = stored.SyncKeyOfAddedPartFromShownRows(mealId, treatment.DataSource, edit);
-            addedFrom = mealId;
-        }
+        // A split's new half takes the key of a meal row the clamp shows only, wherever the half lies.
+        ((string? DataSource, string? SyncIdentifier)? Key, string? From) AddedKey(DateTime? recency) =>
+            stored.SyncKeyOfAddedPart(id, recency, treatment.DataSource, edit) is { } sibling ? (sibling, id)
+            : edit && treatment.PreBolusMealId is { Length: > 0 } mealId
+                ? (stored.SyncKeyOfAddedPartFromShownRows(mealId, treatment.DataSource, edit), mealId)
+            : (null, id);
 
-        var addedSpanSource = batched.AddedSpanSource = added is { } addedKey ? addedKey.DataSource : treatment.DataSource;
-        if (id is not null && added is { } spanKey && stored.HidesSource(addedFrom!, spanKey.DataSource))
-            models.HiddenKeys[(typeof(StateSpan), id)] = new((spanKey.DataSource, null), (treatment.DataSource, null));
+        // The suspension fold opens its span with no end, so the writer reads it.
+        batched.AddedSpanSource = AddedKey(recency: null).Key is { } openKey ? openKey.DataSource : treatment.DataSource;
 
         void TakeKey(V4Models.IV4Record model, (string? DataSource, string? SyncIdentifier)? key, string? from)
         {
@@ -3706,16 +3748,23 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         // A stored part keeps its key in an edit, which the claiming upsert would otherwise give the upload's;
-        // the key comes from the group rows, so a part the writer's history clamp hides keeps it too.
+        // a part written before the window keeps the key of a row the writer's history clamp hides too.
         void TakeStoredOrAddedKey<TRecord>(TRecord model) where TRecord : V4Models.IV4Record
         {
-            if (stored.KeyOf<TRecord>(id) is { } storedKey)
+            var recency = model is V4Models.ProfileActivation activated ? activated.EndTimestamp : batched.Start;
+            if (stored.KeyOf<TRecord>(id, recency) is { } storedKey)
             {
                 if (edit)
                     TakeKey(model, storedKey, id);
             }
             else
-                TakeKey(model, added, addedFrom);
+                TakeAddedKey(model, recency);
+        }
+
+        void TakeAddedKey(V4Models.IV4Record model, DateTime? recency)
+        {
+            var (key, from) = AddedKey(recency);
+            TakeKey(model, key, from);
         }
 
         // A re-resolution that has since become ambiguous cannot displace the stored link.
@@ -3748,13 +3797,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (c.Writes<V4Models.CarbIntake>())
         {
             carbs = Mapped(() => MapToCarbIntake(treatment, correlationId, c.KeepsUploadedEventType));
-            if (stored.KeyOf<V4Models.CarbIntake>(id) is { } storedCarbs)
+            if (stored.KeyOf<V4Models.CarbIntake>(id, batched.Start) is { } storedCarbs)
             {
                 if (edit)
                     TakeKey(carbs, storedCarbs, id);
             }
             else if (!(isStored && mealCarbs.ContainsKey(id!)))
-                TakeKey(carbs, added, addedFrom);
+                TakeAddedKey(carbs, batched.Start);
             if (isStored && StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is null && mealCarbs.GetValueOrDefault(id!) is { Record: var meal } paired)
             {
                 // The keys of carbs the clamp hides are not the writer's to read: the write names their row, or
@@ -3817,7 +3866,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (edit && id is not null && stored.HoldsSpan(id))
                 span.Source = stored.SourceOfSpan(id);
             else if (id is null || stored.SpanKeys.GetValueOrDefault(id)?.Contains(category) != true)
-                span.Source = addedSpanSource;
+            {
+                var (key, from) = AddedKey(span.EndTimestamp);
+                span.Source = key is { } taken ? taken.DataSource : treatment.DataSource;
+                if (id is not null && key is not null && stored.HidesSource(from!, span.Source))
+                    models.HiddenKeys[(typeof(StateSpan), id)] = new((span.Source, null), (treatment.DataSource, null));
+            }
         }
 
         if (bolus is not null) models.Boluses.Add(bolus);
