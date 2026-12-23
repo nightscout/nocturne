@@ -183,7 +183,7 @@ internal sealed class DataFetchStage(
             ct: cancellationToken
         );
 
-        var latestPumpSnapshotTask = pumpSnapshotRepository.GetLatestAsync(
+        var latestPumpSnapshotTask = pumpSnapshotRepository.GetLatestFromPumpAsync(
             asOf: endTime.ToUtcDateTime(),
             ct: cancellationToken
         );

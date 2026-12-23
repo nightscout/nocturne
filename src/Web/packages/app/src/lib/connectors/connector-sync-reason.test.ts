@@ -17,6 +17,11 @@ describe("connector sync reasons", () => {
     ConnectorSyncReason.SignInUnavailable,
     ConnectorSyncReason.SignInBlocked,
     ConnectorSyncReason.RequestRefused,
+    ConnectorSyncReason.AccessRefused,
+    ConnectorSyncReason.RateLimited,
+    ConnectorSyncReason.SourceUnreachable,
+    ConnectorSyncReason.SourceUnavailable,
+    ConnectorSyncReason.AnswerUnreadable,
   ])("does not send a person to their credentials for %s", (reason) => {
     expect(syncReasonText(reason)).not.toMatch(/sign-in details|password|secret|token/i);
   });

@@ -104,6 +104,7 @@ public partial class StatisticsControllerTests
             _stateSpanRepoMock.Object,
             _basalSegmentsMock.Object,
             statistics,
+            readContext,
             clock);
 
         var controller = new StatisticsController(

@@ -78,6 +78,24 @@ public class ReportGridTests
         series[1].Should().Equal(0.8, null, null, 1.2, null);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_field_whose_empty_rows_end_it_is_not_held_past_one(bool nullEnds)
+    {
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows =
+            [Row(0, ("rate", 0.8)), Row(Hour, ("rate", 0.9)), Row(Hour + 1, ("rate", null)), Row(3 * Hour, ("rate", null)), Row(3 * Hour + 1, ("rate", 1.2))];
+        var rate = Field("rate", ReportAggregate.Last, step: true) with { NullEnds = nullEnds };
+
+        var folded = ReportGrid.FoldRows(rows, "time", [rate], null, [], ReportXKind.Time, 60, 0, 5 * Hour);
+        var (_, series) = ReportGrid.Align(ReportXKind.Time, 60, 0, 5 * Hour,
+            [new GridSeries(ReportGrid.Values(rows, "time", rate, ReportXKind.Time, 60, 0, 5 * Hour), Carry: true, NullEnds: nullEnds)]);
+
+        folded.Select(r => r["rate"]).Should().Equal(0.8, nullEnds ? null : 0.9, 1.2);
+        double? held = nullEnds ? null : 0.9;
+        series[0].Should().Equal(0.8, held, held, 1.2, 1.2);
+    }
+
     [Fact]
     public void A_summed_field_is_zero_in_every_empty_slot_its_dataset_read_and_empty_outside_it()
     {

@@ -260,3 +260,31 @@ describe("the glucose chart's forecast", () => {
     );
   });
 });
+
+describe("the chart tooltip in a basal gap", () => {
+  const gapAt = (from: number) =>
+    chartData({
+      maxBasalRate: 2,
+      basalSeries: [
+        { timestamp: start, rate: 1.23, origin: "Inferred" },
+        { timestamp: from, origin: "Unknown" },
+        { timestamp: start + 50 * MINUTE, rate: 2, origin: "Algorithm" },
+      ],
+    });
+
+  it("says that there is no basal schedule, and gives no rate", async () => {
+    await render(GlucoseChart, { ...shared(), xDomain: range, data: gapAt(start + 20 * MINUTE) });
+
+    const text = (await tooltipAtMiddle()).textContent!;
+    expect(text).toContain("No basal schedule");
+    expect(text).not.toContain("1.23");
+  });
+
+  it("gives the rate outside the gap", async () => {
+    await render(GlucoseChart, { ...shared(), xDomain: range, data: gapAt(start + 45 * MINUTE) });
+
+    const text = (await tooltipAtMiddle()).textContent!;
+    expect(text).toContain("1.23");
+    expect(text).not.toContain("No basal schedule");
+  });
+});

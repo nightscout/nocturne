@@ -156,6 +156,12 @@ internal sealed record ReportField(
     /// </summary>
     public bool OnRequest { get; init; }
 
+    /// <summary>
+    /// A row without the field says that its value is not known from there, so the last value before it is not held
+    /// past it. Without this, such a row says nothing about a <see cref="Step"/> field.
+    /// </summary>
+    public bool NullEnds { get; init; }
+
     public bool IsNumber => Kind is ReportFieldKind.Number or ReportFieldKind.Percent;
 
     /// <summary>The horizontal axis a field of this kind lays a chart along, or null for a value field.</summary>

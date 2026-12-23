@@ -62,6 +62,9 @@ public class PunchCardDay
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for this day's <see cref="TotalBasal"/>.</summary>
     public bool IsBasalEstimated { get; set; }
 
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>, for this day.</summary>
+    public double BasalScheduleMissingHours { get; set; }
+
     /// <inheritdoc cref="TreatmentSummary.CarbToInsulinRatio"/>
     public double? CarbToInsulinRatio { get; set; }
 

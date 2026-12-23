@@ -78,14 +78,15 @@ internal sealed class AlertSupersessionCheck(
         switch (response.Transition!.Type)
         {
             case RustLifecycleOutcome.Silenced:
-                if (await repository.SilenceExcursionAsync(alert.ExcursionId, now, ct))
+                if (await repository.SilenceExcursionAsync(
+                        alert.ExcursionId, new ExcursionSilence(now, response.SupersededBy), ct))
                     await SilencedAsync(alert, ct);
                 break;
 
             case RustLifecycleOutcome.SilenceEnded:
                 if (await repository.EndSilenceAsync(
-                        alert.ExcursionId, alert.SilencedAt!.Value, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
-                        renotifyFrom: null, ct)
+                        alert.ExcursionId, alert.SilencedAt!.Value, now, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
+                        renotifyFrom: null, mutedBy: null, ct)
                     != QuietEnd.Lost)
                     await BroadcastAsync("alert_released", alert);
                 break;
@@ -122,16 +123,16 @@ internal sealed class AlertSupersessionCheck(
             || rule.Unreadable != AlertRuleUnreadableValues.None)
         {
             if (await repository.EndSilenceAsync(
-                    alert.ExcursionId, silencedSince, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
-                    renotifyFrom: null, ct) != QuietEnd.Lost)
+                    alert.ExcursionId, silencedSince, now, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
+                    renotifyFrom: null, mutedBy: null, ct) != QuietEnd.Lost)
                 await BroadcastAsync("alert_released", alert);
             return;
         }
 
         var sent = await renotifier.RenotifyAsync(
             rule.Rule, alert.ExcursionId, instanceId, now,
-            renotifyAt => repository.EndSilenceAsync(
-                alert.ExcursionId, silencedSince, alert.HysteresisStartedAt, renotifyAt, level, renotifyFrom, ct),
+            (renotifyAt, mutedBy) => repository.EndSilenceAsync(
+                alert.ExcursionId, silencedSince, now, alert.HysteresisStartedAt, renotifyAt, level, renotifyFrom, mutedBy, ct),
             ct);
         await BroadcastAsync("alert_released", alert);
         if (sent == Renotification.EndedWhileSending)

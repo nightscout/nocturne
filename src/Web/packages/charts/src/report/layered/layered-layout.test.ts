@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { ReportLayer, ReportPanel, ReportTrack } from "../types.js";
+import type { ReportField, ReportLayer, ReportPanel, ReportTrack } from "../types.js";
 import {
-  areaPath,
   AXIS_CLEARANCE,
   AXIS_ROOM,
+  areaPath,
   axisGroups,
   closedDay,
   bandParts,
@@ -1244,5 +1244,28 @@ describe("a field whose rows say where a run starts", () => {
       { key: 7_200_000, cx: 120, cy: 100 },
     ]);
     expect(loneRunMarks(rows, "time", glucose, px, y)).toEqual([]);
+  });
+});
+
+describe("a step field with rows that have no value", () => {
+  const rows = [
+    { time: 0, rate: 1 },
+    { time: 20, rate: null },
+    { time: 30, rate: 2 },
+    { time: 40, rate: null },
+    { time: 50, rate: null },
+  ];
+  const field = { name: "rate", label: "Rate", kind: "number", step: true } as ReportField;
+  const same = (v: number) => v;
+
+  it("holds each value to the row that ends it, and draws nothing past it", () => {
+    expect(linePath(rows, "time", field, same, same)).toBe("M0,1L20,1L20,1M30,2L40,2L40,2");
+    expect(areaPath(rows, "time", 0, field, same, same, true)).toBe(
+      "M0,1L20,1L20,1L20,0L20,0L0,0ZM30,2L40,2L40,2L40,0L40,0L30,0Z"
+    );
+  });
+
+  it("does not hold a field that is not a step", () => {
+    expect(linePath(rows, "time", { ...field, step: false }, same, same)).toBe("M0,1ZM30,2Z");
   });
 });
