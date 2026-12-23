@@ -1703,6 +1703,14 @@ reset sets `AwaitingRearm` exactly when the reason is `auto` and the state was `
 (§6.3). `GetActiveExcursionIdAsync` returns the
 id only in `active`/`hysteresis` states.
 
+A host closes the excursion of a rule after it saved the rule as off, so a failure between the two
+leaves the excursion open, and an evaluation reads only rules that are on. The backend sweep
+(`CloseDisabledRulesAsync`, every 30 s) closes each excursion that a rule that is off still holds,
+with the same reason (`rule_disabled`), and then releases what it silenced (§6.5.6). The close of a rule that
+was turned off (`CloseDisabledAsync`) is written only while the rule, read under its transition
+lock, is still off: a rule turned on again before it keeps its excursion. The tracker rule sync
+(`TrackerAlertRuleSyncService`) does not make that check yet.
+
 ### 6.3 Re-arm after auto-resolve
 
 An auto-resolve can close an excursion whose condition still holds: the resolve tree is
@@ -2102,7 +2110,9 @@ pass that closed an excursion or resumed one from hysteresis, after a rule is re
 sweep after every pass that can close or resume an excursion, so a check a run did not finish, a
 relation an edit changed and a channel that stopped or works again are acted on. `silenced`
 and `silence_ended` are written only while the excursion still holds the silence the decision read,
-so of two runs one acts. A release's `renotify` is owed work as a lapse's is (§6.5.5): the write that
+so of two runs one acts. A release that sends is written only while the excursion is open and
+not acknowledged, and its alert not snoozed, as the decision read them: one that an acknowledgement or a snooze
+overtook sends nothing and leaves the silence for the next check to end quietly. A release's `renotify` is owed work as a lapse's is (§6.5.5): the write that
 clears `silenced_since` records the re-notification and holds the opening owed, and the same gates
 stop the send. A lapse's `renotify` likewise ends the snooze only while the excursion still holds the
 `silenced_since` the lapse read, absent included: a lapse that a silence overtook sends nothing and
