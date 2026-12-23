@@ -19,10 +19,11 @@
 //! directional leaf under a `not` makes the whole rule `undirected`, since
 //! negation flips its clinical meaning.
 
+use rust_decimal::Decimal;
 use serde_json::Value;
 
 use crate::enums::{CmpOp, CompositeOp, GlucoseBucket, LimitFact, WindowExtreme};
-use crate::model::{ConditionKind, Container, Node, Payload, parse_payload};
+use crate::model::{ConditionKind, Container, Node, Payload, Tally, parse_payload};
 
 /// A rule's low/high classification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,7 +142,12 @@ fn needs_a_level(node: &Node) -> bool {
         Payload::Predicted(p) => !is_relative(node) && operator_side(p.operator).is_some(),
         Payload::GlucoseBucket(p) => p.buckets.iter().all(|&b| bucket_side(b).is_some()),
         Payload::GlucoseExtreme(p) => extreme_side(p.of, p.operator).is_some(),
-        Payload::GlucoseCount(p) => operator_side(p.reading.operator).is_some(),
+        // "None below 70" says there was no low: only a tally that zero fails needs one.
+        Payload::GlucoseCount(p) => {
+            let (Tally::Count(tally) | Tally::Percent(tally)) = &p.count;
+            operator_side(p.reading.operator).is_some()
+                && !tally.operator.apply(Decimal::ZERO, tally.value)
+        }
         _ => false,
     }
 }
@@ -310,6 +316,40 @@ mod tests {
                         "{params}"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_count_that_holds_with_no_such_reading_is_no_level() {
+        for tally in ["count", "percent"] {
+            for (operator, value, needs_a_reading) in [
+                ("<", 1, false),
+                ("<=", 0, false),
+                ("==", 0, false),
+                (">=", 0, false),
+                (">", 0, true),
+                (">=", 1, true),
+                ("==", 1, true),
+            ] {
+                let low_readings = json!({
+                    "reading": { "operator": "<", "value": 70 },
+                    "window_minutes": 60,
+                    tally: { "operator": operator, "value": value }
+                });
+                let params = composite(
+                    "and",
+                    vec![
+                        json!({ "type": "glucose_count", "glucose_count": low_readings }),
+                        relative("<"),
+                    ],
+                );
+                let expected = if needs_a_reading {
+                    ScopeClass::Low
+                } else {
+                    ScopeClass::Undirected
+                };
+                assert_eq!(class("composite", params.clone()), expected, "{params}");
             }
         }
     }

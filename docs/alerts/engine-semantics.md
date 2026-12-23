@@ -715,7 +715,8 @@ would fail unsafe. A `predicted` whose limit names `latest_glucose` asks how far
 from the newest reading, which can be a fall from 250 to 200. So a rule that can hold on it alone is
 `undirected`, whatever else is in it: at the root, or under an `or` beside a `threshold`. Under an
 `and` with a condition that holds only at a low or a high (any kind above with a side, except
-`rate_of_change`), it takes the side of its operator, as a `predicted` against a number or a target
+`rate_of_change`, and except a `glucose_count` whose tally holds at zero: no reading below 70 is no
+low), it takes the side of its operator, as a `predicted` against a number or a target
 always does. An `eventual_glucose` has no side, whatever its limit. A leaf with a side under a `not`
 makes the rule `undirected`, as for every other kind.
 
@@ -2410,7 +2411,7 @@ state (its state, excursion, re-arm hold or hysteresis start) drops
 the decision: the other process acted on the rule. Changed timers, a changed next change or a changed
 hold do not say so, as an evaluation that only records one acts on nothing, so the rule is decided
 again from what is stored. A rule whose stored state changes so under five decisions in a row is undecided, as
-one that threw is. A close with no evaluation (§6.2) is dropped on any change and left to the host to ask
+one that threw is. A close with no evaluation (§6.1, §6.2) is dropped on any change and left to the host to ask
 for again. The smart snooze's timers (`snooze`) are read only by its own evaluation, which the
 backend runs whole under that lock.
 
