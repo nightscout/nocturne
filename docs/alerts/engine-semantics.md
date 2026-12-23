@@ -1305,7 +1305,7 @@ The sweep makes good a reading whose evaluation never completed:
   reading evaluated before the restart is not evaluated again.
 - The claim keeps the sweep's pass and the write's pass on a reading from both running in one
   process. A write's pass still running in another process past the grace is evaluated a second
-  time; the transition lock re-reads the tracker and drops the stale decision, so the excursion
+  time; the transition lock re-reads the tracker and the timers and drops the stale decision, so the excursion
   opens once and its opening is dispatched once (§7).
 - A reading that makes some rule throw on every pass keeps its tenant evaluated, every enabled rule,
   on each sweep until the rule stops throwing, the next reading arrives, or the reading is more than
@@ -2310,6 +2310,15 @@ drops `alert_state` chains whose parents are disabled/deleted — host-side):
 Evaluation errors in one rule are caught and logged; remaining rules still evaluate. A
 rule whose tree cannot be evaluated (§1.4) is skipped before step 2, so it writes no
 timers and reports no next change.
+
+**Two processes on one rule.** An evaluation decides from the timers and tracker state it read, and
+another process may write either before the decision is stored. The backend compares both under the
+rule's transition lock and stores nothing decided from a changed one. A changed tracker state drops
+the decision: the other process acted on the rule. Changed timers alone do not say so, as an
+evaluation that only records a run or a not-true instant acts on nothing, so the rule is evaluated
+again from what is stored. A rule whose timers change under five evaluations in a row is undecided, as
+one that threw is. The smart snooze's timers (`snooze`) are read only by its own evaluation, which the
+backend runs whole under that lock.
 
 **Stored not-true instants.** A host persists the `not_true` state (or the `clear` ops) each
 evaluation returns and sends it back, and it raises every stored not-true instant it reads to

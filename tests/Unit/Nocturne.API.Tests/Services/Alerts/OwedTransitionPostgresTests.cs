@@ -196,13 +196,13 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         /// </summary>
         public async Task<Guid> OpenAsync(bool silent = false, DateTime? renotifyFrom = null)
         {
-            var (transition, _) = await ExcursionTransitionWriter.ApplyAsync(
+            var write = await ExcursionTransitionWriter.ApplyAsync(
                 Tracker(), NullLogger.Instance, Rule.Id, null,
                 new TrackerDecision(ExcursionTransitionType.ExcursionOpened, null,
                     new TrackerPostState(TrackerPostState.Active, true, Opened, null, RenotifyFrom: renotifyFrom),
                     Silent: silent),
                 null, Opened, CancellationToken.None);
-            return transition.ExcursionId!.Value;
+            return write.Transition.ExcursionId!.Value;
         }
 
         /// <summary>The evaluation's commit of a close: excursion end, tracker state and owed work.</summary>
@@ -210,12 +210,12 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         {
             var tracker = Tracker();
             var prior = await tracker.GetTrackerStateAsync(Rule.Id);
-            var (transition, _) = await ExcursionTransitionWriter.ApplyAsync(
+            var write = await ExcursionTransitionWriter.ApplyAsync(
                 tracker, NullLogger.Instance, Rule.Id, prior,
                 new TrackerDecision(ExcursionTransitionType.ExcursionClosed, ExcursionCloseReason.Hysteresis,
                     new TrackerPostState(TrackerPostState.Idle, false, at, null)),
                 null, at, CancellationToken.None);
-            return transition;
+            return write.Transition;
         }
 
         public Task HandleOpenedAsync(IServiceProvider process, Guid excursion) =>
