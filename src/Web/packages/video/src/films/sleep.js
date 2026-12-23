@@ -11,7 +11,7 @@ export default {
       beats: [
         {
           element: "dl > div:nth-child(1)",
-          note: "Overnight, your glucose is in range 97% of the time.",
+          note: "Overnight, your glucose is in range 89% of the time.",
         },
         {
           element: "dl > div:nth-child(2)",
@@ -28,23 +28,23 @@ export default {
           do: [
             { click: 'button[aria-label="Change date range"]' },
             { click: "button", text: "30 Days" },
-            { click: "button", text: "Apply Filters" },
+            { click: "button", text: "Apply filters" },
           ],
           note: "To see more nights, open the date range, pick 30 Days, and apply it.",
         },
       ],
     },
     {
-      card: "Weekly Breakdown",
+      card: "Weekly breakdown",
       heading: "Week by week",
       beats: [
         {
           element: "div.divide-y > div:nth-child(1) > div:first-child",
-          note: "Now the report covers 31 nights, and you tracked 25. Each row is one week of them.",
+          note: "Now the report covers 30 nights, and you tracked all of them. Each row is one week.",
         },
         {
           element: "div.divide-y > div:nth-child(4) > div:first-child",
-          note: "From Sept 28 to Oct 4 you tracked all 7 nights, with 94% time in range and 2 lows.",
+          note: "From Nov 29 to Dec 5 you tracked all 7 nights, with 97% time in range and no lows.",
         },
         {
           element: 'div.divide-y > div:nth-child(4) [aria-label^="Nights in"]',
@@ -53,16 +53,16 @@ export default {
       ],
     },
     {
-      card: "Sleep Composition",
+      card: "Sleep composition",
       heading: "Sleep stages, night by night",
       beats: [
         {
           at: [0.916, 0.5],
-          note: "On Thursday, Oct 22, you slept 8h 29m. 2h 33m of it was deep sleep.",
+          note: "On Monday, Dec 21, you slept 7h 55m. 2h 31m of it was deep sleep.",
         },
         {
           element: "div.space-y-4 > div:first-child",
-          note: "30% of your sleep is deep. That is above the typical range for adults aged 18 to 39.",
+          note: "31% of your sleep is deep. That is above the typical range for adults aged 18 to 39.",
         },
       ],
     },

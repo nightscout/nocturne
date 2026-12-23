@@ -11,7 +11,7 @@ export default {
         {
           element: '[data-slot="badge"]',
           at: [0.3, 1.4],
-          note: "Each device that sends status reports gets a card. The Trio battery is at 80% now.",
+          note: "Each device that sends status reports gets a card. The Trio battery is at 61% now.",
         },
         {
           element: '[data-slot="card-content"] > :nth-child(5)',
@@ -29,7 +29,7 @@ export default {
           note: "One week shows only a few charges. To see more, change the date range.",
         },
         { do: [{ click: "button", text: "30 Days" }], note: "Select 30 Days." },
-        { do: [{ click: "button", text: "Apply Filters" }], note: "Then select Apply Filters." },
+        { do: [{ click: "button", text: "Apply filters" }], note: "Then select Apply filters." },
       ],
     },
     {
@@ -55,7 +55,7 @@ export default {
         {
           element: '[data-slot="card-content"] > :nth-child(7)',
           at: [0.35, 0.92],
-          note: "It was below 30% for 17.3% of the time. In the last 7 days alone, it never went below 53%.",
+          note: "It was below 30% for 19.5% of the time. In the last 7 days alone, it never went below 65%.",
         },
       ],
     },

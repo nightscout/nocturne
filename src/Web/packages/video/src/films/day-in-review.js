@@ -17,19 +17,19 @@ export default {
         {
           chart: 0,
           at: [0.35, 0.5],
-          note: "71% of the day's readings are in range. None are low, but 20% are very high.",
+          note: "92% of the day's readings are in range, and only 1% are low.",
         },
       ],
     },
     {
-      card: "Blood Glucose",
+      card: "Blood glucose",
       focus: [0],
       fill: 0.98,
-      heading: "Saturday's glucose",
+      heading: "Wednesday's glucose",
       beats: [
         {
-          at: [0.368, 0.18],
-          note: "You ate 60g of carbs at 6:55am. By 8:45am your glucose was 345 mg/dL.",
+          at: [0.311, 0.18],
+          note: "Your glucose rises early in the morning. At 7:15am it is 187 mg/dL, near the highest point of the day.",
         },
       ],
     },
@@ -40,7 +40,7 @@ export default {
         {
           element: APS,
           at: [0.822, 0.22],
-          note: "The card shows the last decision of the pump, at 10:45am. It forecast 40 mg/dL.",
+          note: "The card shows the last decision of the pump, at 3:25pm. It forecast 76 mg/dL.",
         },
         {
           do: [{ click: 'button[title^="Go to start"]' }],
@@ -49,7 +49,7 @@ export default {
         {
           element: APS,
           at: [0.562, 0.85],
-          note: "At midnight your glucose was 171 mg/dL. The pump forecast 144 and set 1.40U/hr.",
+          note: "At midnight your glucose was 100 mg/dL. The pump forecast 100 and set 0.85U/hr.",
         },
       ],
     },
@@ -64,7 +64,7 @@ export default {
         {
           chart: 0,
           at: [0.35, 0.5],
-          note: "On Friday, 88.5% of your readings were in range, and 1.2% were low.",
+          note: "On Tuesday, 68% of your readings were in range, and 8% were very high.",
         },
       ],
     },

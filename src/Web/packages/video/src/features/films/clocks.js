@@ -35,15 +35,15 @@ export default {
       beats: [
         {
           do: [{ click: "button", text: "mg/dL" }],
-          note: "Click any element to style it: here, the reading. Set its size, font, weight and colour.",
+          note: "Click any element to style it: here, the reading. Set its size, font, weight and color.",
         },
         {
           do: [{ click: '[data-slot="select-trigger"]', text: "Dynamic" }],
-          note: "Its colour can follow your glucose, so you can read it from across the room.",
+          note: "Its color can follow your glucose, so you can read it from across the room.",
         },
         {
           do: [{ click: '[role="option"]', text: "Dynamic" }],
-          note: "Or pick a muted or custom colour for a dark bedroom.",
+          note: "Or pick a muted or custom color for a dark bedroom.",
         },
       ],
     },

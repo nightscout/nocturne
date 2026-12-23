@@ -5,7 +5,7 @@
 export default {
   intro: {
     title: "Year Overview",
-    line: "Every day of your year in one calendar, coloured by your glucose.",
+    line: "Every day of your year in one calendar, colored by your glucose.",
   },
   scenes: [
     {
@@ -14,36 +14,36 @@ export default {
       heading: "Your year, day by day",
       beats: [
         {
-          at: [0.782, 0.62],
-          note: "Each square is one day, coloured by your average glucose. Green days are near target: on Oct 17 it was 124 mg/dL.",
+          at: [0.876, 0.07],
+          note: "Each square is one day, colored by your average glucose. Green days are near target: on Nov 22 it was 110 mg/dL.",
         },
         {
-          at: [0.688, 0.62],
-          note: "Yellow and orange days run higher. On Sep 12 your average was 176 mg/dL.",
+          at: [0.782, 0.374],
+          note: "Yellow and orange days run higher. On Oct 21 your average was 189 mg/dL.",
         },
       ],
     },
     {
       selector: "div:has(> div.mb-3 > h2)",
       fill: 0.6,
-      heading: "Change what the colours show",
+      heading: "Change what the colors show",
       beats: [
         {
           do: [
-            { click: 'div[class*="w-[460px]"] [data-slot="select-trigger"]' },
-            { click: '[role="option"]', text: "Time in Range" },
+            { click: '.color-focus [data-slot="select-trigger"]' },
+            { click: '[role="option"]', text: "Time in range" },
           ],
-          note: "This menu sets what the colours show. Here you pick Time in Range.",
+          note: "This menu sets what the colors show. Here you pick Time in range.",
         },
         {
           element: "div.mb-3",
-          at: [0.842, 4.69],
-          note: "Now a brighter green means more time in range. Oct 21 is the darkest day: only 53% in range.",
+          at: [0.935, 7.57],
+          note: "Now a brighter green means more time in range. Nov 26 is the darkest day: only 55% in range.",
         },
         {
           element: "div.mb-3",
-          at: [0.8225, 7.46],
-          note: "Oct 17 is one of the brightest, at almost 100%.",
+          at: [0.7175, 6.82],
+          note: "Sep 9 is one of the brightest, at almost 100%.",
         },
       ],
     },
@@ -53,11 +53,11 @@ export default {
       beats: [
         {
           element: "dl",
-          note: "Your latest Glycemic Risk Index is 29, in zone B. A lower score means less risk.",
+          note: "Your latest Glycemic Risk Index is 23, in zone B. A lower score means less risk.",
         },
         {
-          at: [0.36, 0.68],
-          note: "Each dot is one month, from July to October. All four sit in zone B.",
+          at: [0.17, 0.7],
+          note: "Each dot is one month. August to December are so close that they look like one dot, in zone B.",
         },
       ],
     },

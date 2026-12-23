@@ -17,7 +17,7 @@ export default {
         {
           element: ".text-3xl",
           at: [0.5, 1.3],
-          note: "Your latest estimate is 6.5%, from Saturday, October 24.",
+          note: "Your latest estimate is 6.5%, from Wednesday, December 23.",
         },
       ],
     },
@@ -32,7 +32,7 @@ export default {
             [0.55, 0.38],
             [0.85, 0.38],
           ],
-          note: "From mid-August it stays between 6.4% and 6.6%.",
+          note: "From late September it stays between 6.5% and 6.7%.",
         },
       ],
     },

@@ -33,6 +33,11 @@ pnpm --filter @nocturne/video run preview -- compositions/idp   # HyperFrames St
 
 `pnpm --filter @nocturne/video run build:features` bundles the feature films without rendering.
 
+`node scripts/play.js [--features] [name...]` plays built films in a browser, in seconds, and fails on a
+page error, a remote function the fixture lacks, or a scene, action or beat whose target is not on the
+page. CI runs it on every report film and on the feature films that `play:features` names in
+`package.json`. It does not read a note: that a figure is right is for you to check.
+
 `render` and `check` build first. The build needs the app's generated API client: run the API
 build once (`aspire start` or `dotnet build src/API/Nocturne.API`) if
 `src/Web/packages/api-client/src/` is missing. HyperFrames downloads its own headless
@@ -118,11 +123,11 @@ parallel workers, so every frame must follow from its time alone:
    ```bash
    curl -X POST http://localhost:1610/api/v4/dev-only/admin/seed-tenant \
      -H "Content-Type: application/json" \
-     -d '{"slug":"promo","displayName":"Promo","ownerUsername":"dev","sampleData":true,"sampleDataDays":30}'
+     -d '{"slug":"promo","displayName":"Promo","ownerUsername":"dev","sampleData":true,"sampleDataDays":120}'
    pnpm --filter @nocturne/video run capture https://promo.nocturne.localhost:1612 <report>
    ```
 
-   With no names it re-captures every report, and each film's notes then need re-reading. The
+   120 days, because the films compare up to 90 days. With no names it re-captures every report, and each film's notes then need re-reading. The
    capture scrolls the page to the bottom, so cards that load on sight are recorded too. Report
    pages read raw glucose entries only to count them, so each entry keeps just its time and value.
 

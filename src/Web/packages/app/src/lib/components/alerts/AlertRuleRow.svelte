@@ -15,7 +15,7 @@
   import Hourglass from "@lucide/svelte/icons/hourglass";
   import { storedConditionIssuesMessage } from "./conditionIssues.svelte";
   import { holdFactLines, holdSinceText } from "./holdText.svelte";
-  import { reviewReasonMessage } from "./reviewReason.svelte";
+  import { reviewReasonsMessage } from "./reviewReason.svelte";
   import { summarizeCondition, type SummarizeContext } from "./summarizeCondition.svelte";
   import { severity } from "./severity";
   import { severityLabel } from "./severityLabel.svelte";
@@ -89,7 +89,7 @@
 
   let attention = $derived(
     [
-      reviewReasonMessage(rule.reviewReason, canManage),
+      reviewReasonsMessage(rule.reviewReasons, canManage),
       storedConditionIssuesMessage(rule.conditionIssues, canManage, options),
     ]
       .filter((m): m is string => m !== null)

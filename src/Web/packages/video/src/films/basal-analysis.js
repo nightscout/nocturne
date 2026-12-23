@@ -13,23 +13,23 @@ export default {
   },
   scenes: [
     {
-      card: "Basal Rate Percentile Chart",
+      card: "Basal rate percentile chart",
       heading: "Basal rate by hour",
       beats: [
         {
           at: [0.44, 0.53],
-          note: "The line is your median basal rate at each hour. Most hours sit between 1.2 and 1.4 U/hr.",
+          note: "The line is your median basal rate at each hour. From 9am to 9pm it stays between 1.0 and 1.1 U/hr.",
         },
         {
-          at: [0.69, 0.53],
-          note: "At 4pm the median drops to 0.4 U/hr: at this hour your loop often lowers your basal.",
+          at: [0.315, 0.45],
+          note: "At 7am the median is highest, at 1.55 U/hr: at this hour your loop often raises your basal.",
         },
         {
           path: [
-            [0.45, 0.66],
-            [0.72, 0.66],
+            [0.69, 0.5],
+            [0.9, 0.5],
           ],
-          note: "Where the shaded bands are wide, the delivered rate changed more at that hour.",
+          note: "Where the shaded bands are wide, the delivered rate changed more. At 8pm it went from 0.4 to 2.0 U/hr.",
         },
       ],
     },
@@ -40,7 +40,7 @@ export default {
       beats: [
         {
           element: FIGURE(4),
-          note: "Over 14 days, your loop raised your basal 343 times and lowered it only 93 times.",
+          note: "Over 14 days, your loop raised your basal 234 times and lowered it 112 times.",
         },
       ],
     },
@@ -58,8 +58,8 @@ export default {
           note: "Select 7 Days to look at the latest week only.",
         },
         {
-          do: [{ click: SHEET, text: "Apply Filters" }],
-          note: "Then select Apply Filters. The report loads again for those 7 days.",
+          do: [{ click: SHEET, text: "Apply filters" }],
+          note: "Then select Apply filters. The report loads again for those 7 days.",
         },
       ],
     },
@@ -70,7 +70,7 @@ export default {
       beats: [
         {
           element: FIGURE(4),
-          note: "In the last 7 days: 161 times higher and 53 times lower. Your loop still raises your basal about three times as often.",
+          note: "In the last 7 days: 108 times higher and 47 times lower. Your loop still raises your basal about twice as often.",
         },
       ],
     },

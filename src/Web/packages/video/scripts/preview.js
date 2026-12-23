@@ -4,12 +4,9 @@
  * charts, the outline of each card, the test ids and labels on the page, and any remote function
  * the fixture lacks; saves a full-page screenshot.
  */
-import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
-import { extname } from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { kindOf } from "./kind.js";
+import { serveComposition } from "./serve.js";
 
 const kind = kindOf(process.argv.slice(2));
 const [name, out] = kind.names;
@@ -20,31 +17,11 @@ if (!kind.list[name] || !out) {
   process.exit(1);
 }
 
-const dir = fileURLToPath(new URL(`../compositions/${kind.composition(name)}/`, import.meta.url));
 const PAGE = `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" />
 <link rel="stylesheet" href="vendor/report.css" /><script src="vendor/report.js"></script>
 <style>html,body{width:auto;height:auto;overflow:visible} .tour-report{width:1440px}</style></head>
 <body><div class="tour-report" id="report"></div><script>NocturneTour.preview(document.getElementById("report"));</script></body></html>`;
-const TYPES = { ".js": "text/javascript", ".css": "text/css", ".ttf": "font/ttf" };
-
-const server = createServer(async (req, res) => {
-  const url = new URL(req.url, "http://localhost");
-  if (url.pathname === "/") return res.writeHead(200, { "content-type": "text/html" }).end(PAGE);
-  try {
-    // Every path is under the composition directory; decodeURIComponent keeps the font's comma.
-    const body = await readFile(
-      dir + decodeURIComponent(url.pathname).replace(/^\/+/, "").replaceAll("..", "")
-    );
-    res
-      .writeHead(200, {
-        "content-type": TYPES[extname(url.pathname)] ?? "application/octet-stream",
-      })
-      .end(body);
-  } catch {
-    res.writeHead(404).end();
-  }
-});
-await new Promise((resolve) => server.listen(0, resolve));
+const composition = await serveComposition(kind.composition(name), { "/": PAGE });
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -53,7 +30,7 @@ page.on("console", (message) => {
     console.log(`console: ${message.text()}`);
 });
 page.on("pageerror", (error) => console.log(`page error: ${error.message}`));
-await page.goto(`http://localhost:${server.address().port}/`, { waitUntil: "load" });
+await page.goto(`${composition.url}/`, { waitUntil: "load" });
 await page.waitForTimeout(1500);
 
 const { cards, ids, labels } = await page.evaluate(() => ({
@@ -78,4 +55,4 @@ await page.screenshot({ path: out, fullPage: true });
 console.log(`screenshot: ${out}`);
 
 await browser.close();
-server.close();
+composition.close();

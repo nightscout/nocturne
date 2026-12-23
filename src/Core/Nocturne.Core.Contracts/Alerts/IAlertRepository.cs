@@ -201,7 +201,8 @@ public interface IAlertRepository
     /// latest send of the excursion's unresolved instances (<c>renotified_at</c>) and holds its
     /// opening owed, as <see cref="EndLapsedSnoozeAsync"/> does, and only while the excursion still
     /// holds <paramref name="hysteresisStartedAt"/>, the hysteresis state the engine read: a release
-    /// that an entry into hysteresis overtook keeps the silence for the resume to release
+    /// that an entry into hysteresis overtook keeps the silence for the resume to release, and one that an
+    /// acknowledgement or a snooze overtook keeps it for the next check to end quietly
     /// (docs/alerts/engine-semantics.md §6.5.6). The re-notification is recorded at
     /// <paramref name="level"/> with the repeat clock <paramref name="renotifyFrom"/>, as
     /// <see cref="EndLapsedSnoozeAsync"/> records them, as it does <paramref name="mutedBy"/>.
@@ -334,6 +335,12 @@ public interface IAlertRepository
     /// </summary>
     /// <returns>A read-only list of excursion snapshots in hysteresis.</returns>
     Task<IReadOnlyList<HysteresisExcursionSnapshot>> GetExcursionsInHysteresisAsync(CancellationToken ct);
+
+    /// <summary>
+    /// The tenant's rules that are off and whose tracker still holds an excursion open: the close that
+    /// follows turning a rule off did not finish. A test alert has no tracker, so it is not among them.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> GetDisabledRulesWithOpenExcursionAsync(CancellationToken ct);
 
     /// <summary>
     /// Returns the tenant-level alert context (global mute state, timezone, etc.) used

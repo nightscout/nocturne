@@ -15,12 +15,12 @@ export default {
         {
           element: `${FIGURE(1)} dd`,
           at: [0.1, 0.5],
-          note: "The week has 365 records: 280 insulin doses, 45 carb entries and 28 notes.",
+          note: "The week has 197 records: 143 insulin doses, 31 carb entries and 18 notes.",
         },
         {
           element: `${FIGURE(3)} dd`,
           at: [0.15, 0.5],
-          note: "You logged 1444g of carbs in 45 meals.",
+          note: "You logged 1416g of carbs in 31 entries.",
         },
       ],
     },
@@ -30,15 +30,15 @@ export default {
       beats: [
         {
           do: [
-            { click: "button", text: "Add Treatment" },
+            { click: "button", text: "Add treatment" },
             { click: '[role="menuitem"]', text: "Carbs" },
           ],
-          note: "To log a meal, choose Add Treatment, then Carbs.",
+          note: "To log a meal, choose Add treatment, then Carbs.",
         },
         { do: [{ type: "#carbs", text: "45" }], note: "Type the grams of carbs: here, 45g." },
         {
-          do: [{ click: "button", text: "Create Record" }],
-          note: "Then save it with Create Record.",
+          do: [{ click: "button", text: "Create record" }],
+          note: "Then save it with Create record.",
         },
       ],
     },
@@ -58,7 +58,7 @@ export default {
         {
           element: `${FIGURE(3)} dd`,
           at: [0.15, 0.5],
-          note: "The totals include it: 366 records, and 1489g of carbs in 46 meals.",
+          note: "The totals include it: 198 records, and 1461g of carbs in 32 entries.",
         },
       ],
     },

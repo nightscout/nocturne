@@ -27,12 +27,6 @@ public interface ISettingsRepository
     /// <returns>The settings entry if found, null otherwise</returns>
     Task<Settings?> GetSettingsByIdAsync(string id, CancellationToken cancellationToken = default);
 
-    /// <returns>The settings entry if found, null otherwise</returns>
-    Task<Settings?> GetSettingsByKeyAsync(
-        string key,
-        CancellationToken cancellationToken = default
-    );
-
     /// <summary>
     /// Create multiple settings entries
     /// </summary>

@@ -12,6 +12,7 @@ using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Glucose;
@@ -51,6 +52,8 @@ public class AlertSweepJobSnoozeTests
     private readonly List<IReadOnlyList<AlertRuleSnapshot>> _enrichedFor = [];
     private readonly List<(Guid InstanceId, Guid TenantId, string? AuditEndpoint)> _resumed = [];
     private Func<Guid, bool> _resumeThrowsFor = _ => false;
+    private Action<Guid> _onResume = _ => { };
+    private Action _onEnrich = () => { };
     private List<SensorGlucose> _readings = [];
 
     public AlertSweepJobSnoozeTests()
@@ -133,6 +136,7 @@ public class AlertSweepJobSnoozeTests
                 {
                     _enricherInputs.Add(ctx);
                     _enrichedFor.Add([.. rules]);
+                    _onEnrich();
                 })
             .Returns(async (SensorContext ctx, IEnumerable<AlertRuleSnapshot> _, CancellationToken ct) =>
                 RecentReadings.NewestOf(ctx) is { } newest
@@ -165,6 +169,7 @@ public class AlertSweepJobSnoozeTests
                 .Setup(s => s.ResumeAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid id, CancellationToken _) =>
                 {
+                    _onResume(id);
                     if (_resumeThrowsFor(id)) throw new InvalidOperationException("resume failed");
                     _resumed.Add((id,
                         sp.GetRequiredService<ITenantAccessor>().TenantId,
@@ -254,6 +259,81 @@ public class AlertSweepJobSnoozeTests
         _repository.Verify(r => r.ExtendLapsedSnoozeAsync(
             instance.InstanceId, Lapsed, It.IsAny<DateTime>(), instance.SnoozeCount + 1, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
         _resumed.Should().NotContain(r => r.InstanceId == instance.InstanceId, "the writer that replaced the lapse owns the instance");
+    }
+
+    /// <summary>
+    /// The first alert's resume sends it, which takes as long as its slowest channel, and a lower reading
+    /// is stored meanwhile. The second was read as rising, and is falling again by the time it is decided.
+    /// </summary>
+    [NativeFact]
+    public async Task ASnoozeIsNotExtendedOnAReadingALowerOneReplaced_AndTheNextRunDecidesIt()
+    {
+        FiveMinuteReadings(58, 60, 65);
+        var sent = Instance(SmartOn, excursionEndedAt: Now.AddMinutes(-2));
+        var rising = Instance(SmartOn);
+        _onResume = id =>
+        {
+            if (id == sent.InstanceId) _readings.Add(Reading(0, 52, trendRate: -13));
+        };
+
+        await SweepAsync(sent, rising);
+
+        _updates.Should().BeEmpty("the reading it was decided from is no longer the newest");
+        _resumed.Should().NotContain(r => r.InstanceId == rising.InstanceId, "the lapse is left for the next run");
+
+        await SweepAsync(rising);
+
+        ShouldBeCleared(rising);
+    }
+
+    [NativeFact]
+    public async Task ASnoozeDecidedOnItsConditions_IsNotExtendedOnAReadingALowerOneReplaced()
+    {
+        _readings = [Reading(4, 72)];
+        var instance = Instance(ExtendWhileAbove65);
+        _onEnrich = () => _readings.Add(Reading(0, 50));
+
+        await SweepAsync(instance);
+
+        _updates.Should().BeEmpty();
+        _resumed.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The conditions read the newest reading however old it is, so one stored late, too old for the trend,
+    /// still replaces what they were decided from.
+    /// </summary>
+    [NativeFact]
+    public async Task ASnoozeDecidedOnItsConditions_IsNotExtendedOnceAnOlderReadingThanTheTrendsArrives()
+    {
+        var late = RustAlertEngine.SnoozeTrendHistory().TotalMinutes + 5;
+        _readings = [Reading(late + 60, 90)];
+        var instance = Instance($$$"""
+            {"snooze":{"smartSnooze":true,"conditions":[
+              {"schema_version":2,"type":"signal_loss","signal_loss":{"timeout_minutes":{{{(int)late + 30}}} }}]}}
+            """);
+        _onEnrich = () => _readings.Add(Reading(late, 60));
+
+        await SweepAsync(instance);
+
+        _updates.Should().BeEmpty();
+        _resumed.Should().BeEmpty();
+    }
+
+    [NativeFact]
+    public async Task AnExtensionWhoseReadingsCannotBeReadAgain_LeavesTheSnoozeLapsed()
+    {
+        FiveMinuteReadings(58, 60, 65);
+        var instance = Instance(SmartOn);
+        _canonical
+            .SetupSequence(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(_readings.OrderByDescending(r => r.Timestamp).ToList())
+            .ThrowsAsync(new DbUpdateException("store down"));
+
+        await SweepAsync(instance);
+
+        _updates.Should().BeEmpty();
+        _resumed.Should().BeEmpty();
     }
 
     [NativeFact]

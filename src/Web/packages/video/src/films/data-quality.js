@@ -14,21 +14,21 @@ export default {
         {
           element: "dl > div:first-child",
           at: [0.3, 0.75],
-          note: "A compression low is a false low reading when you sleep on the sensor. Possible ones wait here for your review. Now there are none.",
+          note: "A compression low is a false low reading when you sleep on the sensor. Possible ones wait here for your review. Now there is 1.",
         },
       ],
     },
     {
-      card: "Run Detection",
+      card: "Run detection",
       heading: "Scan your nights",
       beats: [
         {
-          do: [{ type: "#start-date", text: "2026-10-22" }],
+          do: [{ type: "#start-date", text: "2026-12-20" }],
           note: "To scan a night for compression lows, pick its date. Add an end date to scan more nights.",
         },
         {
-          do: [{ click: "button", text: "Run Detection" }],
-          note: "Then select Run Detection. A notice shows how many wait for review.",
+          do: [{ click: "button", text: "Run detection" }],
+          note: "Then select Run detection. A notice shows how many wait for review.",
         },
       ],
     },
@@ -39,7 +39,7 @@ export default {
         {
           element: "dl > div:first-child",
           at: [0.3, 0.75],
-          note: "It found 1 possible compression low. It now waits here for your review.",
+          note: "It found 1 more possible compression low. Now 2 wait here for your review.",
         },
       ],
     },

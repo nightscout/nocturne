@@ -30,7 +30,7 @@
     },
     {
       title: "Free and open source",
-      copy: "AGPL-3.0 licensed, so you can read it, fork it, and self-host it for nothing. Stewarded by the Nightscout Foundation.",
+      copy: "The code is public, and you can self-host it for nothing. Stewarded by the Nightscout Foundation.",
     },
   ];
 

@@ -341,7 +341,7 @@
                   aria-hidden="true"
                 ></span>
                 <span
-                  class="grid h-5 w-5 shrink-0 place-items-center rounded bg-glucose-in-range/10 text-glucose-in-range"
+                  class="grid h-5 w-5 shrink-0 place-items-center rounded bg-glucose-in-range/10 text-glucose-in-range-text"
                   aria-hidden="true"
                 >
                   <Droplet class="h-3 w-3" />
@@ -535,7 +535,7 @@
               </span>
               <span
                 class="shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold {isResolved
-                  ? 'bg-glucose-in-range/15 text-glucose-in-range'
+                  ? 'bg-glucose-in-range/15 text-glucose-in-range-text'
                   : severity(ev.severity, 'chip')}"
               >
                 {isResolved ? "Resolved" : severityLabel(ev.severity)}
