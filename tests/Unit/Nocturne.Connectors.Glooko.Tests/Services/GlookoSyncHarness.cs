@@ -269,7 +269,7 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
 ///     asks for that window. Defaults to one per window.
 /// </param>
 /// <param name="failingPaths">
-///     Endpoint paths that answer 500 however often they are asked, standing in for a Glooko
+///     Endpoint paths that answer <paramref name="failingStatus"/> however often they are asked, standing in for a Glooko
 ///     endpoint that is down while the rest of the account still serves.
 /// </param>
 /// <param name="forbiddenPaths">
@@ -280,6 +280,7 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
 ///     Endpoint paths that answer 200 with a well-formed envelope whose every record array is a bare
 ///     number, so the response arrives and only the record mapping fails.
 /// </param>
+/// <param name="failingStatus">What <paramref name="failingPaths"/> answer.</param>
 /// <param name="recoversAfterForbidden">
 ///     Whether every broken path starts serving normally once a 403 has been issued — the account
 ///     state a re-authentication repairs, and what tells a retried pass apart from the first.
@@ -311,6 +312,7 @@ internal sealed class GlookoEndpointHandler(
     IReadOnlyCollection<string>? forbiddenPaths = null,
     IReadOnlyCollection<string>? malformedPaths = null,
     bool recoversAfterForbidden = false,
+    HttpStatusCode failingStatus = HttpStatusCode.InternalServerError,
     bool withHistoryMeals = false,
     ExpiredSessionAnswer? expiredFirstSession = null,
     bool withBolusAndGlucose = false,
@@ -401,7 +403,7 @@ internal sealed class GlookoEndpointHandler(
         }
 
         if (!healed && failingPaths?.Any(failing => Matches(path, failing)) == true)
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+            return Task.FromResult(new HttpResponseMessage(failingStatus));
 
         if (!healed && malformedPaths?.Any(malformed => Matches(path, malformed)) == true)
             return Json(MalformedPayload);

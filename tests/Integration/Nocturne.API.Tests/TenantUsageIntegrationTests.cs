@@ -4,6 +4,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
@@ -216,7 +217,8 @@ public class TenantUsageIntegrationTests : ApiIntegrationTestBase
                 new ConnectorConfigurationEntity
                 {
                     Id = Guid.CreateVersion7(), TenantId = tenantId, ConnectorName = "dexcom",
-                    IsHealthy = false, LastErrorMessage = ErrorText, LastErrorAt = now.AddMinutes(-30),
+                    IsHealthy = false, LastErrorMessage = ErrorText,
+                    LastErrorReason = ConnectorSyncReason.AccessRefused, LastErrorAt = now.AddMinutes(-30),
                 },
                 new ConnectorConfigurationEntity
                 {

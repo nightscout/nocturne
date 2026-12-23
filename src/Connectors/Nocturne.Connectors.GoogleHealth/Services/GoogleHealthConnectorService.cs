@@ -662,12 +662,25 @@ public sealed class GoogleHealthConnectorService(
         return result;
     }
 
-    private Task KeepFailedTypesAsync(
-        ConnectorSyncReason reason, IEnumerable<string>? dataTypes, CancellationToken ct) =>
-        WriteStateBestEffortAsync(
-            "keep the data types the failure names",
-            () => SetVendorStateAsync(GoogleHealthState.FailedTypes, GoogleHealthFailedTypes.Of(reason, dataTypes), ct),
-            ct);
+    /// <remarks>
+    ///     Bounded, and takes every failure of the write: it runs while the run reports another one, which
+    ///     it must neither hold up nor replace.
+    /// </remarks>
+    private async Task KeepFailedTypesAsync(
+        ConnectorSyncReason reason, IEnumerable<string>? dataTypes, CancellationToken ct)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30), Clock);
+        using var write = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+        try
+        {
+            await SetVendorStateAsync(
+                GoogleHealthState.FailedTypes, GoogleHealthFailedTypes.Of(reason, dataTypes), write.Token);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            logger.LogWarning(ex, "Could not keep the data types a Google Health failure names");
+        }
+    }
 
     private async Task<SyncResult> FailAsync(
         SyncResult result, string code, IEnumerable<string>? dataTypes, CancellationToken ct)
