@@ -24,14 +24,14 @@ function pagePath(page) {
 
 /**
  * Quoted attribute values may contain `>` (e.g. `has-[>svg]:px-3`), so a tag ends at the first
- * unquoted `>`.
+ * unquoted `>`. A removed part leaves a space, here and in `visibleText`, so that the text on its two
+ * sides cannot join into a new tag.
  */
 function stripTags(html) {
   // eslint-disable-next-line security/detect-unsafe-regex -- linear: the alternatives start with disjoint characters (non-quote, ", ')
-  return html.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, "");
+  return html.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, " ");
 }
 
-/** A removed part leaves a space, so that the text on its two sides cannot join into a new tag. */
 function visibleText(html) {
   const withoutScripts = html
     .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, " ")
