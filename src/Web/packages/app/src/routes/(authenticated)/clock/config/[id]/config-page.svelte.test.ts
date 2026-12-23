@@ -486,8 +486,9 @@ describe("clock builder page keeping the edits", () => {
     mocks.copyDeferred.mockImplementation((text: Promise<string>) => text.then(() => false));
 
     const status = browserPage.getByTestId("clock-link-status");
-    expect(status.element().getAttribute("role")).toBe("status");
-    expect(status.element().textContent?.trim()).toBe("");
+    const region = status.element();
+    expect(region.getAttribute("role")).toBe("status");
+    expect(region.textContent?.trim()).toBe("");
 
     await browserPage.getByRole("button", { name: "Save and copy link" }).click();
 
