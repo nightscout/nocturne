@@ -918,6 +918,61 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         (await _context.Notes.CountAsync()).Should().Be(1);
     }
 
+    /// <summary>The linker takes no two records further apart for one, so equal carbs at another time are other carbs.</summary>
+    [Theory]
+    [InlineData(20, 1)]
+    [InlineData(600, 2)]
+    public async Task Carbs_sent_with_a_bolus_that_comes_back_are_those_that_stayed_only_at_their_time(int secondsApart, int count)
+    {
+        await SeedTakenBackMealAsync(carbsKey: "");
+        await _context.CarbIntakes.ExecuteUpdateAsync(c => c.SetProperty(x => x.Timestamp, x => x.Timestamp.AddSeconds(-secondsApart)));
+        var meal = InsulinAlone("meal-keyed");
+        meal.Carbs = 40;
+
+        await DecomposeAsync(meal);
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.CountAsync()).Should().Be(count);
+    }
+
+    /// <summary>A bolus a person deleted is not brought back into its group by an upload that names its record.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_bolus_sent_by_its_record_id_joins_its_old_group_only_when_no_person_deleted_it(bool byUser)
+    {
+        await SeedTakenBackMealAsync(carbsKey: "");
+        await _context.Boluses.IgnoreQueryFilters().ExecuteUpdateAsync(b => b
+            .SetProperty(x => EF.Property<bool>(x, NocturneDbContext.DeletedByUserProperty), byUser));
+        var deleted = await _context.Boluses.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        _context.ChangeTracker.Clear();
+
+        await DecomposeAsync(InsulinAlone(MongoObjectId.FromGuid(deleted.Id)));
+
+        _context.ChangeTracker.Clear();
+        var again = await _context.Boluses.AsNoTracking().SingleAsync();
+        (again.CorrelationId == deleted.CorrelationId).Should().Be(!byUser);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public async Task An_edit_that_leaves_out_unkeyed_carbs_beside_others_removes_the_served_ones(bool edit, int left)
+    {
+        SendWith(Grant);
+        await SeedKeyedApartMealAsync("meal-keyed", carbsKey: "");
+        await AddUnkeyedCarbsAsync(20);
+        await CarbsWrittenByAsync(Grant);
+
+        if (edit)
+            await Decomposer().EditBatchAsync([InsulinAlone("meal-keyed")], WriteOrigin.Live);
+        else
+            await DecomposeAsync(InsulinAlone("meal-keyed"));
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.CountAsync()).Should().Be(left);
+    }
+
     /// <summary>
     /// A signed-in person and a job name no grant, so what tells whose the carbs are is the writer of the bolus.
     /// </summary>
