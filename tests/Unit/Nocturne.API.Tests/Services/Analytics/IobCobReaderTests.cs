@@ -750,11 +750,15 @@ public class IobCobReaderTests
         foreach (var upload in uploads.Split(" | "))
         {
             var (arrives, status) = (At(upload.Split(' ')[0]), upload.Split(' ')[1]);
-            var sent = At(status[1..]);
+            var sent = FirstStatus.AddMinutes(DeviceStatusDecomposerUnsetSuspendedTests.SentAt(status));
+            var clock = DeviceStatusDecomposerUnsetSuspendedTests.ClockOf(status);
             var inside = spans.Any(s => s.EndedByExpiry() && s.StartTimestamp <= sent && sent < s.EndTimestamp);
             var before = await BasalIobAsync(spans, arrives);
             spans = await fold.UploadAsync(
-                arrives, PumpStatusFold.Status(sent, status[0] switch { 'S' => true, 'D' => false, _ => null }));
+                arrives,
+                PumpStatusFold.Status(
+                    sent, status[0] switch { 'S' => true, 'D' => false, _ => null },
+                    clock is { } minute ? FirstStatus.AddMinutes(minute) : null));
             arrivals.Add(new(status, inside, before, await BasalIobAsync(spans, arrives)));
         }
 
@@ -787,16 +791,20 @@ public class IobCobReaderTests
         late.After.Should().Be(late.Before);
     }
 
-    /// <summary>The status that ended the silence is sent again after a late one, and says nothing new.</summary>
+    /// <summary>The last upload of each history is a status that is sent again, and says nothing new.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ADeliveringStatusSentAgainAfterALateSuspendedOne_LeavesInsulinOnBoard(bool bolusAtEight)
+    [InlineData("0 S0 | 10 U10 | 26 D26 | 26:30 S5 | 26:40 D26", false)]
+    [InlineData("0 S0 | 10 U10 | 26 D26 | 26:30 S5 | 26:40 D26", true)]
+    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 D29:10 | 29:15 S5", false)]
+    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 D29:10 | 29:15 S5", true)]
+    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 U29:10 | 29:15 S5", false)]
+    [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:05 U5:05@4:50 | 29:10 D29:10 | 29:15 S5", false)]
+    public async Task AStatusSentAgainAfterTheSuspensionExpired_LeavesInsulinOnBoard(string uploads, bool bolusAtEight)
     {
         if (bolusAtEight)
             _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(8), Insulin = 2 });
 
-        var again = (await ArriveAsync("0 S0 | 10 U10 | 26 D26 | 26:30 S5 | 26:40 D26"))[^1];
+        var again = (await ArriveAsync(uploads))[^1];
 
         again.After.Should().Be(again.Before);
     }

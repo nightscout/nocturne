@@ -150,13 +150,6 @@ internal sealed class ReportedSuspensions
         }
     }
 
-    /// <summary>
-    /// Whether <paramref name="snapshot"/> expired by one stored no sooner than it, so the end that expiry gave counts
-    /// what it says already.
-    /// </summary>
-    public bool ExpiredSinceItArrived(PumpSnapshot snapshot) =>
-        Expiries.Any(e => e.Status.Id == snapshot.Id && e.First.CreatedAt >= snapshot.CreatedAt);
-
     /// <summary>Whether <paramref name="snapshot"/> says that the pump delivers and ended a silence that expired a suspension.</summary>
     public bool EndsASilence(PumpSnapshot snapshot) => Expiries.Any(e => e.Delivering?.Id == snapshot.Id);
 

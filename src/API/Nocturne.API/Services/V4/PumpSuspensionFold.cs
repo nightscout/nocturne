@@ -70,7 +70,8 @@ namespace Nocturne.API.Services.V4;
 /// and 20 and delivering at 44 hours reads as suspended to 24 before the last status, and to 44 after it.</para>
 /// <para>Statuses that say suspended can arrive after the suspension they confirm expired, as an app that was offline
 /// sends them. The first dated at the expired end or after it opens a suspension at that end
-/// (<see cref="PumpTransition.Suspend.ContinuesFrom"/>), so the two hold the time without a gap. One dated before it
+/// (<see cref="PumpTransition.Suspend.ContinuesFrom"/>), so the two hold the time without a gap. It opens none
+/// when a status sent after it gave that end, which then counts what it says, as when it is sent again. One dated before it
 /// says nothing of the time past it and opens none, so it does not lower insulin on board. A status that says
 /// delivering, dated in the first and arriving after that, ends both, and the suspend after it opens its own.</para>
 /// </remarks>

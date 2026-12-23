@@ -48,12 +48,15 @@ internal sealed class PumpStatusFold : IDisposable
         return [.. await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false)];
     }
 
-    /// <summary>A status that says whether the pump is suspended, or, given null, does not say.</summary>
-    public static DeviceStatus Status(DateTime sent, bool? suspended) => new()
+    /// <summary>
+    /// A status that says whether the pump is suspended, or, given null, does not say. Its pump reads
+    /// <paramref name="clock"/> when one is given.
+    /// </summary>
+    public static DeviceStatus Status(DateTime sent, bool? suspended, DateTime? clock = null) => new()
     {
         Id = $"openaps://pump-{sent.Ticks}",
         Mills = new DateTimeOffset(sent).ToUnixTimeMilliseconds(),
         Device = "openaps://pump",
-        Pump = new PumpStatus { Status = new PumpStatusDetails { Suspended = suspended } },
+        Pump = new PumpStatus { Clock = clock?.ToString("o"), Status = new PumpStatusDetails { Suspended = suspended } },
     };
 }

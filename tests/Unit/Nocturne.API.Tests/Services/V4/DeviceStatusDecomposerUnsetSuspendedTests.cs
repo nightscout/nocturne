@@ -276,7 +276,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
 
     /// <summary>
     /// Uploads, each as the hour it arrives and its statuses: S says suspended, D delivering, and U does not say, at the
-    /// hour after the letter. Then the suspensions they leave, live and after a rebuild.
+    /// hour after the letter, with the time its pump clock reads after an @. Then the suspensions they leave, live and after a rebuild.
     /// </summary>
     [Theory]
     [InlineData("0 S0 | 23 D23", "0-23")]
@@ -351,6 +351,23 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     public async Task TheStatusesAnOfflineAppKept_CorrectTheSuspensionThatExpired(string uploads, string expected) =>
         await LeavesAsync(uploads, expected);
 
+    /// <summary>
+    /// The pump clock of the first status after the last suspended one gives the end, and it is behind, so the end is
+    /// before suspended statuses that it counts. Sent again, none of them opens a suspension.
+    /// </summary>
+    [Theory]
+    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 D29:10", "0-4.83")]
+    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 U29:10", "0-4.83")]
+    [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:04 S5:04 | 5:05 U5:05@4:50 | 29:10 D29:10", "0-4.83")]
+    [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:04 S5:04 | 5:05 U5:05@4:50 | 29:10 U29:10", "0-4.83")]
+    [InlineData("29:10 S0 S5 S5:02 U5:05@4:50 D29:10", "0-4.83")]
+    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 5:07 U5:07@4:45 | 29:10 D29:10", "0-4.83")]
+    [InlineData("0 S0 | 5 S5 | 5:07 U5:07@4:45 | 29:10 U29:10 | 29:20 U5:05@4:50", "0-4.75")]
+    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@6 | 29:10 D29:10", "0-5.08")]
+    [InlineData("0 S0 | 5 S5 | 5:05 U5:05@4:50 | 29:10 D29:10 | 29:15 S12", "0-4.83 12-29.17")]
+    public async Task AnEndByAPumpClockThatIsWrong_CountsTheSuspendedStatusesBeforeIt(string uploads, string expected) =>
+        await LeavesAsync(uploads, expected);
+
     /// <summary>Every order of arrival of each history, all of it after the suspension at 0 could expire.</summary>
     public static TheoryData<string> LateOrders()
     {
@@ -374,7 +391,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         foreach (var history in new[]
         {
             "S0 U10 U25 S5", "S0 U10 S12 U25", "S0 S20 U22 D47", "S0 U10 S40 D45", "S0 S5 D20 S40", "S0 S3 U5 S26",
-            "S0 U10 D26 S5", "S0 U10 U25 D7",
+            "S0 U10 D26 S5", "S0 U10 U25 D7", "S0 S5 U5:05@4:50 D29:10",
         })
         {
             foreach (var order in Permutations(history.Split(' ')))
@@ -382,7 +399,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
                 var arrives = -1;
                 data.Add(string.Join(" | ", order.Select(status =>
                 {
-                    arrives = Math.Max(arrives + 1, Minute(status[1..]));
+                    arrives = Math.Max(arrives + 1, SentAt(status));
                     return $"{arrives / Hour}:{arrives % Hour:00} {status}";
                 })));
             }
@@ -537,11 +554,24 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
 
         static DeviceStatus Status(string status) => status[0] switch
         {
-            'S' => Said(Minute(status[1..]), true),
-            'D' => Said(Minute(status[1..]), false),
-            _ => Unsaid(Minute(status[1..])),
+            'S' => WithClock(Said(SentAt(status), true), ClockOf(status)),
+            'D' => WithClock(Said(SentAt(status), false), ClockOf(status)),
+            _ => WithClock(Unsaid(SentAt(status)), ClockOf(status)),
         };
+
+        static DeviceStatus WithClock(DeviceStatus status, int? clock)
+        {
+            if (clock is { } minute)
+                status.Pump!.Clock = At(minute).ToString("o");
+            return status;
+        }
     }
+
+    /// <summary>The minute <paramref name="status"/> was sent: "U5:05", or "U5:05@4:50" with a pump clock that reads 4:50.</summary>
+    internal static int SentAt(string status) => Minute(status[1..].Split('@')[0]);
+
+    /// <summary>The minute the pump clock of <paramref name="status"/> reads, when it has one.</summary>
+    internal static int? ClockOf(string status) => status.Split('@') is [_, var clock] ? Minute(clock) : null;
 
     /// <summary>The minute of <paramref name="time"/>, an hour or an hour and minutes.</summary>
     internal static int Minute(string time) =>
