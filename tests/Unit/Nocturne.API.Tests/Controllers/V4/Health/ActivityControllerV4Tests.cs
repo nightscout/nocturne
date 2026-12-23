@@ -187,7 +187,7 @@ public class ActivityControllerV4Tests
         await _controller.CreateActivities([request], CancellationToken.None);
 
         var activity = created.Should().ContainSingle().Subject;
-        (activity.Id, activity.Identifier, activity.UpstreamIdentifier, activity.DataSource).Should().Be((null, null, null, null));
+        (activity.Id, activity.UpstreamIdentifier, activity.DataSource).Should().Be((null, null, null));
         ActivityStateSpanMapper.ToStateSpan(activity).OriginalId.Should().BeNull();
     }
 

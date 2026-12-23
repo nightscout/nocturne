@@ -8,7 +8,9 @@ using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
@@ -39,6 +41,7 @@ public class SettledOverrideBroadcastIntegrationTests(ApiIntegrationTestFixture 
         Delete,
         DeleteWindow,
         DeleteBySource,
+        Reclassify,
     }
 
     [Theory]
@@ -47,6 +50,7 @@ public class SettledOverrideBroadcastIntegrationTests(ApiIntegrationTestFixture 
     [InlineData(Write.Delete, null)]
     [InlineData(Write.DeleteWindow, null)]
     [InlineData(Write.DeleteBySource, null)]
+    [InlineData(Write.Reclassify, null)]
     public async Task AClientIsToldOfTheNewEndOfTheOverrideBeforeTheOneWritten(Write write, int? minutes)
     {
         var running = await PostAsync(Running, Start);
@@ -69,18 +73,21 @@ public class SettledOverrideBroadcastIntegrationTests(ApiIntegrationTestFixture 
             .Should().NotContain(sent => sent.Contains($"\"{Running}\""), "no sink is told of the override that was not written");
     }
 
-    [Fact]
-    public async Task ABackfillTellsNoClientOfTheEndItMoves()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ABackfillTellsNoClientOfTheEndItMoves(bool reclassifies)
     {
         await PostAsync(Running, Start);
+        if (reclassifies)
+            await PostAsync(Next, Start.AddHours(1));
         await ListenAsync();
 
-        await WithTenantScopeAsync(services => services.GetRequiredService<Nocturne.Core.Contracts.Treatments.ITreatmentService>()
-            .CreateTreatmentsAsync([new Nocturne.Core.Models.Treatment
-            {
-                Id = Key(Next), EventType = "Temporary Override", Reason = Next, CreatedAt = Iso(Start.AddHours(1)),
-                Mills = new DateTimeOffset(Start.AddHours(1)).ToUnixTimeMilliseconds(), DataSource = Uploader,
-            }], WriteOrigin.Backfill));
+        await StoreAsync(
+            reclassifies
+                ? new Treatment { EventType = "Note", Notes = Next }
+                : new Treatment { EventType = "Temporary Override", Reason = Next },
+            Start.AddHours(1), WriteOrigin.Backfill);
 
         (await Eventually.HoldsWithinAsync(
             () => !_treatments.IsEmpty || !_spans.IsEmpty, TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(50))).Should().BeFalse();
@@ -110,6 +117,17 @@ public class SettledOverrideBroadcastIntegrationTests(ApiIntegrationTestFixture 
         ["data_source"] = Uploader,
     };
 
+    /// <summary>Stores <paramref name="treatment"/> under the key of the next override.</summary>
+    private Task StoreAsync(Treatment treatment, DateTime at, WriteOrigin origin)
+    {
+        treatment.Id = Key(Next);
+        treatment.CreatedAt = Iso(at);
+        treatment.Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds();
+        treatment.DataSource = Uploader;
+        return WithTenantScopeAsync(services =>
+            services.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync([treatment], origin));
+    }
+
     private async Task WriteAsync(Write write, (string Key, string Id)? next)
     {
         var client = AuthenticatedClient;
@@ -132,8 +150,11 @@ public class SettledOverrideBroadcastIntegrationTests(ApiIntegrationTestFixture 
                     .EnsureSuccessStatusCode();
                 return;
             case Write.DeleteBySource:
-                await WithTenantScopeAsync(services => services.GetRequiredService<Nocturne.Core.Contracts.Treatments.ITreatmentService>()
+                await WithTenantScopeAsync(services => services.GetRequiredService<ITreatmentService>()
                     .DeleteFromSourceAsync(Uploader, new HashSet<string> { next!.Value.Key }));
+                return;
+            case Write.Reclassify:
+                await StoreAsync(new Treatment { EventType = "Note", Notes = Next }, Start.AddHours(1), WriteOrigin.Live);
                 return;
             default:
                 throw new ArgumentOutOfRangeException(nameof(write), write, null);

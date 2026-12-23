@@ -72,33 +72,58 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         await using var db = Context(tenant);
         db.Boluses.Add(new BolusEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"bolus-{tenant:N}",
-            DataSource = Source, Timestamp = DateTime.UtcNow, Insulin = 1,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            LegacyId = $"bolus-{tenant:N}",
+            DataSource = Source,
+            Timestamp = DateTime.UtcNow,
+            Insulin = 1,
         });
         db.BasalInjections.Add(new BasalInjectionEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = Source, Timestamp = DateTime.UtcNow, Units = 10,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            DataSource = Source,
+            Timestamp = DateTime.UtcNow,
+            Units = 10,
         });
         db.BasalInjections.Add(new BasalInjectionEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = OtherSource, Timestamp = DateTime.UtcNow, Units = 10,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            DataSource = OtherSource,
+            Timestamp = DateTime.UtcNow,
+            Units = 10,
         });
         db.PumpSnapshots.Add(new PumpSnapshotEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = Source, Timestamp = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            DataSource = Source,
+            Timestamp = DateTime.UtcNow,
         });
         db.UploaderSnapshots.Add(new UploaderSnapshotEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = Source, Timestamp = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            DataSource = Source,
+            Timestamp = DateTime.UtcNow,
         });
         db.StateSpans.Add(new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, Source = Source,
-            Category = "PumpMode", State = "Automatic", StartTimestamp = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            Source = Source,
+            Category = "PumpMode",
+            State = "Automatic",
+            StartTimestamp = DateTime.UtcNow,
         });
         db.TherapySettings.Add(new TherapySettingsEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = Source, Timestamp = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            DataSource = Source,
+            Timestamp = DateTime.UtcNow,
             ProfileName = "Day",
         });
         db.SitePlacements.Add(new SitePlacementEntity
@@ -125,7 +150,11 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         {
             db.HeartRates.Add(new HeartRateEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = deviceOnly, Device = Source, Timestamp = DateTime.UtcNow.AddDays(-90), Bpm = 60,
+                Id = Guid.CreateVersion7(),
+                TenantId = deviceOnly,
+                Device = Source,
+                Timestamp = DateTime.UtcNow.AddDays(-90),
+                Bpm = 60,
             });
             await db.SaveChangesAsync();
         }
@@ -134,7 +163,11 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         {
             db.HeartRates.Add(new HeartRateEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = activityOnly, DataSource = Source, Timestamp = DateTime.UtcNow.AddDays(-90), Bpm = 60,
+                Id = Guid.CreateVersion7(),
+                TenantId = activityOnly,
+                DataSource = Source,
+                Timestamp = DateTime.UtcNow.AddDays(-90),
+                Bpm = 60,
             });
             await db.SaveChangesAsync();
         }
@@ -367,7 +400,10 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         {
             var last = new StateSpanEntity
             {
-                Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.Override), State = "Custom", Source = Source,
+                Id = Guid.CreateVersion7(),
+                Category = nameof(StateSpanCategory.Override),
+                State = "Custom",
+                Source = Source,
                 StartTimestamp = start.AddHours(ended * 2),
             };
             db.StateSpans.Add(last);
@@ -375,13 +411,23 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             {
                 var by = new StateSpanEntity
                 {
-                    Id = Guid.CreateVersion7(), Category = last.Category, State = "Custom", Source = Source,
-                    StartTimestamp = start.AddHours((i * 2) + 1), EndTimestamp = last.StartTimestamp, SupersededById = last.Id,
+                    Id = Guid.CreateVersion7(),
+                    Category = last.Category,
+                    State = "Custom",
+                    Source = Source,
+                    StartTimestamp = start.AddHours((i * 2) + 1),
+                    EndTimestamp = last.StartTimestamp,
+                    SupersededById = last.Id,
                 };
                 db.StateSpans.AddRange(by, new StateSpanEntity
                 {
-                    Id = Guid.CreateVersion7(), Category = last.Category, State = "Custom", Source = OtherSource,
-                    LegacyId = $"other-{i}", StartTimestamp = start.AddHours(i * 2), EndTimestamp = by.StartTimestamp,
+                    Id = Guid.CreateVersion7(),
+                    Category = last.Category,
+                    State = "Custom",
+                    Source = OtherSource,
+                    LegacyId = $"other-{i}",
+                    StartTimestamp = start.AddHours(i * 2),
+                    EndTimestamp = by.StartTimestamp,
                     SupersededById = by.Id,
                 });
             }
@@ -446,14 +492,24 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         void Bolus(string? dataSource, string? device, DateTime at, DateTime? deletedAt = null) =>
             db.Boluses.Add(new BolusEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"bolus-{Guid.NewGuid():N}",
-                DataSource = dataSource, Device = device, Timestamp = at, Insulin = 1, DeletedAt = deletedAt,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                LegacyId = $"bolus-{Guid.NewGuid():N}",
+                DataSource = dataSource,
+                Device = device,
+                Timestamp = at,
+                Insulin = 1,
+                DeletedAt = deletedAt,
             });
         void Glucose(string? dataSource, string? device, DateTime at) =>
             db.SensorGlucose.Add(new SensorGlucoseEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = dataSource, Device = device,
-                Timestamp = at, Mgdl = 100,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                DataSource = dataSource,
+                Device = device,
+                Timestamp = at,
+                Mgdl = 100,
             });
 
         Bolus(Source, Source, now.AddHours(-1));
@@ -512,13 +568,22 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
                 var (dataSource, device) = handles(i);
                 db.Boluses.Add(new BolusEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"bulk-{i}",
-                    DataSource = dataSource, Device = device, Timestamp = now.AddMinutes(-i), Insulin = 1,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    LegacyId = $"bulk-{i}",
+                    DataSource = dataSource,
+                    Device = device,
+                    Timestamp = now.AddMinutes(-i),
+                    Insulin = 1,
                 });
                 db.SensorGlucose.Add(new SensorGlucoseEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = dataSource, Device = device,
-                    Timestamp = now.AddMinutes(-i), Mgdl = 100,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    DataSource = dataSource,
+                    Device = device,
+                    Timestamp = now.AddMinutes(-i),
+                    Mgdl = 100,
                 });
             }
 
@@ -637,33 +702,59 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         await using var db = Context(tenant);
         db.Boluses.Add(new BolusEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"bolus-{correlationId:N}",
-            DataSource = Source, Timestamp = now, Insulin = 1, WriterGrantId = writer,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            LegacyId = $"bolus-{correlationId:N}",
+            DataSource = Source,
+            Timestamp = now,
+            Insulin = 1,
+            WriterGrantId = writer,
         });
         db.StateSpans.Add(new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, Source = Source,
-            Category = "PumpMode", State = "Automatic", StartTimestamp = now, WriterGrantId = writer,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            Source = Source,
+            Category = "PumpMode",
+            State = "Automatic",
+            StartTimestamp = now,
+            WriterGrantId = writer,
         });
         db.TherapySettings.Add(new TherapySettingsEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = Source, Timestamp = now,
-            ProfileName = $"Day-{correlationId:N}", WriterGrantId = writer,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            DataSource = Source,
+            Timestamp = now,
+            ProfileName = $"Day-{correlationId:N}",
+            WriterGrantId = writer,
         });
         db.DeviceStatusExtras.Add(new DeviceStatusExtrasEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, CorrelationId = correlationId, Timestamp = now,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            CorrelationId = correlationId,
+            Timestamp = now,
             ExtrasJson = """{"xdripjs":{"state":6}}""",
         });
         db.ApsSnapshots.Add(new ApsSnapshotEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, CorrelationId = correlationId, DataSource = Source,
-            AidAlgorithm = "OpenAps", Timestamp = now, WriterGrantId = writer,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            CorrelationId = correlationId,
+            DataSource = Source,
+            AidAlgorithm = "OpenAps",
+            Timestamp = now,
+            WriterGrantId = writer,
         });
         db.PumpSnapshots.Add(new PumpSnapshotEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, CorrelationId = correlationId, DataSource = Source,
-            Timestamp = now, WriterGrantId = writer,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            CorrelationId = correlationId,
+            DataSource = Source,
+            Timestamp = now,
+            WriterGrantId = writer,
         });
         await db.SaveChangesAsync();
         return correlationId;
