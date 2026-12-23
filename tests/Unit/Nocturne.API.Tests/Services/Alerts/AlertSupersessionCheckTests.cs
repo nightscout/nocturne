@@ -117,7 +117,7 @@ public class AlertSupersessionCheckTests
         return candidate;
     }
 
-    private void StoredRule(bool enabled = true) =>
+    private void StoredRule(bool enabled = true, AlertRuleUnreadableValues unreadable = AlertRuleUnreadableValues.None) =>
         _repository
             .Setup(r => r.GetRuleAsync(Lower, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AlertRuleRecord(
@@ -125,7 +125,7 @@ public class AlertSupersessionCheckTests
                     Lower, Tenant, "Low", AlertConditionType.Threshold,
                     """{"schema_version":2,"operator":"<","value":70}""",
                     AlertRuleSeverity.Warning, "{}", 0, AutoResolveEnabled: false, AutoResolveParams: null),
-                null, enabled, null, null, []));
+                null, enabled, null, null, [], unreadable));
 
     private void VerifyNoSend() =>
         _delivery.Verify(
@@ -315,17 +315,21 @@ public class AlertSupersessionCheckTests
         VerifyNoSend();
     }
 
-    [NativeFact]
-    public async Task A_release_of_a_disabled_rule_ends_the_silence_without_a_send()
+    [NativeTheory]
+    [InlineData(false, AlertRuleUnreadableValues.None)]
+    [InlineData(true, AlertRuleUnreadableValues.Severity)]
+    public async Task A_release_of_a_rule_that_is_off_or_unreadable_ends_the_silence_without_a_send(
+        bool enabled, AlertRuleUnreadableValues unreadable)
     {
         Relation(new Dictionary<Guid, IReadOnlyList<Guid>> { [Higher] = [Lower] }, Lower);
         var alert = Candidate(silencedAt: SilencedSince);
-        StoredRule(enabled: false);
+        StoredRule(enabled, unreadable);
 
         await Check().CheckAsync(CancellationToken.None);
 
         _repository.Verify(r => r.EndSilenceAsync(alert.ExcursionId, SilencedSince, Now, null, null, It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
         VerifyNoSend();
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_released", It.IsAny<object>()), Times.Once);
     }
 
     [NativeFact]
