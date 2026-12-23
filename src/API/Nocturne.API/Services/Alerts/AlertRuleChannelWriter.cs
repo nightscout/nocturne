@@ -18,6 +18,10 @@ namespace Nocturne.API.Services.Alerts;
 /// </summary>
 public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
 {
+    /// <summary>Why a channel that goes to a member is not kept, for the rule editor and the setup hub.</summary>
+    internal const string KeepMemberChannelDetail =
+        "Only a channel with a typed-in destination can be kept. A channel to a member sends again when that member has access.";
+
     /// <summary>
     /// Fills in a DM channel's destination from the caller's linked identity on that channel's
     /// platform, routes an in-app channel (see <see cref="ResolveInAppRecipientAsync"/>), and
