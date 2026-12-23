@@ -526,7 +526,7 @@ and by history window:
 `once(test)` stands for `(SELECT CASE WHEN test THEN true END) IS NOT NULL`, which PostgreSQL evaluates
 once per query (`ShareRlsPolicy.OncePerQuery`). A bare `current_setting` in a policy runs again for every
 row, which made a year's read of sensor glucose four to six times slower. `tenant_isolation` is still
-written bare: it costs a row nothing where the scan uses a tenant-led index, and a call per row elsewhere.
+written bare: with the `tenant_id = …` that every EF tenant query carries, PostgreSQL tests the setting once.
 
 (The recency conjunct appears only on tables with a recency column in
 `ShareDataCategories.RecencyColumns`; catalog tables with no per-row time, e.g.

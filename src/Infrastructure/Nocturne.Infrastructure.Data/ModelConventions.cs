@@ -93,8 +93,7 @@ internal static class ModelConventions
 
         // On a deduplicated table the index holds only the rows reads show, so an unbounded count is
         // an index-only scan and a range read never visits a duplicate's heap tuple. A read that skips
-        // ReadVisibilityFilter cannot use it: it falls back to the (tenant_id, timestamp) index the
-        // dedup read keeps on the larger tables, or to the global timestamp index.
+        // ReadVisibilityFilter cannot use it: it falls back to the unfiltered (tenant_id, timestamp) index.
         foreach (var entity in V4VisibleSortedListEntities.Select(t => modelBuilder.Entity(t)))
         {
             entity.HasIndex(
@@ -107,10 +106,9 @@ internal static class ModelConventions
         }
 
         // A tenant's range reads by timestamp. Not partial on deleted_at, unlike the list indexes above,
-        // because the window reads over some of these tables take deleted rows too. Without it a deleted-inclusive window read of the largest tenant
-        // walks the instance-wide ix_<table>_timestamp past every other tenant's rows: on a tenant of
-        // 100k bolus calculations, half the instance, 325 ms and 127k buffers for a 100k-row read
-        // against 84 ms and 2k with it. Named for the column, which is start_timestamp on the span tables.
+        // because the window reads over some of these tables take deleted rows too. On a tenant of 100k bolus
+        // calculations, half the instance, such a read off an index on the timestamp alone took 325 ms and
+        // 127k buffers against 84 ms and 2k off this one. Named for the column, which is start_timestamp on the span tables.
         foreach (var entity in TenantTimestampIndexedEntities.Select(t => modelBuilder.Entity(t)))
         {
             var column = entity.Property(nameof(IObservationTimestamped.Timestamp)).Metadata.GetColumnName();

@@ -753,7 +753,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// <see cref="TenantTimestampUnindexed"/> ones, which hold few rows. A record table with a tenant-led
     /// timestamp index must not have this one as well. The planner prices the timestamp-only index as if
     /// the tenant's rows were spread evenly through it, so for a tenant whose newest row is old it walks
-    /// every other tenant's newer rows first.
+    /// every other tenant's newer rows first. <see cref="StateSpanEntity"/> still has two such indexes, on its
+    /// start and on its category and start, because its tenant-led one holds only the rows reads show.
     /// </summary>
     internal static readonly Type[] TimestampIndexedEntities = [.. TenantTimestampUnindexed.Keys];
 
