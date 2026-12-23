@@ -1861,7 +1861,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             [.. legacy.Unchanged, .. split.Unchanged],
             toInsert,
             split.SkippedDeleted + blockedSkipped,
-            new(legacy.SentForHidden.Concat(split.SentForHidden), ReferenceEqualityComparer.Instance));
+            new(legacy.SentForHidden.Concat(split.SentForHidden), ReferenceEqualityComparer.Instance))
+        {
+            HeldByAnother = split.HeldByAnother,
+        };
     }
 
     /// <summary>
