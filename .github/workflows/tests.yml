@@ -22,18 +22,20 @@ env:
   # request's report leaves the app out rather than show it without the browser suite.
   APP_COVERAGE: ${{ github.event_name != 'pull_request' }}
 
-# A draft gets no tests: a push to one skips every job, and `ready_for_review` starts a run.
-# video.yml and codeql.yml do the same. Each needs the same three parts: the types above, the group
-# below and the condition on `changes`.
+# A draft gets no tests: only `changes` runs, and `ready_for_review` starts the rest. video.yml and
+# codeql.yml do the same.
 #
-# A pull request's new push cancels its previous run, and so does its return to draft. A push to a
-# draft has a group of its own: after `git push && gh pr ready` its run can start last, and it would
-# cancel the run of the ready pull request and put nothing in its place. Pushes to main share a
-# group: a run that has started always finishes, and a newer push replaces the one that waits, so in
-# a burst of merges some main commits get no run and no coverage baseline (see "Main's baseline"). A
-# manual run has a group of its own, so no push replaces it.
+# A pull request's new push cancels its previous run, and so does its return to draft. GitHub can
+# start the runs of two events in the wrong order: after `git push && gh pr ready` the draft's run
+# is often the last. That run must then do the tests, since GitHub counts a required check only from
+# the newest run of a workflow on the commit. So a run whose event says draft asks whether that is
+# still true.
+#
+# Pushes to main share a group: a run that has started always finishes, and a newer push replaces
+# the one that waits, so in a burst of merges some main commits get no run and no coverage baseline
+# (see "Main's baseline"). A manual run has a group of its own, so no push replaces it.
 concurrency:
-  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}${{ github.event.pull_request.draft && github.event.action != 'converted_to_draft' && '-draft' || '' }}
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -41,13 +43,14 @@ jobs:
   # A skipped job reports as skipped, which satisfies a required check; `tests-passed` at the end is
   # the one check of this workflow to require. Pushes to main and manual runs test everything.
   changes:
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
     outputs:
+      # 'true' only for a pull request that is a draft now.
+      draft: ${{ steps.draft.outputs.draft }}
       dotnet: ${{ steps.filter.outputs.dotnet == 'true' || github.event_name != 'pull_request' }}
       guards: ${{ steps.filter.outputs.guards == 'true' || github.event_name != 'pull_request' }}
       web: ${{ steps.filter.outputs.web == 'true' || github.event_name != 'pull_request' }}
@@ -62,9 +65,21 @@ jobs:
       homeAssistant: ${{ steps.filter.outputs.homeAssistant == 'true' || github.event_name != 'pull_request' }}
       imageDigests: ${{ steps.filter.outputs.imageDigests == 'true' || github.event_name != 'pull_request' }}
     steps:
+      # See the concurrency group above for why the event is not enough.
+      - name: Is it still a draft?
+        id: draft
+        if: github.event.pull_request.draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          draft=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .draft)
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
+        if: steps.draft.outputs.draft != 'true'
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
+        if: steps.draft.outputs.draft != 'true'
         with:
           filters: |
             shared: &shared
@@ -577,7 +592,7 @@ jobs:
             echo "::error::Wuchale is $version; translator-merge.cjs copies the loading rules of $expected. Check itemKey and readCatalog against wuchale/dist/pofile.js and adapters.js, then update WUCHALE_VERSION."
             exit 1
           }
-          node --test ../../.github/scripts/translator-merge.test.cjs
+          node --test ../../.github/scripts/translator-merge.test.cjs ../../.github/scripts/land-commit.test.cjs
       - name: Typecheck Svelte packages
         if: ${{ !cancelled() && steps.client.outcome == 'success' }}
         run: |
@@ -1590,11 +1605,11 @@ jobs:
   # The one check of this workflow to require: green when every job it needs passed or was skipped for
   # want of relevant changes. The film builds are in video.yml.
   #
-  # GitHub counts a skipped required job as passed,
-  # unless it is skipped before its matrix expands: then the check has the unexpanded name, and the
-  # required one stays pending. That is what the matrix of one is for, on a draft. A return to draft
-  # runs it to fail, or a green check of the same commit would stay and count again before the next
-  # run has ended.
+  # GitHub counts a skipped required job as passed, unless it is skipped before its matrix expands:
+  # then the check has the unexpanded name, and the required one stays pending. That is what the
+  # matrix of one is for, on a draft. A return to draft runs it to fail, or a green check of the
+  # same commit would stay and count again before the next run has ended. A cancelled run leaves no
+  # check, since the run that cancelled it can be on the same commit.
   tests-passed:
     name: ${{ matrix.check }}
     strategy:
@@ -1627,14 +1642,14 @@ jobs:
       - sdk-rust
       - slots
       - coverage
-    if: ${{ always() && (!github.event.pull_request.draft || github.event.action == 'converted_to_draft') }}
+    if: ${{ !cancelled() && (needs.changes.outputs.draft != 'true' || github.event.action == 'converted_to_draft') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Not a draft
-        if: github.event.pull_request.draft
+        if: needs.changes.outputs.draft == 'true'
         run: |
-          echo "::error::This pull request went back to draft. Do not run this job again, which would cancel a newer run: make the pull request ready, and all tests run."
+          echo "::error::This pull request went back to draft. Make it ready, and all tests run."
           exit 1
       - name: Every needed job passed or was skipped
         env:

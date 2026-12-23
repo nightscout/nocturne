@@ -33,23 +33,36 @@ permissions:
 
 # Drafts, pushes and main's runs share groups as in tests.yml, which explains them.
 concurrency:
-  group: video-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}${{ github.event.pull_request.draft && github.event.action != 'converted_to_draft' && '-draft' || '' }}
+  group: video-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && 'main' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
     outputs:
+      # 'true' only for a pull request that is a draft now.
+      draft: ${{ steps.draft.outputs.draft }}
       video: ${{ steps.filter.outputs.video == 'true' || github.event_name != 'pull_request' }}
     steps:
+      # See the concurrency group in tests.yml for why the event is not enough.
+      - name: Is it still a draft?
+        id: draft
+        if: github.event.pull_request.draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          draft=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .draft)
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
+        if: steps.draft.outputs.draft != 'true'
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
+        if: steps.draft.outputs.draft != 'true'
         with:
           # The films bundle the app's pages and every package they import, so a change to any can
           # break a build. The push trigger above has the same list.
@@ -103,7 +116,7 @@ jobs:
     name: video-build (${{ matrix.films }})
     needs: [changes, client]
     if: >-
-      ${{ !cancelled() && needs.changes.result == 'success'
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.draft != 'true'
       && (needs.client.result == 'success' || needs.client.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30

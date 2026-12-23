@@ -12,10 +12,10 @@ on:
 
 # A pull request's new push cancels its previous run. On main a run that has started always
 # finishes, since in a burst of merges cancelling would let none finish, and a newer push replaces
-# the one that waits. The weekly run has its own group, so no push replaces it. A draft's group is
-# explained in tests.yml.
+# the one that waits. The weekly run has its own group, so no push replaces it. tests.yml
+# explains the runs of a draft.
 concurrency:
-  group: codeql-${{ github.event_name }}-${{ github.ref }}${{ github.event.pull_request.draft && github.event.action != 'converted_to_draft' && '-draft' || '' }}
+  group: codeql-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
@@ -27,17 +27,28 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: ${{ !github.event.pull_request.draft }}
     permissions:
       pull-requests: read
     outputs:
+      # 'true' only for a pull request that is a draft now.
+      draft: ${{ steps.draft.outputs.draft }}
       csharp: ${{ steps.filter.outputs.csharp == 'true' || github.event_name != 'pull_request' }}
       javascript-typescript: ${{ steps.filter.outputs.javascript-typescript == 'true' || github.event_name != 'pull_request' }}
       actions: ${{ steps.filter.outputs.actions == 'true' || github.event_name != 'pull_request' }}
     steps:
+      # See the concurrency group in tests.yml for why the event is not enough.
+      - name: Is it still a draft?
+        id: draft
+        if: github.event.pull_request.draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          draft=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .draft)
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.draft.outputs.draft != 'true'
         with:
           filters: |
             shared: &shared
@@ -74,6 +85,7 @@ jobs:
   analyze:
     name: CodeQL (${{ matrix.language }})
     needs: changes
+    if: needs.changes.outputs.draft != 'true'
     runs-on: ubuntu-latest
     permissions:
       security-events: write
