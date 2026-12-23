@@ -119,8 +119,8 @@
   {:else if installedGuild}
     <h1 class="text-2xl font-bold">Bot added to your Discord server</h1>
     <p class="text-muted-foreground max-w-md">
-      Nocturne Relay added the Nocturne bot to your Discord server. Run <code>/bg</code> there to get
-      started.
+      Nocturne Relay added the Nocturne bot to your Discord server. Run <code>/bg</code> there to
+      get started.
     </p>
     <a
       href={resolve("settings/integrations/discord")}

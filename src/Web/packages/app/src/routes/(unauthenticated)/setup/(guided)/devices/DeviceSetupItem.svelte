@@ -191,9 +191,8 @@
   {@const days = offer.wearDays ?? 0}
   {@const hours = offer.wearHours ?? 0}
   {#if offer.wearTimeIsTypical}
-    {offer.deviceName}: no rated wear time. The tracker uses a typical wear time of {daysText(
-      days
-    )}.
+    {offer.deviceName}: no rated wear time. The tracker uses a typical wear time of
+    {daysText(days)}.
   {:else if hours === 0}
     {offer.deviceName}: typically worn for {daysText(days)}
   {:else if days === 0}
@@ -272,9 +271,9 @@
 
           <div class="flex flex-wrap items-end gap-2">
             <div class="flex min-w-48 flex-1 flex-col gap-1.5">
-              <Label for="model-{slot.category}"
-                >{slot.guess ? "Or pick another model" : "Model"}</Label
-              >
+              <Label for="model-{slot.category}">
+                {slot.guess ? "Or pick another model" : "Model"}
+              </Label>
               <Select.Root
                 type="single"
                 value={selectedId(slot)}
@@ -306,9 +305,11 @@
                     {#each algorithmOptions as algorithm (algorithm)}
                       <Select.Item
                         value={algorithm}
-                        label={algorithm === AidAlgorithm.None
-                          ? "None (manual mode)"
-                          : aidAlgorithmLabels[algorithm]}
+                        label={
+                          algorithm === AidAlgorithm.None
+                            ? "None (manual mode)"
+                            : aidAlgorithmLabels[algorithm]
+                        }
                       />
                     {/each}
                   </Select.Content>
@@ -321,7 +322,12 @@
             </Button>
           </div>
 
-          {#if isPump && setup.algorithm && algorithmValue === setup.algorithm.algorithm && algorithmPick === undefined}
+          {#if
+            isPump &&
+            setup.algorithm &&
+            algorithmValue === setup.algorithm.algorithm &&
+            algorithmPick === undefined
+          }
             <div class="flex flex-wrap items-center gap-1.5" data-testid="algorithm-evidence">
               <span class="text-xs text-muted-foreground">AID app seen in</span>
               {#each setup.algorithm.evidence ?? [] as e, i (i)}
@@ -370,9 +376,9 @@
                 size="sm"
                 pressed={!!choice.recordedId}
                 disabled={busy || onRecordBefore}
-                title={onRecordBefore
-                  ? "Already on record. Change it in patient settings."
-                  : undefined}
+                title={
+                  onRecordBefore ? "Already on record. Change it in patient settings." : undefined
+                }
                 onPressedChange={() => toggleInsulin(choice)}
               >
                 {choice.formulation?.name}
@@ -432,10 +438,8 @@
           <p class="text-sm text-muted-foreground">
             A tracker counts how long a sensor, pod, infusion set, reservoir or pump part is in use.
             It shows when the next change is due. It restarts when a change is logged. These are
-            optional, and the wear time can be changed in <a
-              class="underline"
-              href={trackerSettingsHref}>tracker settings</a
-            >.
+            optional, and the wear time can be changed in
+            <a class="underline" href={trackerSettingsHref}>tracker settings</a>.
           </p>
           <p class="text-sm text-muted-foreground">
             Trackers do not send alerts on their own yet. Alerts for changes can be set up in

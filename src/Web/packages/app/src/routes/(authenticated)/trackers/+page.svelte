@@ -328,12 +328,14 @@
       </Card>
     {/snippet}
 
-    {void (await Promise.all([
-      definitionsQuery,
-      activeInstancesQuery,
-      historyInstancesQuery,
-      presetsQuery,
-    ]))}
+    {
+      void (await Promise.all([
+        definitionsQuery,
+        activeInstancesQuery,
+        historyInstancesQuery,
+        presetsQuery,
+      ]))
+    }
 
     <Tabs.Root bind:value={activeTab} class="space-y-6">
       <Tabs.List variant="wrap">

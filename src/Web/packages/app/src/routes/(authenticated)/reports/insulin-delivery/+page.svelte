@@ -120,15 +120,11 @@
         class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground print:hidden"
       >
         <Calendar class="h-4 w-4" />
-        <span>
-          {formatNumericDate(startDate)} – {formatNumericDate(endDate)}
-        </span>
+        <span>{formatNumericDate(startDate)} – {formatNumericDate(endDate)}</span>
         <span class="text-muted-foreground/50">•</span>
         <span>{plural(dayCount, ["# day", "# days"])}</span>
         <span class="text-muted-foreground/50">•</span>
-        <span>
-          {insulinStats.insulinEventCount ?? 0} insulin events
-        </span>
+        <span>{insulinStats.insulinEventCount ?? 0} insulin events</span>
       </div>
       <ReliabilityBadge reliability={insulinStats?.reliability} />
     </div>
@@ -152,8 +148,8 @@
           </li>
           <li>
             <strong>Bolus insulin:</strong>
-            Insulin taken for meals and to correct high glucose, plus automatic boluses delivered by a
-            loop
+            Insulin taken for meals and to correct high glucose, plus automatic boluses delivered by
+            a loop
           </li>
         </ul>
         <p class="text-muted-foreground">
@@ -247,20 +243,20 @@
             <div class="flex flex-wrap items-baseline justify-between gap-x-4 py-2 first:pt-0">
               <dt class="text-sm font-medium text-muted-foreground">Total boluses</dt>
               <dd class="m-0 flex items-baseline gap-2">
-                <span class="text-lg font-semibold tabular-nums"
-                  >{insulinStats.manualBolusCount ?? 0}</span
-                >
-                <span class="text-xs text-muted-foreground"
-                  >{plural(dayCount, ["Over # day", "Over # days"])}</span
-                >
+                <span class="text-lg font-semibold tabular-nums">
+                  {insulinStats.manualBolusCount ?? 0}
+                </span>
+                <span class="text-xs text-muted-foreground">
+                  {plural(dayCount, ["Over # day", "Over # days"])}
+                </span>
               </dd>
             </div>
             <div class="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
               <dt class="text-sm font-medium text-muted-foreground">Meal boluses</dt>
               <dd class="m-0 flex items-baseline gap-2">
-                <span class="text-lg font-semibold tabular-nums"
-                  >{insulinStats.mealBoluses ?? 0}</span
-                >
+                <span class="text-lg font-semibold tabular-nums">
+                  {insulinStats.mealBoluses ?? 0}
+                </span>
                 <span class="text-xs text-muted-foreground">
                   {wholePercent(insulinStats.mealBolusPercent ?? 0)} of boluses
                 </span>
@@ -269,9 +265,9 @@
             <div class="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
               <dt class="text-sm font-medium text-muted-foreground">Correction boluses</dt>
               <dd class="m-0 flex items-baseline gap-2">
-                <span class="text-lg font-semibold tabular-nums"
-                  >{insulinStats.correctionBoluses ?? 0}</span
-                >
+                <span class="text-lg font-semibold tabular-nums">
+                  {insulinStats.correctionBoluses ?? 0}
+                </span>
                 <span class="text-xs text-muted-foreground">
                   {wholePercent(insulinStats.correctionBolusPercent ?? 0)} of boluses
                 </span>
@@ -299,15 +295,15 @@
         {#if insulinStats.icRatio != null && writesUnitsPerTenGrams()}
           <p>
             <strong>ICR check:</strong>
-            Your insulin-to-carb ratio of {formatInsulinToCarbRatio(insulinStats.icRatio)}
-            means you use about {unitsPerTenGrams(insulinStats.icRatio).toFixed(2)} units of insulin for
-            every 10 grams of carbs.
+            Your insulin-to-carb ratio of {formatInsulinToCarbRatio(insulinStats.icRatio)} means you
+            use about {unitsPerTenGrams(insulinStats.icRatio).toFixed(2)} units of insulin for every
+            10 grams of carbs.
           </p>
         {:else if insulinStats.icRatio != null}
           <p>
             <strong>ICR check:</strong>
-            Your insulin-to-carb ratio of {formatInsulinToCarbRatio(insulinStats.icRatio)}
-            means you use about 1 unit of insulin for every {insulinStats.icRatio.toFixed(1)}
+            Your insulin-to-carb ratio of {formatInsulinToCarbRatio(insulinStats.icRatio)} means you
+            use about 1 unit of insulin for every {insulinStats.icRatio.toFixed(1)}
             grams of carbs.
           </p>
         {/if}

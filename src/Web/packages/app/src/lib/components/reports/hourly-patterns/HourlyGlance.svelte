@@ -72,8 +72,8 @@
 {#snippet noneStandsOut(direction: "above" | "below")}
   <p class="px-4 py-3 text-sm text-muted-foreground">
     {#if comparison === HourlyComparison.CloseTogether}
-      The compared hours were all within {spread} percentage points of each other in time in range. This
-      is too close to call any of them better or worse.
+      The compared hours were all within {spread} percentage points of each other in time in range.
+      This is too close to call any of them better or worse.
     {:else if direction === "above"}
       No hour stood out on its own above the rest. The hours at that end tied with one another.
     {:else}
@@ -91,8 +91,8 @@
         <p class="font-medium">Not enough data to compare hours yet</p>
         <p class="text-sm text-muted-foreground">
           An hour is compared with the others once it has readings on at least
-          {minimumDays} different days, and at least {minimumReadings} readings in all. Try a longer date
-          range.
+          {minimumDays} different days, and at least {minimumReadings} readings in all. Try a longer
+          date range.
         </p>
       </Card.Content>
     </Card.Root>

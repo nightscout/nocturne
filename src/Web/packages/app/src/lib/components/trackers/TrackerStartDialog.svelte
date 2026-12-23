@@ -199,9 +199,8 @@
           {@const category = definition?.category ?? TrackerCategory.Consumable}
           <div class="flex flex-col gap-1 mt-1">
             <span class="text-xs text-muted-foreground">
-              Last completed {formatLastCompletion(
-                (lastCompletion.completedAt ?? lastCompletion.startedAt)!
-              )}
+              Last completed
+              {formatLastCompletion((lastCompletion.completedAt ?? lastCompletion.startedAt)!)}
               {#if !isDefaultReason(reason, category)}
                 ({completionReasonLabels[reason ?? CompletionReason.Completed]})
               {/if}

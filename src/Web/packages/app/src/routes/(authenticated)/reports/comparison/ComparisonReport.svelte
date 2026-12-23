@@ -263,12 +263,15 @@
           {@const p = draft[cfg.side]}
           <div>
             <div class="mb-2 flex items-center gap-2">
-              <span class="inline-block h-2 w-2 rounded-full bg-(--dot)" style:--dot={cfg.color}
+              <span
+                class="inline-block h-2 w-2 rounded-full bg-(--dot)"
+                style:--dot={cfg.color}
               ></span>
               <Input
                 value={p.label}
                 onchange={(e: Event & { currentTarget: HTMLInputElement }) =>
-                  setLabel(cfg.side, e.currentTarget.value)}
+                  setLabel(cfg.side, e.currentTarget.value)
+                }
                 size="sm"
                 variant="title"
               />

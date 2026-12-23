@@ -304,12 +304,11 @@
                 size="sm"
                 aria-label="Delete role"
                 disabled={role.heldByTeam || role.aboveCaller}
-                aria-describedby={[
-                  role.heldByTeam ? teamReasonId : null,
-                  showsAboveReason ? aboveReasonId : null,
-                ]
-                  .filter(Boolean)
-                  .join(" ") || undefined}
+                aria-describedby={
+                  [role.heldByTeam ? teamReasonId : null, showsAboveReason ? aboveReasonId : null]
+                    .filter(Boolean)
+                    .join(" ") || undefined
+                }
                 onclick={() => openDeleteDialog(role)}
               >
                 <Trash2 class="h-3.5 w-3.5" />

@@ -241,8 +241,8 @@
         <Card.Root>
           <Card.Header>
             <Card.Title class="text-lg">
-              {report.analysis?.gmi?.value != null ? "GMI" : a1cLabel(true)}</Card.Title
-            >
+              {report.analysis?.gmi?.value != null ? "GMI" : a1cLabel(true)}
+            </Card.Title>
             <Card.Description>Based on average glucose</Card.Description>
           </Card.Header>
           <Card.Content>

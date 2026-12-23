@@ -470,7 +470,14 @@
     />
   {/if}
 
-  {#if !canInvite && !canManageMembers && !canManageSharing && !canManageRoles && !canCreateGuestLinks && !canViewAudit}
+  {#if
+    !canInvite &&
+    !canManageMembers &&
+    !canManageSharing &&
+    !canManageRoles &&
+    !canCreateGuestLinks &&
+    !canViewAudit
+  }
     <Card.Root>
       <Card.Content class="flex flex-col items-center justify-center py-12 text-center">
         <div

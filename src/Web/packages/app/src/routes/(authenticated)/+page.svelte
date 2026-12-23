@@ -90,9 +90,11 @@
       </div>
     {:else}
       <div
-        {@attach readingInWidget
-          ? undefined
-          : coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}
+        {@attach 
+          readingInWidget
+            ? undefined
+            : coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])
+        }
       >
         <CurrentBGDisplay />
       </div>
@@ -117,13 +119,15 @@
       {#if isMainSectionEnabled(widgets, WidgetId.GlucoseChart)}
         {#snippet glucoseChart(chartStays: boolean)}
           <div
-            {@attach chartStays
-              ? coachmark([
-                  coachFor("quick-tour.chart"),
-                  coachFor("guest-tour.chart"),
-                  coachFor("share-tour.chart"),
-                ])
-              : undefined}
+            {@attach 
+              chartStays
+                ? coachmark([
+                    coachFor("quick-tour.chart"),
+                    coachFor("guest-tour.chart"),
+                    coachFor("share-tour.chart"),
+                  ])
+                : undefined
+            }
           >
             <GlucoseChartCard
               {showPredictions}

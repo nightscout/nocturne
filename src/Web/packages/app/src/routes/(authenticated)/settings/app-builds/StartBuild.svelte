@@ -73,7 +73,8 @@
             {id}
             value={value(input.name ?? "", input.default)}
             oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
-              (edited[input.name ?? ""] = event.currentTarget.value)}
+              (edited[input.name ?? ""] = event.currentTarget.value)
+            }
             autocomplete="off"
             spellcheck={false}
           />

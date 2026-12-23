@@ -71,12 +71,8 @@
           </div>
 
           <div class="flex justify-between text-xs text-muted-foreground">
-            <span>
-              ↓ {bgText(basic.min ?? 0, units)}
-            </span>
-            <span>
-              ↑ {bgText(basic.max ?? 0, units)}
-            </span>
+            <span>↓ {bgText(basic.min ?? 0, units)}</span>
+            <span>↑ {bgText(basic.max ?? 0, units)}</span>
           </div>
 
           {#if status}

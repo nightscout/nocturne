@@ -300,7 +300,7 @@ async function rosterQuiet() {
   const watcher = watchRoster(ALL_CHANGES);
   const deadline = performance.now() + 30_000;
   try {
-    for (let quiet = 0; quiet < 3; ) {
+    for (let quiet = 0; quiet < 3;) {
       if (performance.now() > deadline) throw new Error("The roster kept changing for 30 seconds");
       await frame();
       quiet = watcher.drain().length === 0 && !aValuePulses() ? quiet + 1 : 0;

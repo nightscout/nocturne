@@ -179,8 +179,8 @@ function serverWrittenReason(err: unknown): string | undefined {
  *   rather than what was missing. A writer's fallback usually says which action failed, so it wins;
  *   a reader's is rendered where the data would have been, and a permission sentence there would
  *   tell someone who holds the permission that they lack it the moment they act on an id someone
- *   else deleted, so the reader answers with {@link missingItemError} instead. A caller that can say
- *   something better ("already removed") reads the status itself.
+ *   else deleted, so the reader answers with {@link missingItemError} instead. A caller that can
+ *   say something better ("already removed") reads the status itself.
  * - `forbiddenReason` (403). A writer's fallback ("You don't have permission to save this") beats the
  *   client's own boilerplate but loses to a refusal the server worded, so the writer takes a
  *   server-written body when there is one — see {@link CLIENT_WRITTEN_REASONS}. A reader's fallback
@@ -204,9 +204,9 @@ function serverWrittenReason(err: unknown): string | undefined {
  * A `guest_link_expired` 401 answers with {@link guestLinkExpiredError} ahead of every policy
  * answer: whatever the guest tried, the link is what ended.
  *
- * A `sign_in_required` 403 answers with {@link signInRequiredError} ahead of all of them except 429:
- * the session started from a sign-in link someone else issued, and the person's own sign-in is what
- * the action needs, so no caller's sentence fits. Describing it opens nothing: callers format
+ * A `sign_in_required` 403 answers with {@link signInRequiredError} ahead of all of them except
+ * 429: the session started from a sign-in link someone else issued, and the person's own sign-in is
+ * what the action needs, so no caller's sentence fits. Describing it opens nothing: callers format
  * inside `$derived`, where a state write throws. The write that was refused opens the prompt
  * (`confirmIdentity.askAfterRefusal`), and a surface that knows the session is handed off offers it
  * up front.

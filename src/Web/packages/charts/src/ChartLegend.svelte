@@ -213,14 +213,16 @@
 
 <!-- Icon snippets -->
 <!-- Scheduled step, then temp step: the pair the basal track draws. -->
-{#snippet basalIcon()}<div class="flex items-end">
+{#snippet basalIcon()}
+  <div class="flex items-end">
     <div class="w-2 h-1.5 bg-insulin-basal"></div>
     <div class="w-2 h-2.5 bg-insulin-temp-basal border border-insulin-bolus"></div>
-  </div>{/snippet}
+  </div>
+{/snippet}
 {#snippet iobIcon()}<div class="w-3 h-2 bg-iob-basal border border-insulin"></div>{/snippet}
-{#snippet cobIcon()}<div
-    class="w-3 h-2 bg-carbs/40 border border-carbs {bgPatternClass('carbs')}"
-  ></div>{/snippet}
+{#snippet cobIcon()}
+  <div class="w-3 h-2 bg-carbs/40 border border-carbs {bgPatternClass('carbs')}"></div>
+{/snippet}
 {#snippet bolusIconSnippet()}<BolusIcon size={16} />{/snippet}
 {#snippet carbsIconSnippet()}<CarbsIcon size={16} />{/snippet}
 {#snippet renewalIndicator(renewal: LegacyConsumableKind, label: string)}
@@ -239,37 +241,33 @@
     <span>{label}</span>
   </div>
 {/snippet}
-{#snippet rangeLimitSwatch()}<TextureSwatch
-    texture="target-range-limit"
-    color="currentColor"
-    shape="line"
-  />{/snippet}
-{#snippet targetSwatch()}<TextureSwatch
-    texture="glucose-target"
-    color="currentColor"
-    shape="line"
-  />{/snippet}
-{#snippet scheduledBasalSwatch()}<TextureSwatch
-    texture="insulin-scheduled-basal"
-    color="currentColor"
-    shape="line"
-  />{/snippet}
+{#snippet rangeLimitSwatch()}
+  <TextureSwatch texture="target-range-limit" color="currentColor" shape="line" />
+{/snippet}
+{#snippet targetSwatch()}
+  <TextureSwatch texture="glucose-target" color="currentColor" shape="line" />
+{/snippet}
+{#snippet scheduledBasalSwatch()}
+  <TextureSwatch texture="insulin-scheduled-basal" color="currentColor" shape="line" />
+{/snippet}
 {#snippet bgCheckSwatch()}<BgCheckSwatch />{/snippet}
 {#snippet sensorErrorSwatch()}<SensorErrorSwatch />{/snippet}
-{#snippet excludedTimeSwatch()}<div
-    class="h-3 w-3 rounded-sm bg-muted-foreground/15"
-  ></div>{/snippet}
+{#snippet excludedTimeSwatch()}
+  <div class="h-3 w-3 rounded-sm bg-muted-foreground/15"></div>
+{/snippet}
 {#snippet hatchSwatch()}<TextureSwatch texture="basal-unreported" color="transparent" />{/snippet}
-{#snippet overrideIcon()}<div
-    class="w-3 h-2 rounded border border-pump-mode-boost bg-pump-mode-boost opacity-30"
-  ></div>{/snippet}
-{#snippet profileIcon()}<div
-    class="w-3 h-2 rounded border border-chart-1 bg-chart-1 opacity-20"
-  ></div>{/snippet}
-{#snippet activityIcon()}<div class="flex items-center gap-0.5">
+{#snippet overrideIcon()}
+  <div class="w-3 h-2 rounded border border-pump-mode-boost bg-pump-mode-boost opacity-30"></div>
+{/snippet}
+{#snippet profileIcon()}
+  <div class="w-3 h-2 rounded border border-chart-1 bg-chart-1 opacity-20"></div>
+{/snippet}
+{#snippet activityIcon()}
+  <div class="flex items-center gap-0.5">
     <div class="w-2 h-2 rounded bg-pump-mode-sleep"></div>
     <div class="w-2 h-2 rounded bg-pump-mode-exercise"></div>
-  </div>{/snippet}
+  </div>
+{/snippet}
 
 <!-- Compact below @md: at a phone's width the full-size legend wraps to three
      rows and pushes the widgets below the fold. -->
@@ -401,7 +399,11 @@
   {/if}
 
   {#if showPumpModes && uniquePumpModes.length > 1 && !omitted.includes("pumpModes")}
-    {#each uniquePumpModes.filter((m) => m !== (currentPumpMode ?? PumpModeState.Automatic)) as state (state)}
+    {#each
+      uniquePumpModes.filter(
+        (m) => m !== (currentPumpMode ?? PumpModeState.Automatic)
+      ) as state (state)
+    }
       {@const span = pumpModeSpans.find((s) => s.state === state)}
       {#if span}
         <div class="hidden items-center gap-1 print:flex">
@@ -430,9 +432,9 @@
           <SystemEventIcon
             {eventType}
             size={14}
-            color={showAlarms
-              ? (event.color ?? "var(--muted-foreground)")
-              : "var(--muted-foreground)"}
+            color={
+              showAlarms ? (event.color ?? "var(--muted-foreground)") : "var(--muted-foreground)"
+            }
           />
         {/if}
       {/each}

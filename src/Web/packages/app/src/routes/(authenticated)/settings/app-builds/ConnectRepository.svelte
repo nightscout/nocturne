@@ -63,7 +63,8 @@
     <ol class="list-decimal space-y-4 pl-5 text-sm">
       <li class="space-y-2">
         <p>
-          Make your private copy of the {template} template on GitHub. If you already have a {template}
+          Make your private copy of the {template} template on GitHub. If you already have a
+          {template}
           repository, go to step 2.
         </p>
         <Button variant="outline" href={createHref} target="_blank" rel="noreferrer">

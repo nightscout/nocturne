@@ -176,16 +176,16 @@
                         {bgEdges(hour.percentiles?.p25 ?? 0, hour.percentiles?.p75 ?? 0)}
                       </Table.Cell>
                     {:else}
-                      <Table.Cell colspan={5} variant="muted" class="text-center"
-                        >No readings</Table.Cell
-                      >
+                      <Table.Cell colspan={5} variant="muted" class="text-center">
+                        No readings
+                      </Table.Cell>
                     {/if}
-                    <Table.Cell class="text-right tabular-nums"
-                      >{formatNumber(hour.count)}</Table.Cell
-                    >
-                    <Table.Cell class="text-right tabular-nums"
-                      >{formatNumber(hour.dayCount)}</Table.Cell
-                    >
+                    <Table.Cell class="text-right tabular-nums">
+                      {formatNumber(hour.count)}
+                    </Table.Cell>
+                    <Table.Cell class="text-right tabular-nums">
+                      {formatNumber(hour.dayCount)}
+                    </Table.Cell>
                   </Table.Row>
                 {/each}
               </Table.Body>
@@ -202,9 +202,8 @@
               {#if edges}
                 <p class="text-muted-foreground">
                   In range is {bgRange(edges.low, edges.targetTop)}, the international consensus
-                  target. Below range is under {bgText(edges.low)}
-                  {bgLabel()}, and very low is under {bgText(edges.veryLow)}
-                  {bgLabel()}. Tight range,
+                  target. Below range is under {bgText(edges.low)} {bgLabel()}, and very low is
+                  under {bgText(edges.veryLow)} {bgLabel()}. Tight range,
                   {bgRange(edges.low, edges.tightTop)}, is a narrower part of the target that some
                   people and care teams also look at.
                 </p>
@@ -224,10 +223,10 @@
               <h3 class="font-semibold">Which hours are compared</h3>
               <p class="text-muted-foreground">
                 An hour is only compared with the others once it has readings on at least
-                {minimumDays} different days, and at least {minimumReadings} readings in all. With less
-                data, a single unusual day can make an hour look much better or worse than it usually
-                is. Those hours still appear in the chart and table. Best and worst hours are only named
-                when they differ by at least {spread}
+                {minimumDays} different days, and at least {minimumReadings} readings in all. With
+                less data, a single unusual day can make an hour look much better or worse than it
+                usually is. Those hours still appear in the chart and table. Best and worst hours
+                are only named when they differ by at least {spread}
                 percentage points of time in range.
               </p>
             </div>

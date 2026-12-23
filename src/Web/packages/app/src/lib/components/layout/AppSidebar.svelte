@@ -222,10 +222,10 @@
       </p>
       <p class="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Eye class="h-3 w-3 shrink-0" />
-        <span
-          >Viewing <span class="font-medium text-foreground">{currentSlug}</span>: you are not a
-          member</span
-        >
+        <span>
+          Viewing <span class="font-medium text-foreground">{currentSlug}</span>: you are not a
+          member
+        </span>
       </p>
       {#if grantExpiresInMin !== null && grantExpiresInMin > 0}
         <p class="mt-0.5 text-xs text-muted-foreground">
@@ -277,9 +277,11 @@
               <Collapsible.Root open={openMenus[item.id]} onOpenChange={() => toggleMenu(item.id)}>
                 <!-- On a phone the navigation is a sheet, and a tip raised as it opens covers it. -->
                 <Sidebar.MenuItem
-                  {@attach isGuestSession && item.id === "reports" && !sidebar.isMobile
-                    ? whileShown(coachmark(coachFor("guest-tour.reports")))
-                    : undefined}
+                  {@attach 
+                    isGuestSession && item.id === "reports" && !sidebar.isMobile
+                      ? whileShown(coachmark(coachFor("guest-tour.reports")))
+                      : undefined
+                  }
                 >
                   <Sidebar.MenuButton isActive={isActive(item)} onclick={() => toggleMenu(item.id)}>
                     {@render edge(showParentEdge(item))}
@@ -330,9 +332,9 @@
                         {item.title}
                       </span>
                       {#if item.badge === "new"}
-                        <Badge size="sm" class="ml-auto group-data-[collapsible=icon]:hidden"
-                          >New</Badge
-                        >
+                        <Badge size="sm" class="ml-auto group-data-[collapsible=icon]:hidden">
+                          New
+                        </Badge>
                       {/if}
                     </a>
                   {/snippet}
@@ -350,9 +352,11 @@
       {#if !langPrefKnown}
         <Sidebar.MenuItem class="group-data-[collapsible=icon]:hidden">
           <LanguageSelector
-            onLanguageChange={user
-              ? (locale: string) => updateLanguagePreference({ preferredLanguage: locale })
-              : undefined}
+            onLanguageChange={
+              user
+                ? (locale: string) => updateLanguagePreference({ preferredLanguage: locale })
+                : undefined
+            }
           />
         </Sidebar.MenuItem>
       {/if}

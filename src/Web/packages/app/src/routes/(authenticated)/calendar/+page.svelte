@@ -334,9 +334,7 @@
         Month-to-month report: {MONTH_NAMES[currentMonth]}
         {currentYear}
       </h1>
-      <p class="text-sm text-muted-foreground">
-        Generated {formatMediumDateTime(new Date())}
-      </p>
+      <p class="text-sm text-muted-foreground">Generated {formatMediumDateTime(new Date())}</p>
     </div>
 
     <div

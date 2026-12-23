@@ -81,9 +81,8 @@
   {@const scale = countScale(fav, mgdl ? 1 : 10, fav.value ?? 0)}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
-      Your glucose's favorite number was <em
-        >{shownText(fav.value ?? 0, view.unit)} {view.unitLabel}</em
-      >.
+      Your glucose's favorite number was
+      <em>{shownText(fav.value ?? 0, view.unit)} {view.unitLabel}</em>.
     </p>
     <div
       class="plot hist"
@@ -94,10 +93,11 @@
         class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
         style:--d="1500ms"
       >
-        {#each ticksOn(scale, FAVOURITE_TICKS[mgdl ? "mgdl" : "mmol"]) as v (v)}<span
-            class="left-(--left)"
-            style:--left="{fineX(scale, v) * 100}%">{shownText(v, view.unit)}</span
-          >{/each}
+        {#each ticksOn(scale, FAVOURITE_TICKS[mgdl ? "mgdl" : "mmol"]) as v (v)}
+          <span class="left-(--left)" style:--left="{fineX(scale, v) * 100}%">
+            {shownText(v, view.unit)}
+          </span>
+        {/each}
       </div>
     </div>
     <p
@@ -107,11 +107,8 @@
     >
       It came up <strong>{numberText(fav.times ?? 0)} times</strong>, more than any other number.
       {#if (scale.fold ?? 1) > 1}
-        Each column is {shownText(columnWidth(scale), view.unit)}
-        {view.unitLabel} wide, as tall as the count of readings in it. The bright column holds {shownText(
-          fav.value ?? 0,
-          view.unit
-        )}.
+        Each column is {shownText(columnWidth(scale), view.unit)} {view.unitLabel} wide, as tall as
+        the count of readings in it. The bright column holds {shownText(fav.value ?? 0, view.unit)}.
       {:else}
         Each column is one value, as tall as the count of readings that showed it.
       {/if}
@@ -141,15 +138,17 @@
             x={50 + Math.cos(a) * 54}
             y={50 + Math.sin(a) * 54 + 1.2}
             text-anchor="middle"
-            class="tick">{hourText(h, view.hour12)}</text
+            class="tick"
           >
+            {hourText(h, view.hour12)}
+          </text>
         {/each}
       </svg>
       <div class="centre wrapped-rise" style:--d="1700ms">
         <span class="match">{shownText(example.value, view.unit)}</span>
-        <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64"
-          >at {time}</span
-        >
+        <span data-card-labels class="text-wrapped-caption font-medium text-(--story-ink)/64">
+          at {time}
+        </span>
       </div>
     </div>
     <p
@@ -158,11 +157,11 @@
       style:--d="1900ms"
     >
       {#if mgdl}
-        Like {shownText(example.value, view.unit)}
-        {view.unitLabel} at {time}: the same digits as the time.
+        Like {shownText(example.value, view.unit)} {view.unitLabel} at {time}: the same digits as
+        the time.
       {:else}
-        Like {shownText(example.value, view.unit)}
-        {view.unitLabel} at {time}: the hour, then the tens of minutes.
+        Like {shownText(example.value, view.unit)} {view.unitLabel} at {time}: the hour, then the
+        tens of minutes.
       {/if}
       Each bright dot is one of them, at its time of day.
     </p>
@@ -173,12 +172,10 @@
   {@const startIndex = Math.round(startMinute / 5)}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
-      Your flattest hour: <em
-        >{clockText(startMinute, view.hour12)} to {clockText(
-          (startMinute + 60) % 1440,
-          view.hour12
-        )}</em
-      >
+      Your flattest hour:
+      <em>
+        {clockText(startMinute, view.hour12)} to {clockText((startMinute + 60) % 1440, view.hour12)}
+      </em>
       on
       {weekdayDateText(parseIsoDate(flat.date))}.
     </p>
@@ -210,9 +207,9 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1700ms"
     >
-      In that hour, your glucose moved only <strong
-        >{glucoseText(flat.movedMgdl ?? 0, view.unit)} {view.unitLabel}</strong
-      >. That is almost as flat as a sensor can see.
+      In that hour, your glucose moved only
+      <strong>{glucoseText(flat.movedMgdl ?? 0, view.unit)} {view.unitLabel}</strong>. That is
+      almost as flat as a sensor can see.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.CarbNumber && slide.carbNumber}
@@ -236,10 +233,9 @@
         class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
         style:--d="1500ms"
       >
-        {#each [10, 30, 50, 75] as g (g)}<span
-            class="left-(--left)"
-            style:--left="{amountX(CARBS, g) * 100}%">{g} g</span
-          >{/each}
+        {#each [10, 30, 50, 75] as g (g)}
+          <span class="left-(--left)" style:--left="{amountX(CARBS, g) * 100}%">{g} g</span>
+        {/each}
       </div>
     </div>
     <p
@@ -274,10 +270,11 @@
         class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
         style:--d="1500ms"
       >
-        {#each [1, 2.5, 5, 7.5] as u (u)}<span
-            class="left-(--left)"
-            style:--left="{amountX(BOLUS_SIZES, u) * 100}%">{decimalText(u, 1)} U</span
-          >{/each}
+        {#each [1, 2.5, 5, 7.5] as u (u)}
+          <span class="left-(--left)" style:--left="{amountX(BOLUS_SIZES, u) * 100}%">
+            {decimalText(u, 1)} U
+          </span>
+        {/each}
       </div>
     </div>
     <p
@@ -310,8 +307,10 @@
         data-card-labels
         class="brim text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise top-(--top)"
         style:--d="1700ms"
-        style:--top="{VESSEL.top * 100}%">{name}, {numberText(held.ml)} mL</span
+        style:--top="{VESSEL.top * 100}%"
       >
+        {name}, {numberText(held.ml)} mL
+      </span>
     </div>
     <p
       data-card-note
@@ -325,8 +324,8 @@
       {:else}
         That fills about {typedPercent(percent)} of {name}.
       {/if}
-      It is <span use:countUp={{ to: units, ms: 1800, delay: 300 }}>{numberText(units)}</span> units of
-      insulin.
+      It is <span use:countUp={{ to: units, ms: 1800, delay: 300 }}>{numberText(units)}</span> units
+      of insulin.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Tower && slide.tower}
@@ -360,7 +359,8 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="2100ms"
     >
-      That is taller than {landmark}. All {numberText(t.readings ?? 0)} of them, one on top of the next.
+      That is taller than {landmark}. All {numberText(t.readings ?? 0)} of them, one on top of the
+      next.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Steps && slide.steps}
@@ -383,7 +383,8 @@
     >
       That is about {numberText(steps.km ?? 0)} km, more than {route.phrase} ({numberText(
         steps.routeKm ?? 0
-      )} km). Each dot is one day, placed by how far you walked to that day. Larger dots are days with
+      )}
+      km). Each dot is one day, placed by how far you walked to that day. Larger dots are days with
       more steps.
     </p>
   </SlideBody>
@@ -413,10 +414,14 @@
         class="axis text-wrapped-caption font-medium text-(--story-ink)/64 wrapped-rise"
         style:--d="1500ms"
       >
-        {#each quarterStarts.filter((q) => q.at < view.days.length) as q (q.at)}<span
+        {#each quarterStarts.filter((q) => q.at < view.days.length) as q (q.at)}
+          <span
             class="left-(--left)"
-            style:--left="{(q.at / Math.max(1, view.days.length)) * 100}%">{q.label}</span
-          >{/each}
+            style:--left="{(q.at / Math.max(1, view.days.length)) * 100}%"
+          >
+            {q.label}
+          </span>
+        {/each}
       </div>
     </div>
     <p
@@ -442,9 +447,9 @@
       class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
       style:--d="1700ms"
     >
-      In the hours with heart rate data, that is about <strong
-        >{numberText(beats.perReading ?? 0)} beats</strong
-      > from one glucose reading to the next. Here they are.
+      In the hours with heart rate data, that is about
+      <strong>{numberText(beats.perReading ?? 0)} beats</strong> from one glucose reading to the
+      next. Here they are.
     </p>
   </SlideBody>
 {/if}

@@ -301,8 +301,8 @@
       repository before it sends it. The Nocturne server does not receive the key or its passwords.
     </p>
     <p class="font-medium">
-      If {appName} is already installed on your phone, import the key that you use now. Only an app signed
-      with the same key can update the installed app.
+      If {appName} is already installed on your phone, import the key that you use now. Only an app
+      signed with the same key can update the installed app.
     </p>
   </div>
 

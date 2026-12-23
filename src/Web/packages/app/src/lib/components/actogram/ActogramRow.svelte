@@ -74,12 +74,12 @@
   >
     {#snippet children({ context })}
       {@const rowContext: ActogramRowContext<T> = {
-      xScale: timeScale(context.xScale),
-      width: context.width,
-      height: context.height,
-      data,
-      day,
-    }}
+        xScale: timeScale(context.xScale),
+        width: context.width,
+        height: context.height,
+        data,
+        day,
+      }}
       <Svg>
         <!-- Consumer's snippet renders first (bottom layer) -->
         {@render row(rowContext)}

@@ -140,9 +140,9 @@
 <StatusPill
   value={display ?? "---"}
   label={pillLabel}
-  labelIcon={variant === "nightscout" && data?.status === LoopStatus.Warning
-    ? TriangleAlert
-    : undefined}
+  labelIcon={
+    variant === "nightscout" && data?.status === LoopStatus.Warning ? TriangleAlert : undefined
+  }
   {info}
   {level}
   {isStale}

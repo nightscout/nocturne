@@ -377,9 +377,9 @@
 {/snippet}
 
 {#snippet windowNote()}
-  <span class="w-full text-xs text-muted-foreground"
-    >The time window ends at the newest reading.</span
-  >
+  <span class="w-full text-xs text-muted-foreground">
+    The time window ends at the newest reading.
+  </span>
 {/snippet}
 
 <div class="flex flex-wrap items-center gap-1.5">
@@ -628,7 +628,10 @@
         {/each}
       </Select.Content>
     </Select.Root>
-  {:else if (node.type === "staleness" || node.type === "site_age" || node.type === "sensor_age") && node[node.type]}
+  {:else if
+    (node.type === "staleness" || node.type === "site_age" || node.type === "sensor_age") &&
+    node[node.type]
+  }
     {@const payload = node[node.type]!}
     {@render comparison(payload, "Comparison")}
     <DurationInput
@@ -681,7 +684,16 @@
         <X class="h-3.5 w-3.5" />
       </Button>
     {/if}
-  {:else if (node.type === "iob" || node.type === "cob" || node.type === "reservoir" || node.type === "pump_battery" || node.type === "uploader_battery" || node.type === "sensitivity_ratio" || node.type === "carbs_required") && node[node.type]}
+  {:else if
+    (node.type === "iob" ||
+      node.type === "cob" ||
+      node.type === "reservoir" ||
+      node.type === "pump_battery" ||
+      node.type === "uploader_battery" ||
+      node.type === "sensitivity_ratio" ||
+      node.type === "carbs_required") &&
+    node[node.type]
+  }
     {@const payload = node[node.type]!}
     {@const suffix = leafSuffix(node.type)}
     <Select.Root
@@ -850,7 +862,12 @@
         payload.value = parseNumber(e.currentTarget.value, payload.value ?? 0);
       }}
     />
-  {:else if (node.type === "pump_suspended" || node.type === "override_active" || node.type === "do_not_disturb") && node[node.type]}
+  {:else if
+    (node.type === "pump_suspended" ||
+      node.type === "override_active" ||
+      node.type === "do_not_disturb") &&
+    node[node.type]
+  }
     {@const payload = node[node.type]!}
     <span class="text-xs text-muted-foreground">is</span>
     <Switch
@@ -949,7 +966,12 @@
         </ToggleGroup.Item>
       {/each}
     </ToggleGroup.Root>
-  {:else if (node.type === "time_since_last_carb" || node.type === "time_since_last_bolus" || node.type === "time_since_last_fluid") && node[node.type]}
+  {:else if
+    (node.type === "time_since_last_carb" ||
+      node.type === "time_since_last_bolus" ||
+      node.type === "time_since_last_fluid") &&
+    node[node.type]
+  }
     {@const payload = node[node.type]!}
     <Select.Root
       type="single"
@@ -1040,9 +1062,9 @@
     />
     <span class="text-xs text-muted-foreground">min</span>
     {#if !timed}
-      <span class="text-xs text-muted-foreground"
-        >Only for No value. The other states have no start time.</span
-      >
+      <span class="text-xs text-muted-foreground">
+        Only for No value. The other states have no start time.
+      </span>
     {/if}
   {:else if node.type === "pump_state" && node.pump_state}
     <Select.Root
@@ -1071,9 +1093,9 @@
         if (!checked) node.pump_state.for_minutes = undefined;
       }}
     />
-    <span class="text-xs text-muted-foreground"
-      >{node.pump_state.is_active ? "active" : "inactive"}</span
-    >
+    <span class="text-xs text-muted-foreground">
+      {node.pump_state.is_active ? "active" : "inactive"}
+    </span>
     {#if node.pump_state.is_active}
       <span class="text-xs text-muted-foreground">for at least</span>
       <Input
@@ -1133,9 +1155,9 @@
         if (!checked) node.state_span_active.for_minutes = undefined;
       }}
     />
-    <span class="text-xs text-muted-foreground"
-      >{node.state_span_active.is_active ? "active" : "inactive"}</span
-    >
+    <span class="text-xs text-muted-foreground">
+      {node.state_span_active.is_active ? "active" : "inactive"}
+    </span>
     {#if node.state_span_active.is_active}
       <span class="text-xs text-muted-foreground">for at least</span>
       <Input
@@ -1163,9 +1185,9 @@
         if (node.sleep_session_active) node.sleep_session_active.is_active = checked;
       }}
     />
-    <span class="text-xs text-muted-foreground"
-      >{node.sleep_session_active.is_active ? "active" : "inactive"}</span
-    >
+    <span class="text-xs text-muted-foreground">
+      {node.sleep_session_active.is_active ? "active" : "inactive"}
+    </span>
   {:else if node.type === "tracker_age" && node.tracker_age}
     {@const selectedDef = trackerDefinitions.find(
       (d) => d.id === node.tracker_age?.tracker_definition_id

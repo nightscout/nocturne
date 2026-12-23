@@ -196,9 +196,7 @@
         </span>
       {/each}
       {#if rule.channels.length > 4}
-        <span class="text-xs text-muted-foreground">
-          +{rule.channels.length - 4}
-        </span>
+        <span class="text-xs text-muted-foreground">+{rule.channels.length - 4}</span>
       {/if}
     </div>
   {/if}
@@ -233,9 +231,7 @@
         {/snippet}
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end">
-        <DropdownMenu.Item onclick={onEdit}>
-          <Pencil class="h-4 w-4 mr-2" /> Edit
-        </DropdownMenu.Item>
+        <DropdownMenu.Item onclick={onEdit}><Pencil class="h-4 w-4 mr-2" /> Edit</DropdownMenu.Item>
         {#if canManage}
           <DropdownMenu.Item onclick={onTestFire} disabled={isTesting || !rule.isEnabled}>
             {#if isTesting}
@@ -270,8 +266,8 @@
               {#if endsLowCover(rule)}
                 {lastLowCoverMessage()}
               {/if}
-              This rule will stop firing immediately. Existing alert history is preserved. This action
-              cannot be undone.
+              This rule will stop firing immediately. Existing alert history is preserved. This
+              action cannot be undone.
             {/snippet}
           </ConfirmDialog>
         {/if}

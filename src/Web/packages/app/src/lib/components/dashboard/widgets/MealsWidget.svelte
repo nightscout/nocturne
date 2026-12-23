@@ -41,9 +41,7 @@
       </div>
       <div class="flex flex-wrap gap-1 mt-1">
         {#each windowMeals.slice(0, 3) as carbIntake (carbIntake.id)}
-          <Badge variant="outline">
-            {carbIntake.carbs ?? 0}g
-          </Badge>
+          <Badge variant="outline">{carbIntake.carbs ?? 0}g</Badge>
         {/each}
       </div>
     </div>

@@ -137,9 +137,8 @@
                     · Only the last 24 hours
                   {/if}
                   {#if row.link.suggestion?.accessEndsAt}
-                    · Access ends by {formatMediumDate(
-                      accessEndDate(row.link.suggestion.accessEndsAt)
-                    )}
+                    · Access ends by
+                    {formatMediumDate(accessEndDate(row.link.suggestion.accessEndsAt))}
                   {/if}
                 </p>
               {/if}
@@ -200,10 +199,9 @@
       Revoke the link {confirming?.link.label ?? "with no label"}? No one else can use it. People
       who already used it keep their place.
     {:else}
-      Revoke the link {confirming?.link.label ?? "with no label"}? {plural(left, [
-        "# more person can use it.",
-        "# more people can use it.",
-      ])} People who already used it keep their place.
+      Revoke the link {confirming?.link.label ?? "with no label"}?
+      {plural(left, ["# more person can use it.", "# more people can use it."])} People who already
+      used it keep their place.
     {/if}
   {/snippet}
 </ConfirmDialog>

@@ -188,7 +188,7 @@ async function laidOut() {
       .map((name) => name.title)
       .join(",")}`;
   let last = layout();
-  for (let steady = 0; steady < 10; ) {
+  for (let steady = 0; steady < 10;) {
     await frame();
     const now = layout();
     steady = now === last ? steady + 1 : 0;

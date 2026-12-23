@@ -325,9 +325,9 @@
           >
             <span class="font-medium text-foreground">{entry.value}</span>
             {#if entry.range}
-              <span class="ml-1 text-muted-foreground" data-testid="report-tooltip-range"
-                >{entry.range}</span
-              >
+              <span class="ml-1 text-muted-foreground" data-testid="report-tooltip-range">
+                {entry.range}
+              </span>
             {/if}
           </span>
           {#each entry.notes as note, i (i)}
@@ -452,9 +452,9 @@
             <span data-testid="report-legend-group">· {entry.group}</span>
           {/if}
           {#if entry.context}
-            <span class="text-muted-foreground/80" data-testid="report-legend-context"
-              >· {entry.context}</span
-            >
+            <span class="text-muted-foreground/80" data-testid="report-legend-context">
+              · {entry.context}
+            </span>
           {/if}
           {#each entry.parts as part (part.key)}
             <span
@@ -471,7 +471,9 @@
                   style:--hatch-size={hatch?.size ?? "auto"}
                 ></span>
               {:else if part.color}
-                <span class="inline-block h-0.5 w-3 bg-(--swatch)" style:--swatch={part.color}
+                <span
+                  class="inline-block h-0.5 w-3 bg-(--swatch)"
+                  style:--swatch={part.color}
                 ></span>
               {:else}
                 <!-- A middle line coloured by glucose: its swatch runs through the glucose colours. -->

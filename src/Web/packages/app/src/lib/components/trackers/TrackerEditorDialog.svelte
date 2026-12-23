@@ -133,7 +133,11 @@
           </div>
         </div>
 
-        {#if draft.category === TrackerCategory.Battery || draft.category === TrackerCategory.Sensor || draft.category === TrackerCategory.Cannula}
+        {#if
+          draft.category === TrackerCategory.Battery ||
+          draft.category === TrackerCategory.Sensor ||
+          draft.category === TrackerCategory.Cannula
+        }
           <div class="flex justify-center py-2">
             {#if draft.category === TrackerCategory.Battery}
               <Artwork

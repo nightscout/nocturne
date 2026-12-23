@@ -22,7 +22,9 @@
   const historyQuery = $derived(getAlertHistory({ page, pageSize: 25 }));
 </script>
 
-<svelte:head><title>Alert history · Nocturne</title></svelte:head>
+<svelte:head>
+  <title>Alert history · Nocturne</title>
+</svelte:head>
 
 <div class="@container container mx-auto max-w-4xl p-3 @md:p-6 space-y-6">
   <div class="flex items-center gap-2">
@@ -74,9 +76,9 @@
         <CardTitle class="text-base">
           Recent fires
           {#if history?.totalCount}
-            <span class="text-sm font-normal text-muted-foreground"
-              >({history.totalCount} total)</span
-            >
+            <span class="text-sm font-normal text-muted-foreground">
+              ({history.totalCount} total)
+            </span>
           {/if}
         </CardTitle>
       </CardHeader>
@@ -97,20 +99,24 @@
                 variant="outline"
                 size="sm"
                 disabled={page <= 1}
-                onclick={() => (page = page - 1)}>Previous</Button
+                onclick={() => (page = page - 1)}
               >
+                Previous
+              </Button>
 
-              <span class="text-xs text-muted-foreground tabular-nums"
-                >Page {page} of {history.totalPages}</span
-              >
+              <span class="text-xs text-muted-foreground tabular-nums">
+                Page {page} of {history.totalPages}
+              </span>
 
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 disabled={page >= (history.totalPages ?? 1)}
-                onclick={() => (page = page + 1)}>Next</Button
+                onclick={() => (page = page + 1)}
               >
+                Next
+              </Button>
             </div>
           {/if}
         {/if}
@@ -126,7 +132,9 @@
   <div class="flex items-center gap-3 rounded-md border bg-background px-3 py-2">
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-2">
-        <span class="h-2 w-2 shrink-0 rounded-full {severity(h.severity, 'dot')}" aria-hidden="true"
+        <span
+          class="h-2 w-2 shrink-0 rounded-full {severity(h.severity, 'dot')}"
+          aria-hidden="true"
         ></span>
         <span class="text-sm font-semibold truncate">{h.ruleName ?? "Alert"}</span>
         <!-- Named as well as coloured, so history reads the same to a screen
@@ -140,11 +148,9 @@
       </div>
       <div class="text-xs text-muted-foreground">
         {formatDateTimeCompact(h.startedAt) || "—"}{#if h.endedAt}
-          → {formatDateTimeCompact(h.endedAt) || "—"}{/if} · {formatElapsedDuration(
-          h.startedAt,
-          h.endedAt,
-          "—"
-        )}
+          → {formatDateTimeCompact(h.endedAt) || "—"}
+        {/if}
+        · {formatElapsedDuration(h.startedAt, h.endedAt, "—")}
       </div>
       <AlertTimeline
         timeline={h.timeline}

@@ -139,9 +139,11 @@
       xScale={scaleTime()}
       {xDomain}
       yDomain={[0, glucoseYMax]}
-      padding={detailed
-        ? { top: 8, bottom: 20, left: 32, right: 8 }
-        : { top: 1, bottom: 1, left: 1, right: 1 }}
+      padding={
+        detailed
+          ? { top: 8, bottom: 20, left: 32, right: 8 }
+          : { top: 1, bottom: 1, left: 1, right: 1 }
+      }
     >
       {#snippet children({ context })}
         {((chartHeight = context.height), "")}

@@ -86,8 +86,8 @@
     <Alert.Root variant="warning" data-testid="alert-supersedes-channels">
       <TriangleAlert />
       <Alert.Description>
-        While this alert is active, {rule.name} sends nothing. This alert does not use some of its channels:
-        {rule.channels.join(", ")}.
+        While this alert is active, {rule.name} sends nothing. This alert does not use some of its
+        channels: {rule.channels.join(", ")}.
       </Alert.Description>
     </Alert.Root>
   {/each}

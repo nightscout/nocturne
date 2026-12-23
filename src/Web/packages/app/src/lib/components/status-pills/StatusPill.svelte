@@ -60,9 +60,9 @@
 </script>
 
 {#snippet item()}
-  <span class="{labelClasses} inline-flex items-center gap-1" data-pill-label
-    >{label}{#if LabelIcon}<LabelIcon class="size-3" aria-hidden="true" />{/if}</span
-  >
+  <span class="{labelClasses} inline-flex items-center gap-1" data-pill-label>
+    {label}{#if LabelIcon}<LabelIcon class="size-3" aria-hidden="true" />{/if}
+  </span>
   <span
     class="flex items-center gap-1 text-sm font-medium tabular-nums {SEVERITY_STYLES[level].text}"
     data-pill-value

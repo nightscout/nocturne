@@ -271,9 +271,9 @@
             <CalendarRange class="h-5 w-5 text-report-lifestyle" />
             Weekly breakdown
           </CardTitle>
-          <CardDescription class="print:hidden"
-            >Each tracked night links to its full report.</CardDescription
-          >
+          <CardDescription class="print:hidden">
+            Each tracked night links to its full report.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <SleepWeeklyBreakdown weeks={sleepWeeks} nights={sleepNights} />

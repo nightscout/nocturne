@@ -553,9 +553,11 @@
           <EmptyState
             art="report-pages"
             size="compact"
-            title={filterEventType
-              ? `No ${filterEventType} treatments found for this day`
-              : "No treatments recorded for this day"}
+            title={
+              filterEventType
+                ? `No ${filterEventType} treatments found for this day`
+                : "No treatments recorded for this day"
+            }
           />
         {/if}
       </Card.Content>

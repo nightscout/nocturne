@@ -362,7 +362,8 @@
                         <Switch
                           checked={on}
                           onCheckedChange={() =>
-                            (pickedScopes = [...toggled(new Set(chosenScopes), cat.scope)])}
+                            (pickedScopes = [...toggled(new Set(chosenScopes), cat.scope)])
+                          }
                           aria-label={dataCategoryName(cat)}
                         />
                       </label>
@@ -428,13 +429,16 @@
                     <span>Created {formatDate(link.createdAt)}</span>
                     {#if categoriesIn(link.scopes).length > 0}
                       <span>
-                        Sees: {formatList(
-                          categoriesIn(link.scopes).map((c) => dataCategoryName(c))
-                        )}
+                        Sees:
+                        {formatList(categoriesIn(link.scopes).map((c) => dataCategoryName(c)))}
                       </span>
                     {/if}
                     <span>{formatRelativeExpiry(link.expiresAt)}</span>
-                    {#if (link.status === GuestLinkStatus.Active || link.status === GuestLinkStatus.Revoked) && link.activatedAt}
+                    {#if
+                      (link.status === GuestLinkStatus.Active ||
+                        link.status === GuestLinkStatus.Revoked) &&
+                      link.activatedAt
+                    }
                       <span>
                         Accessed {formatDate(link.activatedAt)}{link.activatedIp
                           ? ` from ${maskIp(link.activatedIp)}`
@@ -443,7 +447,11 @@
                     {/if}
                   </div>
                 </div>
-                {#if !signInRequired && (link.status === GuestLinkStatus.Active || (isTerminal(link) && !link.dismissedAt))}
+                {#if
+                  !signInRequired &&
+                  (link.status === GuestLinkStatus.Active ||
+                    (isTerminal(link) && !link.dismissedAt))
+                }
                   <Button
                     variant="ghost-muted"
                     size="sm"
@@ -488,9 +496,9 @@
         {/each}
       </div>
       {#if dismissedCount > 0}
-        <Button variant="ghost-muted" size="xs" onclick={() => (showDismissed = !showDismissed)}
-          >{showDismissed ? "Hide" : "Show"} {dismissedCount} dismissed</Button
-        >
+        <Button variant="ghost-muted" size="xs" onclick={() => (showDismissed = !showDismissed)}>
+          {showDismissed ? "Hide" : "Show"} {dismissedCount} dismissed
+        </Button>
       {/if}
     {/if}
   </div>

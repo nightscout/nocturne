@@ -1087,9 +1087,11 @@ describe("Recent builds", () => {
     const list = remoteQuery(() => [ended]);
     const listRefresh = vi.spyOn(list, "refresh");
     appBuildsMocks.runs.mockReturnValue(list);
-    const resource = remoteQuery(
-      (): AppBuildRunDetails => ({ run: ended, jobs: [], artifacts: [] })
-    );
+    const resource = remoteQuery((): AppBuildRunDetails => ({
+      run: ended,
+      jobs: [],
+      artifacts: [],
+    }));
     const detailsRefresh = vi.spyOn(resource, "refresh");
     appBuildsMocks.run.mockReturnValue(resource);
 
@@ -1228,9 +1230,11 @@ describe("Recent builds", () => {
   function watchOne(source: { listed: AppBuildRun }) {
     const list = remoteQuery(() => [source.listed]);
     appBuildsMocks.runs.mockReturnValue(list);
-    const resource = remoteQuery(
-      (): AppBuildRunDetails => ({ run: source.listed, jobs: [], artifacts: [] })
-    );
+    const resource = remoteQuery((): AppBuildRunDetails => ({
+      run: source.listed,
+      jobs: [],
+      artifacts: [],
+    }));
     appBuildsMocks.run.mockReturnValue(resource);
     return {
       listRefresh: vi.spyOn(list, "refresh"),

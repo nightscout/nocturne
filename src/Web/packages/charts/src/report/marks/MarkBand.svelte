@@ -89,10 +89,12 @@
       {#if gradient}
         <Path
           pathData={path}
-          stroke={gradient(
-            glucoseStops.map(([o, c]): GradientStop => [o, paint(c)]),
-            plotHeight
-          ) ?? paint(set.line)}
+          stroke={
+            gradient(
+              glucoseStops.map(([o, c]): GradientStop => [o, paint(c)]),
+              plotHeight
+            ) ?? paint(set.line)
+          }
           strokeWidth={2}
           fill="none"
         />

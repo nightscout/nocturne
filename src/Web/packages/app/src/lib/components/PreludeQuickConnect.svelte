@@ -52,9 +52,7 @@
     </Button>
     {#if qrDataUrl}
       <details class="text-sm">
-        <summary class="text-muted-foreground cursor-pointer">
-          Or scan from another device
-        </summary>
+        <summary class="text-muted-foreground cursor-pointer">Or scan from another device</summary>
         <div class="flex justify-center pt-3">
           <img
             src={qrDataUrl}

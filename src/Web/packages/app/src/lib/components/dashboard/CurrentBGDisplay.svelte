@@ -197,9 +197,9 @@
           <span class="ns-current-bg tabular-nums">{isLoading ? "---" : displayCurrentBG}</span>
           <span class="ns-direction" aria-hidden="true">{arrow}</span>
         </div>
-        <span role="status" aria-live="polite" aria-atomic="true" class="sr-only"
-          >{announcement}</span
-        >
+        <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">
+          {announcement}
+        </span>
         <div class="ns-major-pills">
           {#if displayBgDelta}
             <span data-pill-flip class="contents">

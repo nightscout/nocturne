@@ -95,8 +95,9 @@ function lazyArtwork<C extends AnyComponent>(
 
 /**
  * A decorative watercolour component with no still to draw while the engine is cold, imported once
- * {@link deferredWatercolour} comes due and `wanted` holds, so it neither loads nor boots the engine
- * inside the first-interaction window. Render it with `{#if x.component}<x.component … />{/if}`.
+ * {@link deferredWatercolour} comes due and `wanted` holds, so it neither loads nor boots the
+ * engine inside the first-interaction window. Render it with `{#if x.component}<x.component …
+ * />{/if}`.
  *
  * Call during component initialisation.
  */

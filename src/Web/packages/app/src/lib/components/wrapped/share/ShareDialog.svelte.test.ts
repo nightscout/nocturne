@@ -704,9 +704,8 @@ describe("ShareDialog: the public link", () => {
   it("says each stage while the link is made: its images drawn, then sent", async () => {
     const feed = pending<ReturnType<typeof card>>();
     const sending = pending<WrappedLinkDto>();
-    drawn.render.mockImplementation(
-      async (_e: unknown, _s: unknown, _h: unknown, size: CardSize) =>
-        size.id === "feed" ? feed.promise : card(size)
+    drawn.render.mockImplementation(async (_e: unknown, _s: unknown, _h: unknown, size: CardSize) =>
+      size.id === "feed" ? feed.promise : card(size)
     );
     drawn.create.mockReturnValue(sending.promise);
     await render(ShareDialog, { entry: kit, story });

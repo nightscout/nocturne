@@ -336,7 +336,8 @@
             {/if}
             {#if !linked && opt?.platform && ch.state === undefined}
               <div class="text-xs text-status-warning mt-0.5">
-                {platformLabel(opt.platform)} not linked. Nothing is delivered until it is connected.
+                {platformLabel(opt.platform)} not linked. Nothing is delivered until it is
+                connected.
               </div>
             {/if}
             {#if line}
@@ -430,11 +431,13 @@
                 size="sm"
                 placeholder={opt.destinationPlaceholder}
                 aria-invalid={error != null}
-                aria-describedby={error != null
-                  ? `channel-dest-error-${i}`
-                  : helper
-                    ? `channel-dest-helper-${i}`
-                    : undefined}
+                aria-describedby={
+                  error != null
+                    ? `channel-dest-error-${i}`
+                    : helper
+                      ? `channel-dest-helper-${i}`
+                      : undefined
+                }
                 value={ch.destination}
                 oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
                   applyChannelDestination(channels[i], e.currentTarget.value);
@@ -462,9 +465,9 @@
                   type="password"
                   autocomplete="off"
                   size="sm"
-                  placeholder={ch.hasSecret
-                    ? "Saved. Type to replace"
-                    : "Shared with your receiver"}
+                  placeholder={
+                    ch.hasSecret ? "Saved. Type to replace" : "Shared with your receiver"
+                  }
                   aria-describedby="channel-secret-helper-{i}"
                   value={ch.secret ?? ""}
                   oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
@@ -558,9 +561,11 @@
         <DropdownMenu.Item
           class="items-start"
           disabled={pending || unavailable || waitsForNonRelay}
-          title={linked
-            ? undefined
-            : `${platformLabel(o.platform!)} not linked. ${linkInstruction(o.platform!)}`}
+          title={
+            linked
+              ? undefined
+              : `${platformLabel(o.platform!)} not linked. ${linkInstruction(o.platform!)}`
+          }
           onSelect={() => addChannel(o)}
         >
           <span
@@ -603,9 +608,9 @@
                 </span>
               {/if}
             </span>
-            <span class="text-xs text-muted-foreground leading-tight"
-              >{channelDescription(o.type)}</span
-            >
+            <span class="text-xs text-muted-foreground leading-tight">
+              {channelDescription(o.type)}
+            </span>
             {#if waitsForNonRelay}
               <span class="text-xs text-status-warning leading-tight">
                 Add a channel that does not use Nocturne Relay first.

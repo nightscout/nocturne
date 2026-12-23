@@ -215,9 +215,8 @@
             {/if}
           </p>
           <p class="text-sm text-muted-foreground">
-            Approved by {team.approvedByName ?? "a deleted member"} · {formatMediumDateTime(
-              team.givenAt
-            )}
+            Approved by {team.approvedByName ?? "a deleted member"} ·
+            {formatMediumDateTime(team.givenAt)}
           </p>
           {#if showsStopReason}
             <p id={stopReasonId} class="text-sm text-muted-foreground">

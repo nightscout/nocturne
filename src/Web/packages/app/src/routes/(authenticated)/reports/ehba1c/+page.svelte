@@ -382,13 +382,13 @@
           Estimated {a1cLabel()} ({a1cLabel(true)})
         </Card.Title>
         <Card.Description>
-          {a1cLabel(true)} estimates what a lab {a1cLabel()} test would read on a given day. For each
-          day, it takes the average glucose from every reading in the trailing 90 days and weights each
-          day's contribution by recency. The most recent ~30 days count for roughly half the estimate.
-          The weight tapers off exponentially for older days. This is similar to how glycated hemoglobin
-          reflects glucose exposure over a red blood cell's ~90–120 day lifespan. That weighted average
-          glucose is then converted to NGSP percent with the ADAG formula:
-          {a1cLabel(true)} (%) = (average glucose in mg/dL + 46.7) / 28.7.
+          {a1cLabel(true)} estimates what a lab {a1cLabel()} test would read on a given day. For
+          each day, it takes the average glucose from every reading in the trailing 90 days and
+          weights each day's contribution by recency. The most recent ~30 days count for roughly
+          half the estimate. The weight tapers off exponentially for older days. This is similar to
+          how glycated hemoglobin reflects glucose exposure over a red blood cell's ~90–120 day
+          lifespan. That weighted average glucose is then converted to NGSP percent with the ADAG
+          formula: {a1cLabel(true)} (%) = (average glucose in mg/dL + 46.7) / 28.7.
         </Card.Description>
       </div>
       <p class="hidden shrink-0 text-sm text-muted-foreground print:block">
@@ -435,15 +435,17 @@
               {bgLabel()}
             </div>
             <div class="text-sm text-muted-foreground">
-              Highest: <span class="font-medium text-foreground"
-                >{formatA1c(extremes.highest.a1cDisplay)}</span
-              >
+              Highest:
+              <span class="font-medium text-foreground">
+                {formatA1c(extremes.highest.a1cDisplay)}
+              </span>
               ({formatLongDate(extremes.highest.date)})
             </div>
             <div class="text-sm text-muted-foreground">
-              Lowest: <span class="font-medium text-foreground"
-                >{formatA1c(extremes.lowest.a1cDisplay)}</span
-              >
+              Lowest:
+              <span class="font-medium text-foreground">
+                {formatA1c(extremes.lowest.a1cDisplay)}
+              </span>
               ({formatLongDate(extremes.lowest.date)})
             </div>
           </div>
@@ -506,9 +508,9 @@
                           <span class="h-2 w-2 shrink-0 rounded-full bg-(--ehba1c-line)"></span>
                           <span>{a1cLabel(true)}</span>
                         </span>
-                        <span class="font-mono font-medium tabular-nums"
-                          >{formatA1c(eHbA1cPoint.a1cDisplay)}</span
-                        >
+                        <span class="font-mono font-medium tabular-nums">
+                          {formatA1c(eHbA1cPoint.a1cDisplay)}
+                        </span>
                       </div>
                     {/if}
                     {#each labResultsForDate as labResult (labResult.id)}
@@ -519,13 +521,13 @@
                           ></span>
                           <span>Lab result</span>
                         </span>
-                        <span class="font-mono font-medium tabular-nums"
-                          >{formatA1c(labResult.a1cDisplay)}</span
-                        >
+                        <span class="font-mono font-medium tabular-nums">
+                          {formatA1c(labResult.a1cDisplay)}
+                        </span>
                         {#if labResult.note}
-                          <span class="col-span-2 truncate text-xs text-muted-foreground"
-                            >{labResult.note}</span
-                          >
+                          <span class="col-span-2 truncate text-xs text-muted-foreground">
+                            {labResult.note}
+                          </span>
                         {/if}
                       </div>
                     {/each}
@@ -566,10 +568,10 @@
         {a1cLabel(true)} calculation.
       </p>
       <Card.Description class="print:hidden">
-        Enter a lab {a1cLabel()} result here. It shows as a triangle marker on the chart above, so you
-        can see how closely the {a1cLabel(true)} estimate tracks an actual lab draw. Lab results are not
-        included in the {a1cLabel(true)} calculation itself. The date below is the date the blood was
-        drawn, not the date you enter it here.
+        Enter a lab {a1cLabel()} result here. It shows as a triangle marker on the chart above, so
+        you can see how closely the {a1cLabel(true)} estimate tracks an actual lab draw. Lab results
+        are not included in the {a1cLabel(true)} calculation itself. The date below is the date the
+        blood was drawn, not the date you enter it here.
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
@@ -577,14 +579,18 @@
         <EmptyState art={labResultArtwork} size="compact" title="No lab results added yet" />
       {:else}
         <ul class="divide-border divide-y">
-          {#each [...labResults].sort( (a, b) => (b.measuredAt ?? "").localeCompare(a.measuredAt ?? "") ) as result (result.id)}
+          {#each
+            [...labResults].sort((a, b) =>
+              (b.measuredAt ?? "").localeCompare(a.measuredAt ?? "")
+            ) as result (result.id)
+          }
             <li class="flex items-center justify-between gap-3 py-2">
               <div>
                 <div class="text-sm font-medium">
                   {formatA1c(result.a1cDisplay)}
-                  {#if result.note}<span class="text-muted-foreground font-normal">
-                      — {result.note}</span
-                    >{/if}
+                  {#if result.note}
+                    <span class="text-muted-foreground font-normal">— {result.note}</span>
+                  {/if}
                 </div>
                 <div class="text-xs text-muted-foreground">
                   {formatLongDate(labDay(result.measuredAt))}
@@ -610,8 +616,9 @@
           <Input id="lab-date" type="date" bind:value={newLabDate} />
         </div>
         <div class="space-y-1.5">
-          <Label for="lab-value">Result ({a1cUnits.current === "percent" ? "%" : "mmol/mol"})</Label
-          >
+          <Label for="lab-value">
+            Result ({a1cUnits.current === "percent" ? "%" : "mmol/mol"})
+          </Label>
           <Input
             id="lab-value"
             type="number"
@@ -666,12 +673,12 @@
       stroke-width="1"
       pointer-events="none"
     >
-      <title
-        >Lab result: {formatA1c(point.data.a1cDisplay)} ({formatLongDate(point.data.date)}){point
+      <title>
+        Lab result: {formatA1c(point.data.a1cDisplay)} ({formatLongDate(point.data.date)}){point
           .data.note
           ? ` — ${point.data.note}`
-          : ""}</title
-      >
+          : ""}
+      </title>
     </polygon>
   {/each}
 {/snippet}

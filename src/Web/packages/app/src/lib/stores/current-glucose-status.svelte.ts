@@ -148,9 +148,9 @@ interface SummaryTriggers {
  * A new or corrected reading reads it at once, and changes of other records are gathered for
  * {@link CHANGE_SETTLE_MS} first. A return to the page reads it, and so does the check that runs
  * while the page is visible, when the latest read failed or the summary is older than
- * {@link SUMMARY_MAX_AGE_MS}. The end of the first value's hold reads it too. One read is waited for
- * at a time, for at most {@link SUMMARY_DEADLINE_MS}. One given up can still answer, and replaces
- * only an older summary.
+ * {@link SUMMARY_MAX_AGE_MS}. The end of the first value's hold reads it too. One read is waited
+ * for at a time, for at most {@link SUMMARY_DEADLINE_MS}. One given up can still answer, and
+ * replaces only an older summary.
  *
  * While `enabled`, the first load starts straight away rather than once the store has a reading, so
  * it runs alongside the store's own initial load instead of a round-trip after it.

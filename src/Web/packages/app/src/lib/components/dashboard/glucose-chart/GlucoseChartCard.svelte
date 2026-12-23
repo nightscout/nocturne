@@ -461,8 +461,9 @@
       profileName={inspection.context.profileName}
       activityStates={inspection.context.activityStates}
       hasDeliveryContext={inspection.context.basalRate != null}
-      hasTreatmentContext={inspection.context.nearbyBolus != null ||
-        inspection.context.nearbyCarbs != null}
+      hasTreatmentContext={
+        inspection.context.nearbyBolus != null || inspection.context.nearbyCarbs != null
+      }
       onClose={closeAllInspections}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
       onNavigateTreatment={() => inspection.navigateTo("treatment")}
@@ -490,8 +491,9 @@
       highThreshold={engine.thresholds.high}
       lowThreshold={engine.thresholds.low}
       hasGlucoseContext={true}
-      hasTreatmentContext={inspection.context.nearbyBolus != null ||
-        inspection.context.nearbyCarbs != null}
+      hasTreatmentContext={
+        inspection.context.nearbyBolus != null || inspection.context.nearbyCarbs != null
+      }
       onClose={closeAllInspections}
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateTreatment={() => inspection.navigateTo("treatment")}

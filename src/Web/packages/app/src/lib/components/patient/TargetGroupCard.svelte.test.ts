@@ -32,9 +32,11 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
   const { remoteCommand, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   return {
     getTargetGroup: () =>
-      remoteQuery(
-        (): TargetGroupState => ({ group, default: DiabetesPopulation.Type1Adult, choices })
-      ),
+      remoteQuery((): TargetGroupState => ({
+        group,
+        default: DiabetesPopulation.Type1Adult,
+        choices,
+      })),
     setTargetGroup: remoteCommand((arg) => {
       const args = arg as { group: DiabetesPopulation };
       set_args.push(args);

@@ -148,14 +148,14 @@
         <Alert.Description>
           <p>
             {#if review.source === TherapySource.Synced && app}
-              If something here does not match, change it in {app}. If {app} sends its settings again,
-              they replace these, so a change made here would not last.
+              If something here does not match, change it in {app}. If {app} sends its settings
+              again, they replace these, so a change made here would not last.
             {:else if review.source === TherapySource.Synced}
               If something here does not match, change it in the app that sent these settings. If
               that app sends its settings again, they replace these.
             {:else if voice.kind === "named"}
-              If something here does not match, change it in the app {voice.name} uses now. If that app
-              sends its settings to Nocturne, they replace these.
+              If something here does not match, change it in the app {voice.name} uses now. If that
+              app sends its settings to Nocturne, they replace these.
             {:else if voice.kind === "self"}
               If something here does not match, change it in the app you use now. If that app sends
               its settings to Nocturne, they replace these.
@@ -168,19 +168,19 @@
             <p>
               {#if voice.kind === "self"}
                 If no app sends your settings to Nocturne, you can find them on the
-                <a class="underline underline-offset-2" href={profileHref}>profile page</a> and change
-                the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed
-                in Nocturne yet.
+                <a class="underline underline-offset-2" href={profileHref}>profile page</a> and
+                change the target range there. Basal rates, carb ratios and insulin sensitivity
+                cannot be changed in Nocturne yet.
               {:else if voice.kind === "named"}
                 If no app sends {voice.name}'s settings to Nocturne, you can find them on the
-                <a class="underline underline-offset-2" href={profileHref}>profile page</a> and change
-                the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed
-                in Nocturne yet.
+                <a class="underline underline-offset-2" href={profileHref}>profile page</a> and
+                change the target range there. Basal rates, carb ratios and insulin sensitivity
+                cannot be changed in Nocturne yet.
               {:else}
                 If no app sends these settings to Nocturne, you can find them on the
-                <a class="underline underline-offset-2" href={profileHref}>profile page</a> and change
-                the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed
-                in Nocturne yet.
+                <a class="underline underline-offset-2" href={profileHref}>profile page</a> and
+                change the target range there. Basal rates, carb ratios and insulin sensitivity
+                cannot be changed in Nocturne yet.
               {/if}
             </p>
           {/if}
@@ -197,9 +197,9 @@
         <div class="flex flex-wrap items-center gap-3">
           <FormError issues={error} />
           {#if !mismatch}
-            <Button variant="outline" onclick={() => (mismatch = true)}
-              >Something does not match</Button
-            >
+            <Button variant="outline" onclick={() => (mismatch = true)}>
+              Something does not match
+            </Button>
           {/if}
           <Button disabled={confirming} onclick={confirm}>
             <Check class="h-4 w-4" />

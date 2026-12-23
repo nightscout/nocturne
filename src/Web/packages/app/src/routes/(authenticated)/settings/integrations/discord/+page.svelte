@@ -209,9 +209,9 @@
             {#if editingId === link.id}
               <div class="space-y-2">
                 <div class="space-y-1">
-                  <Label for="label-{link.id}"
-                    >Label (used in <code>/bg <label></label></code>)</Label
-                  >
+                  <Label for="label-{link.id}">
+                    Label (used in <code>/bg <label></label></code>)
+                  </Label>
                   <Input
                     id="label-{link.id}"
                     bind:value={editLabel}
@@ -265,19 +265,24 @@
                         · Discord <code>{link.platformUserId}</code>
                       {/if}
                     </div>
-                    {#if link.isOwnedByCaller && link.platformUserId && config?.relay?.unheldUserIds.includes(link.platformUserId)}
+                    {#if
+                      link.isOwnedByCaller &&
+                      link.platformUserId &&
+                      config?.relay?.unheldUserIds.includes(link.platformUserId)
+                    }
                       <div class="text-xs text-destructive">
                         Nocturne Relay has no link for this Discord account, so it sends no alerts
                         to it.
                         {#if config.relay.connectCode}
-                          To link it again, run <code>/connect {config.relay.connectCode}</code> in Discord.
+                          To link it again, run <code>/connect {config.relay.connectCode}</code> in
+                          Discord.
                         {/if}
                       </div>
                     {/if}
                     {#if !link.isDefault && link.defaultLabel}
                       <div class="text-xs text-muted-foreground truncate">
-                        <code>/bg</code> without a label goes to <code>{link.defaultLabel}</code> on another
-                        Nocturne account.
+                        <code>/bg</code> without a label goes to <code>{link.defaultLabel}</code> on
+                        another Nocturne account.
                       </div>
                     {/if}
                   </div>
@@ -305,7 +310,8 @@
                       variant="ghost"
                       title="Edit"
                       onclick={() =>
-                        startEdit(link.id ?? "", link.label ?? "", link.displayName ?? "")}
+                        startEdit(link.id ?? "", link.label ?? "", link.displayName ?? "")
+                      }
                     >
                       <Pencil class="size-4" />
                     </Button>
@@ -378,8 +384,8 @@
         <Card.Title>Add the bot to a Discord server</Card.Title>
         <Card.Description>
           Add the Nocturne bot to a Discord server you manage so you can use
-          <code>/bg</code> there. Nocturne Relay sends the commands from that server to this Nocturne
-          server.
+          <code>/bg</code> there. Nocturne Relay sends the commands from that server to this
+          Nocturne server.
         </Card.Description>
       </Card.Header>
       <Card.Content>

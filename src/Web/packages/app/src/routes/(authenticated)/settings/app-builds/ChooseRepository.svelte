@@ -59,9 +59,8 @@
     {/if}
   {:else}
     <p class="text-sm">
-      The Nocturne GitHub app can get access to more than one repository. Select your {templateName(
-        targetId
-      )} repository.
+      The Nocturne GitHub app can get access to more than one repository. Select your
+      {templateName(targetId)} repository.
     </p>
     <div class="space-y-2">
       <Label for="app-build-repository">Repository</Label>

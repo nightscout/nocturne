@@ -332,9 +332,9 @@
             }
           >
             {#each RANGE_SORTS as choice (encodeSort(choice))}
-              <DropdownMenu.RadioItem value={encodeSort(choice)}
-                >{sortLabel(choice, thresholds)}</DropdownMenu.RadioItem
-              >
+              <DropdownMenu.RadioItem value={encodeSort(choice)}>
+                {sortLabel(choice, thresholds)}
+              </DropdownMenu.RadioItem>
             {/each}
           </DropdownMenu.RadioGroup>
           {#if active}

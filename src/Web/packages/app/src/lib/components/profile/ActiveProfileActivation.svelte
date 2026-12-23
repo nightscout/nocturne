@@ -127,8 +127,8 @@
         {@const id = recorded.id}
         {#if status.recordedProfileChanged}
           <p class="text-sm text-muted-foreground">
-            {recorded.baseProfileName} has changed since this switch was recorded. The switch keeps the
-            schedules it was recorded with.
+            {recorded.baseProfileName} has changed since this switch was recorded. The switch keeps
+            the schedules it was recorded with.
           </p>
         {/if}
         <div class="flex flex-wrap gap-2">

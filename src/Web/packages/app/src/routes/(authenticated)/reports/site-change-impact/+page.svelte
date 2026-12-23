@@ -133,9 +133,9 @@
       <CardContent size="sm" class="space-y-4">
         <p>
           <strong>What this shows:</strong>
-          This report takes the median of your glucose readings across all your site changes. The bands
-          show the 25th to 75th and 10th to 90th percentiles. Together, they show how your glucose control
-          changes as your infusion site ages.
+          This report takes the median of your glucose readings across all your site changes. The
+          bands show the 25th to 75th and 10th to 90th percentiles. Together, they show how your
+          glucose control changes as your infusion site ages.
         </p>
 
         <div class="grid gap-4 @lg:grid-cols-2 print:grid-cols-2">
@@ -183,8 +183,8 @@
             </p>
           </div>
           <p class="text-xs text-muted-foreground">
-            These are averages across {analysis.siteChangeCount ?? 0} site changes in this window, not
-            a per-change result.
+            These are averages across {analysis.siteChangeCount ?? 0} site changes in this window,
+            not a per-change result.
           </p>
         </CardContent>
       </Card>

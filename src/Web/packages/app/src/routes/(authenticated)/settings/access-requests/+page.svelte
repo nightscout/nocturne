@@ -235,8 +235,10 @@
             <div class="flex items-center gap-3">
               <Button
                 size="sm"
-                disabled={approvingId === subjectId ||
-                  (getRoleIds(subjectId).length === 0 && getPermissions(subjectId).length === 0)}
+                disabled={
+                  approvingId === subjectId ||
+                  (getRoleIds(subjectId).length === 0 && getPermissions(subjectId).length === 0)
+                }
                 onclick={() => handleApprove(subjectId)}
               >
                 {#if approvingId === subjectId}

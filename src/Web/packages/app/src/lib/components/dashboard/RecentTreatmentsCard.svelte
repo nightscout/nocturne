@@ -82,7 +82,7 @@
                     <div class="font-medium">
                       {entryLabel(entry)}
                       {#if entryDetails(entry)}
-                        <span class="text-muted-foreground"> - {entryDetails(entry)}</span>
+                        <span class="text-muted-foreground">- {entryDetails(entry)}</span>
                       {/if}
                     </div>
                     <div class="text-sm text-muted-foreground">
@@ -97,7 +97,10 @@
             </li>
           {/each}
         </ul>
-      {:else if !entries && realtimeStore.readFailed("boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents")}
+      {:else if
+        !entries &&
+        realtimeStore.readFailed("boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents")
+      }
         <ReadFailed
           compact
           message="Could not load the recent entries. Reload the page to try again."

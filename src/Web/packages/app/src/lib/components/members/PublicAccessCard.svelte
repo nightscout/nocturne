@@ -310,9 +310,7 @@
               {:else}
                 <!-- The optimistic toggle turns this section on before the refreshed share
                      arrives, so this is the moment between the two, not a steady state. -->
-                <span class="truncate font-sans text-muted-foreground">
-                  Fetching your link...
-                </span>
+                <span class="truncate font-sans text-muted-foreground">Fetching your link...</span>
               {/if}
             </div>
             <div class="flex gap-2">
@@ -378,17 +376,15 @@
           {:else if recoverable}
             <p class="text-xs text-muted-foreground">
               Anyone you send this link to can open the read-only view without signing in. It stays
-              hidden here until you show or copy it. Last viewed {formatDate(
-                share?.lastAccessedAt
-              )}.
+              hidden here until you show or copy it. Last viewed
+              {formatDate(share?.lastAccessedAt)}.
             </p>
           {:else}
             <p class="text-xs text-muted-foreground">
               Anyone who already has your link can still open the read-only view without signing in.
               Nocturne can no longer show you what the link is. To get a link you can send,
-              regenerate it. This stops the current link from working. Last viewed {formatDate(
-                share?.lastAccessedAt
-              )}.
+              regenerate it. This stops the current link from working. Last viewed
+              {formatDate(share?.lastAccessedAt)}.
             </p>
           {/if}
         </div>
@@ -482,7 +478,7 @@
           <p class="text-sm leading-relaxed">
             {#if scopes.length === 0}
               <strong class="font-semibold">Your link is live, but nothing is shared yet.</strong>
-              <span class="text-muted-foreground"> Enable a category above to start sharing. </span>
+              <span class="text-muted-foreground">Enable a category above to start sharing.</span>
             {:else}
               <strong class="font-semibold">Anyone with the link can see</strong>
               data from
@@ -505,8 +501,8 @@
         </div>
         <p class="text-sm text-muted-foreground">
           <strong class="font-medium text-foreground">Public access is off.</strong>
-          Only signed-in members and people with a guest link from you can see your data. Turn it on to
-          share a read-only public link.
+          Only signed-in members and people with a guest link from you can see your data. Turn it on
+          to share a read-only public link.
         </p>
       </div>
     {/if}

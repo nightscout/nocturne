@@ -134,14 +134,13 @@
             </p>
           {:else}
             <p>
-              GitHub account: <span class="font-medium">
+              GitHub account:
+              <span class="font-medium">
                 {link.accountLogin}
               </span>
             </p>
           {/if}
-          <p class="text-muted-foreground">
-            Connected on {formatDateTime(link.linkedAt)}
-          </p>
+          <p class="text-muted-foreground">Connected on {formatDateTime(link.linkedAt)}</p>
         </div>
         <Badge variant="secondary">{linkStateLabel(link.state)}</Badge>
       </div>

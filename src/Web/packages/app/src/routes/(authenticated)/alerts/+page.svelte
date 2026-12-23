@@ -203,9 +203,7 @@
         <BellRing class="h-4 w-4 mr-2" /> In-app alarm
       </Button>
       {#if canManageAlerts}
-        <Button onclick={newRule}>
-          <Plus class="h-4 w-4 mr-2" /> New alert
-        </Button>
+        <Button onclick={newRule}><Plus class="h-4 w-4 mr-2" /> New alert</Button>
       {/if}
     </div>
   </div>
@@ -259,8 +257,8 @@
         <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" />
         <p class="text-sm font-medium">
           {plural(needsReview, ["# alert rule needs review.", "# alert rules need review."])}
-          Some rules were created in an older format. An update changed or turned off some of them. For
-          others, the conditions possibly do not alert as set. Each one is marked below.
+          Some rules were created in an older format. An update changed or turned off some of them.
+          For others, the conditions possibly do not alert as set. Each one is marked below.
         </p>
       </div>
     {/if}
@@ -284,9 +282,9 @@
 
     {#if dnd && isDndInEffect(dnd)}
       <DndNoticeStrip
-        onDisableDnd={canManageAlerts && isDndManualActive(dnd)
-          ? () => handleDisableDnd(dnd)
-          : undefined}
+        onDisableDnd={
+          canManageAlerts && isDndManualActive(dnd) ? () => handleDisableDnd(dnd) : undefined
+        }
         {disablingDnd}
       />
     {/if}
@@ -298,8 +296,8 @@
           <p class="text-xs uppercase tracking-wider text-muted-foreground">Rules enabled</p>
           <p class="mt-1 text-2xl font-bold tabular-nums">
             {enabledCount}<span class="text-muted-foreground text-base font-normal">
-              / {totalCount}</span
-            >
+              / {totalCount}
+            </span>
           </p>
         </CardContent>
       </Card>
@@ -406,9 +404,7 @@
             action={canManageAlerts ? newRuleAction : undefined}
           />
           {#snippet newRuleAction()}
-            <Button size="sm" onclick={newRule}>
-              <Plus class="h-4 w-4 mr-2" /> New alert
-            </Button>
+            <Button size="sm" onclick={newRule}><Plus class="h-4 w-4 mr-2" /> New alert</Button>
           {/snippet}
         {:else}
           <div class="space-y-2">

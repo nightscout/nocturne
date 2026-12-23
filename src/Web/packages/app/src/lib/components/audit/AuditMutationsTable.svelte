@@ -527,7 +527,10 @@
                       <span class="ml-2 font-mono text-xs">{row.original.entityId}</span>
                     </div>
                   {/if}
-                  {#if row.original.action?.toLowerCase() === "bulk_delete" || row.original.action?.toLowerCase() === "allow_reimport"}
+                  {#if
+                    row.original.action?.toLowerCase() === "bulk_delete" ||
+                    row.original.action?.toLowerCase() === "allow_reimport"
+                  }
                     {@const summary = parseBulkDeleteSummary(row.original.changes)}
                     {#if summary}
                       <div>
@@ -567,8 +570,8 @@
                       <div>
                         <span class="font-medium text-muted-foreground">Changes (raw):</span>
                         <pre
-                          class="mt-1 whitespace-pre-wrap rounded bg-background p-2 font-mono text-xs">{row
-                            .original.changes}</pre>
+                          class="mt-1 whitespace-pre-wrap rounded bg-background p-2 font-mono text-xs"
+                          >{row.original.changes}</pre>
                       </div>
                     {/if}
                   {/if}

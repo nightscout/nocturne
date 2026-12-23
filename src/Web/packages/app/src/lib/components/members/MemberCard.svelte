@@ -402,8 +402,8 @@
               </Button>
             {/snippet}
             {#snippet description()}
-              Remove {member.name ?? "this member"} from the tenant? They will lose access to all tenant
-              data.
+              Remove {member.name ?? "this member"} from the tenant? They will lose access to all
+              tenant data.
             {/snippet}
           </ConfirmDialog>
         {/if}
@@ -458,9 +458,11 @@
                 id="member-role-{member.subjectId}-{role.id}"
                 checked={editingRoleIds.includes(role.id ?? "")}
                 disabled={isOwnerRole(role.id) && ownerBlockedByEnd}
-                aria-describedby={isOwnerRole(role.id) && ownerBlockedByEnd
-                  ? `member-owner-reason-${member.subjectId}`
-                  : undefined}
+                aria-describedby={
+                  isOwnerRole(role.id) && ownerBlockedByEnd
+                    ? `member-owner-reason-${member.subjectId}`
+                    : undefined
+                }
                 onCheckedChange={() => toggleRole(role.id ?? "")}
               />
               <label

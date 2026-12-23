@@ -468,11 +468,12 @@
       <Input
         type={visibleSecrets.has(name) ? "text" : "password"}
         value={getSecretValue(name)}
-        placeholder={setup && !hasSecrets
-          ? undefined
-          : "Enter to update (leave blank to keep current)"}
+        placeholder={
+          setup && !hasSecrets ? undefined : "Enter to update (leave blank to keep current)"
+        }
         oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-          setSecretValue(name, e.currentTarget.value)}
+          setSecretValue(name, e.currentTarget.value)
+        }
         class="flex-1"
       />
       <Button
@@ -495,7 +496,8 @@
     {/if}
     {#if propSchema["x-envVar"] && envHints}
       <p class="text-xs text-muted-foreground/70">
-        Environment variable: <code class="bg-muted px-1 rounded break-all">
+        Environment variable:
+        <code class="bg-muted px-1 rounded break-all">
           {propSchema["x-envVar"]}
         </code>
       </p>
@@ -527,7 +529,8 @@
         class="min-w-0 flex-1"
         aria-describedby={unread ? `${propName}-unreadable` : undefined}
         oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-          typeAddress(propName, e.currentTarget.value)}
+          typeAddress(propName, e.currentTarget.value)
+        }
       />
       {#if shown}
         <Button variant="ghost" size="sm" onclick={() => keepAddress(propName)}>
@@ -599,9 +602,8 @@
           {@render envVarHint(propSchema["x-envVar"])}
           {#if lacksNeededSecret(propName, propSchema)}
             <p class="text-sm text-warning" data-testid="needs-secret-{propName}">
-              Write-back needs an API secret. Enter one in the {getPropertyMeta(
-                propSchema["x-needsSecret"] ?? ""
-              ).label} field.
+              Write-back needs an API secret. Enter one in the
+              {getPropertyMeta(propSchema["x-needsSecret"] ?? "").label} field.
             </p>
           {/if}
         </div>
@@ -636,11 +638,9 @@
         onValueChange={(value) => setPropertyValue(propName, optionValue(propSchema, value))}
       >
         <SelectTrigger>
-          <span
-            >{chosen === undefined || chosen === null
-              ? "Select..."
-              : optionLabel(meta, chosen)}</span
-          >
+          <span>
+            {chosen === undefined || chosen === null ? "Select..." : optionLabel(meta, chosen)}
+          </span>
         </SelectTrigger>
         <SelectContent>
           {#each propSchema.enum as option (option)}
@@ -700,7 +700,8 @@
         maxlength={propSchema.maxLength}
         pattern={propSchema.pattern}
         oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-          setPropertyValue(propName, e.currentTarget.value)}
+          setPropertyValue(propName, e.currentTarget.value)
+        }
       />
       {#if meta.description}
         <p class="text-sm text-muted-foreground">{meta.description}</p>

@@ -240,7 +240,9 @@
       <Icon class="h-3 w-3" />
     </span>
   {:else}
-    <span class="grid h-5 w-5 shrink-0 place-items-center rounded bg-muted" aria-hidden="true"
+    <span
+      class="grid h-5 w-5 shrink-0 place-items-center rounded bg-muted"
+      aria-hidden="true"
     ></span>
   {/if}
 {/snippet}
@@ -352,8 +354,10 @@
                     {#if currentValue}
                       <span
                         class="ml-1 text-muted-foreground tabular-nums"
-                        data-testid="rule-leaf-current-value">· {currentValue}</span
+                        data-testid="rule-leaf-current-value"
                       >
+                        · {currentValue}
+                      </span>
                     {/if}
                   </span>
                 </li>

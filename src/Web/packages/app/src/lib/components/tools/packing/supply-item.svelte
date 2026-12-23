@@ -141,9 +141,7 @@
               size="xs"
               class="w-16"
             />
-            <Label size="sm" variant="muted">
-              ({wholePercent(buffer * 100)}) buffer
-            </Label>
+            <Label size="sm" variant="muted">({wholePercent(buffer * 100)}) buffer</Label>
           </div>
         </div>
         <p class="text-xs text-muted-foreground">

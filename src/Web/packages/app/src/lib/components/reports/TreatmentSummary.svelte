@@ -51,33 +51,25 @@
             {#if totalInsulin > 0}
               <div class="flex items-center gap-2">
                 <Syringe class="w-4 h-4 text-insulin" />
-                <span>
-                  Bolus insulin: {formatInsulinDisplay(totalInsulin)}U
-                </span>
+                <span>Bolus insulin: {formatInsulinDisplay(totalInsulin)}U</span>
               </div>
             {/if}
             {#if totalCarbs > 0}
               <div class="flex items-center gap-2">
                 <Apple class="w-4 h-4 text-entry-carbs" />
-                <span>
-                  Carbs: {formatCarbDisplay(totalCarbs)}g
-                </span>
+                <span>Carbs: {formatCarbDisplay(totalCarbs)}g</span>
               </div>
             {/if}
             {#if totalProtein > 0}
               <div class="flex items-center gap-2">
                 <Utensils class="w-4 h-4 text-muted-foreground" />
-                <span>
-                  Protein: {formatCarbDisplay(totalProtein)}g
-                </span>
+                <span>Protein: {formatCarbDisplay(totalProtein)}g</span>
               </div>
             {/if}
             {#if totalFat > 0}
               <div class="flex items-center gap-2">
                 <Utensils class="w-4 h-4 text-muted-foreground" />
-                <span>
-                  Fat: {formatCarbDisplay(totalFat)}g
-                </span>
+                <span>Fat: {formatCarbDisplay(totalFat)}g</span>
               </div>
             {/if}
             <div class="text-xs text-muted-foreground mt-2">

@@ -185,9 +185,9 @@
   {#if !embed}
     <!-- Navigation overlay: shows on hover, or for a few seconds after a tap. -->
     <RevealableOverlay {reveal} data-testid="clock-nav">
-      <Button variant="overlay" size="sm" onclick={() => goto(resolve("clock"))}
-        ><ArrowLeft class="size-4" />Back</Button
-      >
+      <Button variant="overlay" size="sm" onclick={() => goto(resolve("clock"))}>
+        <ArrowLeft class="size-4" />Back
+      </Button>
 
       <div class="flex flex-wrap items-center justify-end gap-2">
         <ClockScreenControls
@@ -228,15 +228,21 @@
     <ClockAlertBand
       alerts={clockStore.alerts}
       now={currentTime.getTime()}
-      onSeen={clockConfig.settings?.allowMarkSeen
-        ? (excursionId) => clockStore.markSeen(excursionId)
-        : undefined}
-      onAcknowledge={clockConfig.settings?.allowAcknowledge
-        ? (excursionId) => clockStore.acknowledge(excursionId)
-        : undefined}
-      onSnooze={clockConfig.settings?.allowSnooze
-        ? (excursionId, minutes) => clockStore.snooze(excursionId, minutes)
-        : undefined}
+      onSeen={
+        clockConfig.settings?.allowMarkSeen
+          ? (excursionId) => clockStore.markSeen(excursionId)
+          : undefined
+      }
+      onAcknowledge={
+        clockConfig.settings?.allowAcknowledge
+          ? (excursionId) => clockStore.acknowledge(excursionId)
+          : undefined
+      }
+      onSnooze={
+        clockConfig.settings?.allowSnooze
+          ? (excursionId, minutes) => clockStore.snooze(excursionId, minutes)
+          : undefined
+      }
     />
   </ClockScreen>
 {/if}

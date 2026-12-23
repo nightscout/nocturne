@@ -77,7 +77,7 @@
   {#if isPremix}
     <div class="flex items-start gap-1.5 text-xs text-warning">
       <AlertTriangle class="h-3.5 w-3.5 mt-0.5 shrink-0" />
-      <span> This insulin is used for both bolus and basal. Log the basal portion only. </span>
+      <span>This insulin is used for both bolus and basal. Log the basal portion only.</span>
     </div>
   {/if}
 </div>

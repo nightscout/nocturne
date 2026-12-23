@@ -138,9 +138,7 @@
       <Dialog.Title class="flex items-center gap-3">
         <Syringe class="h-5 w-5 text-muted-foreground" />
         {#if basalRate != null}
-          <span class="text-3xl font-bold">
-            {basalRate.toFixed(2)} U/hr
-          </span>
+          <span class="text-3xl font-bold">{basalRate.toFixed(2)} U/hr</span>
         {:else}
           <span class="text-3xl font-bold text-muted-foreground">--</span>
         {/if}
@@ -165,9 +163,7 @@
             {/if}
           </span>
         {:else if scheduledBasalRate != null && basalOrigin === BasalDeliveryOrigin.Algorithm}
-          <span class="block text-xs mt-1">
-            Scheduled: {scheduledBasalRate.toFixed(2)} U/hr
-          </span>
+          <span class="block text-xs mt-1">Scheduled: {scheduledBasalRate.toFixed(2)} U/hr</span>
         {/if}
       </Dialog.Description>
     </Dialog.Header>
@@ -205,23 +201,23 @@
 
           {#if snapshot.currentBg != null}
             <span class="text-muted-foreground">Current BG</span>
-            <span class="font-medium"
-              >{bgText(snapshot.currentBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
-            >
+            <span class="font-medium">
+              {bgText(snapshot.currentBg, glucoseUnits)} {bgLabel(glucoseUnits)}
+            </span>
           {/if}
 
           {#if snapshot.eventualBg != null}
             <span class="text-muted-foreground">Eventual BG</span>
-            <span class="font-medium"
-              >{bgText(snapshot.eventualBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
-            >
+            <span class="font-medium">
+              {bgText(snapshot.eventualBg, glucoseUnits)} {bgLabel(glucoseUnits)}
+            </span>
           {/if}
 
           {#if snapshot.targetBg != null}
             <span class="text-muted-foreground">Target BG</span>
-            <span class="font-medium"
-              >{bgText(snapshot.targetBg, glucoseUnits)} {bgLabel(glucoseUnits)}</span
-            >
+            <span class="font-medium">
+              {bgText(snapshot.targetBg, glucoseUnits)} {bgLabel(glucoseUnits)}
+            </span>
           {/if}
 
           {#if snapshot.iob != null}
@@ -230,9 +226,10 @@
               {snapshot.iob.toFixed(2)} U
               {#if snapshot.basalIob != null || snapshot.bolusIob != null}
                 <span class="text-xs text-muted-foreground">
-                  ({#if snapshot.basalIob != null}basal {snapshot.basalIob.toFixed(
-                      2
-                    )}{/if}{#if snapshot.basalIob != null && snapshot.bolusIob != null},
+                  ({#if snapshot.basalIob != null}basal {snapshot.basalIob.toFixed(2)}{/if}{#if
+                    snapshot.basalIob != null && snapshot.bolusIob != null
+                  }
+                    ,
                   {/if}{#if snapshot.bolusIob != null}bolus {snapshot.bolusIob.toFixed(2)}{/if})
                 </span>
               {/if}
@@ -308,7 +305,8 @@
             <div class="flex items-center gap-2">
               <Syringe class="h-3.5 w-3.5 text-muted-foreground" />
               <span>
-                Temp basal: <span class="font-medium">
+                Temp basal:
+                <span class="font-medium">
                   {tempBasalRate.toFixed(2)} U/hr{tempBasalPercent != null
                     ? ` (${typedPercent(tempBasalPercent)})`
                     : ""}

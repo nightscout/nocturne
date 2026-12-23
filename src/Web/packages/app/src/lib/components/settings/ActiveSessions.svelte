@@ -116,8 +116,8 @@
         {/snippet}
         {#snippet description()}
           {plural(otherSessionCount, ["Sign out # other session?", "Sign out # other sessions?"])}
-          This device stays signed in. The other devices will need to sign in again, and Nocturne stops
-          trusting them.
+          This device stays signed in. The other devices will need to sign in again, and Nocturne
+          stops trusting them.
         {/snippet}
       </ConfirmDialog>
     {/if}

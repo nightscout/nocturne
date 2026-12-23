@@ -125,8 +125,8 @@
       {:else}
         Some sources record times in local clock time.
       {/if}
-      Tell Nocturne where you were over time so those readings land at the right moment. Add an entry
-      when you move or travel. Nocturne handles daylight saving automatically.
+      Tell Nocturne where you were over time so those readings land at the right moment. Add an
+      entry when you move or travel. Nocturne handles daylight saving automatically.
     </p>
   </div>
 
@@ -215,7 +215,8 @@
         <p class="text-muted-foreground text-sm">Loading the connected sources.</p>
       {:else if connectors.length > 0}
         <p class="text-muted-foreground text-sm">
-          Changing your timezone history only affects new data automatically. Re-import recent {connectorNames}
+          Changing your timezone history only affects new data automatically. Re-import recent
+          {connectorNames}
           data to correct readings that were already saved.
         </p>
       {:else}
@@ -272,7 +273,7 @@
   onConfirm={runRecorrect}
 >
   {#snippet description()}
-    This re-pulls your recent {connectorNames} data and re-corrects timestamps using your timezone history.
-    Existing readings are updated in place, not duplicated.
+    This re-pulls your recent {connectorNames} data and re-corrects timestamps using your timezone
+    history. Existing readings are updated in place, not duplicated.
   {/snippet}
 </ConfirmDialog>

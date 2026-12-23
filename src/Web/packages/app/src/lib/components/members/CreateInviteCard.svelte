@@ -382,9 +382,11 @@
           <Button
             type="button"
             class="flex-1"
-            disabled={isCreatingInvite ||
+            disabled={
+              isCreatingInvite ||
               !accessEndOffered ||
-              (inviteRoleIds.length === 0 && inviteDirectPermissions.length === 0)}
+              (inviteRoleIds.length === 0 && inviteDirectPermissions.length === 0)
+            }
             onclick={handleCreateInvite}
           >
             {#if isCreatingInvite}

@@ -147,9 +147,9 @@
     <span class="block">{line}</span>
   {/each}
   {#if blocked}
-    <span class="block"
-      >You have {MAX_FILTERS} filters, the maximum. Remove a filter to add this filter.</span
-    >
+    <span class="block">
+      You have {MAX_FILTERS} filters, the maximum. Remove a filter to add this filter.
+    </span>
   {/if}
 {/snippet}
 
@@ -159,9 +159,9 @@
     data-testid="people-rule-strip"
   >
     The flag rules did not load.
-    <a class="underline underline-offset-4" href={resolve("/(authenticated)/people/rules")}
-      >See flag rules</a
-    >
+    <a class="underline underline-offset-4" href={resolve("/(authenticated)/people/rules")}>
+      See flag rules
+    </a>
   </p>
 {:else if ready}
   <Tooltip.Provider delayDuration={300}>
@@ -231,8 +231,10 @@
                           {#if isYours(chip)}
                             <span
                               class="font-normal text-muted-foreground"
-                              data-testid="people-rule-yours">Yours</span
+                              data-testid="people-rule-yours"
                             >
+                              Yours
+                            </span>
                           {/if}
                         </Toggle>
                       {/snippet}
@@ -241,9 +243,9 @@
                       <span class="flex flex-col gap-1">{@render details(chip, blocked)}</span>
                     </Tooltip.Content>
                   </Tooltip.Root>
-                  <span id="{id}-rule-{index}" class="sr-only"
-                    >{@render details(chip, blocked)}</span
-                  >
+                  <span id="{id}-rule-{index}" class="sr-only">
+                    {@render details(chip, blocked)}
+                  </span>
                 </li>
               {/each}
             </ul>

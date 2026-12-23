@@ -91,7 +91,8 @@
   class="w-20 text-right tabular-nums"
   value={shown.amount}
   oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-    enter(e.currentTarget.value, shown.unit)}
+    enter(e.currentTarget.value, shown.unit)
+  }
 />
 <Select.Root
   type="single"
