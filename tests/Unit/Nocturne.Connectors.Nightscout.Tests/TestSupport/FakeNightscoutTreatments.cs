@@ -43,7 +43,8 @@ namespace Nocturne.Connectors.Nightscout.Tests.TestSupport;
 /// </list>
 /// A find on <c>id</c> (equal to, or <c>[$in]</c>) matches that field. Reads serve an ObjectId as
 /// lowercase hex, as a string <c>_id</c> is served, newest <c>created_at</c> first, and honour
-/// <c>count</c>. Entries are always empty.
+/// <c>count</c>. A treatment whose <c>created_at</c> is missing or not a date is outside every
+/// <c>created_at</c> bound and served last. Entries are always empty.
 /// </para>
 /// <para>
 /// A document seeded with <c>asObjectId: false</c> keeps a string <c>_id</c>, as 15.0.6 stored the one
@@ -85,6 +86,9 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
 
     /// <summary>Runs before each find is answered, with its unescaped query and the request's token.</summary>
     public Func<string, CancellationToken, Task>? BeforeAnswer { get; set; }
+
+    /// <summary>Finds whose unescaped query this matches are answered as if they named no id, as by a source that ignores the filter.</summary>
+    public Func<string, bool>? IgnoresIds { get; set; }
 
     /// <summary>The method of every write the upstream was sent, in order.</summary>
     public List<HttpMethod> Writes { get; } = [];
@@ -161,6 +165,8 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
             .Select(p => (Key: Uri.UnescapeDataString(p[0]), Value: Uri.UnescapeDataString(p.ElementAtOrDefault(1) ?? "")))
             .ToList();
         var find = query.Where(p => p.Key.StartsWith("find[", StringComparison.Ordinal)).ToList();
+        if (IgnoresIds?.Invoke(Uri.UnescapeDataString(uri.Query.TrimStart('?'))) == true)
+            find.RemoveAll(p => NamesAnId(p.Key));
         var count = query.Where(p => p.Key == "count").Select(p => int.Parse(p.Value)).DefaultIfEmpty(int.MaxValue).First();
 
         var bounds = find.Where(p => p.Key.StartsWith("find[created_at]", StringComparison.Ordinal))
@@ -187,8 +193,8 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
             .Where(d =>
                 (identifiers.Count == 0 || identifiers.Contains((string?)d["identifier"] ?? ""))
                 && (clientIds.Count == 0 || clientIds.Contains((string?)d["id"] ?? ""))
-                && bounds.All(b => InBound(DateTimeOffset.Parse((string)d["created_at"]!), b.Op, b.At)))
-            .OrderByDescending(d => DateTimeOffset.Parse((string)d["created_at"]!))
+                && bounds.All(b => CreatedAt(d) is { } at && InBound(at, b.Op, b.At)))
+            .OrderByDescending(CreatedAt)
             .Take(count)
             .ToList();
     }
@@ -212,6 +218,9 @@ internal sealed class FakeNightscoutTreatments(string version) : HttpMessageHand
         version == "15.0.8" && ObjectIdShape.IsMatch(value)
             ? stored.IsObjectId && stored.Id == value.ToLowerInvariant()
             : !stored.IsObjectId && stored.Id == value;
+
+    private static DateTimeOffset? CreatedAt(JsonObject document) =>
+        DateTimeOffset.TryParse((string?)document["created_at"], out var at) ? at : null;
 
     private static bool InBound(DateTimeOffset at, string op, DateTimeOffset bound) => op switch
     {
