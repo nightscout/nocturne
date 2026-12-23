@@ -386,10 +386,19 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     public async Task<int> CountTrustedAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source: null,
-                query => WithAttribution(query, patientDeviceId: null, GlucoseStreams.Canonical).Trusted())
-            .CountAsync(ct);
+        return await TrustedCanonical(ctx, from, to).CountAsync(ct);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DateTime>> GetTrustedTimesAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await TrustedCanonical(ctx, from, to).Select(e => e.Timestamp).ToListAsync(ct);
+    }
+
+    private IQueryable<SensorGlucoseEntity> TrustedCanonical(NocturneDbContext ctx, DateTime? from, DateTime? to) =>
+        Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source: null,
+            query => WithAttribution(query, patientDeviceId: null, GlucoseStreams.Canonical).Trusted());
 
     /// <inheritdoc />
     public async Task<int> CountAsync(
@@ -588,7 +597,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         {
             // One device is the overwhelmingly common case (a single uploader): keep it an
             // equality so the plan stays the index seek the multi-device `= ANY` cannot be.
-            var device = devices.First();
+            var device = ColumnText.DeviceOrApp(devices.First());
             query = query.Where(e => e.Device == device);
         }
         else if (devices is { Count: > 1 })
@@ -596,7 +605,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             // `= ANY($1)`, generic-planned once auto-prepare has run it ten times on a connection. The
             // list is a chunk's devices, a handful, which a custom plan searches end to end as well
             // (ArrayFilterPlans.HashedArrayLength).
-            query = query.Where(e => e.Device != null && devices.Contains(e.Device));
+            var stored = devices.Select(d => ColumnText.DeviceOrApp(d)).Distinct(StringComparer.Ordinal).ToList();
+            query = query.Where(e => e.Device != null && stored.Contains(e.Device));
         }
         return query.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id);
     }
@@ -677,7 +687,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         }
         else
         {
-            var device = reading.Device ?? "";
+            var device = ColumnText.DeviceOrApp(reading.Device) ?? "";
             query = query.Where(e => e.PatientDeviceId == null && (e.Device ?? "") == device);
         }
 

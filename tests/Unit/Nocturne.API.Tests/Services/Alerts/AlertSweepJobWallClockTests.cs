@@ -1655,6 +1655,9 @@ public class AlertSweepJobWallClockTests
             };
         }
 
+        public Task<bool> HoldsAsync(AlertRuleSnapshot rule, SensorContext context, CancellationToken ct) =>
+            inner.HoldsAsync(rule, context, ct);
+
         public Task<bool> EvaluateSnoozeAsync(
             Guid ruleId, JsonElement conditions, SensorContext context, CancellationToken ct) =>
             inner.EvaluateSnoozeAsync(ruleId, conditions, context, ct);

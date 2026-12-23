@@ -4,6 +4,7 @@ import { getRequestEvent, query } from "$app/server";
 import { error } from "@sveltejs/kit";
 import { ResponseMatchType } from "@nocturne/api-client";
 import { errorStatus } from "#lib/forms/submit-error.js";
+import { comparisonNotFound, comparisonsNotLoaded } from "#lib/api/remote-messages.svelte.js";
 
 const CompatibilityFiltersSchema = z.object({
   requestPath: z.string().optional(),
@@ -61,7 +62,7 @@ export const getCompatibilityData = query(
       if (errorStatus(err)) {
         throw err;
       }
-      throw error(500, "Failed to load compatibility data");
+      throw error(500, comparisonsNotLoaded());
     }
   }
 );
@@ -77,11 +78,11 @@ export const getAnalysisDetail = query(z.string(), async (analysisId) => {
   } catch (err) {
     console.error("Error loading analysis detail:", err);
     if (errorStatus(err) === 404) {
-      throw error(404, "Analysis not found");
+      throw error(404, comparisonNotFound());
     }
     if (errorStatus(err)) {
       throw err;
     }
-    throw error(500, "Failed to load analysis detail");
+    throw error(500, comparisonsNotLoaded());
   }
 });
