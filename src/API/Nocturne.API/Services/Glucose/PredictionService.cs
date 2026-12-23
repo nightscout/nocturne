@@ -230,6 +230,11 @@ public class PredictionService : IPredictionService
     }
 
     /// <inheritdoc />
+    /// <remarks>Already marked, from the readings the forecast was made from.</remarks>
+    public Task MarkEstimateAsync(GlucosePredictionResponse forecast, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+
+    /// <inheritdoc />
     public async Task<MissingTherapySetting?> MissingSettingAsync(CancellationToken cancellationToken = default) =>
         (await ReadForecastSettingsAsync(null, _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken)).Missing;
 

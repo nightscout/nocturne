@@ -39,8 +39,8 @@ public static class DirectionHelper
     private const string FluentChevronRightGlyph = "\uE76C";
 
     /// <summary>
-    /// The direction to draw beside <paramref name="reading"/>, or null for none: a flat arrow beside LOW or HIGH
-    /// would say that glucose holds still, which the sensor cannot know.
+    /// The direction to draw beside <paramref name="reading"/>, or null for the flat one beside LOW or HIGH
+    /// (<see cref="Nocturne.Core.Models.V4.SensorRangeSide"/>).
     /// </summary>
     public static string? ShownDirection(V4GlucoseReading reading) =>
         reading is { OutsideSensorRange: not null, Direction: Direction.Flat } ? null : reading.Direction.ToString();

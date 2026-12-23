@@ -243,6 +243,7 @@ public class RetrospectiveController : ControllerBase
                 TimeLabel = timestamp.ToString("HH:mm", CultureInfo.InvariantCulture),
                 Glucose = glucose?.Value,
                 GlucoseDirection = glucose?.Direction,
+                OutsideSensorRange = glucose?.OutsideSensorRange,
                 Iob = tick.Iob is { } iob ? ScaledRounding.Round(iob, 3) : null,
                 BolusIob = tick.Iob is null ? null : ScaledRounding.Round(tick.BolusIob ?? 0, 3),
                 BasalIob = tick.Iob is null ? null : ScaledRounding.Round(tick.BasalIob ?? 0, 3),
@@ -372,13 +373,23 @@ public class RetrospectiveController : ControllerBase
             var beforeValue = (int)before.GlucoseMgdl();
             var afterValue = (int)after.GlucoseMgdl();
             var ratio = (double)(targetTime - before.Mills) / (after.Mills - before.Mills);
+            // No value lies between a measurement and a stand-in, so the nearer reading stands.
+            if (SideOf(before) is not null || SideOf(after) is not null)
+            {
+                var nearer = ratio < 0.5 ? before : after;
+                return new GlucoseData
+                {
+                    Value = (int)nearer.GlucoseMgdl(),
+                    Direction = nearer.Direction,
+                    OutsideSensorRange = SideOf(nearer),
+                };
+            }
             var interpolated = beforeValue + (afterValue - beforeValue) * ratio;
             return new GlucoseData
             {
                 Value = (int)Math.Round((double)interpolated),
                 Direction = ratio < 0.5 ? before.Direction : after.Direction,
-                OutsideSensorRange = SideOf(ratio < 0.5 ? before : after),
-                Delta = SideOf(before) is null && SideOf(after) is null ? afterValue - beforeValue : null
+                Delta = afterValue - beforeValue
             };
         }
         // Only have data before or after
@@ -543,6 +554,10 @@ public class RetrospectiveDataPoint
     public string? TimeLabel { get; set; }
     public int? Glucose { get; set; }
     public string? GlucoseDirection { get; set; }
+
+    /// <inheritdoc cref="SensorGlucose.OutsideSensorRange"/>
+    public SensorRangeSide? OutsideSensorRange { get; set; }
+
     /// <summary>Null while the IOB is unknown, and so are its parts.</summary>
     public double? Iob { get; set; }
     public double? BolusIob { get; set; }

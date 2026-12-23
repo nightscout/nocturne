@@ -1,5 +1,6 @@
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -31,8 +32,7 @@ internal static class AlertPayloads
     };
 
     /// <summary>
-    /// The rate the alert's texts draw an arrow for. Beside LOW or HIGH a rate that draws a flat one is left out: two
-    /// stand-ins do not differ while glucose still moves.
+    /// The rate the alert's texts draw an arrow for: none for a flat one beside LOW or HIGH (<see cref="SensorRangeSide"/>).
     /// </summary>
     private static decimal? ShownRate(SensorContext context) =>
         context.TrendRate is { } rate && context.LatestOutsideSensorRange is not null

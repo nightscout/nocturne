@@ -987,6 +987,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     {
         var cycle = Cycle(4);
         cycle.PredictedIobJson = "[401,390]";
+        cycle.EventualBg = 390;
         _cycles.Add(cycle);
         _entries.Add(new Entry { Mills = NowMills - 5 * Minute, Mgdl = 401, OutsideSensorRange = side });
 
@@ -994,5 +995,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
 
         summary.Predictions!.Values.Should().Equal(401, 390);
         summary.Predictions.IsEstimate.Should().Be(estimate);
+        summary.Loop!.EventualBg.Should().Be(390);
+        summary.Loop.EventualBgIsEstimate.Should().Be(estimate);
     }
 }

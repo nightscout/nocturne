@@ -9,7 +9,7 @@
 //! ownership is coordinated with the glucose poll via shared state so the two don't fight over the
 //! icon and the normal tile is restored when the last flashing excursion clears.
 
-use crate::glucose_poll::{CurrentBg, MGDL_PER_MMOL};
+use crate::glucose_poll::{past_range_text, CurrentBg, MGDL_PER_MMOL};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -92,18 +92,10 @@ fn to_display(sgv_mgdl: f64) -> String {
     }
 }
 
-/// `LOW` or `HIGH`, as the CGM shows a reading past what the sensor can measure.
-fn past_range(c: &CurrentBg) -> Option<&'static str> {
-    match c.outside_sensor_range.as_deref() {
-        Some("Below") => Some("LOW"),
-        Some("Above") => Some("HIGH"),
-        _ => None,
-    }
-}
-
 /// The value as the icon shows it.
 fn shown_value(c: &CurrentBg) -> String {
-    past_range(c).map_or_else(|| to_display(c.sgv_mgdl), str::to_string)
+    past_range_text(c.outside_sensor_range.as_deref())
+        .map_or_else(|| to_display(c.sgv_mgdl), str::to_string)
 }
 
 /// Shown for a reading whose trend we cannot draw: an unknown trend must not read as a stable one.
@@ -153,7 +145,7 @@ fn age_label(mills: i64) -> String {
 fn tooltip_text(current: Option<&CurrentBg>) -> String {
     match current {
         Some(c) => {
-            let past_range = past_range(c);
+            let past_range = past_range_text(c.outside_sensor_range.as_deref());
             let mut s = shown_value(c);
             if past_range.is_none() {
                 s.push(' ');

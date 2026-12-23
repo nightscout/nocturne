@@ -545,7 +545,10 @@ describe("a reading past the sensor's range", () => {
     trend: "Flat",
     trendRate: null,
     outsideSensorRange: "Above",
-    metBy: [{ leafId: 0, kind: "threshold", value: 401, limit: 180, limitFact: "target_high", outsideSensorRange: "Above" }],
+    metBy: [
+      { leafId: 0, kind: "threshold", value: 401, limit: 180, limitFact: "target_high", outsideSensorRange: "Above" },
+      { leafId: 1, kind: "predicted", curve: "iob", offsetMinutes: 20, value: 390, outsideSensorRange: "Above" },
+    ],
   })!;
 
   it("is HIGH on the alert card, with no number, unit or flat arrow", () => {
@@ -553,6 +556,7 @@ describe("a reading past the sensor's range", () => {
 
     expect(cardTexts(card)).toContain("Alex is HIGH");
     expect(cardFields(card).join(" ")).toContain("Glucose: HIGH, limit 180 mg/dL");
+    expect(cardFields(card)).toContain("IOB forecast (estimate): 390 mg/dL in 20 minutes");
     expect([...cardTexts(card), ...cardFields(card)].join(" ")).not.toContain("401");
   });
 

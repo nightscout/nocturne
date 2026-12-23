@@ -50,6 +50,7 @@ function comparedWith(point: MetPoint, unit: "mg/dL" | "mmol/L"): string {
 export function describeMetBy(points: MetPoint[] | undefined, unit: "mg/dL" | "mmol/L") {
   return (points ?? []).flatMap((point, index) => {
     if (point.value === undefined) return [];
+    const estimate = point.outsideSensorRange ? " (estimate)" : "";
     const key = String(point.leafId ?? `at-${index}`);
     switch (point.kind) {
       case "threshold":
@@ -58,11 +59,11 @@ export function describeMetBy(points: MetPoint[] | undefined, unit: "mg/dL" | "m
         const curve =
           point.curve === undefined ? "Forecast" : isForecastCurve(point.curve) ? CURVE_NAMES[point.curve] : point.curve;
         const at = point.offsetMinutes === undefined ? "" : ` in ${minutes(point.offsetMinutes)}`;
-        return [{ key, label: curve, value: `${formatGlucose(point.value, unit)}${at}${comparedWith(point, unit)}` }];
+        return [{ key, label: `${curve}${estimate}`, value: `${formatGlucose(point.value, unit)}${at}${comparedWith(point, unit)}` }];
       }
       case "eventual_glucose":
         return [
-          { key, label: "Eventual glucose", value: `${formatGlucose(point.value, unit)}${comparedWith(point, unit)}` },
+          { key, label: `Eventual glucose${estimate}`, value: `${formatGlucose(point.value, unit)}${comparedWith(point, unit)}` },
         ];
       case "carbs_required":
         return [{ key, label: "Carbs needed", value: `${point.value} g` }];

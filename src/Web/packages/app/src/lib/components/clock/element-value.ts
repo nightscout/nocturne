@@ -11,7 +11,7 @@ import type { ClockElement, ClockFaceData, ClockSettings } from "#lib/api/index.
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
 import { bgDelta, bgLabel, bgText } from "#lib/utils/formatting.js";
-import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+import { estimated, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
 import { formatClockTime } from "./clock-time";
 import { readingAgePhrase } from "./staleness";
 import { inRangeLabel, type ClockDefaults } from "./clock-face-data.svelte";
@@ -57,8 +57,7 @@ export function renderClockElementValue(
       const minutes = element.minutesAhead || defaults?.minutesAhead;
       const forecast = data?.forecasts?.find((f) => f.minutesAhead === minutes);
       if (forecast?.mgdl == null) return "";
-      const text = withUnits(bgText(forecast.mgdl, units));
-      return forecast.isEstimate ? `≈${text}` : text;
+      return estimated(withUnits(bgText(forecast.mgdl, units)), forecast.isEstimate);
     }
     case "summary": {
       const hours = element.hours || defaults?.hours;

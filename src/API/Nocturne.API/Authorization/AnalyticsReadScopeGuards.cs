@@ -178,6 +178,7 @@ internal static class RetrospectiveReadScopeGuard
             {
                 point.Glucose = null;
                 point.GlucoseDirection = null;
+                point.OutsideSensorRange = null;
             }
 
             if (!treatments)
@@ -385,6 +386,7 @@ internal static class WidgetSummaryReadScopeGuard
                 WarnFromMills = loop.WarnFromMills,
                 UrgentFromMills = loop.UrgentFromMills,
                 EventualBg = glucose ? loop.EventualBg : null,
+                EventualBgIsEstimate = glucose && loop.EventualBgIsEstimate,
                 Iob = treatments ? loop.Iob : null,
                 Cob = treatments ? loop.Cob : null,
                 Enacted = loop.Enacted is { } enacted

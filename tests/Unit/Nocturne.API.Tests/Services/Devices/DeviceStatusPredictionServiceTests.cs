@@ -139,6 +139,7 @@ public class DeviceStatusPredictionServiceTests
             .ReturnsAsync([new Entry { Mills = at, Mgdl = 401, OutsideSensorRange = "Above" }]);
 
         var forecast = await service.GetPredictionsAsync();
+        await service.MarkEstimateAsync(forecast);
 
         forecast.IsEstimate.Should().BeTrue();
         forecast.Predictions.Default.Should().Equal(100, 105, 110);
@@ -155,17 +156,19 @@ public class DeviceStatusPredictionServiceTests
             .ThrowsAsync(new Npgsql.NpgsqlException("down"));
 
         var forecast = await service.GetPredictionsAsync();
+        await service.MarkEstimateAsync(forecast);
 
         forecast.IsEstimate.Should().BeFalse();
         forecast.Predictions.Default.Should().HaveCount(3);
     }
 
+    /// <summary>An alert reads the forecast and not the mark, so it must neither wait for nor fail on that read.</summary>
     [Fact]
-    public async Task AReplay_ReadsNoGlucoseForTheMark()
+    public async Task TheForecastAlone_ReadsNoGlucose()
     {
         var (service, entries) = ReadingBack(AidAlgorithm.OpenAps);
 
-        await service.GetPredictionsAsync(asOf: new DateTimeOffset(Now));
+        await service.GetPredictionsAsync();
 
         entries.VerifyNoOtherCalls();
     }

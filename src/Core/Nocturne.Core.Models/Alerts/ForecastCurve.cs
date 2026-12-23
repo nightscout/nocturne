@@ -54,7 +54,8 @@ public sealed record ApsDetermination(DateTime At, decimal? EventualMgdl, decima
 /// <param name="LimitFact">For a limit from a fact, the fact.</param>
 /// <param name="LimitOffset">For a limit from a fact, the rule's offset to it in mg/dL; null when 0.</param>
 /// <param name="OutsideSensorRange">
-/// For <c>threshold</c>, set when <paramref name="Value"/> is the stand-in of a reading past the sensor's range.
+/// Set when the reading the evaluation read was past the sensor's range: the value of a <c>threshold</c> is then its
+/// stand-in, and that of <c>predicted</c> or <c>eventual_glucose</c> is only an estimate.
 /// </param>
 public sealed record AlertMetPoint(
     int LeafId,

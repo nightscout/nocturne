@@ -39,6 +39,11 @@ public class DeviceStatusPredictionService : IPredictionService
     public Task<MissingTherapySetting?> MissingSettingAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<MissingTherapySetting?>(null);
 
+    /// <inheritdoc />
+    public async Task MarkEstimateAsync(GlucosePredictionResponse forecast, CancellationToken cancellationToken = default) =>
+        forecast.IsEstimate = await ForecastEstimate.OfLoopAsync(
+            _entries, forecast.Timestamp.ToUnixTimeMilliseconds(), _logger, cancellationToken);
+
     public async Task<GlucosePredictionResponse> GetPredictionsAsync(
         string? profileId = null,
         DateTimeOffset? asOf = null,
@@ -68,14 +73,9 @@ public class DeviceStatusPredictionService : IPredictionService
         }
 
         // OpenAPS / AAPS / Trio all use the same prediction column layout
-        var forecast = latest.AidAlgorithm == AidAlgorithm.Loop
+        return latest.AidAlgorithm == AidAlgorithm.Loop
             ? ExtractFromLoopSnapshot(latest)
             : ExtractFromOpenApsSnapshot(latest);
-
-        // A replay shows no forecast and asks for one at every tick, so it does not read the mark.
-        if (asOf is null)
-            forecast.IsEstimate = await ForecastEstimate.OfLoopAsync(_entries, latest.Timestamp.ToMills(), _logger, cancellationToken);
-        return forecast;
     }
 
     private GlucosePredictionResponse ExtractFromOpenApsSnapshot(ApsSnapshot snapshot)

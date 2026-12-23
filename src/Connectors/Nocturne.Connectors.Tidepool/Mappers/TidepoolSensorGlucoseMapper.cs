@@ -52,14 +52,31 @@ public class TidepoolSensorGlucoseMapper(ILogger logger, string connectorSource)
         }
     }
 
-    private static SensorRangeSide? OutsideOf(TidepoolAnnotation?[]? annotations) =>
-        annotations?.FirstOrDefault(a => a?.Code == TidepoolAnnotation.OutOfRange)?.Value is { ValueKind: JsonValueKind.String } side
-            ? side.GetString() switch
-            {
-                "low" => SensorRangeSide.Below,
-                "high" => SensorRangeSide.Above,
-                _ => null,
-            }
+    /// <summary>
+    /// What the <c>bg/out-of-range</c> annotation says: the device could not measure glucose, and the datum's value is
+    /// one unit past the device's threshold.
+    /// </summary>
+    private static SensorRangeSide? OutsideOf(JsonElement? annotations)
+    {
+        if (annotations is not { ValueKind: JsonValueKind.Array } notes)
+            return null;
+        foreach (var note in notes.EnumerateArray())
+        {
+            if (TextOf(note, "code") == "bg/out-of-range")
+                return TextOf(note, "value") switch
+                {
+                    "low" => SensorRangeSide.Below,
+                    "high" => SensorRangeSide.Above,
+                    _ => null,
+                };
+        }
+        return null;
+    }
+
+    private static string? TextOf(JsonElement note, string name) =>
+        note.ValueKind == JsonValueKind.Object
+            && note.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
             : null;
 
     internal static double ConvertToMgdl(double value, string? units) =>

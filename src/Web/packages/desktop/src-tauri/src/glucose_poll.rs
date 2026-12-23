@@ -18,6 +18,16 @@ const SUMMARY_HOURS: u32 = 3;
 /// disagree about which side of a rounding boundary a reading falls on.
 pub const MGDL_PER_MMOL: f64 = 18.0182;
 
+/// `LOW` or `HIGH`, as the CGM shows a reading past what the sensor can measure, for the server's
+/// `outsideSensorRange`. `None` for a measurement.
+pub fn past_range_text(side: Option<&str>) -> Option<&'static str> {
+    match side {
+        Some("Below") => Some("LOW"),
+        Some("Above") => Some("HIGH"),
+        _ => None,
+    }
+}
+
 /// The latest reading, parsed from the summary for the tray icon and the readout. `sgv`/`delta`
 /// are mg/dL; display-unit conversion is the consumer's job.
 #[derive(Clone, Debug, serde::Serialize)]

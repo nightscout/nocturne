@@ -219,9 +219,12 @@ public class ClockFaceDataServiceTests
             {
                 Timestamp = _time.GetUtcNow().AddMinutes(-curveAgeMinutes),
                 IntervalMinutes = 5,
-                IsEstimate = true,
                 Predictions = new PredictionCurves { Default = [.. Enumerable.Range(0, 48).Select(i => 100.0 + i)] },
             });
+
+        _predictions.Setup(p => p.MarkEstimateAsync(It.IsAny<GlucosePredictionResponse>(), It.IsAny<CancellationToken>()))
+            .Callback((GlucosePredictionResponse forecast, CancellationToken _) => forecast.IsEstimate = true)
+            .Returns(Task.CompletedTask);
 
         var data = await Service().ReadAsync(
             Face(new ClockElement { Type = "forecast", MinutesAhead = minutesAhead }),

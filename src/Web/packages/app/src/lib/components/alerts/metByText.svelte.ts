@@ -28,7 +28,8 @@ export function metPointText(point: AlertMetPoint): string | null {
         point
       );
     case AlertConditionType.Predicted: {
-      const curve = point.curve ? forecastCurveLabel(point.curve) : forecastLabel();
+      const name = point.curve ? forecastCurveLabel(point.curve) : forecastLabel();
+      const curve = point.outsideSensorRange ? `${name} (estimate)` : name;
       return withLimit(
         point.offsetMinutes === undefined
           ? `${curve}: ${value}`
@@ -37,7 +38,12 @@ export function metPointText(point: AlertMetPoint): string | null {
       );
     }
     case AlertConditionType.EventualGlucose:
-      return withLimit(`Eventual glucose: ${value}`, point);
+      return withLimit(
+        point.outsideSensorRange
+          ? `Eventual glucose (estimate): ${value}`
+          : `Eventual glucose: ${value}`,
+        point
+      );
     case AlertConditionType.CarbsRequired:
       return `Carbs needed: ${point.value} g`;
     default:

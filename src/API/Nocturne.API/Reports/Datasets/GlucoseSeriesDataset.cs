@@ -140,7 +140,6 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
                 Sgv = reading.Sgv,
                 Direction = reading.Direction,
                 DataSource = reading.DataSource,
-                OutsideSensorRange = reading.OutsideSensorRange,
             });
             last = index;
         }

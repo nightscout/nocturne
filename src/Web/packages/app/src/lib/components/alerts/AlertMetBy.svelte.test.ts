@@ -54,10 +54,19 @@ describe("AlertMetBy", () => {
           limitFact: AlertLimitFact.TargetHigh,
           outsideSensorRange: SensorRangeSide.Above,
         },
+        {
+          kind: AlertConditionType.Predicted,
+          curve: ForecastCurve.Iob,
+          offsetMinutes: 20,
+          value: 390,
+          outsideSensorRange: SensorRangeSide.Above,
+        },
       ],
     });
 
-    expect(lines()).toEqual(["Glucose: HIGH, limit 180 mg/dL (target high)"]);
+    expect(lines()).toEqual(["Glucose: HIGH, limit 180 mg/dL (target high)",
+      "IOB forecast (estimate): 390 mg/dL in 20 minutes",
+    ]);
   });
 
   it.each([

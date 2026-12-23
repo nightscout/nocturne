@@ -365,7 +365,7 @@ internal static class RustEnvelopeMapper
             points.Add(new AlertMetPoint(
                 point.LeafId, kind, curve, point.OffsetMinutes, point.Value, point.Limit, limitFact,
                 limitFact is null ? null : point.LimitOffset,
-                kind == AlertConditionType.Threshold ? latestOutside : null));
+                kind == AlertConditionType.CarbsRequired ? null : latestOutside));
         }
         return points;
     }

@@ -133,13 +133,13 @@ public class AlertPayloadsMetByTests
     }
 
     [Fact]
-    public void Only_a_threshold_point_takes_the_side_of_the_reading()
+    public void Every_glucose_point_takes_the_side_of_the_reading_and_carbs_do_not()
     {
         var points = RustEnvelopeMapper.MetByFromWire(
-            [new RustMetPoint(0, "threshold", null, null, 401m, 180m, "target_high"), new RustMetPoint(1, "predicted", "iob", 20, 390m)],
+            [new RustMetPoint(0, "threshold", null, null, 401m, 180m, "target_high"), new RustMetPoint(1, "predicted", "iob", 20, 390m), new RustMetPoint(2, "carbs_required", null, null, 12m)],
             SensorRangeSide.Above);
 
-        points.Select(p => p.OutsideSensorRange).Should().Equal(SensorRangeSide.Above, null);
+        points.Select(p => p.OutsideSensorRange).Should().Equal(SensorRangeSide.Above, SensorRangeSide.Above, null);
         AlertMetPoints.Read(AlertMetPoints.ToJson(points)!.Value.GetRawText()).Should().Equal(points);
     }
 }

@@ -358,7 +358,9 @@ public sealed class ClockFaceDataService(
 
         try
         {
-            return await predictions.GetPredictionsAsync(profileId: null, asOf: null, ct);
+            var forecast = await predictions.GetPredictionsAsync(profileId: null, asOf: null, ct);
+            await predictions.MarkEstimateAsync(forecast, ct);
+            return forecast;
         }
         catch (InvalidOperationException ex)
         {
