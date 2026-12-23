@@ -2180,7 +2180,7 @@ public partial class SensorContextEnricherTests
     }
 
     [Fact]
-    public async Task TempBasal_need_projects_with_null_scheduled_rate_when_not_present()
+    public async Task TempBasal_need_projects_with_null_scheduled_rate_when_neither_the_record_nor_a_schedule_gives_one()
     {
         var enricher = BuildEnricher();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -2238,6 +2238,40 @@ public partial class SensorContextEnricherTests
         enriched.GlucoseBucket.Should().Be(Nocturne.Core.Models.Alerts.GlucoseBucket.Low);
         _activeProfileResolver.Verify(
             s => s.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// The context says how long the target range it carries holds, for a bucket as for a target, and
+    /// a replay tick keeps the instant of the tick before while it is ahead.
+    /// </summary>
+    [NativeFact]
+    public async Task The_target_range_is_sent_with_the_instant_it_holds_until()
+    {
+        ScheduleWithMorningTarget();
+        _activeProfileResolver
+            .Setup(s => s.GetProfileSpansForRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long from, long to, CancellationToken _) => [new ProfileSpan("Default", from, to, null)]);
+        var five = new DateTime(2026, 3, 22, 5, 0, 0, DateTimeKind.Utc);
+        var six = five.AddHours(1);
+        var context = BaseContext() with { LatestValue = 75m };
+
+        foreach (var rule in TargetAndBucketRules())
+        {
+            (await BuildEnricher().EnrichAsOfAsync(context, [rule], five, CancellationToken.None))
+                .TargetRangeHoldsUntil.Should().Be(six);
+        }
+
+        var target = TargetAndBucketRules()[1];
+        (await BuildEnricher().EnrichAsOfAsync(
+                context with { TargetRangeHoldsUntil = five.AddMinutes(20) }, [target], five, CancellationToken.None))
+            .TargetRangeHoldsUntil.Should().Be(five.AddMinutes(20));
+        (await BuildEnricher().EnrichAsOfAsync(
+                context with { TargetRangeHoldsUntil = five }, [target], five, CancellationToken.None))
+            .TargetRangeHoldsUntil.Should().Be(six);
+        (await BuildEnricher().EnrichAsOfAsync(
+                context, [MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""")],
+                five, CancellationToken.None))
+            .TargetRangeHoldsUntil.Should().BeNull();
     }
 
     private static readonly DateTime NoonUtc = new(2026, 3, 22, 12, 0, 0, DateTimeKind.Utc);
@@ -2325,7 +2359,12 @@ public partial class SensorContextEnricherTests
             .ReturnsAsync("Australia/Sydney");
 
         var enriched = await BuildEnricher().EnrichAsOfAsync(
-            BaseContext() with { LatestValue = 75m }, TargetAndBucketRules(), NoonUtc, CancellationToken.None);
+            BaseContext() with { LatestValue = 75m },
+            [
+                .. TargetAndBucketRules(),
+                MakeRule(AlertConditionType.TimeOfDay, """{"schema_version":2,"from":"22:00","to":"06:00"}"""),
+            ],
+            NoonUtc, CancellationToken.None);
 
         enriched.TargetLow.Should().BeNull();
         enriched.TargetHigh.Should().BeNull();
@@ -3115,10 +3154,13 @@ public partial class SensorContextEnricherTests
         _fluid.VerifyNoOtherCalls();
     }
 
+    private Mock<IBasalSegmentService> _basalSegments = MockBasalSegments.None();
+
     private CurrentBasalReader CurrentBasalOverTheStores() =>
         CurrentBasalReaders.Over(
             InsulinDeliveryReaders.Over(
-                _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object),
+                _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object,
+                basalSegments: _basalSegments.Object),
             _apsSnapshotRepository.Object);
 
     private ITargetRangeResolver TargetRanges() =>
@@ -3165,7 +3207,8 @@ public partial class SensorContextEnricherTests
             _sensorStates.Object,
             _canonicalGlucose.Object,
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(
-                _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object),
+                _tempBasalRepository.Object, boluses: _bolusRepository.Object, stateSpans: _stateSpans.Object,
+                basalSegments: _basalSegments.Object),
             _fluid.Object,
 
             Options.Create(options ?? new AlertEvaluationOptions()));

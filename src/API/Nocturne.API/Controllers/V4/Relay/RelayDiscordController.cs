@@ -7,7 +7,6 @@ using Nocturne.API.Controllers.V4.PlatformAdmin;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Multitenancy;
-using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Relay;
 
@@ -37,7 +36,6 @@ public class RelayDiscordController(
     /// which of the member's Discord accounts linked to this site the relay holds no link for.
     /// </summary>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(RelayDiscordStatus), StatusCodes.Status200OK)]
     public async Task<ActionResult<RelayDiscordStatus>> GetRelayDiscordStatus(CancellationToken ct)
     {

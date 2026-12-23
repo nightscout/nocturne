@@ -371,8 +371,8 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         var seeded = await SeedAsync(Before.Sounding);
 
         var raised = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
-            Repository(seeded.Tenant).EnsureInstanceAsync(seeded.Opening.Excursion, Now, whileOpen: true, CancellationToken.None)));
-        var ended = await Repository(seeded.Tenant).EnsureInstanceAsync(seeded.Past.Excursion, Now, whileOpen: true, CancellationToken.None);
+            Repository(seeded.Tenant).EnsureInstanceAsync(seeded.Opening.Excursion, Now, whileOpen: true, [], CancellationToken.None)));
+        var ended = await Repository(seeded.Tenant).EnsureInstanceAsync(seeded.Past.Excursion, Now, whileOpen: true, [], CancellationToken.None);
 
         await using var db = Context(seeded.Tenant);
         var stored = await db.AlertInstances.SingleAsync(i => i.AlertExcursionId == seeded.Opening.Excursion);
@@ -387,8 +387,8 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         var seeded = await SeedAsync(Before.Silenced);
         var repository = Repository(seeded.Tenant);
 
-        var opened = await repository.EnsureInstanceAsync(seeded.Opening.Excursion, Now, whileOpen: true, CancellationToken.None);
-        var silenced = await repository.EnsureInstanceAsync(seeded.Subject.Excursion, Now, whileOpen: true, CancellationToken.None);
+        var opened = await repository.EnsureInstanceAsync(seeded.Opening.Excursion, Now, whileOpen: true, [], CancellationToken.None);
+        var silenced = await repository.EnsureInstanceAsync(seeded.Subject.Excursion, Now, whileOpen: true, [], CancellationToken.None);
 
         opened!.Silenced.Should().BeFalse();
         silenced!.Silenced.Should().BeTrue();

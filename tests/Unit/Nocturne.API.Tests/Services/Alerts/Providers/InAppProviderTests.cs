@@ -74,6 +74,40 @@ public class InAppProviderTests
     }
 
     [Fact]
+    public async Task SendAsync_CarriesWhatMetTheAlertForTheWebAppToWord()
+    {
+        Dictionary<string, object>? metadata = null;
+        _notification
+            .Setup(n => n.CreateNotificationAsync(
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                It.IsAny<NotificationUrgency>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+            .Callback((IInvocation call) => metadata = (Dictionary<string, object>?)call.Arguments[11]);
+
+        await _sut.SendAsync(
+            Recipient,
+            MakePayload() with
+            {
+                MetBy =
+                [
+                    new AlertMetPoint(0, AlertConditionType.Predicted, ForecastCurve.Cob, 25, 62.5m, 70m, AlertLimitFact.TargetLow),
+                    new AlertMetPoint(1, AlertConditionType.CarbsRequired, null, null, 12m),
+                ],
+            },
+            CancellationToken.None);
+
+        var points = metadata.Should().ContainKey("metBy").WhoseValue.Should().BeOfType<System.Text.Json.JsonElement>().Subject;
+        points.GetArrayLength().Should().Be(1, "a notification is read with no scope for treatments");
+        var point = points[0];
+        point.TryGetProperty("limit", out _).Should().BeFalse("nor for therapy");
+        point.GetProperty("kind").GetString().Should().Be("predicted");
+        point.GetProperty("curve").GetString().Should().Be("cob");
+        point.GetProperty("offsetMinutes").GetInt32().Should().Be(25);
+        point.GetProperty("value").GetDecimal().Should().Be(62.5m);
+    }
+
+    [Fact]
     public async Task SendAsync_TakesTheUrgencyFromTheSeverityMap()
     {
         var expected = NotificationUrgency.Urgent;

@@ -229,10 +229,17 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             return write.Transition;
         }
 
-        public Task HandleOpenedAsync(IServiceProvider process, Guid excursion) =>
+        public Task HandleOpenedAsync(IServiceProvider process, Guid excursion, params AlertMetPoint[] metBy) =>
             process.GetRequiredService<IExcursionOpenedHandler>().HandleOpenedAsync(
                 Rule, excursion, Opened, new SensorContext { LatestValue = 52, LatestTimestamp = Opened, TrendRate = null, LastReadingAt = Opened },
-                Id, late: false, metBy: [], callerCloses: false, CancellationToken.None);
+                Id, late: false, metBy, callerCloses: false, CancellationToken.None);
+
+        /// <summary>What each of the excursion's deliveries says met the rule, in the order they were written.</summary>
+        public async Task<List<IReadOnlyList<AlertMetPoint>?>> SentMetByAsync(Guid excursion) =>
+            (await DeliveriesAsync(excursion))
+                .OrderBy(d => d.CreatedAt).ThenBy(d => d.Id)
+                .Select(d => System.Text.Json.JsonSerializer.Deserialize<AlertPayload>(d.Payload)!.MetBy)
+                .ToList();
 
         /// <summary>As <see cref="HandleOpenedAsync"/>, with <paramref name="scope"/> of Do Not Disturb active.</summary>
         public Task HandleOpenedUnderAsync(IServiceProvider process, Guid excursion, DndScope scope) =>
@@ -424,11 +431,11 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         }
 
         public override async Task<OpenedInstance?> EnsureInstanceAsync(
-            Guid excursionId, DateTime triggeredAt, bool whileOpen, CancellationToken ct)
+            Guid excursionId, DateTime triggeredAt, bool whileOpen, IReadOnlyList<AlertMetPoint> metBy, CancellationToken ct)
         {
             if (BeforeEnsure is { } before)
                 await before();
-            var instance = await base.EnsureInstanceAsync(excursionId, triggeredAt, whileOpen, ct);
+            var instance = await base.EnsureInstanceAsync(excursionId, triggeredAt, whileOpen, metBy, ct);
             if (AfterEnsure is { } after)
                 await after();
             return instance;
@@ -873,6 +880,55 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         (await tenant.OwedAsync(excursion)).Opened.Should().BeNull();
     }
 
+    private static readonly AlertMetPoint CobAt25 = new(0, AlertConditionType.Predicted, ForecastCurve.Cob, 25, 62.5m);
+
+    [Fact]
+    public async Task A_late_dispatch_says_what_met_the_alert_when_it_opened()
+    {
+        var tenant = await SeedAsync();
+        var excursion = await tenant.OpenAsync();
+        var process = tenant.Process();
+        tenant.Rules
+            .SetupSequence(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NpgsqlException("the process dies after the instance"))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>> { [tenant.Rule.Id] = [tenant.Channel] })
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>>());
+        await tenant.Invoking(t => t.HandleOpenedAsync(process, excursion, CobAt25)).Should().ThrowAsync<NpgsqlException>();
+
+        await tenant.SweepAsync(process, AfterLease);
+
+        (await tenant.SentMetByAsync(excursion)).Should().ContainSingle().Which.Should().Equal(CobAt25);
+    }
+
+    [Fact]
+    public async Task A_snoozes_re_notification_says_what_met_the_alert_when_it_opened()
+    {
+        var tenant = await SeedAsync();
+        var excursion = await tenant.OpenAsync();
+        var process = tenant.Process();
+        await tenant.HandleOpenedAsync(process, excursion, CobAt25);
+        var instance = (await tenant.InstancesAsync(excursion)).Single().Id;
+        await tenant.LapseSnoozeAsync(instance);
+
+        await process.GetRequiredService<IAlertSnoozeService>().ResumeAsync(instance, CancellationToken.None);
+
+        var sent = await tenant.SentMetByAsync(excursion);
+        sent.Should().HaveCount(2);
+        sent.Should().AllSatisfy(points => points.Should().Equal(CobAt25));
+    }
+
+    [Fact]
+    public async Task An_alert_nothing_says_what_met_sends_no_met_points()
+    {
+        var tenant = await SeedAsync();
+        var excursion = await tenant.OpenAsync();
+
+        await tenant.HandleOpenedAsync(tenant.Process(), excursion);
+
+        (await tenant.SentMetByAsync(excursion)).Should().ContainSingle().Which.Should().BeNull();
+        (await tenant.InstancesAsync(excursion)).Should().ContainSingle().Which.MetBy.Should().BeNull();
+    }
+
     [Fact]
     public async Task A_death_after_the_delivery_row_and_before_the_send_sends_the_pending_row()
     {
@@ -906,7 +962,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
     {
         var tenant = await SeedAsync();
         var excursion = await tenant.OpenAsync();
-        var instance = (await tenant.Repository().EnsureInstanceAsync(excursion, Opened, whileOpen: true, CancellationToken.None))!;
+        var instance = (await tenant.Repository().EnsureInstanceAsync(excursion, Opened, whileOpen: true, metBy: [], CancellationToken.None))!;
         await using (var db = tenant.Context())
         {
             db.AlertDeliveries.Add(new AlertDeliveryEntity
