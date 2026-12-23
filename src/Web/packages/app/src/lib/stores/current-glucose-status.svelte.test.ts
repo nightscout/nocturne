@@ -212,7 +212,7 @@ describe("keepSummaryFresh on a reading", () => {
     expect(summary.refresh).not.toHaveBeenCalled();
   });
 
-  it("holds one query while it runs, so a collected one is not asked for again", async () => {
+  it("asks Kit for no further query while it holds one", async () => {
     landRefreshFor(500);
     const setMills = startWithReading(1000);
     queries.created = 0;
@@ -234,6 +234,13 @@ describe("keepSummaryFresh on a reading", () => {
     currentGlucoseStatus({ mills: 1000, sgv: 120 });
 
     expect(queries.created).toBe(1);
+  });
+
+  it("reads again when the first load does not answer", async () => {
+    startLoading();
+    await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
+
+    expect(summary.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("starts nothing for a viewer without realtime data", () => {

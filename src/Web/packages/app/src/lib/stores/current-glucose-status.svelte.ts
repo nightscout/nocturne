@@ -38,9 +38,9 @@ function readingKey(reading: Reading): string | undefined {
 }
 
 /**
- * The query {@link keepSummaryFresh} holds while it runs. Kit drops a query, with its answer and any
- * request still open, once the object `getSummary()` returned is garbage collected, and the next
- * call then asks again.
+ * The query {@link keepSummaryFresh} holds while it runs. Kit drops a query and its answer once
+ * every object `getSummary()` returned for it is garbage collected, and a call made while its
+ * request is open then asks again.
  */
 let heldQuery: ReturnType<typeof getSummary> | undefined;
 
@@ -164,10 +164,10 @@ interface SummaryTriggers {
  * A new or corrected reading reads it at once, and so does an answer for another reading that
  * replaces the one for the current reading. Changes of other records are gathered for
  * {@link CHANGE_SETTLE_MS} first. A return to the page reads it, and so does the check that runs
- * while the page is visible, when the latest read failed or the summary is older than
- * {@link SUMMARY_MAX_AGE_MS}. The end of the first value's hold reads it too. One read is waited for
- * at a time, for at most {@link SUMMARY_DEADLINE_MS}. One given up can still answer, and replaces
- * only an older summary.
+ * while the page is visible, when the latest read failed, the first load has not answered within
+ * {@link SUMMARY_DEADLINE_MS}, or the summary is older than {@link SUMMARY_MAX_AGE_MS}. The end of
+ * the first value's hold reads it too. One read is waited for at a time, for at most
+ * {@link SUMMARY_DEADLINE_MS}. One given up can still answer, and replaces only an older summary.
  *
  * While `enabled`, the first load starts straight away rather than once the store has a reading, so
  * it runs alongside the store's own initial load instead of a round-trip after it.
@@ -208,7 +208,8 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
 
   function readWhenDue() {
     const old = Math.abs(Date.now() - askedAt) >= SUMMARY_MAX_AGE_MS;
-    if (failed || firstLoadFailed || old) readNow();
+    const firstLate = firstAsk !== undefined && Date.now() - firstAsk >= SUMMARY_DEADLINE_MS;
+    if (failed || firstLoadFailed || firstLate || old) readNow();
   }
 
   $effect(() => {
