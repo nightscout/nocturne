@@ -59,7 +59,10 @@ type Send = <A extends object, T>(name: string, query: (arg: A) => PromiseLike<T
 interface ReportReads {
   /** The window the report shows when its address names none. */
   defaultDays: number;
-  /** What the viewer must hold, where the page withholds its reads from one who does not. */
+  /**
+   * What the viewer must hold, where the page withholds its reads from one who does not. A share
+   * link's scopes are not on `locals`, so there the page asks for itself.
+   */
   scopes?: readonly string[];
   /** The reads over the picked range, which the page passes as it is or as its two days. */
   range?: (
