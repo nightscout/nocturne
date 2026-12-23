@@ -28,6 +28,8 @@
     // Last bolus info
     if (data.lastBolus === null) {
       items.push({ label: "Last bolus", value: readGapText() });
+    } else if (data.lastBolus === "pending") {
+      items.push({ label: "Last bolus", value: "Loading…" });
     } else if (data.lastBolus) {
       const when = time(data.lastBolus.mills);
       const amount = `${formatInsulinDisplay(data.lastBolus.insulin)}U`;

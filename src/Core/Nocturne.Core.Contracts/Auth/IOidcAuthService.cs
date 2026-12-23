@@ -536,18 +536,22 @@ public class OidcSetupCallbackResult
     /// <summary>The provider that proved the identity.</summary>
     public Guid? ProviderId { get; set; }
 
+    /// <summary>The proved identity, linked to <see cref="SubjectId"/>.</summary>
+    public Guid? IdentityId { get; set; }
+
     /// <summary>The provider's session id (<c>sid</c>) from the ID token, for the session the sign-in issues.</summary>
     public string? OidcSessionId { get; set; }
 
     public string? ReturnUrl { get; set; }
 
     public static OidcSetupCallbackResult Succeeded(
-        Guid subjectId, Guid providerId, string? oidcSessionId, string? returnUrl = null) =>
+        Guid subjectId, Guid providerId, Guid identityId, string? oidcSessionId, string? returnUrl = null) =>
         new()
         {
             Success = true,
             SubjectId = subjectId,
             ProviderId = providerId,
+            IdentityId = identityId,
             OidcSessionId = oidcSessionId,
             ReturnUrl = returnUrl,
         };

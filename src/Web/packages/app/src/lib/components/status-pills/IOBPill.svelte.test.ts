@@ -128,3 +128,16 @@ describe("IOBPill while the boluses have a gap", () => {
     expect(page.getByText(NOTICE).elements()).toHaveLength(0);
   });
 });
+
+it("says that the last bolus is loading until the first read lands with none", async () => {
+  const view = await render(IOBPill, { data: iobPill({ lastBolus: "pending" }) });
+
+  await page.getByRole("button").click();
+  await expect.element(page.getByText("Last bolus")).toBeVisible();
+  await expect.element(page.getByText("Loading…")).toBeVisible();
+
+  await view.rerender({ data: iobPill({ lastBolus: undefined, source: "Loop" }) });
+
+  await expect.element(page.getByText("Loop")).toBeVisible();
+  expect(page.getByText("Last bolus").elements()).toHaveLength(0);
+});

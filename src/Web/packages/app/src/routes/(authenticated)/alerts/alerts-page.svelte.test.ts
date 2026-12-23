@@ -26,8 +26,9 @@ let rules: AlertRuleResponse[] = [lowRule];
 // The backing values are module-level so each read hands back the same object:
 // a resource that answered a fresh array every access would restart any effect
 // deriving from it.
-const activeAlerts: unknown[] = [];
-const alertHistory = { items: [], totalCount: 0 };
+let activeAlerts: unknown[] = [];
+let alertHistory = { items: [] as unknown[], totalCount: 0, startedCount: 0 };
+let historyAsked: unknown[] = [];
 
 // `setRuleEnabled` is the shortest write path on the page (one click, no dialog), so
 // it stands in for the server's refusal.
@@ -46,7 +47,10 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
   getActiveAlerts: () => remoteQuery(() => activeAlerts),
-  getAlertHistory: () => remoteQuery(() => alertHistory),
+  getAlertHistory: (request: unknown) => {
+    historyAsked.push(request);
+    return remoteQuery(() => alertHistory);
+  },
   acknowledge: remoteCommand(() => undefined),
 }));
 
@@ -81,8 +85,45 @@ describe("alerts page", () => {
     testFireImpl = () => Promise.resolve({ notSent: [] });
     rules = [lowRule];
     dndSettings = null;
+    activeAlerts = [];
+    alertHistory = { items: [], totalCount: 0, startedCount: 0 };
+    historyAsked = [];
     toastError.mockClear();
     pageState.data = {};
+  });
+
+  it("shows the server's count of the last 7 days, however few rows came with it", async () => {
+    alertHistory = {
+      items: [{ id: "h1", startedAt: new Date().toISOString() }],
+      totalCount: 136,
+      startedCount: 137,
+    };
+    const before = Date.now();
+
+    await render(AlertsPage, {});
+
+    await expect.element(page.getByText("137", { exact: true })).toBeVisible();
+    expect(page.getByText("137+").elements()).toHaveLength(0);
+    const { from } = historyAsked[0] as { from: string };
+    const days = (before - new Date(from).getTime()) / 86_400_000;
+    expect(days).toBeGreaterThanOrEqual(7);
+    expect(days).toBeLessThan(7.01);
+  });
+
+  it("says what met an active alert", async () => {
+    activeAlerts = [
+      {
+        id: "a1",
+        ruleName: "Low soon",
+        severity: "warning",
+        startedAt: new Date().toISOString(),
+        metBy: [{ leafId: 0, kind: "predicted", curve: "cob", offsetMinutes: 25, value: 62 }],
+      },
+    ];
+
+    await render(AlertsPage, {});
+
+    await expect.element(page.getByText("COB forecast: 62 mg/dL in 25 minutes")).toBeVisible();
   });
 
   it.each([

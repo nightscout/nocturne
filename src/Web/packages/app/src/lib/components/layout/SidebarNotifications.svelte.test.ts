@@ -41,6 +41,8 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 }));
 
 import { TAKEOVER_SESSION_KEY } from "#lib/takeovers/takeover-queue.svelte.js";
+import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import { awaitFirstReads } from "#lib/test-stubs/test-realtime-store.js";
 import Harness from "./SidebarNotificationsHarness.test.svelte";
 
 const changeSite: InAppNotificationDto = {
@@ -72,6 +74,26 @@ describe("SidebarNotifications", () => {
     server.executed = [];
     server.read = [];
     server.markedAll = 0;
+  });
+
+  it("shows the empty state only once the first read lands with no notification", async () => {
+    let store!: RealtimeStore;
+    await render(Harness, {
+      notifications: [],
+      observe: (s) => {
+        store = s;
+        awaitFirstReads(s);
+      },
+    });
+    await page.getByRole("button", { name: "Notifications" }).click();
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText("No active notifications").elements()).toHaveLength(0);
+
+    store.isReady = true;
+
+    await expect.element(page.getByText("No active notifications")).toBeVisible();
+    expect(page.getByRole("status", { name: "Loading" }).elements()).toHaveLength(0);
   });
 
   it("opens the notification settings from Manage when the bell lists notifications", async () => {

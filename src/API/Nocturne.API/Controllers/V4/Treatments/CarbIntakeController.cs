@@ -54,6 +54,9 @@ public class CarbIntakeController(
     protected override V4BulkNaming BulkNaming => new("Carb intake", "intakes");
 
     /// <inheritdoc/>
+    protected override bool MintsGroup => true;
+
+    /// <inheritdoc/>
     /// <remarks>
     /// Overridden, as are <see cref="Update"/> and <see cref="Delete"/>, only to name the queries its
     /// generated remote function refreshes, which the base actions leave undeclared.
@@ -105,9 +108,7 @@ public class CarbIntakeController(
         AbsorptionTime = request.AbsorptionTime,
         FatGrams = request.FatGrams,
         ProteinGrams = request.ProteinGrams,
-        // Records split from one source share a correlation_id; it is a free-standing
-        // grouping value (no batch row to persist), so honour a client-supplied id or mint one.
-        CorrelationId = request.CorrelationId ?? Guid.CreateVersion7(),
+        CorrelationId = request.CorrelationId,
     }.WithHeaderFrom(request);
 
     protected override CarbIntake MapUpdateToModel(Guid id, UpdateCarbIntakeRequest request, CarbIntake existing) => new CarbIntake

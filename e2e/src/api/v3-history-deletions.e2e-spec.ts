@@ -24,6 +24,10 @@ interface V3Document {
   store?: Record<string, unknown>;
 }
 
+interface DirectGrant {
+  token: string;
+}
+
 interface LastModified {
   result: { collections: Record<string, number> };
 }
@@ -281,7 +285,9 @@ describe("v3 history after a delete", () => {
       dia: 4, units: "mg/dl", timezone: "UTC",
       basal: schedule, carbratio: schedule, sens: schedule, target_low: schedule, target_high: schedule,
     });
-    const created = await tenant.api.request("POST", "/api/v3/profile", {
+    const grant = await tenant.api.ok<DirectGrant>("POST", "/api/auth/direct-grants", { label: "e2e uploader", scopes: ["*"] });
+    const uploader = tenant.anonymous.with({ kind: "api-secret", secret: grant.token });
+    const created = await uploader.request("POST", "/api/v3/profile", {
       defaultProfile: "e2e-day", startDate: iso, created_at: iso, mills: date, units: "mg/dl",
       store: { "e2e-day": store(), "e2e-night": store() },
     });
@@ -295,7 +301,9 @@ describe("v3 history after a delete", () => {
     const documentId = idOf(synced.docs.find((p) => hasStore(p, "e2e-day"))!);
     expect(documentId).toBeDefined();
 
-    expect((await tenant.api.delete(`/api/v4/profile/settings/${await settingsId("e2e-day")}`)).status).toBeLessThan(300);
+    const day = `/api/v4/profile/settings/${await settingsId("e2e-day")}`;
+    expect((await tenant.api.delete(day)).status, "a person cannot take a record out of an app's profile").toBe(409);
+    expect((await uploader.delete(day)).status).toBeLessThan(300);
 
     const next = await history(tenant, "profile", synced.cursor);
     const resent = next.docs.filter((p) => idOf(p) === documentId);
@@ -305,7 +313,7 @@ describe("v3 history after a delete", () => {
     expect(hasStore(resent[0]!, "e2e-day")).toBe(false);
     expect(resent[0]!.srvModified).toBeGreaterThan(synced.cursor);
 
-    expect((await tenant.api.delete(`/api/v4/profile/settings/${await settingsId("e2e-night")}`)).status).toBeLessThan(300);
+    expect((await uploader.delete(`/api/v4/profile/settings/${await settingsId("e2e-night")}`)).status).toBeLessThan(300);
 
     const last = await history(tenant, "profile", next.cursor);
     expect(last.docs.find((p) => idOf(p) === documentId)).toMatchObject({ isValid: false });

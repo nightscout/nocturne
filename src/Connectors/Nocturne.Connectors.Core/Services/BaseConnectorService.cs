@@ -832,13 +832,14 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         IEnumerable<T> records,
         TConfig config,
         CancellationToken cancellationToken,
-        WriteOrigin? origin = null) where T : class
+        WriteOrigin? origin = null,
+        Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<bool>>? publish = null) where T : class
     {
         var route = PublishRoutes.For<T>();
         return await DispatchAsync(route, records, config, false,
-            (publisher, resolved) => PublishOf(route)(publisher, records, ConnectorSource, resolved, cancellationToken),
+            (publisher, resolved) => (publish ?? PublishOf(route))(publisher, records, ConnectorSource, resolved, cancellationToken),
             origin,
-            RedateFor(route, records, cancellationToken));
+            publish is null ? RedateFor(route, records, cancellationToken) : null);
     }
 
     /// <summary>

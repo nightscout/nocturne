@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.SetupHub;
+
 namespace Nocturne.Core.Models.V4;
 
 /// <summary>
@@ -11,6 +13,16 @@ public class ProfileSummary
     /// the row marked <see cref="V4.TherapySettings.IsDefault"/>, which can be missing.
     /// </summary>
     public string? DefaultProfileName { get; set; }
+
+    /// <summary>
+    /// Where each stored profile comes from and whether its values can be changed here, one per profile name
+    /// </summary>
+    public IEnumerable<ProfileOrigin> Origins { get; set; } = [];
+
+    /// <summary>
+    /// The checks an editor flags a sensitivity or target value against that may be in the other glucose unit
+    /// </summary>
+    public IReadOnlyList<WrongUnitRule> WrongUnitRules => TherapyUnitPlausibility.Rules;
 
     /// <summary>
     /// All therapy settings across all profile names

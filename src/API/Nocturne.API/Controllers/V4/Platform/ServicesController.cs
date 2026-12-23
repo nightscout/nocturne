@@ -143,7 +143,6 @@ public class ServicesController : ControllerBase
     /// <returns>Data source information if found</returns>
     [HttpGet("data-sources/{id}")]
     [RequireScope(Scope.DevicesRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(DataSourceInfo), 200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]
@@ -169,7 +168,6 @@ public class ServicesController : ControllerBase
     /// <returns>List of available connectors</returns>
     [HttpGet("connectors")]
     [RequireScope(Scope.ConnectorsRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<AvailableConnector>), 200)]
     public async Task<ActionResult<List<AvailableConnector>>> GetAvailableConnectors(
         CancellationToken cancellationToken = default)
@@ -236,7 +234,6 @@ public class ServicesController : ControllerBase
     /// </summary>
     /// <returns>API endpoint information</returns>
     [HttpGet("api-info")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(ApiEndpointInfo), 200)]
     public ActionResult<ApiEndpointInfo> GetApiInfo()
     {
@@ -590,7 +587,6 @@ public class ServicesController : ControllerBase
     /// <returns>Complete sync status including timestamps for entries, treatments, and connector state</returns>
     [HttpGet("connectors/{id}/sync-status")]
     [RequireScope(Scope.ConnectorsRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(ConnectorSyncStatus), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(404)]

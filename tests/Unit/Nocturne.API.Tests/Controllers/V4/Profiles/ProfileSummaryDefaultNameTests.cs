@@ -61,7 +61,10 @@ public class ProfileSummaryDefaultNameTests
             TempBasalTestDeps.NoReresolution(),
             Mock.Of<ILoopClosedLoopStamper>(),
             Mock.Of<IRawMmolProfileDetector>(),
-            Mock.Of<IProfileMoveStamper>());
+            Mock.Of<IProfileMoveStamper>(),
+            HandEnteredProfileTestDeps.NoOrigins(),
+            Mock.Of<IHandEnteredProfiles>(),
+            HandEnteredProfileTestDeps.App());
 
         // Strict: the default does not depend on a profile switch, so none is read.
         var resolver = new ActiveProfileResolver(
