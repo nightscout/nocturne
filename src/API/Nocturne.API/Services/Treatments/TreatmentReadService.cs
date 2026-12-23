@@ -22,6 +22,7 @@ internal class TreatmentReadService : ITreatmentStore
     private readonly IV4ToLegacyProjectionService _projection;
     private readonly ITreatmentDecomposer _decomposer;
     private readonly LegacyTreatmentStore _store;
+    private readonly IWriteBackSentRecords _sentRecords;
     private readonly ILogger<TreatmentReadService> _logger;
 
     public TreatmentReadService(
@@ -34,6 +35,7 @@ internal class TreatmentReadService : ITreatmentStore
     {
         _projection = projection;
         _decomposer = decomposer;
+        _sentRecords = sentRecords;
         _store = new LegacyTreatmentStore(
             repositories,
             projection,
@@ -409,6 +411,11 @@ internal class TreatmentReadService : ITreatmentStore
     /// <inheritdoc />
     public Task<ServedRows> ReadServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default) =>
         _projection.GetServedRowsAsync(rows, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlySet<string>> GetDeletedSentLegacyIdsAsync(
+        IReadOnlyCollection<Guid> rows, CancellationToken ct = default) =>
+        _sentRecords.GetDeletedSentLegacyIdsAsync(rows, ct);
 
     /// <summary>
     /// Whether decomposing <paramref name="treatment"/> updated a record already stored for it: one of

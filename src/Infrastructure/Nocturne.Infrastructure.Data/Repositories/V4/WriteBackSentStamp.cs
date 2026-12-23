@@ -17,7 +17,7 @@ internal static class WriteBackSendAcceptedQuery
             && !e.WriteBackSentFingerprint.StartsWith(WriteBackFingerprint.NoSendAccepted));
 }
 
-/// <summary>A live row of a record write-back sends, that send, and what the row stores of earlier ones.</summary>
+/// <summary>A row of a record write-back sends, that send, and what the row stores of earlier ones.</summary>
 internal sealed record SentRow(Guid Id, WriteBackSentRecord Sent, string? Stored);
 
 /// <summary>
@@ -31,6 +31,7 @@ internal sealed class WriteBackSentStamp
 
     private readonly Func<string?, WriteBackSentRecord, DateTimeOffset, string?> _next;
     private readonly DateTimeOffset _now;
+    private readonly HashSet<WriteBackSentRecord> _onRows = new(ReferenceEqualityComparer.Instance);
 
     private WriteBackSentStamp(
         IReadOnlyList<WriteBackSentRecord> records,
@@ -51,6 +52,19 @@ internal sealed class WriteBackSentStamp
     public Dictionary<string, WriteBackSentRecord> ByLegacyId { get; } = new(StringComparer.Ordinal);
 
     public Dictionary<Guid, WriteBackSentRecord> ByRow { get; } = [];
+
+    /// <summary>The records no row written so far belongs to, by their own row's id.</summary>
+    public IReadOnlyDictionary<Guid, WriteBackSentRecord> OnNoRow()
+    {
+        var left = new Dictionary<Guid, WriteBackSentRecord>();
+        foreach (var record in ByLegacyId.Values.Concat(ByRow.Values))
+        {
+            if (record.RecordId is { } id && !_onRows.Contains(record))
+                left[id] = record;
+        }
+
+        return left;
+    }
 
     /// <summary>
     /// The record that names a row by <paramref name="legacyId"/>. A row's legacy id is read under
@@ -161,6 +175,7 @@ internal sealed class WriteBackSentStamp
         var stamped = new Dictionary<Guid, string>();
         foreach (var row in sent)
         {
+            _onRows.Add(row.Sent);
             if (_next(row.Stored, row.Sent, _now) is { } value && value != row.Stored)
                 stamped[row.Id] = value;
         }

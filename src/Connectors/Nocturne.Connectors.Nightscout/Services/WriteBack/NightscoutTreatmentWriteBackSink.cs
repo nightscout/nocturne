@@ -65,7 +65,7 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// </para>
 /// <para>
 /// A delete (<see cref="DeleteUpstreamAsync"/>) is sent for the legacy ids its caller names: those
-/// of the deleted record whose own live rows show upstream accepted a send of them. It removes only the copies held under an
+/// of the deleted record whose own rows show upstream accepted a send of them. It removes only the copies held under an
 /// <c>identifier</c> no client but write-back sends (<see cref="WrittenForms"/>), with the carbs
 /// write-back split off a meal and the copy Nightscout split off an earlier one
 /// (<see cref="PreBolusSplitCopy"/>). It never falls back to <c>_id</c> as an edit does: what is

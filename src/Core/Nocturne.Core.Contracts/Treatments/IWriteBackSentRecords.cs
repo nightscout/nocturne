@@ -15,7 +15,8 @@ public interface IWriteBackSends
 {
     /// <summary>
     /// Stamps the live rows of each of <paramref name="records"/> with the documents upstream accepted
-    /// it as (<see cref="WriteBackFingerprint.Accepted"/>).
+    /// it as (<see cref="WriteBackFingerprint.Accepted"/>). A treatment deleted during its send, with no live
+    /// row left, is stamped on its own deleted row, so the copy upstream then holds can be removed.
     /// </summary>
     Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default);
 
@@ -44,6 +45,13 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// or another row under the same legacy id does not count.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// The legacy ids of those of <paramref name="rowIds"/> a person or a credential deleted, which hold a send
+    /// upstream accepted: the copies a send that overlapped the delete may have left upstream. An id a live
+    /// treatment row still holds is left out, and so is a row the Nightscout connector pulled or the system deleted.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetDeletedSentLegacyIdsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
     /// The legacy id of a live copy the Nightscout connector pulled into the duplicate group of the stored

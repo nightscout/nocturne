@@ -411,11 +411,136 @@ internal class TreatmentService : ITreatmentService
             : await ServedChangesAsync(stored, written, linked, unshown);
         await TellClientsAsync(told, [.. stored.SelectMany(s => s.InsertedRows.Concat(s.UpdatedRows))], began);
 
-        if (inserted.Count > 0)
-            await _events.OnCreatedAsync(inserted, CancellationToken.None);
+        var groups = GroupsByRow(told);
+        await SendCreatedUpstreamAsync(inserted, groups, began);
         foreach (var reupload in reuploads)
-            await _events.OnUpdatedAsync(reupload, CancellationToken.None);
+            await SendUpstreamAsync(reupload, groups, began);
     }
+
+    /// <summary>
+    /// Sends created treatments upstream in one batch, without those a delete overtook, and then settles each one
+    /// another write changed during the send (<see cref="SendUpstreamAsync"/>).
+    /// </summary>
+    private async Task SendCreatedUpstreamAsync(
+        IReadOnlyList<Treatment> inserted, IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> groups, long began)
+    {
+        var since = began;
+        var moved = _overlapping?.TakeMoved([.. inserted.SelectMany(t => RowsAndCopiesOf(t, groups))], ref since) ?? [];
+        var sending = new List<Treatment>(inserted.Count);
+        foreach (var treatment in inserted)
+        {
+            var current = moved.Count > 0 && RowsAndCopiesOf(treatment, groups).Any(moved.Contains)
+                ? (await ReadForUpstreamAsync(treatment)).Current
+                : treatment;
+            if (current is not null)
+                sending.Add(current);
+        }
+
+        sending = [.. sending.DistinctBy(t => t.Id)];
+        if (sending.Count > 0)
+            await _events.OnCreatedAsync(sending, CancellationToken.None);
+        foreach (var treatment in sending)
+            await SendUpstreamAsync(treatment, groups, since, sent: true);
+    }
+
+    /// <summary>
+    /// Sends a stored treatment upstream, so that upstream ends with what reads serve whatever other write changed
+    /// it meanwhile (<see cref="OverlappingWrites"/>). It is read again only when another write noted it: before the
+    /// send, one that is gone is not sent; after it, one that changed is sent again and the copy of one that is gone
+    /// is removed.
+    /// </summary>
+    /// <param name="written">The treatment as the write left it.</param>
+    /// <param name="groups">The duplicate groups the write touched, since a delete notes the copy reads serve.</param>
+    /// <param name="since">When the write began, or when its notes were last looked for.</param>
+    /// <param name="sent">Whether it has already gone upstream.</param>
+    /// <remarks>Uncancellable, since the write has committed.</remarks>
+    private async Task SendUpstreamAsync(
+        Treatment written, IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> groups, long since, bool sent = false)
+    {
+        var rows = RowsAndCopiesOf(written, groups);
+        var current = written;
+        var settled = sent;
+        while (true)
+        {
+            if (_overlapping?.TakeMoved(rows, ref since) is { Count: > 0 })
+            {
+                (var read, current) = await ReadForUpstreamAsync(written);
+                if (!read)
+                    return;
+            }
+            else if (settled)
+            {
+                return;
+            }
+
+            if (current is not null)
+            {
+                await _events.OnUpdatedAsync(current, CancellationToken.None);
+                sent = true;
+            }
+            else if (sent && _upstreamDeletion is not null
+                && await ReadDeletedSentAsync([.. RowsOf(written)]) is { Count: > 0 } legacyIds)
+            {
+                await _upstreamDeletion.DeleteUpstreamAsync(written, legacyIds, CancellationToken.None);
+            }
+
+            settled = true;
+        }
+    }
+
+    /// <summary>What to send upstream of <paramref name="written"/> now, or no treatment when it is not found.</summary>
+    /// <remarks>
+    /// A failed read answers no treatment either: a dose that may be deleted is not sent. A hidden copy goes upstream
+    /// as it was written, since its id is served with another record's content.
+    /// </remarks>
+    private async Task<(bool Read, Treatment? Current)> ReadForUpstreamAsync(Treatment written)
+    {
+        if ((written.LegacyId ?? written.Id) is not { Length: > 0 } id)
+            return (true, written);
+
+        try
+        {
+            var now = await _store.GetByIdAsync(id, CancellationToken.None);
+            if (now is null)
+                return (true, null);
+            if (now.RecordId != written.RecordId && (written.LegacyId is null || now.LegacyId != written.LegacyId))
+                return (true, written);
+
+            now.DataSource ??= written.DataSource;
+            return (true, now);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "Treatment {Id}, which an overlapping write changed, could not be read to send it upstream", id);
+            return (false, null);
+        }
+    }
+
+    /// <summary><see cref="ITreatmentStore.GetDeletedSentLegacyIdsAsync"/>, or none when the read fails.</summary>
+    private async Task<IReadOnlySet<string>> ReadDeletedSentAsync(IReadOnlyCollection<Guid> rows)
+    {
+        try
+        {
+            return await _store.GetDeletedSentLegacyIdsAsync(rows, CancellationToken.None);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "Whether a deleted treatment has a copy upstream could not be read");
+            return new HashSet<string>();
+        }
+    }
+
+    /// <summary>The rows of <paramref name="treatment"/> and of the groups they are in.</summary>
+    private static IReadOnlyCollection<Guid> RowsAndCopiesOf(
+        Treatment treatment, IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> groups) =>
+        [.. RowsOf(treatment).SelectMany(row => groups.TryGetValue(row, out var group) ? group.Append(row) : [row]).Distinct()];
+
+    /// <summary>The duplicate group of each row that is in one of <paramref name="told"/>'s.</summary>
+    private static Dictionary<Guid, IReadOnlyList<Guid>> GroupsByRow(ToldChanges told) =>
+        told.Groups
+            .SelectMany(group => group.Select(row => (Row: row, Group: group)))
+            .DistinctBy(member => member.Row)
+            .ToDictionary(member => member.Row, member => member.Group);
 
     /// <inheritdoc cref="OverlappingWrites.Begin"/>
     private long Begin() => _overlapping?.Begin() ?? 0;
@@ -543,10 +668,7 @@ internal class TreatmentService : ITreatmentService
     /// </summary>
     private static List<ServedChange> AsClientsHold(ToldChanges told, OverlappingWrites overlapping, long began)
     {
-        var copies = told.Groups
-            .SelectMany(group => group.Select(row => (Row: row, Group: group)))
-            .DistinctBy(member => member.Row)
-            .ToDictionary(member => member.Row, member => member.Group);
+        var copies = GroupsByRow(told);
         var sent = told.Changes.Select(change => change.Served.Id).OfType<string>().ToHashSet();
         var changes = new List<ServedChange>();
         foreach (var change in told.Changes)
@@ -836,8 +958,9 @@ internal class TreatmentService : ITreatmentService
             return;
         }
 
-        await TellClientsAsync(await ServedAfterEditAsync(written), [], began);
-        await _events.OnUpdatedAsync(written, ct);
+        var told = await ServedAfterEditAsync(written);
+        await TellClientsAsync(told, [], began);
+        await SendUpstreamAsync(written, GroupsByRow(told), began);
     }
 
     /// <summary>
@@ -889,7 +1012,8 @@ internal class TreatmentService : ITreatmentService
     /// <inheritdoc />
     /// <remarks>
     /// The only delete that removes the upstream copy (<see cref="ITreatmentUpstreamDeletion"/>): a bulk
-    /// delete would send one request per record.
+    /// delete would send one request per record. A send of the treatment that overlaps any other delete removes
+    /// the copy it left (<see cref="SendUpstreamAsync"/>).
     /// </remarks>
     public async Task<bool> DeleteTreatmentAsync(
         string id, CancellationToken cancellationToken = default)
@@ -901,8 +1025,16 @@ internal class TreatmentService : ITreatmentService
             return true;
 
         await AnnounceDeletedAsync(deletion.Served, cancellationToken);
-        if (deletion.UpstreamLegacyIds.Count > 0 && _upstreamDeletion is not null)
-            await _upstreamDeletion.DeleteUpstreamAsync(deletion.Served, deletion.UpstreamLegacyIds, cancellationToken);
+        if (_upstreamDeletion is null)
+            return true;
+
+        var legacyIds = deletion.UpstreamLegacyIds.ToHashSet(StringComparer.Ordinal);
+        // A send that upstream accepted after the delete asked, and that looked for its note before it was there.
+        Guid[] rows = [.. RowsOf(deletion.Served)];
+        if (_overlapping?.WasNotedLately(rows) == true && _upstreamDeletion.HasSentLately)
+            legacyIds.UnionWith(await ReadDeletedSentAsync(rows));
+        if (legacyIds.Count > 0)
+            await _upstreamDeletion.DeleteUpstreamAsync(deletion.Served, legacyIds, cancellationToken);
 
         return true;
     }

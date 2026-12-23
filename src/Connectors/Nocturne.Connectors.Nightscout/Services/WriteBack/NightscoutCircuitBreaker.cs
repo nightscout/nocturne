@@ -17,6 +17,7 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// the upstream refused with a 401: a refusal that waiting cannot clear. A pause holds only for the
 /// secret that was refused, so a changed secret writes at once, and a save of the connector's
 /// configuration ends it.
+/// It remembers when each tenant's upstream last answered a write-back write (<see cref="HasWrittenLately"/>).
 /// Registered as singleton — all fields must be thread-safe.
 /// </summary>
 public class NightscoutCircuitBreaker(TimeProvider timeProvider) : IConnectorWriteBackPauses, IConnectorWriteBackBreaker
@@ -26,8 +27,12 @@ public class NightscoutCircuitBreaker(TimeProvider timeProvider) : IConnectorWri
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ConcurrentDictionary<Guid, Refusal> _paused = new();
     private readonly ConcurrentDictionary<(Guid TenantId, NightscoutBreakerTraffic Traffic), Failures> _failures = new();
+    private readonly ConcurrentDictionary<Guid, long> _writtenAtTicks = new();
     private const int FailureThreshold = 5;
     private static readonly TimeSpan RecoveryTimeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>Far longer than a send takes from the upstream's answer to its stamp on the sent row.</summary>
+    private static readonly TimeSpan Lately = TimeSpan.FromMinutes(5);
 
     private readonly record struct Failures(int Count, long LastAtTicks);
 
@@ -39,8 +44,16 @@ public class NightscoutCircuitBreaker(TimeProvider timeProvider) : IConnectorWri
     /// <inheritdoc />
     public bool IsWriteBackOpen(Guid tenantId) => IsOpen(tenantId, NightscoutBreakerTraffic.WriteBack);
 
-    public void RecordSuccess(Guid tenantId, NightscoutBreakerTraffic traffic) =>
+    public void RecordSuccess(Guid tenantId, NightscoutBreakerTraffic traffic)
+    {
         _failures.TryRemove((tenantId, traffic), out _);
+        if (traffic == NightscoutBreakerTraffic.WriteBack)
+            _writtenAtTicks[tenantId] = _timeProvider.GetUtcNow().Ticks;
+    }
+
+    /// <summary>Whether the upstream answered a write-back write of the tenant in the last five minutes.</summary>
+    public bool HasWrittenLately(Guid tenantId) =>
+        _writtenAtTicks.TryGetValue(tenantId, out var at) && _timeProvider.GetUtcNow().Ticks - at < Lately.Ticks;
 
     public void RecordFailure(Guid tenantId, NightscoutBreakerTraffic traffic)
     {

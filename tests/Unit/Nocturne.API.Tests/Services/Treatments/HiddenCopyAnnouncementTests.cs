@@ -743,7 +743,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await writer.PatchTreatmentAsync(id, MovedByAMinute);
 
         _sent.Should().Equal(("delete", id), ("update", id), ("delete", id));
-        _writeBack.Should().Equal(("update", id));
+        _writeBack.Should().BeEmpty("the dose was gone before it was sent upstream");
         _v1.Should().BeEmpty();
         _v3.Should().BeEmpty();
     }

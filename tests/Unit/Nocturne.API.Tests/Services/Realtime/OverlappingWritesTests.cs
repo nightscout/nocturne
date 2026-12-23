@@ -191,6 +191,36 @@ public sealed class OverlappingWritesTests
         first.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Unknown, "a client dropped the update");
     }
 
+    [Fact]
+    public void A_look_takes_only_what_another_write_noted_since_the_last_one()
+    {
+        var writer = Writer();
+        var since = writer.Begin();
+        writer.Note([Row]);
+        writer.TakeMoved([Row], ref since).Should().BeEmpty("a write does not overlap itself");
+
+        Writer().Note([Row, OtherRow]);
+
+        writer.TakeMoved([Row], ref since).Should().Equal(Row);
+        writer.TakeMoved([Row], ref since).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_row_another_write_noted_before_this_one_began_was_noted_lately_until_its_note_is_forgotten()
+    {
+        Writer().Note([Row]);
+        var writer = Writer();
+        writer.Note([Row, OtherRow]);
+
+        writer.WasNotedLately([Row]).Should().BeTrue();
+        writer.WasNotedLately([OtherRow]).Should().BeFalse("only this write noted it");
+        Writer(OtherTenant).WasNotedLately([Row]).Should().BeFalse();
+
+        _clock.Advance(RecentWrites.Kept + TimeSpan.FromSeconds(1));
+        Writer().Note([OtherRow]);
+        writer.WasNotedLately([Row]).Should().BeFalse();
+    }
+
     private OverlappingWrites Writer(Guid? tenant = null) => new(
         _recent, SettableTenantAccessor.Resolved(tenant ?? Tenant), NullLogger<OverlappingWrites>.Instance);
 

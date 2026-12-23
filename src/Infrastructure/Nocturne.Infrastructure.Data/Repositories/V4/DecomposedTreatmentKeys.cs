@@ -388,7 +388,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     /// <inheritdoc />
     public Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
-        => StampAsync(records, WriteBackSentStamp.Accepted, ct);
+        => StampAsync(records, WriteBackSentStamp.Accepted, ct, deletedToo: true);
 
     /// <inheritdoc />
     public Task RecordAppliedAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
@@ -401,7 +401,8 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     private Task StampAsync(
         IReadOnlyList<WriteBackSentRecord> records,
         Func<string?, WriteBackSentRecord, DateTimeOffset, string?> next,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool deletedToo = false)
         => WriteBackSentStamp.RunAsync(contexts, time, records, next, async (db, stamp, token) =>
         {
             var byCorrelation = new Dictionary<Guid, WriteBackSentRecord>();
@@ -419,6 +420,12 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             foreach (var table in DecomposedTreatmentTables.All)
                 await table.StampSentAsync(db, stamp, byCorrelation, token);
             await stamp.WriteAsync(TreatmentSpans(db), token);
+
+            if (deletedToo && stamp.OnNoRow() is { Count: > 0 } deleted)
+            {
+                foreach (var table in DecomposedTreatmentTables.All)
+                    await table.StampDeletedAsync(db, stamp, deleted, token);
+            }
         }, ct);
 
     /// <inheritdoc />
@@ -436,6 +443,34 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         Guid[] ids = [.. rowIds];
         foreach (var table in DecomposedTreatmentTables.All)
             sent.UnionWith(await table.SentLiveRowsAsync(db, ids, ct));
+        return sent;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Reads under the caller's history clamp, so a clamped member's send leaves the copy of a treatment dated
+    /// before the window.
+    /// </remarks>
+    public async Task<IReadOnlySet<string>> GetDeletedSentLegacyIdsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        var sent = new HashSet<string>(StringComparer.Ordinal);
+        if (rowIds.Count == 0)
+            return sent;
+
+        await using var db = await contexts.CreateAsync(ct);
+        Guid[] ids = [.. rowIds];
+        foreach (var table in DecomposedTreatmentTables.All)
+            sent.UnionWith(await table.DeletedSentLegacyIdsAsync(db, ids, ct));
+        if (sent.Count == 0)
+            return sent;
+
+        string[] legacyIds = [.. sent];
+        foreach (var table in DecomposedTreatmentTables.All)
+        {
+            var live = (await table.LiveLegacyIdsBesideAsync(db, legacyIds, [], ct)).Select(LegacyIdCase.Stored).ToHashSet();
+            sent.RemoveWhere(id => live.Contains(LegacyIdCase.Stored(id)));
+        }
+
         return sent;
     }
 

@@ -42,6 +42,22 @@ internal sealed class OverlappingWrites(
     public void Forget(string document) => recent.Forget(tenant.TenantId, document);
 
     /// <summary>
+    /// Those of <paramref name="rows"/> another write noted after <paramref name="since"/>, which becomes the time of
+    /// this look, so the next one finds only what is noted from here on.
+    /// </summary>
+    public IReadOnlyCollection<Guid> TakeMoved(IReadOnlyCollection<Guid> rows, ref long since)
+    {
+        var now = recent.Next();
+        var moved = recent.NotedByOthers(tenant.TenantId, _start, rows, since);
+        since = now;
+        return moved;
+    }
+
+    /// <summary>Whether another write noted one of <paramref name="rows"/> in the last minutes (<see cref="RecentWrites.Kept"/>).</summary>
+    public bool WasNotedLately(IReadOnlyCollection<Guid> rows) =>
+        recent.NotedByOthers(tenant.TenantId, _start, rows, since: 0).Count > 0;
+
+    /// <summary>
     /// Runs <paramref name="correct"/>, which reads and sends again, for those of <paramref name="rows"/> another write
     /// noted, until no new note is found. It reads nothing when no write overlapped.
     /// </summary>
@@ -56,13 +72,8 @@ internal sealed class OverlappingWrites(
         IReadOnlyCollection<Guid> rows, Func<IReadOnlyCollection<Guid>, Task> correct, long? began = null)
     {
         var since = began ?? _start;
-        while (true)
+        while (TakeMoved(rows, ref since) is { Count: > 0 } moved)
         {
-            var now = recent.Next();
-            var moved = recent.NotedByOthers(tenant.TenantId, _start, rows, since);
-            if (moved.Count == 0)
-                return;
-
             try
             {
                 await correct(moved);
@@ -72,8 +83,6 @@ internal sealed class OverlappingWrites(
                 logger.LogWarning(ex, "{Count} records an overlapping write changed could not be read again", moved.Count);
                 return;
             }
-
-            since = now;
         }
     }
 }

@@ -755,7 +755,8 @@ internal sealed class LegacyTreatmentStore(
     /// when an edit upstream refused left it holding the copy it was to replace.
     /// Neither does a tombstone or another table's row under the same legacy id, which may be an earlier
     /// record's, nor a row the Nightscout connector pulled. Each legacy id is judged on its own, so of a
-    /// meal whose halves hold different ones only the halves sent qualify. Asked before the delete.
+    /// meal whose halves hold different ones only the halves sent qualify. Asked before the delete; a send that
+    /// overlaps it is found afterwards (<see cref="IWriteBackSentRecords.GetDeletedSentLegacyIdsAsync"/>).
     /// </summary>
     private async Task<IReadOnlySet<string>> UpstreamCopiesMayBeDeletedAsync(
         IReadOnlyList<StoredRecord> records, CancellationToken ct)

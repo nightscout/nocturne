@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -167,6 +168,16 @@ public abstract class DecomposedTreatmentTable(Type model)
         IReadOnlyDictionary<Guid, WriteBackSentRecord> byCorrelation,
         CancellationToken ct);
 
+    /// <summary>
+    /// Stamps the deleted rows of this table among <paramref name="records"/>, which are by row id, each under the
+    /// legacy id its record was sent under.
+    /// </summary>
+    internal abstract Task StampDeletedAsync(
+        NocturneDbContext db, WriteBackSentStamp stamp, IReadOnlyDictionary<Guid, WriteBackSentRecord> records, CancellationToken ct);
+
+    /// <summary>This table's part of <see cref="IWriteBackSentRecords.GetDeletedSentLegacyIdsAsync"/>, whatever live row holds the ids.</summary>
+    internal abstract Task<IEnumerable<string>> DeletedSentLegacyIdsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct);
+
     /// <summary>The ids of this table's live rows among <paramref name="rowIds"/> that hold a send upstream accepted.</summary>
     internal abstract Task<List<Guid>> SentLiveRowsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct);
 
@@ -323,8 +334,34 @@ internal sealed class DecomposedTreatmentTable<T>(
                 sent.Add(new SentRow(row.Id, record, row.WriteBackSentFingerprint));
         }
 
-        await stamp.WriteAsync(rowsOf(db), sent, ct);
+        // A delete that commits after the read above keeps the stamp.
+        await stamp.WriteAsync(rowsOf(db).IncludingDeleted(), sent, ct);
     }
+
+    internal override async Task StampDeletedAsync(
+        NocturneDbContext db, WriteBackSentStamp stamp, IReadOnlyDictionary<Guid, WriteBackSentRecord> records, CancellationToken ct)
+    {
+        Guid[] ids = [.. records.Keys];
+        var stored = rowsOf(db).IncludingDeleted();
+        var rows = await stored.AsNoTracking()
+            .Where(e => ids.Contains(e.Id) && e.DeletedAt != null)
+            .Select(e => new { e.Id, e.LegacyId, e.WriteBackSentFingerprint })
+            .ToListAsync(ct);
+        await stamp.WriteAsync(
+            stored,
+            rows.Where(r => LegacyIdCase.Stored(r.LegacyId) == LegacyIdCase.Stored(records[r.Id].LegacyId))
+                .Select(r => new SentRow(r.Id, records[r.Id], r.WriteBackSentFingerprint)),
+            ct);
+    }
+
+    internal override async Task<IEnumerable<string>> DeletedSentLegacyIdsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct)
+        => (await rowsOf(db).IncludingDeleted().AsNoTracking().WhereSendAccepted()
+                .Where(e => rowIds.Contains(e.Id) && e.DeletedAt != null && e.LegacyId != null && e.LegacyId != ""
+                    && EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty))
+                .Select(e => new { LegacyId = e.LegacyId!, e.DataSource })
+                .ToListAsync(ct))
+            .Where(e => !DataSources.IsNightscoutConnector(e.DataSource))
+            .Select(e => e.LegacyId);
 
     internal override Task<List<Guid>> SentLiveRowsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct)
         => rowsOf(db).AsNoTracking().WhereSendAccepted()

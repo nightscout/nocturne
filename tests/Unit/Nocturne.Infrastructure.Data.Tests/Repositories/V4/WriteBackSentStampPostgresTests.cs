@@ -11,8 +11,8 @@ using Npgsql;
 namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
 
 /// <summary>
-/// What write-back sent is kept on the live rows of the record it sent and on no others, on PostgreSQL under
-/// the runtime role: over the tables an entry, an activity and a treatment are stored in.
+/// What write-back sent is kept on the live rows of the record it sent, or on a treatment's own row deleted during
+/// the send, and on no others, on PostgreSQL under the runtime role: over the tables an entry, an activity and a treatment are stored in.
 /// </summary>
 [Trait("Category", "Integration")]
 public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Database database)
@@ -27,6 +27,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     private readonly FakeTimeProvider _time = new(Now);
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly Statements _statements = new();
+    private bool _seeded;
 
     public sealed class Database() : MigratedDatabase("write_back_sent_stamp");
 
@@ -102,10 +103,12 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
 
     private async Task StoreAsync(params IWriteBackFingerprinted[] rows)
     {
-        await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
+        if (!_seeded)
         {
+            await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
             await conn.OpenAsync();
             await conn.SeedTenantAsync(_tenant, $"sent-{_tenant:N}", "write-back-sent-test");
+            _seeded = true;
         }
 
         await using var db = Context();
@@ -345,6 +348,89 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
 
         WriteBackFingerprint.MayBeSent((await KeptAsync("bolus", replacedOnly))!, Replaced, Now).Should().BeTrue();
         (await keys.GetSentRowsAsync([accepted.Id, replacedOnly.Id, none.Id])).Should().BeEquivalentTo([accepted.Id]);
+    }
+
+    /// <summary>Deletes a stored bolus as a person does or, when <paramref name="byPerson"/> is false, as the system does.</summary>
+    private async Task DeleteAsync(IWriteBackFingerprinted row, bool byPerson = true)
+    {
+        await using var db = Context();
+        (await db.Boluses.Where(b => b.Id == row.Id).ExecuteUpdateAsync(u => u
+            .SetProperty(b => b.DeletedAt, Now.UtcDateTime)
+            .SetProperty(b => EF.Property<bool>(b, NocturneDbContext.DeletedByUserProperty), byPerson))).Should().Be(1);
+    }
+
+    /// <summary>An older deleted row under the same id is another record's, and its send was its own.</summary>
+    [Fact]
+    public async Task A_send_accepted_after_its_treatment_was_deleted_is_kept_on_the_deleted_row_it_was_sent_from()
+    {
+        var older = Row("bolus", "record");
+        await StoreAsync(older);
+        await DeleteAsync(older);
+        var deleted = Row("bolus", "record");
+        await StoreAsync(deleted);
+        await DeleteAsync(deleted);
+
+        await Keys("bolus").RecordSentAsync([new WriteBackSentRecord("record", deleted.Id, [Sent])]);
+
+        (await KeptAsync("bolus", deleted)).Should().Be(Sent);
+        (await KeptAsync("bolus", older)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_send_is_not_kept_on_a_deleted_row_while_a_live_one_holds_its_id_nor_under_another_id()
+    {
+        var replaced = Row("bolus", "record");
+        await StoreAsync(replaced);
+        await DeleteAsync(replaced);
+        var live = Row("bolus", "record");
+        var rekeyed = Row("bolus", "rekeyed");
+        await StoreAsync(live, rekeyed);
+        await DeleteAsync(rekeyed);
+
+        await Keys("bolus").RecordSentAsync(
+            [new WriteBackSentRecord("record", replaced.Id, [Sent]), new WriteBackSentRecord("sent-as", rekeyed.Id, [Sent])]);
+
+        (await KeptAsync("bolus", live)).Should().Be(Sent);
+        (await KeptAsync("bolus", replaced)).Should().BeNull();
+        (await KeptAsync("bolus", rekeyed)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_send_only_begun_is_not_kept_on_a_deleted_row()
+    {
+        var deleted = Row("bolus", "record");
+        await StoreAsync(deleted);
+        await DeleteAsync(deleted);
+
+        await Keys("bolus").RecordSendingAsync([new WriteBackSentRecord("record", deleted.Id, [Sent], Replaced)]);
+
+        (await KeptAsync("bolus", deleted)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_copies_a_deleted_treatment_left_are_those_a_person_deleted_and_upstream_accepted()
+    {
+        var byPerson = Row("bolus", "by-person");
+        var bySystem = Row("bolus", "by-system");
+        var neverAccepted = Row("bolus", "never-accepted");
+        var pulled = (BolusEntity)Row("bolus", "pulled");
+        pulled.DataSource = Nocturne.Core.Constants.DataSources.NightscoutConnector;
+        var unkeyed = Row("bolus", null);
+        var storedAgain = Row("bolus", "stored-again");
+        var live = Row("bolus", "live");
+        var notAsked = Row("bolus", "not-asked");
+        foreach (var row in (IWriteBackFingerprinted[])[byPerson, bySystem, pulled, unkeyed, storedAgain, live, notAsked])
+            row.WriteBackSentFingerprint = Sent;
+        IWriteBackFingerprinted[] rows = [byPerson, bySystem, neverAccepted, pulled, unkeyed, storedAgain, live, notAsked];
+        await StoreAsync(rows);
+        foreach (var row in rows.Where(r => r != live))
+            await DeleteAsync(row, byPerson: row != bySystem);
+        await StoreAsync(Row("bolus", "stored-again"));
+        var keys = new DecomposedTreatmentKeys(Contexts(), _time);
+
+        (await keys.GetDeletedSentLegacyIdsAsync([.. rows.Where(r => r != notAsked).Select(r => r.Id)]))
+            .Should().Equal("by-person");
+        (await keys.GetDeletedSentLegacyIdsAsync([])).Should().BeEmpty();
     }
 
     /// <summary>
