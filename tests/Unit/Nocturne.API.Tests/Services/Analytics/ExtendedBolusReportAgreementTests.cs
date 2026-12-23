@@ -156,7 +156,7 @@ public class ExtendedBolusReportAgreementTests
         {
             var bolus = Temp(10, 12, 1.5, TempBasalOrigin.ExtendedBolus);
             bolus.ExtendedBolusRate = 1.5;
-            return [.. Day().Where(t => t.Origin == TempBasalOrigin.Scheduled), bolus, Temp(11, 15, 0, TempBasalOrigin.Algorithm)];
+            return [.. Day().Where(t => t.Origin != TempBasalOrigin.ExtendedBolus), bolus, Temp(11, 12, 0, TempBasalOrigin.Algorithm)];
         }
 
         var scheduled = Beside();
@@ -165,8 +165,8 @@ public class ExtendedBolusReportAgreementTests
         var report = await InsulinReportAsync(Schedule, Beside());
         var profile = await DailyProfileAsync(Schedule, scheduled);
 
-        // 10 h at 1.0, 1 h of the bolus over it, and the 9 hours at 0.6 from 15:00 on
-        report.TotalBasal.Should().Be(16.4);
+        // 11 h at 1.0, one of them under the bolus, and 11 h at 0.6 from 12:00 on, but for the superbolus hour
+        report.TotalBasal.Should().Be(17.6);
         report.ManualBolus.Should().Be(3.0);
         report.InsulinEventCount.Should().Be(report.BasalCount + 1);
         var day = profile.Days.Single();

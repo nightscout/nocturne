@@ -307,7 +307,7 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
     [Fact]
     public async Task Carbs_with_a_pre_bolus_time_move_and_the_extended_bolus_stays()
     {
-        await UploadAsync("v1", With(WithCarbs, "preBolus", 15));
+        await SendAsync(HttpMethod.Post, "/api/v1/treatments", With(WithCarbs, "preBolus", 15));
 
         (await V4Async("nutrition/carbs")).Single()["mills"]!.GetValue<long>().Should().Be(At.AddMinutes(15).ToUnixTimeMilliseconds());
         (await V4Async("insulin/temp-basals")).Single()["startMills"]!.GetValue<long>().Should().Be(At.ToUnixTimeMilliseconds());
