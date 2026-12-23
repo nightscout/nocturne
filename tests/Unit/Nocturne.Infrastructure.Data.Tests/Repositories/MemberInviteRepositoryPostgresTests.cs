@@ -160,16 +160,20 @@ public class MemberInviteRepositoryPostgresTests(MemberInviteRepositoryPostgresT
     {
         var s = await SeedAsync("racing-revoke");
         var invite = (await new MemberInviteRepository(Contexts(s.Tenant)).CreateAsync(Invite(s), maker: null, Ct)).Id!.Value;
-        MemberInviteRevocation? other = null;
+        Task<MemberInviteRevocation>? second = null;
         var beforeTheWrite = new BeforeStatement(
             BeforeStatement.WriteOf("member_invites"), 1,
-            async () => other = await new MemberInviteRepository(Contexts(s.Tenant)).RevokeAsync(invite, s.Tenant, Now, Ct),
+            async () =>
+            {
+                second = Task.Run(() => new MemberInviteRepository(Contexts(s.Tenant)).RevokeAsync(invite, s.Tenant, Now.AddHours(1), Ct));
+                await Task.WhenAny(second, PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, second));
+            },
             readers: true);
 
-        var late = await new MemberInviteRepository(Contexts(s.Tenant, beforeTheWrite)).RevokeAsync(invite, s.Tenant, Now.AddHours(1), Ct);
+        var first = await new MemberInviteRepository(Contexts(s.Tenant, beforeTheWrite)).RevokeAsync(invite, s.Tenant, Now, Ct);
 
-        other.Should().Be(MemberInviteRevocation.Revoked);
-        late.Should().Be(MemberInviteRevocation.AlreadyRevoked);
+        first.Should().Be(MemberInviteRevocation.Revoked);
+        (await second!).Should().Be(MemberInviteRevocation.AlreadyRevoked);
         (await AuditAsync(s, AuthAuditEventType.MemberInviteRevoked)).Should().ContainSingle();
     }
 }

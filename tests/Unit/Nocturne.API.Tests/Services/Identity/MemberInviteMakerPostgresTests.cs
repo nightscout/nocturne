@@ -216,6 +216,24 @@ public class MemberInviteMakerPostgresTests(MemberInviteMakerPostgresTests.Datab
     }
 
     [Fact]
+    public async Task ARevocationThatMeetsTheRemovalOfTheMakerWaitsForItAndIsNotAuditedAgain()
+    {
+        var s = await SeedAsync("revoke-during-removal");
+        var (invite, _) = await InviteByAsync(s, s.Maker);
+        Task<MemberInviteRevocation>? revocation = null;
+        var removing = Interrupted(
+            s.Tenant,
+            BeforeStatement.WriteOf("member_invites"),
+            () => revocation = new MemberInviteRepository(Contexts(s.Tenant, s.Owner)).RevokeAsync(invite, s.Tenant, Now.UtcDateTime, Ct),
+            s.Owner);
+
+        (await TenantService(removing).RemoveMemberAsync(s.Tenant, s.Maker, allows: null, caller: null)).Ok.Should().BeTrue();
+
+        (await revocation!).Should().Be(MemberInviteRevocation.AlreadyRevoked);
+        (await RevokedAuditAsync(s)).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task AnInviteMadeByARemovedMemberIsRefusedForAnyone()
     {
         var s = await SeedAsync("removed-refused");

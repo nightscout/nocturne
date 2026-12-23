@@ -10,7 +10,7 @@ namespace Nocturne.API.Tests.Services.Auth;
 public class AbandonedEnrolmentCleanupJobTests
 {
     [Fact]
-    public async Task A_run_removes_what_is_a_day_old_and_is_due_again_in_an_hour()
+    public async Task A_run_removes_what_is_a_day_old_and_is_due_again_a_day_later()
     {
         var subjects = new Mock<ISubjectRepository>();
         await using var services = new ServiceCollection().AddSingleton(subjects.Object).BuildServiceProvider();
@@ -21,6 +21,6 @@ public class AbandonedEnrolmentCleanupJobTests
 
         subjects.Verify(s => s.DeleteAbandonedEnrolmentsAsync(
             run.StartedAt.UtcDateTime.AddHours(-24), AbandonedEnrolmentCleanupJob.BatchSize, It.IsAny<CancellationToken>()), Times.Once);
-        outcome.Should().Be(JobOutcome.Resume(null, run.StartedAt.AddHours(1)));
+        outcome.Should().Be(JobOutcome.Resume(null, run.StartedAt.AddHours(24)));
     }
 }

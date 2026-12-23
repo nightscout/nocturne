@@ -185,6 +185,10 @@ public class MemberInviteRepository : IMemberInviteRepository
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The maker's membership lock is held to the commit, as a removal of the maker holds it while it revokes what
+    /// they made, so each of the two reads what the other stored.
+    /// </remarks>
     public virtual async Task<MemberInviteRevocation> RevokeAsync(
         Guid inviteId, Guid tenantId, DateTime now, CancellationToken ct)
     {
@@ -195,6 +199,7 @@ public class MemberInviteRepository : IMemberInviteRepository
                 var ofTenant = db.MemberInvites.Where(i => i.Id == inviteId && i.TenantId == tenantId);
                 if (await ofTenant.Select(i => (Guid?)i.CreatedBySubjectId).FirstOrDefaultAsync(token) is not { } maker)
                     return MemberInviteRevocation.NotFound;
+                await db.LockMembershipAsync(tenantId, maker, token);
                 if (await ofTenant.Where(i => i.RevokedAt == null)
                         .ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAt, now), token) == 0)
                     return MemberInviteRevocation.AlreadyRevoked;

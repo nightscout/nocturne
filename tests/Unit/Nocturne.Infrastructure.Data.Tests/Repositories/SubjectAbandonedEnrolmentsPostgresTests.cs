@@ -194,15 +194,18 @@ public class SubjectAbandonedEnrolmentsPostgresTests(SubjectAbandonedEnrolmentsP
             case Holds.Session:
                 await AddAsync(tenant, new RefreshTokenEntity
                 {
-                    Id = Guid.CreateVersion7(), TokenHash = Guid.NewGuid().ToString("N"), SubjectId = subject,
-                    IssuedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddDays(7),
+                    Id = Guid.CreateVersion7(),
+                    TokenHash = Guid.NewGuid().ToString("N"),
+                    SubjectId = subject,
+                    IssuedAt = DateTime.UtcNow,
+                    ExpiresAt = DateTime.UtcNow.AddDays(7),
                 });
                 break;
             case Holds.EndedMembership:
                 var members = new TenantMembershipRepository(new SuppliedContextFactory(() => Context(tenant)), AccountLinkRoutes.Off);
                 (await members.AddMemberAsync(new NewTenantMember(tenant, subject, []) { How = MembershipJoinHow.Direct, By = null }, Ct))
                     .Should().BeTrue();
-                await AddAndRemoveMembershipRowAsync(subject);
+                await RemoveMembershipRowAsync(subject);
                 break;
             case Holds.GlobalRole:
                 var role = new RoleEntity { Id = Guid.CreateVersion7(), Name = $"r-{subject:N}" };
@@ -219,8 +222,12 @@ public class SubjectAbandonedEnrolmentsPostgresTests(SubjectAbandonedEnrolmentsP
             case Holds.LoginCode:
                 await AddAsync(tenant, new LoginCodeEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, SubjectId = subject, CodeHash = Guid.NewGuid().ToString("N"),
-                    Purpose = LoginCodePurpose.Recovery, ExpiresAt = DateTime.UtcNow.AddHours(1),
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    SubjectId = subject,
+                    CodeHash = Guid.NewGuid().ToString("N"),
+                    Purpose = LoginCodePurpose.Recovery,
+                    ExpiresAt = DateTime.UtcNow.AddHours(1),
                 });
                 break;
         }
@@ -231,7 +238,7 @@ public class SubjectAbandonedEnrolmentsPostgresTests(SubjectAbandonedEnrolmentsP
     }
 
     /// <summary>Ends the subject's membership as its row alone going would, leaving only its audit rows.</summary>
-    private async Task AddAndRemoveMembershipRowAsync(Guid subject)
+    private async Task RemoveMembershipRowAsync(Guid subject)
     {
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync(Ct);

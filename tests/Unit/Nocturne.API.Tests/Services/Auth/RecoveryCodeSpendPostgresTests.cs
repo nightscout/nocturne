@@ -68,7 +68,10 @@ public class RecoveryCodeSpendPostgresTests(RecoveryCodeSpendPostgresTests.Datab
             seed.Subjects.Add(new SubjectEntity { Id = subject, Name = "Member", Username = username, IsActive = true });
             seed.TenantMembers.Add(new TenantMemberEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = tenant, SubjectId = subject, Username = username,
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                SubjectId = subject,
+                Username = username,
             });
             await seed.SaveChangesAsync(Ct);
         }

@@ -1522,13 +1522,17 @@ public class SubjectRepository : ISubjectRepository
             }
 
             // Asked of all at once, and of each only where a row names one, which is rare.
-            if (!await AnyRowNamesAsync(db, tenantId, subjectIds, ct))
+            var left = subjectIds.Where(id => !named.Contains(id)).ToList();
+            if (!await AnyRowNamesAsync(db, tenantId, left, ct))
                 continue;
-            foreach (var subjectId in subjectIds)
+            foreach (var subjectId in left)
             {
-                if (await AnyRowNamesAsync(db, tenantId, [subjectId], ct))
+                if (left.Count == 1 || await AnyRowNamesAsync(db, tenantId, [subjectId], ct))
                     named.Add(subjectId);
             }
+
+            if (named.Count == subjectIds.Count)
+                break;
         }
 
         return named;
