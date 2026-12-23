@@ -411,6 +411,13 @@ mod tests {
                 ("renotify.steps[0]".into(), "out_of_range", Some("level")),
             ]
         );
+        assert_eq!(
+            codes(&json!({
+                "interval_minutes": 5,
+                "steps": [{ "after": 1, "level": 0 }]
+            })),
+            [("renotify.steps[0]".into(), "out_of_range", Some("level"))]
+        );
     }
 
     #[test]
