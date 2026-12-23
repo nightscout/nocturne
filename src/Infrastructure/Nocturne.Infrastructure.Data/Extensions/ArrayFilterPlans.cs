@@ -26,7 +26,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// planning auto-prepare is there to save.
 /// </para>
 /// </remarks>
-internal static class ArrayFilterPlans
+public static class ArrayFilterPlans
 {
     /// <summary>
     /// The shortest list worth a plan of its own. PostgreSQL hashes an <c>= ANY</c> array from nine
