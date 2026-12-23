@@ -59,7 +59,7 @@ public class ApiClientGenerationInputsTests
     }
 
     [Theory]
-    [InlineData(ClientStep, ClientStamp, "$(TargetRefPath)", "nswag.json")]
+    [InlineData(ClientStep, ClientStamp, "$(TargetRefPath)", "nswag.json", "$(_NSwagVersionFile)")]
     [InlineData(ZodStep, ZodStamp, ClientStamp, "@(_ZodGeneratorFile)")]
     [InlineData(KnownClientsStep, KnownClientsStamp, ClientStamp, "@(_KnownOAuthClientsGeneratorFile)")]
     [InlineData(RemoteStep, RemoteStamp, ClientStamp, "$(_RemoteCodegenConfigFile)", "$(_RemoteCodegenVersionFile)")]
@@ -97,6 +97,20 @@ public class ApiClientGenerationInputsTests
             .Should().Be("openapi-remote-codegen");
         package.GetProperty("devDependencies").GetProperty("openapi-remote-codegen").GetString()
             .Should().MatchRegex(@"^\d+\.\d+\.\d+$", "a range would let the version change with no change here");
+    }
+
+    [Fact]
+    public void TheClientStepReadsTheFileThatPinsNSwag()
+    {
+        var file = PropertyPath("_NSwagVersionFile");
+        file.Should().Be(Path.Combine(RepoTree.Root, "Directory.Packages.props"));
+
+        XDocument.Load(file).Descendants("PackageVersion")
+            .Single(package => (string?)package.Attribute("Include") == "NSwag.MSBuild")
+            .Attribute("Version")!.Value.Should().MatchRegex(@"^\d+\.\d+\.\d+$");
+        Project.Descendants("PackageReference")
+            .Single(package => (string?)package.Attribute("Include") == "NSwag.MSBuild")
+            .Attribute("VersionOverride").Should().BeNull("the version would then change outside the input");
     }
 
     [Fact]
