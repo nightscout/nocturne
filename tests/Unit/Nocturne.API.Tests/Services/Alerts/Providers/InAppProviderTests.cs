@@ -287,6 +287,26 @@ public class InAppProviderTests
             .Should().Be(type, "resolving the notice archives the notifications of the type it created");
     }
 
+    /// <summary>A notice says what is wrong with the rule: without its subtitle it reads like the alert itself.</summary>
+    [Theory]
+    [InlineData(AlertPayloadKind.Unevaluable, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertUnevaluableSubtitle)]
+    [InlineData(AlertPayloadKind.RepeatUnevaluable, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertRepeatUnevaluableSubtitle)]
+    [InlineData(AlertPayloadKind.NoLevelZeroChannel, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertNoLevelZeroChannelSubtitle)]
+    [InlineData(AlertPayloadKind.Held, InAppNotificationType.AlertHeld, NotificationLabel.AlertHeldSubtitle)]
+    [InlineData(AlertPayloadKind.HeldClosed, InAppNotificationType.AlertHeld, NotificationLabel.AlertHeldClosedSubtitle)]
+    public async Task SendAsync_ANotice_SaysWhatItIsAbout(
+        AlertPayloadKind kind, InAppNotificationType type, NotificationLabel subtitle)
+    {
+        await _sut.SendAsync(Recipient, MakePayload(AlertRuleSeverity.Info) with { Kind = kind }, CancellationToken.None);
+
+        _notification.Verify(n => n.CreateNotificationAsync(
+            It.IsAny<string>(), type, It.IsAny<string>(),
+            It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
+            It.IsAny<string?>(), It.IsAny<string?>(), subtitle.ToWireString(), It.IsAny<string?>(),
+            It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+            It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task SendAsync_ForecastOffNotice_NamesTheMissingSettingForTheWebApp_AndIsNotMirrored()
     {

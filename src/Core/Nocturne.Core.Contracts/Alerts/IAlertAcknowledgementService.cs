@@ -11,12 +11,14 @@ public interface IAlertAcknowledgementService
 {
     /// <summary>
     /// Acknowledges all active alert instances for the specified tenant, halting
-    /// escalation delivery for those instances.
+    /// escalation delivery for those instances. An alert that opened after the acknowledgement was given
+    /// (<see cref="AcknowledgementOrigin.GivenBefore"/>) is left as it is, because nobody has answered it.
     /// </summary>
     /// <param name="tenantId">The tenant whose alerts should be acknowledged.</param>
     /// <param name="acknowledgedBy">Identifier of the user or system performing the acknowledgement.</param>
     /// <param name="origin">What the client said about where the acknowledgement came from, if anything.</param>
-    Task AcknowledgeAllAsync(
+    /// <returns>The excursions the acknowledgement answers, including those someone had already acknowledged.</returns>
+    Task<IReadOnlyList<Guid>> AcknowledgeAllAsync(
         Guid tenantId, string acknowledgedBy, CancellationToken ct, AcknowledgementOrigin? origin = null);
 
     /// <summary>
@@ -45,7 +47,8 @@ public interface IAlertAcknowledgementService
     /// excursion the FE has not yet rendered.
     /// </param>
     /// <param name="origin">
-    /// What the client said about where the acknowledgement came from, if anything. A mute keeps none of it.
+    /// What the client said about where the acknowledgement came from, if anything. A mute keeps it too, for
+    /// the member who muted.
     /// </param>
     /// <returns>
     /// Which outcome applied. An excursion someone already acknowledged reads as
