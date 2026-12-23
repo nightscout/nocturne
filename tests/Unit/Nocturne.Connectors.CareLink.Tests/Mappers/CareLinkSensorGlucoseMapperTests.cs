@@ -115,4 +115,19 @@ public class CareLinkSensorGlucoseMapperTests
 
     private List<SensorGlucose> MapSgs(CareLinkData data) =>
         _mapper.Map(data, CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, null)?.Ms ?? 0);
+
+    [Fact]
+    public void Map_GivesTheTrendToTheNewestReading_WhateverTheOrder_AndLeavesOutOnlyTheOneWhoseTimeDoesNotRead()
+    {
+        var data = CreateTestData();
+        data.Sgs =
+        [
+            new CareLinkSensorGlucose { Sg = 100, Datetime = "2024-01-15T14:20:00", Kind = "SG" },
+            new CareLinkSensorGlucose { Sg = 105, Datetime = "2024-01-15T14:22:99", Kind = "SG" },
+            new CareLinkSensorGlucose { Sg = 110, Datetime = "2024-01-15T14:25:00", Kind = "SG" },
+        ];
+
+        MapSgs(data).OrderBy(reading => reading.Timestamp).Select(reading => (reading.Mgdl, reading.Direction))
+            .Should().Equal((100, GlucoseDirection.None), (110, GlucoseDirection.SingleUp));
+    }
 }

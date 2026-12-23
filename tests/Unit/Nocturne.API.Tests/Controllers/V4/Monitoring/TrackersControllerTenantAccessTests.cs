@@ -263,6 +263,7 @@ public class TrackersControllerTenantAccessTests
         (await controller.GetDefinition(definition.Id)).Result.Should().BeOfType<NotFoundResult>();
         (await controller.GetTemplates(_patientDevices.Object)).Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<TrackerTemplateDto[]>().Which.Should().BeEmpty();
+        (await controller.GetReplacement(definition.Id)).Result.Should().BeOfType<NotFoundResult>();
         (await controller.GetActiveInstances()).Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<TrackerInstanceDto[]>().Which.Should().BeEmpty();
         (await controller.GetInstanceHistory()).Result.Should().BeOfType<OkObjectResult>()
@@ -375,6 +376,7 @@ public class TrackersControllerTenantAccessTests
     [InlineData(nameof(TrackersController.DeleteDefinition))]
     [InlineData(nameof(TrackersController.StartInstance))]
     [InlineData(nameof(TrackersController.CompleteInstance))]
+    [InlineData(nameof(TrackersController.CorrectInstance))]
     [InlineData(nameof(TrackersController.AckInstance))]
     [InlineData(nameof(TrackersController.DeleteInstance))]
     [InlineData(nameof(TrackersController.CreatePreset))]

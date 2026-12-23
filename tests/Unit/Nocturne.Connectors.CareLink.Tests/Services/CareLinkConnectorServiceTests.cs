@@ -25,7 +25,7 @@ using Xunit;
 
 namespace Nocturne.Connectors.CareLink.Tests.Services;
 
-public class CareLinkConnectorServiceTests
+public partial class CareLinkConnectorServiceTests
 {
     /// <summary>
     /// Authentication succeeds but every data endpoint fails. A working CareLink account always

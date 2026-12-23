@@ -73,16 +73,19 @@ public class DndWindowResolverTests
         resolved.ActiveDoNotDisturb.Should().BeNull();
     }
 
-    [Fact]
-    public void TheProjectionAnchorsOnTheEarliestActiveAllWindow()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheProjectionAnchorsOnTheEarliestActiveAllWindow(bool reversed)
     {
-        var windows = new[]
-        {
-            Window(DndScope.All, startedAt: Min(-5)),
+        DndWindowSnapshot[] windows =
+        [
+            Window(DndScope.Lows, startedAt: Min(-240)),
             Window(DndScope.All, startedAt: Min(-45)),
-        };
+            Window(DndScope.All, startedAt: Min(-5)),
+        ];
 
-        var resolved = DndWindowResolver.Resolve(windows, T0, receiptGated: false);
+        var resolved = DndWindowResolver.Resolve(reversed ? Enumerable.Reverse(windows) : windows, T0, receiptGated: false);
 
         // for_minutes measures from when the mute began, so the oldest active one wins.
         resolved.ActiveDoNotDisturb!.StartedAt.Should().Be(Min(-45));
