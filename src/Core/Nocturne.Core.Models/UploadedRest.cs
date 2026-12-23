@@ -1,0 +1,201 @@
+using System.Globalization;
+using System.Text.Json;
+using Nocturne.Core.Models.V4;
+
+namespace Nocturne.Core.Models;
+
+/// <summary>
+/// Carries the top-level fields of an uploaded treatment that no column and no other kept field of its record
+/// holds, so the projected treatment, and the document write-back replaces upstream, still have them.
+/// </summary>
+/// <remarks>
+/// They are kept as one object under <see cref="Key"/> in the additional properties of every record the
+/// treatment is decomposed into, or in the metadata of its span or profile activation, as its client ids are, so
+/// each treatment served from them has the fields once and deleting one record loses none.
+/// <para>
+/// A field that says again what a column holds is not kept, or an edit of the column would leave it saying the
+/// old value: <c>sysTime</c> (the time), <c>icfg</c> (the insulin's action), a temp basal's <c>amount</c> and
+/// <c>durationInMilliseconds</c>, and those Nocturne adds to a temp basal itself. One that spells out the dose in a form no column has
+/// (<see cref="RestatesDose"/>) is kept with the dose it was sent with, and served only while the record still
+/// has that dose. <c>isSMB</c> is served only while the bolus is still automatic, which it makes it.
+/// </para>
+/// </remarks>
+public static class UploadedRest
+{
+    /// <summary>The key the fields are kept under.</summary>
+    public const string Key = "uploadedRest";
+
+    private const string FieldsKey = "fields";
+    private const string DoseKey = "dose";
+    private const string IsSmb = "isSMB";
+
+    // Fields a treatment model reads that only some kinds of record have a place for.
+    public const string InsulinType = "insulinType";
+    public const string Automatic = "automatic";
+    public const string Type = "type";
+    public const string IsBasalInsulin = "isBasalInsulin";
+    private const string BolusCalculatorResult = "bolusCalculatorResult";
+
+    private static readonly HashSet<string> HeldElsewhere = new(StringComparer.Ordinal)
+    {
+        TreatmentClientId.Field, TreatmentClientId.NsClientIdField, TreatmentClientId.UuidField,
+        UploadedAppFields.AppKey, UploadedAppFields.DeviceKey,
+        TempBasalOriginProvenance.OriginField, TempBasalOriginProvenance.EvidenceField, "scheduledRate",
+        "_id", "identifier", "sysTime", "icfg",
+    };
+
+    private static readonly HashSet<string> DoseInAnotherForm = new(StringComparer.Ordinal)
+    {
+        "insulinInjections", "rawRate", "rawDuration", "extendedEmulated",
+    };
+
+    /// <summary>Whether the field spells out a dose: xDrip+'s list of injections, Trio's raw pump values, AAPS's extended bolus.</summary>
+    public static bool RestatesDose(string name) => DoseInAnotherForm.Contains(name);
+
+    /// <summary>
+    /// Whether a document an edit replaces may give the edit its <paramref name="name"/>, a field no treatment
+    /// model reads: one that repeats neither a stored value nor the dose.
+    /// </summary>
+    public static bool IsUploadersAlone(string name) =>
+        IsKeepable(name) && !RestatesDose(name) && name != IsSmb;
+
+    /// <summary>MongoDB refuses a stored name of either shape, and one refused document stops a batch.</summary>
+    private static bool IsKeepable(string name) =>
+        !HeldElsewhere.Contains(name) && name.Length > 0 && name[0] != '$' && !name.Contains('.');
+
+    /// <summary>The dose of <paramref name="bolus"/>, for the fields that restate it.</summary>
+    public static string DoseOf(Bolus bolus) => Text(bolus.Insulin) + "/" + Text(bolus.Duration);
+
+    /// <inheritdoc cref="DoseOf(Bolus)"/>
+    public static string DoseOf(TempBasal tempBasal) =>
+        (tempBasal.Percent is { } percent ? Text(percent) + "%" : Text(tempBasal.Rate))
+        + "/" + (tempBasal.EndMills - tempBasal.StartMills)?.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary><paramref name="record"/> with the fields <paramref name="treatment"/> has left over, or unchanged when it has none.</summary>
+    /// <param name="record">The additional properties kept so far.</param>
+    /// <param name="treatment">The treatment as uploaded.</param>
+    /// <param name="stored">The model-read fields (<see cref="InsulinType"/> and the like) this kind of record holds itself.</param>
+    /// <param name="dose">The dose of the record, or null for a kind that has none, which keeps no field that restates one.</param>
+    public static Dictionary<string, object?>? Keep(
+        Dictionary<string, object?>? record, Treatment treatment, IReadOnlyCollection<string> stored, string? dose = null)
+    {
+        Dictionary<string, object?>? rest = null;
+        foreach (var (name, value) in treatment.AdditionalProperties ?? [])
+        {
+            if (IsKeepable(name) && (dose is not null || !RestatesDose(name)))
+                rest = KeptField.Add(rest, name, Detached(value));
+        }
+
+        Read(InsulinType, treatment.InsulinType);
+        Read(Automatic, treatment.Automatic);
+        Read(Type, treatment.BolusType);
+        Read(IsBasalInsulin, treatment.IsBasalInsulin);
+        Read(BolusCalculatorResult, treatment.BolusCalculatorResult);
+        if (rest is null)
+            return record;
+
+        var kept = KeptField.Add(null, FieldsKey, rest);
+        return KeptField.Add(record, Key, rest.Keys.Any(RestatesDose) ? KeptField.Add(kept, DoseKey, dose) : kept);
+
+        void Read(string name, object? value)
+        {
+            if (!stored.Contains(name))
+                rest = KeptField.Add(rest, name, value);
+        }
+    }
+
+    /// <summary>
+    /// Serves what <see cref="Keep"/> kept on <paramref name="treatment"/>, projected from the record. A field the
+    /// projection already gave it stays as it is.
+    /// </summary>
+    public static void Restore(Treatment treatment, IReadOnlyDictionary<string, object?>? record, string? dose = null)
+    {
+        if (Fields(record, dose) is not { } rest)
+            return;
+
+        treatment.InsulinType ??= KeptField.String(rest, InsulinType);
+        treatment.Automatic ??= KeptField.Bool(rest, Automatic);
+        treatment.BolusType ??= KeptField.String(rest, Type);
+        treatment.IsBasalInsulin ??= KeptField.Bool(rest, IsBasalInsulin);
+        treatment.BolusCalculatorResult ??= KeptField.String(rest, BolusCalculatorResult);
+        RestoreUnread(treatment, rest);
+    }
+
+    /// <summary>
+    /// Serves on a meal, projected with the rest of its bolus, the fields only its carbs were uploaded with. The
+    /// bolus speaks for every field a treatment model reads.
+    /// </summary>
+    public static void RestoreCarbs(Treatment meal, CarbIntake carbs)
+    {
+        if (Fields(carbs.AdditionalProperties, dose: null) is { } rest)
+            RestoreUnread(meal, rest);
+    }
+
+    /// <summary>What an edit of <paramref name="treatment"/> compares to tell a changed dose.</summary>
+    public static (string Dose, bool? Automatic) StandingOf(Treatment treatment) =>
+        (string.Join('/', Text(treatment.Insulin), Text(treatment.Rate), Text(treatment.Percent), Text(treatment.Duration)), treatment.Automatic);
+
+    /// <summary>
+    /// Takes from <paramref name="edited"/>, a stored treatment with a patch merged into it, the fields the patch
+    /// left as they were and made untrue: those that restate the dose it changed, and the <c>isSMB</c> of a bolus
+    /// it says is not automatic.
+    /// </summary>
+    /// <param name="edited">The treatment with the patch merged in.</param>
+    /// <param name="before"><see cref="StandingOf"/> it before the patch.</param>
+    /// <param name="named">The fields the patch names, which stay as it sent them.</param>
+    public static void DropOutdated(Treatment edited, (string Dose, bool? Automatic) before, IReadOnlyCollection<string> named)
+    {
+        var after = StandingOf(edited);
+        foreach (var name in (edited.AdditionalProperties?.Keys ?? Enumerable.Empty<string>()).Except(named).ToList())
+        {
+            if ((RestatesDose(name) && after.Dose != before.Dose)
+                || (name == IsSmb && after.Automatic != before.Automatic && after.Automatic != true))
+                edited.AdditionalProperties!.Remove(name);
+        }
+    }
+
+    /// <summary>What <see cref="Keep"/> keeps, in the metadata of the span or activation a treatment is stored as.</summary>
+    public static void KeepInMetadata(IDictionary<string, object> metadata, Treatment treatment) =>
+        KeptField.CopyInto(metadata, Keep(null, treatment, [InsulinType]));
+
+    public static void RestoreFromMetadata(Treatment treatment, IDictionary<string, object>? metadata) =>
+        Restore(treatment, KeptField.OfMetadata(metadata));
+
+    private static readonly HashSet<string> ReadByTheModel = new(StringComparer.Ordinal)
+    {
+        InsulinType, Automatic, Type, IsBasalInsulin, BolusCalculatorResult,
+    };
+
+    private static void RestoreUnread(Treatment treatment, IReadOnlyDictionary<string, object?> rest)
+    {
+        foreach (var (name, value) in rest)
+        {
+            if (ReadByTheModel.Contains(name) || (name == IsSmb && treatment.Automatic != true) || KeptField.Present(value) is not { } sent)
+                continue;
+            (treatment.AdditionalProperties ??= new()).TryAdd(name, sent);
+        }
+    }
+
+    /// <summary>The fields kept, less those that restate a dose other than <paramref name="dose"/>.</summary>
+    private static IReadOnlyDictionary<string, object?>? Fields(IReadOnlyDictionary<string, object?>? record, string? dose)
+    {
+        if (Object(KeptField.Value(record, Key)) is not { } kept || Object(KeptField.Value(kept, FieldsKey)) is not { } fields)
+            return null;
+
+        return dose is not null && KeptField.String(kept, DoseKey) == dose
+            ? fields
+            : fields.Where(field => !RestatesDose(field.Key)).ToDictionary(StringComparer.Ordinal);
+    }
+
+    private static IReadOnlyDictionary<string, object?>? Object(object? value) => value switch
+    {
+        IReadOnlyDictionary<string, object?> fields => fields,
+        JsonElement { ValueKind: JsonValueKind.Object } json =>
+            json.EnumerateObject().DistinctBy(p => p.Name).ToDictionary(p => p.Name, object? (p) => p.Value, StringComparer.Ordinal),
+        _ => null,
+    };
+
+    private static object? Detached(object? value) => KeptField.Present(value) is JsonElement json ? json.Clone() : KeptField.Present(value);
+
+    private static string? Text(double? value) => value?.ToString("R", CultureInfo.InvariantCulture);
+}

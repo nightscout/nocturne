@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
@@ -38,6 +40,16 @@ public abstract class NightscoutRecordedWriteBackSink<T>(
 
     /// <summary>The stored records <paramref name="item"/> goes upstream as, each with its documents.</summary>
     protected abstract IEnumerable<WriteBackSentRecord> SentRecords(T item);
+
+    /// <summary>
+    /// Gives <paramref name="payload"/> the fields <paramref name="uploaded"/> holds, those of the document it takes
+    /// the place of that the model does not read, so one only its uploader set is not lost. What the edit sends wins.
+    /// </summary>
+    protected static void KeepUploaderFields(JsonObject payload, IEnumerable<KeyValuePair<string, object>>? uploaded)
+    {
+        foreach (var (name, value) in uploaded ?? [])
+            payload.TryAdd(name, JsonSerializer.SerializeToNode(value));
+    }
 
     /// <summary>Writes an edited record onto the copy upstream holds of it.</summary>
     /// <returns>Whether upstream accepted it.</returns>

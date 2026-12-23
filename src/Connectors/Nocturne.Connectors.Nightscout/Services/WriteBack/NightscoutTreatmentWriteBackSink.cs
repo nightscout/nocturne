@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
@@ -354,17 +355,17 @@ public class NightscoutTreatmentWriteBackSink(
             await ReplacesAsync(edited, WriteBackFingerprint.Of(copy.Read<Treatment>()), ct);
             // A read serves an ObjectId as lowercase hex, so any other _id is a string.
             if (!MongoObjectId.IsObjectId(copy.Id))
-                return await PostAsync(config, item, copy.Id, identifier, ct);
+                return await PostAsync(config, item, copy, copy.Id, identifier, ct);
 
             if (copy.Id == identifier)
             {
                 if (await FindAsync(config, IdQuery(copy.Id), ct) is not { } underObjectId)
                     return false;
                 if (underObjectId.Count == 0)
-                    return await PostAsync(config, item, identifier, identifier, ct);
+                    return await PostAsync(config, item, copy, identifier, identifier, ct);
             }
 
-            return await PutAsync(config, item, copy.Id, identifier, ct);
+            return await PutAsync(config, item, copy, copy.Id, identifier, ct);
         }
 
         if (await FindAsync(config, IdQuery(key), ct) is not { } byId)
@@ -372,7 +373,7 @@ public class NightscoutTreatmentWriteBackSink(
         if (byId.FirstOrDefault() is { } original)
         {
             await ReplacesAsync(edited, WriteBackFingerprint.Of(original.Read<Treatment>()), ct);
-            return await PutAsync(config, item, key, original.Identifier, ct);
+            return await PutAsync(config, item, original, key, original.Identifier, ct);
         }
 
         if (item.LegacyId is { Length: > 0 } legacyId && !MongoObjectId.IsObjectId(legacyId))
@@ -382,18 +383,33 @@ public class NightscoutTreatmentWriteBackSink(
             if (byStringId.FirstOrDefault(c => LegacyIdCase.NamesUpstream(c.Id, legacyId)) is { } imported)
             {
                 await ReplacesAsync(edited, WriteBackFingerprint.Of(imported.Read<Treatment>()), ct);
-                return await PostAsync(config, item, imported.Id, imported.Identifier ?? imported.Id, ct);
+                return await PostAsync(config, item, imported, imported.Id, imported.Identifier ?? imported.Id, ct);
             }
         }
 
         return await SendCreateAsync(config, new[] { UpstreamIdentityJson.Payload(item, key, key) }, [item], null, ct);
     }
 
-    private Task<bool> PostAsync(NightscoutConnectorConfiguration config, Treatment item, string id, string identifier, CancellationToken ct)
-        => SendAsync(config, HttpMethod.Post, new[] { UpstreamIdentityJson.Payload(item, id, identifier) }, null, ct);
+    private Task<bool> PostAsync(
+        NightscoutConnectorConfiguration config, Treatment item, UpstreamCopy replaced, string id, string identifier, CancellationToken ct)
+        => SendAsync(config, HttpMethod.Post, new[] { Replacement(item, replaced, id, identifier) }, null, ct);
 
-    private Task<bool> PutAsync(NightscoutConnectorConfiguration config, Treatment item, string id, string? identifier, CancellationToken ct)
-        => SendAsync(config, HttpMethod.Put, UpstreamIdentityJson.Payload(item, id, identifier), null, ct);
+    private Task<bool> PutAsync(
+        NightscoutConnectorConfiguration config, Treatment item, UpstreamCopy replaced, string id, string? identifier, CancellationToken ct)
+        => SendAsync(config, HttpMethod.Put, Replacement(item, replaced, id, identifier), null, ct);
+
+    /// <summary>
+    /// <paramref name="item"/> as the document that takes the place of <paramref name="replaced"/>, with the fields of
+    /// it only its uploader set (<see cref="UploadedRest.IsUploadersAlone"/>): a record stored before Nocturne kept
+    /// them has them there alone.
+    /// </summary>
+    private static JsonObject Replacement(Treatment item, UpstreamCopy replaced, string id, string? identifier)
+    {
+        var payload = UpstreamIdentityJson.Payload(item, id, identifier);
+        KeepUploaderFields(
+            payload, replaced.Read<Treatment>().AdditionalProperties?.Where(field => UploadedRest.IsUploadersAlone(field.Key)));
+        return payload;
+    }
 
     /// <summary>The copy held under the earliest of <paramref name="forms"/> any copy is held under.</summary>
     private static UpstreamCopy? Preferred(IReadOnlyList<UpstreamCopy> copies, IReadOnlyList<string> forms) =>

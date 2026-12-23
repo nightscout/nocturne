@@ -743,7 +743,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             ? SentDelivery(treatment, origin, isCancel: length == 0)
             : default;
 
-        return new V4Models.TempBasal
+        var tempBasal = new V4Models.TempBasal
         {
             Id = Guid.CreateVersion7(),
             LegacyId = treatment.Id,
@@ -767,6 +767,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             OriginEvidence = evidence,
             PumpRecordId = treatment.PumpId?.ToString(),
         };
+        tempBasal.AdditionalProperties = UploadedRest.Keep(
+            tempBasal.AdditionalProperties, treatment, [UploadedRest.Automatic, UploadedRest.Type],
+            UploadedRest.DoseOf(tempBasal));
+        return tempBasal;
     }
 
     /// <summary>What a temp basal delivers; the default is unknown.</summary>
@@ -1017,7 +1021,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     internal static V4Models.Bolus MapToBolus(Treatment treatment, Guid? correlationId, bool keepEventType = true)
     {
-        return new V4Models.Bolus
+        var bolus = new V4Models.Bolus
         {
             LegacyId = treatment.Id,
             AdditionalProperties = UploadedPreBolus(
@@ -1046,6 +1050,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             DeviceId = null, // Resolved by caller via IDeviceService
             PumpRecordId = treatment.PumpId?.ToString(),
         };
+        bolus.AdditionalProperties = UploadedRest.Keep(
+            bolus.AdditionalProperties, treatment,
+            [UploadedRest.InsulinType, UploadedRest.Automatic, UploadedRest.Type, UploadedRest.IsBasalInsulin],
+            UploadedRest.DoseOf(bolus));
+        return bolus;
     }
 
     internal static V4Models.CarbIntake MapToCarbIntake(Treatment treatment, Guid? correlationId, bool keepEventType = true)
@@ -1053,7 +1062,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.CarbIntake
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = PreBolusSplit.AddMealId(
+            AdditionalProperties = UploadedRest.Keep(PreBolusSplit.AddMealId(
                 UploadedEventType(
                     UploadedPumpFields.KeepWithPumpId(
                         UploadedAppFields.KeepAll(
@@ -1061,7 +1070,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                             treatment),
                         treatment),
                     treatment, keepEventType, TreatmentTypes.CarbCorrection),
-                treatment),
+                treatment), treatment, []),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Carbs = treatment.Carbs ?? 0,
             FatGrams = treatment.Fat,
@@ -1091,11 +1100,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.BGCheck
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(
-                UploadedAppFields.KeepAll(
-                    TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedRest.Keep(
+                UploadedPumpFields.KeepWithPumpId(
+                    UploadedAppFields.KeepAll(
+                        TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                        treatment),
                     treatment),
-                treatment),
+                treatment, []),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Glucose = treatment.Glucose ?? 0,
             GlucoseType = ParseGlucoseType(treatment.GlucoseType),
@@ -1122,7 +1133,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.Note
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(fields, treatment),
+            AdditionalProperties = UploadedRest.Keep(UploadedPumpFields.KeepWithPumpId(fields, treatment), treatment, []),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Text = treatment.Notes ?? string.Empty,
             EventType = treatment.EventType,
@@ -1141,11 +1152,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.DeviceEvent
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(
-                UploadedAppFields.KeepAll(
-                    TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedRest.Keep(
+                UploadedPumpFields.KeepWithPumpId(
+                    UploadedAppFields.KeepAll(
+                        TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                        treatment),
                     treatment),
-                treatment),
+                treatment, []),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             EventType = deviceEventType,
             Notes = treatment.Notes,
@@ -1163,13 +1176,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.BolusCalculation
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedSyncIdentifier.Keep(
-                UploadedPumpFields.KeepWithPumpId(
-                    UploadedAppFields.KeepAll(
-                        TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedRest.Keep(
+                UploadedSyncIdentifier.Keep(
+                    UploadedPumpFields.KeepWithPumpId(
+                        UploadedAppFields.KeepAll(
+                            TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                            treatment),
                         treatment),
                     treatment),
-                treatment),
+                treatment, []),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             BloodGlucoseInput = treatment.BloodGlucoseInput,
             BloodGlucoseInputSource = treatment.BloodGlucoseInputSource,
@@ -2086,6 +2101,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         UploadedPumpFields.KeepInMetadata(metadata, treatment);
         TreatmentClientId.KeepInMetadata(metadata, treatment);
+        UploadedRest.KeepInMetadata(metadata, treatment);
 
         metadata[StateSpanMetadataExtensions.UtcOffsetKey] = treatment.UtcOffset ?? 0;
     }

@@ -1,0 +1,110 @@
+using System.Text.Json;
+using FluentAssertions;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+using Xunit;
+
+namespace Nocturne.Core.Models.Tests;
+
+[Trait("Category", "Unit")]
+public class UploadedRestTests
+{
+    private static Treatment Uploaded(string json) => JsonSerializer.Deserialize<Treatment>(json)!;
+
+    /// <summary>What a record reads back from the database: every value a <see cref="JsonElement"/>.</summary>
+    private static Dictionary<string, object?>? Persisted(Dictionary<string, object?>? record) =>
+        record is null ? null : JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(record));
+
+    [Theory]
+    [InlineData("id")]
+    [InlineData("NSCLIENT_ID")]
+    [InlineData("uuid")]
+    [InlineData("app")]
+    [InlineData("device")]
+    [InlineData("basalOrigin")]
+    [InlineData("originEvidence")]
+    [InlineData("scheduledRate")]
+    [InlineData("sysTime")]
+    [InlineData("icfg")]
+    [InlineData("$where")]
+    [InlineData("a.b")]
+    public void AFieldHeldElsewhere_OrNoDatabaseTakes_IsNotKept_NorTakenFromAnUpstreamCopy(string name)
+    {
+        UploadedRest.Keep(null, Uploaded($$"""{"{{name}}":"x"}"""), []).Should().BeNull();
+        UploadedRest.IsUploadersAlone(name).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("madeUp", true)]
+    [InlineData("remoteAddress", true)]
+    [InlineData("insulinInjections", false)]
+    [InlineData("rawRate", false)]
+    [InlineData("rawDuration", false)]
+    [InlineData("extendedEmulated", false)]
+    [InlineData("isSMB", false)]
+    public void OnlyAFieldThatSaysNothingOfTheDose_IsTakenFromAnUpstreamCopy(string name, bool taken) =>
+        UploadedRest.IsUploadersAlone(name).Should().Be(taken);
+
+    [Fact]
+    public void ANullField_IsNotKept() =>
+        UploadedRest.Keep(null, Uploaded("""{"madeUp":null}"""), []).Should().BeNull();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFieldThatRestatesTheDose_IsServedWithThatDoseOnly(bool persisted)
+    {
+        var bolus = new Bolus { Insulin = 0.1 + 0.2 };
+        var record = UploadedRest.Keep(null, Uploaded("""{"insulinInjections":"[]","madeUp":1}"""), [], UploadedRest.DoseOf(bolus));
+        if (persisted)
+            record = Persisted(record);
+
+        Treatment Serve(string? dose)
+        {
+            var treatment = new Treatment();
+            UploadedRest.Restore(treatment, record, dose);
+            return treatment;
+        }
+
+        Serve(UploadedRest.DoseOf(new Bolus { Insulin = 0.1 + 0.2 })).AdditionalProperties.Should().ContainKeys("insulinInjections", "madeUp");
+        Serve(UploadedRest.DoseOf(new Bolus { Insulin = 0.4 })).AdditionalProperties!.Keys.Should().Equal("madeUp");
+        Serve(UploadedRest.DoseOf(new Bolus { Insulin = 0.1 + 0.2, Duration = 30 })).AdditionalProperties!.Keys.Should().Equal("madeUp");
+        Serve(null).AdditionalProperties!.Keys.Should().Equal("madeUp");
+    }
+
+    [Fact]
+    public void AFieldTheRecordHoldsItself_IsNotKept_AndOneTheProjectionGave_StaysAsItIs()
+    {
+        var record = UploadedRest.Keep(null, Uploaded("""{"insulinType":"Fiasp","automatic":true,"madeUp":"kept"}"""), [UploadedRest.InsulinType]);
+        var treatment = new Treatment { Automatic = false, AdditionalProperties = new() { ["madeUp"] = "projected" } };
+
+        UploadedRest.Restore(treatment, record);
+
+        treatment.InsulinType.Should().BeNull();
+        treatment.Automatic.Should().BeFalse();
+        treatment.AdditionalProperties["madeUp"].Should().Be("projected");
+    }
+
+    /// <summary>The bolus of a meal holds the insulin type, so one a person cleared does not come back from its carbs.</summary>
+    [Fact]
+    public void AMealTakesFromItsCarbs_OnlyFieldsNoModelReads()
+    {
+        var carbs = new CarbIntake { AdditionalProperties = UploadedRest.Keep(null, Uploaded("""{"insulinType":"Fiasp","isFPU":true}"""), []) };
+        var meal = new Treatment();
+
+        UploadedRest.RestoreCarbs(meal, carbs);
+
+        meal.InsulinType.Should().BeNull();
+        meal.AdditionalProperties!.Keys.Should().Equal("isFPU");
+    }
+
+    [Fact]
+    public void AFieldAPatchNames_StaysAsItSentIt()
+    {
+        var edited = Uploaded("""{"insulin":2,"insulinInjections":"[2]","rawRate":1}""");
+
+        UploadedRest.DropOutdated(edited, UploadedRest.StandingOf(Uploaded("""{"insulin":1}""")), ["insulin", "insulinInjections"]);
+
+        edited.AdditionalProperties!.Keys.Should().Equal("insulinInjections");
+    }
+}
