@@ -14,7 +14,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <remarks>
     /// Where both commands are stored and a timestamp is not ISO with a zone, as Trio sends it, SQL cannot say which is
     /// the freshest, and the row stays empty. <c>sys_updated_at</c> is the paging key (<see cref="PagedTenantSql"/>), so
-    /// it is left as it is. Running it again changes nothing.
+    /// it is left as it is. Running it again changes nothing. The page's bounds stand on the updated table too: without
+    /// them the planner can read the whole table for every page.
     /// </remarks>
     [NotOverlapSafe("Fills target_bg on existing aps_snapshots rows. An older version still serving leaves it empty on the Trio snapshots it writes meanwhile, which this migration does not revisit.")]
     [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Sets aps_snapshots.target_bg, where it was null, from the command the row stores. A served device status takes the target from that command, not from the column, so the upstream document is the same. sys_updated_at is left alone; no identity column.")]
@@ -55,7 +56,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     WHERE sent.value > 0
                     ORDER BY keys.rank
                     LIMIT 1) first_sent) found
-            WHERE s.tenant_id = t.id AND s.id = found.id AND s.target_bg IS NULL;
+            WHERE s.tenant_id = t.id AND s.id = found.id AND s.target_bg IS NULL
+              AND (s.sys_updated_at, s.id) > (after_at, after_id) AND (s.sys_updated_at, s.id) <= (last_at, last_id);
             """, pageSize, "Trio targets filled in aps_snapshots");
 
         /// <summary>
