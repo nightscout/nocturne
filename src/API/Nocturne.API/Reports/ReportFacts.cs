@@ -39,7 +39,11 @@ internal sealed record ReportFact(
     public ReportFact AgainstSettings() => this with { ComparesSettings = true };
 }
 
-/// <summary>A piece of a <see cref="ReportText"/>: its <paramref name="Text"/>, or a number with the fewest and the most decimals to write.</summary>
+/// <summary>A piece of a <see cref="ReportText"/>: its words, or a number with the fewest and the most decimals to write.</summary>
+/// <param name="Text">The words; null for a number.</param>
+/// <param name="Number">The number; null for words.</param>
+/// <param name="MinPlaces">The fewest decimals to write.</param>
+/// <param name="MaxPlaces">The most decimals to write.</param>
 /// <param name="Percent">The number has its percent sign with it, where the reader's region puts it.</param>
 /// <param name="Signed">A number above zero has a "+".</param>
 internal sealed record ReportTextPart(
@@ -51,6 +55,7 @@ internal sealed record ReportTextPart(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Signed = false);
 
 /// <summary>A number inside a <see cref="ReportText"/>.</summary>
+/// <param name="Value">The number, not rounded. One that is not finite prints as no value.</param>
 /// <param name="Format">Its places, as zeros and number signs after the point: "0.0#" is one or two.</param>
 /// <param name="Percent"><inheritdoc cref="ReportTextPart" path="/param[@name='Percent']"/></param>
 /// <param name="Signed"><inheritdoc cref="ReportTextPart" path="/param[@name='Signed']"/></param>

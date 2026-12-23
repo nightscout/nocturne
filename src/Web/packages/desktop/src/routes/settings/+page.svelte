@@ -267,8 +267,8 @@
     <CardHeader>
       <CardTitle>Floating clock</CardTitle>
       <CardDescription>
-        Show a Nocturne clock in an always-on-top window. Create and style clocks in Nocturne
-        under Clock, then paste the clock's link here.
+        Show a Nocturne clock in an always-on-top window. Create and style clocks in Nocturne under
+        Clock, then paste the clock's link here.
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-4">
