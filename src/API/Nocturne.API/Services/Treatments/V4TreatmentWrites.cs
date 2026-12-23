@@ -130,7 +130,7 @@ internal sealed class V4TreatmentWrites(
     }
 
     /// <summary>
-    /// Takes the rows of its meals a v1 or v3 write changed as written. A meal's bolus is one also when it was left as it
+    /// Takes the rows of its meals whose dose or time a v1 or v3 write gave as written. A meal's bolus is one also when it was left as it
     /// was, since the edit may be of its note, unless a connector stored it.
     /// </summary>
     private static void KeepTouched(IReadOnlyList<Row> rows, V4TreatmentChanges changes)

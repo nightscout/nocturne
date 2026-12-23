@@ -43,8 +43,8 @@ internal sealed class V4TreatmentChanges(
     public ConcurrentDictionary<Guid, byte> CarbsWithFoods { get; } = new();
 
     /// <summary>
-    /// The rows a v1 or v3 write changed, of which only those in one of its meals are sent; null for a V4 action, whose
-    /// <see cref="Written"/> holds them all.
+    /// The rows whose dose or time a v1 or v3 write gave, of which only those in one of its meals are sent; null for a V4
+    /// action, whose <see cref="Written"/> holds them all.
     /// </summary>
     public IReadOnlySet<Guid>? Touched { get; private init; }
 
@@ -74,7 +74,7 @@ internal sealed class V4TreatmentChanges(
     /// <param name="written">What the write did.</param>
     public Task SendMealsAsync(IReadOnlyCollection<Guid> boluses, LinkedCopies written)
     {
-        var meals = new V4TreatmentChanges(scopes, tenant, logger) { Touched = written.Written };
+        var meals = new V4TreatmentChanges(scopes, tenant, logger) { Touched = written.Dosed };
         foreach (var id in boluses)
             meals.Written[id] = new Row(typeof(Bolus), id, 0, id.ToString(), null, null, null, id);
         foreach (var id in written.Inserted.SelectMany(ids => ids))

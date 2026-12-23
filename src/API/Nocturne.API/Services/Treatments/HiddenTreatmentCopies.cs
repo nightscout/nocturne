@@ -16,8 +16,8 @@ internal sealed record LinkedCopies(
     ILookup<Type, Guid> Hidden, ILookup<Type, Guid> Joined, ILookup<Type, Guid> Inserted, ILookup<Type, Guid> Deleted,
     IReadOnlySet<Guid> DeletedCopies)
 {
-    /// <summary>The records it changed or inserted; one it wrote as it was is not among them.</summary>
-    public IReadOnlySet<Guid> Written { get; init; } = new HashSet<Guid>();
+    /// <summary>The boluses and carbs it inserted, or whose dose or time it changed.</summary>
+    public IReadOnlySet<Guid> Dosed { get; init; } = new HashSet<Guid>();
 
     public static LinkedCopies None { get; } = new HiddenTreatmentCopies().Take();
 }
@@ -33,7 +33,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _inserted = new();
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _deleted = new();
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _deletedCopies = new();
-    private readonly ConcurrentQueue<(Type Model, Guid Id)> _written = new();
+    private readonly ConcurrentQueue<(Type Model, Guid Id)> _dosed = new();
 
     public RecordChangeStage Stage => RecordChangeStage.Invalidate;
 
@@ -48,7 +48,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
             Keep(_inserted, change.Created.Select(RowOf).OfType<Guid>());
             Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
             Keep(_deletedCopies, change.DeletedCopies);
-            Keep(_written, change.Created.Concat(change.Updated).Select(RowOf).OfType<Guid>());
+            Keep(_dosed, DosedBy(change));
 
             void Keep(ConcurrentQueue<(Type Model, Guid Id)> kept, IEnumerable<Guid> ids)
             {
@@ -60,11 +60,36 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
         return Task.CompletedTask;
     }
 
+    private static IEnumerable<Guid> DosedBy(RecordTypeChange change)
+    {
+        if (change.RecordType != typeof(Bolus) && change.RecordType != typeof(CarbIntake))
+            return [];
+
+        var before = change.Before.Cast<IV4Record>().DistinctBy(record => record.Id).ToDictionary(record => record.Id);
+        return change.Created.Cast<IV4Record>()
+            .Concat(change.Updated.Cast<IV4Record>().Where(record => !before.TryGetValue(record.Id, out var was) || GivesAnother(was, record)))
+            .Select(record => record.Id);
+    }
+
+    /// <remarks>
+    /// An edit of a meal restates both halves, and gives carbs with foods the fat and protein the foods add up to, so
+    /// those two do not tell that the carbs of a connector were changed.
+    /// </remarks>
+    private static bool GivesAnother(IV4Record was, IV4Record now) => was.Mills != now.Mills || (was, now) switch
+    {
+        (Bolus before, Bolus after) => (before.Insulin, before.Duration) != (after.Insulin, after.Duration),
+        (CarbIntake before, CarbIntake after) =>
+            (before.Carbs, before.CarbTime, before.AbsorptionTime) != (after.Carbs, after.CarbTime, after.AbsorptionTime)
+            || (!V4TreatmentChanges.IsOfAConnector(after.DataSource)
+                && (before.FatGrams, before.ProteinGrams) != (after.FatGrams, after.ProteinGrams)),
+        _ => true,
+    };
+
     /// <summary>The records kept since the last call.</summary>
     public LinkedCopies Take() => new(
         ByModel(Drain(_hidden)), ByModel(Drain(_joined)), ByModel(Drain(_inserted)), ByModel(Drain(_deleted)), Ids(Drain(_deletedCopies)))
     {
-        Written = Ids(Drain(_written)),
+        Dosed = Ids(Drain(_dosed)),
     };
 
     private static Guid? RowOf(object record) => record switch

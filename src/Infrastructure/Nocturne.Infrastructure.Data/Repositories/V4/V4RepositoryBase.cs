@@ -107,13 +107,14 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyCollection<Guid> joined,
         IReadOnlyCollection<Guid> deletedCopies,
         WriteOrigin origin,
-        CancellationToken ct) =>
+        CancellationToken ct,
+        IReadOnlyList<TModel>? before = null) =>
         _changes?.PublishAsync(
             new RecordsChanged(
             [
                 new RecordTypeChange(typeof(TModel), origin, created, updated, deleted)
                 {
-                    Hidden = hidden, Joined = joined, DeletedCopies = deletedCopies,
+                    Hidden = hidden, Joined = joined, DeletedCopies = deletedCopies, Before = before ?? [],
                 },
             ]), ct)
         ?? Task.CompletedTask;
@@ -143,8 +144,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// write that broadcasts routes through here; a write that does not (an update the material gate
     /// does not count, a collapsed bulk delete, or a subclass's own bulk statement) calls
     /// <see cref="ReportWrittenAsync"/> itself.
-    /// <c>vacated</c> holds the stored state of updated records before the write, read only by
-    /// <see cref="RaiseEntriesWrittenAsync"/>: it is not a record any more, so the V4 broadcast and the
+    /// <c>vacated</c> holds the stored state of updated records before the write, read by
+    /// <see cref="RaiseEntriesWrittenAsync"/> and given to the subscribers apart (<see cref="RecordTypeChange.Before"/>): it is not a record any more, so the V4 broadcast and the
     /// legacy projection never see it. It may name a row the history clamp hides from the writer
     /// (<see cref="AsSent"/>), so it reaches only internal sinks and never a client.
     /// <c>promoted</c> holds the copies a delete promoted in place of <c>deleted</c>
@@ -168,7 +169,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyCollection<Guid>? joined = null,
         IReadOnlyCollection<Guid>? deletedCopies = null)
     {
-        await PublishAsync(created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], origin, ct);
+        await PublishAsync(created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], origin, ct, vacated);
         await RaiseEntriesWrittenAsync(created, updated, deleted, vacated ?? [], ct);
         await RaiseEntriesProjectionAsync(created, updated, deleted, origin, reannounced, ct);
         await RaiseLiveCreatedAsync(created, origin, ct);
