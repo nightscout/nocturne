@@ -276,10 +276,7 @@ public class PredictionServiceTests
     [Fact]
     public async Task MissingSetting_IsNone_WhenTheForecastIsRefusedForTooFewReadings()
     {
-        SeedCurrentEntry();
-        _entries
-            .Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(LevelReadings());
+        SeedReadings(LevelReadings()[..1]);
         var service = Build(orefVersion: "test", therapySettings: SettingsWithDia().Object);
 
         await Assert.ThrowsAsync<NoForecastToGiveException>(() => service.GetPredictionsAsync());
