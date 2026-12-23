@@ -92,6 +92,14 @@ public interface IStateSpanService
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.WriteRefoldedPumpModeSpansAsync"/>
+    Task WriteRefoldedPumpModeSpansAsync(
+        IReadOnlyList<StateSpan> changed,
+        IReadOnlyList<StateSpan> opened,
+        WriteOrigin origin,
+        Nocturne.Core.Contracts.Repositories.PumpFoldSpans spans = Nocturne.Core.Contracts.Repositories.PumpFoldSpans.Suspensions,
+        CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.RewriteFromUpstreamAsync"/>
     Task<IReadOnlyList<string>> RewriteFromUpstreamAsync(
         string source,

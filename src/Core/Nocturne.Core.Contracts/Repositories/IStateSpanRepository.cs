@@ -303,17 +303,37 @@ public interface IStateSpanRepository
         PumpFoldSpans spans = PumpFoldSpans.Suspensions, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Writes what a rebuild's fold made, all of it or none: <paramref name="changed"/> as
+    /// <see cref="UpdateStateSpansAsync"/> writes them, then <paramref name="opened"/> as <see cref="BulkUpsertAsync"/>
+    /// does, each given what its replaced row held (<see cref="CarryPumpModeSpansAsync"/>) and dated
+    /// <see cref="StateSpan.CreatedAt"/>, the arrival the fold gave it.
+    /// </summary>
+    /// <param name="changed">The stored spans the fold changed.</param>
+    /// <param name="opened">The spans the fold opened.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
+    /// <param name="spans">The spans <see cref="ResetPumpModeSpansAsync"/> reset; others are written and not carried.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task WriteRefoldedPumpModeSpansAsync(
+        IReadOnlyList<StateSpan> changed,
+        IReadOnlyList<StateSpan> opened,
+        WriteOrigin origin,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Gives each live suspension span keyed in <paramref name="opened"/> what the row
     /// <see cref="ResetPumpModeSpansAsync"/> deleted under its key held that a fold does not make again:
-    /// the arrival of the record that opened it, where the store dates the span later, and each metadata
-    /// key the span lacks. The deleted row is the latest the system deleted under the key.
+    /// the arrival of the record that opened it, and each metadata key the span lacks. A span dated no later than
+    /// that arrival has been carried, and is left as it is, so what a person removed from it since stays removed.
+    /// The deleted row is the latest the system deleted under the key, with those before it while the later one
+    /// was itself never carried.
     /// </summary>
     /// <remarks>
     /// A span folded again is a new row, which the store dates when it is written, and the pump-mode clock
     /// judges a span by when the record that opened it arrived; without its arrival, a span the rebuild
     /// opens reads as arriving then. Metadata is what a user adds to a span, which no fold writes.
     /// </remarks>
-    /// <param name="opened">The keys of the spans a fold opened, each with when the record that opened it arrived.</param>
+    /// <param name="opened">The keys of the spans, each with when the record that opened it arrived.</param>
     /// <param name="spans">The spans <see cref="ResetPumpModeSpansAsync"/> reset; keys of others are left out.</param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

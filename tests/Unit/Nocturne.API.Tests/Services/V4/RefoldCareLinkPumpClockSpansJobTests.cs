@@ -55,12 +55,10 @@ public class RefoldCareLinkPumpClockSpansJobTests
             .Callback((DateTime from, WriteOrigin _, PumpFoldSpans spans, bool moved, CancellationToken _) =>
                 _calls.Add($"ends {from:HH:mm} {spans}{(moved ? " moved" : "")}"))
             .ReturnsAsync(0);
-        _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), true, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<Guid> ids, WriteOrigin _, bool _, CancellationToken _) =>
-            {
-                _calls.Add("statuses");
-                return new Dictionary<string, DateTime>();
-            });
+        _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), true, It.IsAny<PumpFoldSpans?>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyCollection<Guid> _, WriteOrigin _, bool _, PumpFoldSpans? rebuilt, CancellationToken _) =>
+                _calls.Add($"statuses {rebuilt}"))
+            .Returns(Task.CompletedTask);
         _statuses.Setup(d => d.GetPumpSuspensionInputsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _treatments.Setup(d => d.GetPumpSuspensionInputsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
@@ -205,7 +203,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
         var keys = string.Join(",", new[] { PumpSuspensionSpanKeys.OfStatus(record.Id), PumpModeSpanKeys.Of(record.Id) }
             .Order(StringComparer.Ordinal));
         _calls.Should().Equal(
-            "statuses",
+            $"statuses {PumpFoldSpans.SuspensionsAndLoopModes}",
             $"carry {keys} {PumpFoldSpans.SuspensionsAndLoopModes}",
             $"ends 09:00 {PumpFoldSpans.SuspensionsAndLoopModes} moved");
     }

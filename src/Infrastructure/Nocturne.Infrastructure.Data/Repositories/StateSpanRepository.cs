@@ -378,7 +378,7 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default
     )
     {
-        var upsert = (await UpsertBatchAsync([stateSpan], origin, keyed: true, cancellationToken))[0];
+        var upsert = (await UpsertAsync([stateSpan], origin, keyed: true, cancellationToken))[0];
         return upsert.HeldByAnotherSource
             ? throw new RecreationBlockedException(
                 nameof(StateSpan), RecreationBlockedException.LegacyIdIdentity(stateSpan.OriginalId!))
@@ -390,7 +390,7 @@ public class StateSpanRepository : IStateSpanRepository
         IEnumerable<StateSpan> stateSpans,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
-    ) => await UpsertBatchAsync(stateSpans.ToList(), origin, keyed: false, cancellationToken);
+    ) => await UpsertAsync(stateSpans.ToList(), origin, keyed: false, cancellationToken);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<StateSpan?>> UpdateStateSpansAsync(
@@ -398,15 +398,39 @@ public class StateSpanRepository : IStateSpanRepository
         WriteOrigin origin,
         CancellationToken cancellationToken = default)
     {
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var update = await UpdateBatchAsync(db, stateSpans, cancellationToken);
+        if (update.Read)
+            await PublishCommittedAsync(update.Change(origin), update.Committed);
+        return update.Committed;
+    }
+
+    /// <summary>What <see cref="UpdateBatchAsync"/> wrote, to announce once it is committed.</summary>
+    /// <param name="Read">Whether any span named a row to read.</param>
+    /// <param name="Committed">Per input span, the row it updated, if any.</param>
+    /// <param name="Updated">The rows changed.</param>
+    /// <param name="Vacated">The old form of each span moved to another category.</param>
+    /// <param name="Neighbours">The other spans the settle changed.</param>
+    private sealed record SpanUpdate(
+        bool Read, IReadOnlyList<StateSpan?> Committed, IReadOnlyList<WrittenSpan> Updated,
+        IReadOnlyList<StateSpan> Vacated, IReadOnlyList<StateSpanEntity> Neighbours)
+    {
+        public RecordsChanged Change(WriteOrigin origin) =>
+            ChangeOf(origin, updated: Updated, deleted: Vacated, neighbours: Neighbours);
+    }
+
+    /// <summary>The write of <see cref="UpdateStateSpansAsync"/> through <paramref name="db"/>, not announced.</summary>
+    private static async Task<SpanUpdate> UpdateBatchAsync(
+        NocturneDbContext db, IReadOnlyList<StateSpan> stateSpans, CancellationToken cancellationToken)
+    {
         AtRecordTime(stateSpans);
         var ids = stateSpans.Select(s => s.Id).OfType<string>().Distinct().ToList();
         if (ids.Count == 0)
-            return [.. stateSpans.Select(_ => (StateSpan?)null)];
+            return new SpanUpdate(false, [.. stateSpans.Select(_ => (StateSpan?)null)], [], [], []);
 
         var guids = ids.Select(id => Guid.TryParse(id, out var guid) ? guid : (Guid?)null).OfType<Guid>().ToList();
         var forms = LegacyIdCase.LookupForms(ids);
-        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
-        await using var db = await _contexts.CreateAsync(cancellationToken);
         var entities = await db.StateSpans
             .Where(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || guids.Contains(s.Id))
             .ToListAsync(cancellationToken);
@@ -437,12 +461,8 @@ public class StateSpanRepository : IStateSpanRepository
         var neighbours = await settlement.SaveAsync(db.SaveChangesAsync, cancellationToken);
         var changed = updated.OfType<StateSpanEntity>().Distinct().Where(settlement.Wrote);
         IReadOnlyList<StateSpan?> committed = [.. updated.Select(e => e is null ? null : settlement.Answer(e))];
-        await PublishCommittedAsync(
-            ChangeOf(
-                origin, updated: [.. changed.Select(row => new WrittenSpan(row, settlement.Answer(row)))], deleted: vacated,
-                neighbours: neighbours),
-            committed);
-        return committed;
+        return new SpanUpdate(
+            true, committed, [.. changed.Select(row => new WrittenSpan(row, settlement.Answer(row)))], vacated, neighbours);
     }
 
     /// <inheritdoc />
@@ -657,8 +677,8 @@ public class StateSpanRepository : IStateSpanRepository
     /// (<see cref="StateSpanSettlement.Take"/>). Every row the batch moves, inserts or changes then settles
     /// with its neighbours (<see cref="StateSpanSettlement.SaveAsync"/>), the step the republish takes.
     /// </remarks>
+    /// <param name="db">The context the spans are written through.</param>
     /// <param name="stateSpans">The spans to write.</param>
-    /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="keyed">
     /// Whether the spans are a v4 client's, which <see cref="KeyedWriteOver"/> weighs against the rows their
     /// original ids name, as it does a connector publish's (<see cref="UpstreamFingerprintScope.IsConnectorPublish"/>).
@@ -666,20 +686,15 @@ public class StateSpanRepository : IStateSpanRepository
     /// records name every uploader that sent them there.
     /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Per input span, what the upsert did with it.</returns>
-    private async Task<List<StateSpanUpsert>> UpsertBatchAsync(
+    /// <returns>What was written, which the caller links and announces once it is committed (<see cref="LinkAndPublishAsync"/>).</returns>
+    private async Task<SpanUpsertBatch> UpsertBatchAsync(
+        NocturneDbContext db,
         IReadOnlyList<StateSpan> stateSpans,
-        WriteOrigin origin,
         bool keyed,
         CancellationToken cancellationToken)
     {
         var guarded = (keyed || UpstreamFingerprintScope.IsConnectorPublish) && !NightscoutPull.IsUnderWay;
-        if (stateSpans.Count == 0)
-            return [];
-
         AtRecordTime(stateSpans);
-        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
-        await using var db = await _contexts.CreateAsync(cancellationToken);
         var originalIds = stateSpans
             .Select(s => s.OriginalId)
             .OfType<string>()
@@ -767,7 +782,53 @@ public class StateSpanRepository : IStateSpanRepository
 
         IReadOnlyList<StateSpanUpsert> committed =
             [.. written.Select(w => new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Row, w.Sent) : settlement.Answer(w.Row), w.Outcome, w.Held))];
-        var writtenRows = Of(UpsertOutcome.Created).Concat(Of(UpsertOutcome.Updated)).Select(w => w.Row).ToList();
+        return new SpanUpsertBatch(committed, inserted, Of(UpsertOutcome.Created), Of(UpsertOutcome.Updated), vacated, neighbours);
+
+        // A span sent as stored is announced as updated when the settle changed it.
+        IReadOnlyList<WrittenSpan> Of(UpsertOutcome outcome) =>
+        [
+            .. written.Zip(committed, (write, answer) => (write.Row, answer.Span, write.Outcome))
+                .Where(w => outcome == (w.Outcome == UpsertOutcome.Unchanged && settlement.Wrote(w.Row) ? UpsertOutcome.Updated : w.Outcome))
+                .DistinctBy(w => w.Row)
+                .Select(w => new WrittenSpan(w.Row, w.Span)),
+        ];
+    }
+
+    /// <summary>What <see cref="UpsertBatchAsync"/> wrote.</summary>
+    /// <param name="Committed">Per input span, what the upsert did with it.</param>
+    /// <param name="Inserted">The rows added.</param>
+    /// <param name="Created">The spans to announce as created.</param>
+    /// <param name="Updated">The spans to announce as updated.</param>
+    /// <param name="Vacated">The old form of each span moved to another category.</param>
+    /// <param name="Neighbours">The other spans the settle changed.</param>
+    private sealed record SpanUpsertBatch(
+        IReadOnlyList<StateSpanUpsert> Committed, IReadOnlyList<StateSpanEntity> Inserted,
+        IReadOnlyList<WrittenSpan> Created, IReadOnlyList<WrittenSpan> Updated,
+        IReadOnlyList<StateSpan> Vacated, IReadOnlyList<StateSpanEntity> Neighbours);
+
+    /// <summary>Upserts <paramref name="stateSpans"/> (<see cref="UpsertBatchAsync"/>), links the spans it added and announces it.</summary>
+    /// <returns>Per input span, what the upsert did with it.</returns>
+    private async Task<IReadOnlyList<StateSpanUpsert>> UpsertAsync(
+        IReadOnlyList<StateSpan> stateSpans, WriteOrigin origin, bool keyed, CancellationToken cancellationToken)
+    {
+        if (stateSpans.Count == 0)
+            return [];
+
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var upsert = await UpsertBatchAsync(db, stateSpans, keyed, cancellationToken);
+        await LinkAndPublishAsync(db, upsert, origin, cancellationToken);
+        return upsert.Committed;
+    }
+
+    /// <summary>
+    /// Links the spans a committed <paramref name="upsert"/> added into their duplicate groups, and announces it.
+    /// </summary>
+    private async Task LinkAndPublishAsync(
+        NocturneDbContext db, SpanUpsertBatch upsert, WriteOrigin origin, CancellationToken cancellationToken)
+    {
+        var (committed, inserted, created, updated, vacated, neighbours) = upsert;
+        var writtenRows = created.Concat(updated).Select(w => w.Row).ToList();
         var moves = CopyMoves.None;
         IReadOnlyList<StateSpanEntity> beside = [];
         if (inserted.Count > 0)
@@ -796,19 +857,8 @@ public class StateSpanRepository : IStateSpanRepository
         }
 
         await PublishCommittedAsync(Written(), committed);
-        return [.. committed];
 
-        RecordsChanged Written() =>
-            ChangeOf(origin, Of(UpsertOutcome.Created), Of(UpsertOutcome.Updated), vacated, moves, beside, neighbours);
-
-        // A span sent as stored is announced as updated when the settle changed it.
-        IReadOnlyList<WrittenSpan> Of(UpsertOutcome outcome) =>
-        [
-            .. written.Zip(committed, (write, answer) => (write.Row, answer.Span, write.Outcome))
-                .Where(w => outcome == (w.Outcome == UpsertOutcome.Unchanged && settlement.Wrote(w.Row) ? UpsertOutcome.Updated : w.Outcome))
-                .DistinctBy(w => w.Row)
-                .Select(w => new WrittenSpan(w.Row, w.Span)),
-        ];
+        RecordsChanged Written() => ChangeOf(origin, created, updated, vacated, moves, beside, neighbours);
     }
 
     /// <summary>The stored spans outside <paramref name="written"/> that <paramref name="moves"/> hid or made reads show.</summary>
@@ -1430,51 +1480,125 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// One transaction, so no failure leaves a span ended without the one opened after it, or a span opened without
+    /// what its replaced row held. The locks it takes are on the rows it writes. The duplicate links of the spans
+    /// added are written after it, as after any upsert.
+    /// </remarks>
+    public async Task WriteRefoldedPumpModeSpansAsync(
+        IReadOnlyList<StateSpan> changed,
+        IReadOnlyList<StateSpan> opened,
+        WriteOrigin origin,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions,
+        CancellationToken cancellationToken = default)
+    {
+        if (changed.Count == 0 && opened.Count == 0)
+            return;
+
+        var arrivals = opened.Where(s => !string.IsNullOrEmpty(s.OriginalId) && s.CreatedAt is not null)
+            .GroupBy(s => s.OriginalId!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Min(s => s.CreatedAt!.Value), StringComparer.Ordinal);
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var (update, upsert, carried) = await db.ExecuteInTransactionAsync(async token =>
+        {
+            var update = await UpdateBatchAsync(db, changed, token);
+            // Each write reads the rows as the one before it stored them, the ends its settle wrote in SQL included.
+            db.ChangeTracker.Clear();
+            var upsert = opened.Count == 0 ? null : await UpsertBatchAsync(db, opened, keyed: false, token);
+            db.ChangeTracker.Clear();
+            var added = upsert?.Inserted.Select(s => s.Id).ToHashSet() ?? [];
+            var carried = await CarryAsync(db, arrivals, added, spans, token);
+            return (update, upsert, carried);
+        }, ct: cancellationToken);
+
+        if (update.Read)
+            await PublishAsync(update.Change(origin));
+        if (upsert is not null)
+            await LinkAndPublishAsync(db, upsert, origin, cancellationToken);
+        if (carried.Count > 0)
+            await PublishAsync(ChangeOf(origin, updated: carried));
+    }
+
+    /// <inheritdoc />
     public async Task<int> CarryPumpModeSpansAsync(
         IReadOnlyDictionary<string, DateTime> opened,
         WriteOrigin origin,
         PumpFoldSpans spans = PumpFoldSpans.Suspensions,
         CancellationToken cancellationToken = default)
     {
+        if (opened.Count == 0)
+            return 0;
+
+        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var carried = await db.ExecuteInTransactionAsync(
+            token => CarryAsync(db, opened, new HashSet<Guid>(), spans, token), ct: cancellationToken);
+        if (carried.Count > 0)
+            await PublishAsync(ChangeOf(origin, updated: carried));
+        return carried.Count;
+    }
+
+    /// <summary>
+    /// The write of <see cref="CarryPumpModeSpansAsync"/>, in the caller's transaction, not announced. A span of
+    /// <paramref name="added"/>, the rows the transaction added, is carried whatever its date.
+    /// </summary>
+    private static async Task<IReadOnlyList<WrittenSpan>> CarryAsync(
+        NocturneDbContext db, IReadOnlyDictionary<string, DateTime> opened, IReadOnlySet<Guid> added,
+        PumpFoldSpans spans, CancellationToken token)
+    {
         string[] keys = [.. opened.Keys.Where(k =>
             k.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal)
             || k.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix, StringComparison.Ordinal)
             || (spans == PumpFoldSpans.SuspensionsAndLoopModes && k.StartsWith(PumpModeSpanKeys.Prefix, StringComparison.Ordinal)))];
         if (keys.Length == 0)
-            return 0;
+            return [];
 
-        using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        var carried = await db.ExecuteInTransactionAsync(async token =>
+        var keyOf = KeysByForm(keys);
+        string[] forms = [.. keyOf.Keys];
+        await db.PlanForEachArrayAsync(forms.Length, token);
+        var refolded = await Refolded(db.StateSpans, spans).Where(s => forms.Contains(s.LegacyId!)).ToListAsync(token);
+        var uncarried = refolded.Where(s => added.Contains(s.Id) || s.CreatedAt > opened[keyOf[s.LegacyId!]]).ToList();
+        if (uncarried.Count == 0)
+            return [];
+
+        var deleted = await DeletedRowsAsync(db, [.. uncarried.Select(s => keyOf[s.LegacyId!])], token);
+        List<StateSpanEntity> written = [];
+        foreach (var span in uncarried)
         {
-            var keyOf = KeysByForm(keys);
-            string[] forms = [.. keyOf.Keys];
-            await db.PlanForEachArrayAsync(forms.Length, token);
-            var refolded = await Refolded(db.StateSpans, spans).Where(s => forms.Contains(s.LegacyId!)).ToListAsync(token);
-            var deleted = await DeletedRowsAsync(db, keys, token);
-            List<StateSpanEntity> written = [];
-            foreach (var span in refolded)
-            {
-                var key = keyOf[span.LegacyId!];
-                var arrived = opened[key];
-                var metadata = deleted.TryGetValue(key, out var row)
-                    ? WithMetadataOf(span.MetadataJson, row.MetadataJson)
-                    : span.MetadataJson;
-                if (arrived >= span.CreatedAt && metadata == span.MetadataJson)
-                    continue;
+            var key = keyOf[span.LegacyId!];
+            var arrived = opened[key];
+            var metadata = deleted.TryGetValue(key, out var rows)
+                ? WithMetadataOfReplaced(span.MetadataJson, rows, arrived)
+                : span.MetadataJson;
+            if (arrived >= span.CreatedAt && metadata == span.MetadataJson)
+                continue;
 
-                span.CreatedAt = TimeBounds.Earlier(arrived, span.CreatedAt);
-                span.MetadataJson = metadata;
-                written.Add(span);
-            }
+            span.CreatedAt = TimeBounds.Earlier(arrived, span.CreatedAt);
+            span.MetadataJson = metadata;
+            written.Add(span);
+        }
 
-            if (written.Count > 0)
-                await db.SaveChangesAsync(token);
-            return AsStored(written);
-        }, ct: cancellationToken);
-        if (carried.Count > 0)
-            await PublishAsync(ChangeOf(origin, updated: carried));
-        return carried.Count;
+        if (written.Count > 0)
+            await db.SaveChangesAsync(token);
+        return AsStored(written);
+    }
+
+    /// <summary>
+    /// <paramref name="metadata"/> with what the replaced <paramref name="rows"/>, latest first, held: those of the
+    /// latest, and of the one before it while a row was itself never carried, its date later than
+    /// <paramref name="arrived"/>. An upload can open a span between a reset and a second one that replaces it.
+    /// </summary>
+    private static string? WithMetadataOfReplaced(string? metadata, IReadOnlyList<ReplacedRow> rows, DateTime arrived)
+    {
+        foreach (var row in rows)
+        {
+            metadata = WithMetadataOf(metadata, row.MetadataJson);
+            if (row.CreatedAt <= arrived)
+                break;
+        }
+
+        return metadata;
     }
 
     /// <inheritdoc />
@@ -1482,8 +1606,8 @@ public class StateSpanRepository : IStateSpanRepository
         string key, CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        return (await DeletedRowsAsync(db, [key], cancellationToken)).TryGetValue(key, out var row)
-            ? (row.Start, row.End)
+        return (await DeletedRowsAsync(db, [key], cancellationToken)).TryGetValue(key, out var rows)
+            ? (rows[0].Start, rows[0].End)
             : null;
     }
 
@@ -1509,10 +1633,10 @@ public class StateSpanRepository : IStateSpanRepository
                 var closed = new List<StateSpanEntity>();
                 foreach (var span in open)
                 {
-                    if (!deleted.TryGetValue(span.LegacyId!, out var row) || row.End is not { } end)
+                    if (!deleted.TryGetValue(span.LegacyId!, out var rows) || rows[0].End is not { } end)
                         continue;
                     if (moveWithStart)
-                        end += span.StartTimestamp - row.Start;
+                        end += span.StartTimestamp - rows[0].Start;
                     if (end >= span.StartTimestamp)
                     {
                         (span.EndTimestamp, span.SupersededById) = (end, null);
@@ -1606,8 +1730,11 @@ public class StateSpanRepository : IStateSpanRepository
                 || lowerUuids.Contains(s.LegacyId!) || upperUuids.Contains(s.LegacyId!) || modes.Contains(s.LegacyId!));
     }
 
-    /// <summary>The start, end and metadata of the latest row the system deleted under each of <paramref name="keys"/>.</summary>
-    private static async Task<Dictionary<string, (DateTime Start, DateTime? End, string? MetadataJson)>> DeletedRowsAsync(
+    /// <summary>What a row the system deleted held, and when the store dated it.</summary>
+    private sealed record ReplacedRow(DateTime Start, DateTime? End, string? MetadataJson, DateTime CreatedAt);
+
+    /// <summary>The rows the system deleted under each of <paramref name="keys"/>, latest deleted first.</summary>
+    private static async Task<Dictionary<string, List<ReplacedRow>>> DeletedRowsAsync(
         NocturneDbContext db, string[] keys, CancellationToken ct)
     {
         var keyOf = KeysByForm(keys);
@@ -1616,11 +1743,15 @@ public class StateSpanRepository : IStateSpanRepository
                 .Where(s => s.DeletedAt != null
                     && !EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)
                     && forms.Contains(s.LegacyId!))
-                .Select(s => new { s.LegacyId, s.DeletedAt, s.StartTimestamp, s.EndTimestamp, s.MetadataJson })
+                .Select(s => new { s.LegacyId, s.DeletedAt, s.StartTimestamp, s.EndTimestamp, s.MetadataJson, s.CreatedAt })
                 .ToListAsync(ct))
             .GroupBy(s => keyOf[s.LegacyId!], StringComparer.Ordinal)
-            .Select(g => (g.Key, Row: g.MaxBy(s => s.DeletedAt)!))
-            .ToDictionary(p => p.Key, p => (p.Row.StartTimestamp, p.Row.EndTimestamp, p.Row.MetadataJson), StringComparer.Ordinal);
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderByDescending(s => s.DeletedAt)
+                    .Select(s => new ReplacedRow(s.StartTimestamp, s.EndTimestamp, s.MetadataJson, s.CreatedAt))
+                    .ToList(),
+                StringComparer.Ordinal);
     }
 
     /// <summary>Each of <paramref name="keys"/> under every form a span of it may be held under (<see cref="PumpSuspensionSpanKeys.LookupForms"/>).</summary>

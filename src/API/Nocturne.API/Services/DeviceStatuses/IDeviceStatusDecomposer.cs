@@ -72,9 +72,9 @@ internal interface IDeviceStatusDecomposer
         DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.DeviceStatuses.IDeviceStatusService.ReplayPumpModesAsync"/>
-    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
-        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
-        bool moveEndsWithStarts = false, CancellationToken ct = default);
+    Task ReplayPumpModesAsync(
+        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin, bool moveEndsWithStarts = false,
+        Nocturne.Core.Contracts.Repositories.PumpFoldSpans? rebuilt = null, CancellationToken ct = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.DeviceStatuses.IDeviceStatusService.GetPumpModeTransitionsAsync"/>
     Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(

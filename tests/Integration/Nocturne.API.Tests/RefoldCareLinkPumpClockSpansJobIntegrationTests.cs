@@ -241,11 +241,11 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : PumpModeRefoldInt
     }
 
     /// <summary>
-    /// A run cancelled or stopped by a lost lease after folding uploads and before carrying them leaves no
-    /// failed attempt; the run after it still carries the note and the arrival of every span it folds again.
+    /// A span an upload opened again after the reset holds nothing of the row it replaced. The rebuild, whose fold
+    /// finds it stored, gives it the note and the arrival.
     /// </summary>
     [Fact]
-    public async Task A_run_after_one_interrupted_before_carrying_still_carries_every_span()
+    public async Task A_span_opened_again_since_the_reset_is_carried_when_its_record_is_folded()
     {
         var offset = TimeSpan.FromHours(1);
         var tenant = await HistoryAsync(offset);
@@ -367,12 +367,7 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : PumpModeRefoldInt
         await store.ResetPumpModeSpansAsync(from, WriteOrigin.Live, spans);
         foreach (var record in await statuses.GetPumpSuspensionInputsAsync(from, null, 1_000))
         {
-            var opened = new Dictionary<string, DateTime>(await statuses.ReplayPumpModesAsync([record.Id], WriteOrigin.Live))
-            {
-                [PumpSuspensionSpanKeys.OfStatus(record.Id)] = record.ArrivedAt,
-                [PumpModeSpanKeys.Of(record.Id)] = record.ArrivedAt,
-            };
-            await store.CarryPumpModeSpansAsync(opened, WriteOrigin.Live, spans);
+            await statuses.ReplayPumpModesAsync([record.Id], WriteOrigin.Live, rebuilt: spans);
         }
 
         await store.KeepPumpModeSpanEndsAsync(from, WriteOrigin.Live, spans, moveWithStart: true);

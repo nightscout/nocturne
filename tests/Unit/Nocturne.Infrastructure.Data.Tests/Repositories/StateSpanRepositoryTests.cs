@@ -3863,6 +3863,109 @@ public class StateSpanRepositoryTests : IDisposable
         change.Hidden.Should().Equal(hidden);
     }
 
+    private static readonly DateTime SuspendArrived = BatchDay.AddHours(8).AddSeconds(30);
+
+    [Fact]
+    public async Task A_refolded_suspension_is_stored_with_the_arrival_and_metadata_of_the_one_it_replaces()
+    {
+        var key = PumpSuspensionSpanKeys.OfStatus(Guid.NewGuid());
+        await SeedReplacedAsync(key, SuspendArrived, deletedMinutesAgo: 1, """{"note":"site change"}""");
+        var (repository, changes) = AnnouncingRepository();
+
+        await repository.WriteRefoldedPumpModeSpansAsync([], [Suspension(key)], WriteOrigin.Backfill);
+
+        var stored = (await RowsForAsync(key)).Single(r => r.DeletedAt == null);
+        stored.CreatedAt.Should().Be(SuspendArrived);
+        stored.MetadataJson.Should().Contain("site change");
+        changes.Announced.SelectMany(c => c.Created).Should().ContainSingle("the span added is announced once");
+    }
+
+    /// <summary>
+    /// What a fold ends, opens and carries is stored together: with a carry that fails, the suspension it ended stays
+    /// open, so the fold run again finds what the first one did.
+    /// </summary>
+    [Fact]
+    public async Task A_refold_whose_carry_fails_stores_nothing()
+    {
+        var ended = await _repository.UpsertStateSpanAsync(
+            Suspension(PumpSuspensionSpanKeys.OfStatus(Guid.NewGuid())), WriteOrigin.Backfill);
+        ended.EndTimestamp = BatchDay.AddHours(9);
+        var opened = Suspension(PumpSuspensionSpanKeys.OfStatus(Guid.NewGuid()));
+        opened.StartTimestamp = BatchDay.AddHours(10);
+        await SeedReplacedAsync(opened.OriginalId!, SuspendArrived, deletedMinutesAgo: 1, "{");
+        var (repository, changes) = AnnouncingRepository();
+
+        var write = () => repository.WriteRefoldedPumpModeSpansAsync([ended], [opened], WriteOrigin.Backfill);
+
+        await write.Should().ThrowAsync<System.Text.Json.JsonException>();
+        (await RowsForAsync(ended.OriginalId!)).Single().EndTimestamp.Should().BeNull();
+        (await RowsForAsync(opened.OriginalId!)).Should().OnlyContain(r => r.DeletedAt != null);
+        changes.Announced.Should().BeEmpty();
+    }
+
+    /// <summary>A span dated when its record arrived was carried, so what it lacks of the replaced row, a person removed.</summary>
+    [Fact]
+    public async Task A_carried_suspension_a_person_removed_the_note_from_is_not_given_it_again()
+    {
+        var key = PumpSuspensionSpanKeys.OfStatus(Guid.NewGuid());
+        await SeedReplacedAsync(key, SuspendArrived, deletedMinutesAgo: 1, """{"note":"site change"}""");
+        await _repository.UpsertStateSpanAsync(Suspension(key), WriteOrigin.Backfill);
+        await _context.StateSpans.Where(s => s.LegacyId == key)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.CreatedAt, SuspendArrived));
+
+        var carried = await _repository.CarryPumpModeSpansAsync(
+            new Dictionary<string, DateTime> { [key] = SuspendArrived }, WriteOrigin.Backfill);
+
+        carried.Should().Be(0);
+        (await RowsForAsync(key)).Single(r => r.DeletedAt == null).MetadataJson.Should().BeNull();
+    }
+
+    /// <summary>
+    /// The latest row replaced was opened after the reset and never carried, so the note is on the one before it. That
+    /// one was carried, so what an older row held and it lacks, a person removed.
+    /// </summary>
+    [Fact]
+    public async Task A_carry_reads_past_a_replaced_row_that_was_never_carried_to_the_one_that_was()
+    {
+        var key = PumpSuspensionSpanKeys.OfStatus(Guid.NewGuid());
+        await SeedReplacedAsync(key, SuspendArrived, deletedMinutesAgo: 3, """{"removed":"by a person"}""");
+        await SeedReplacedAsync(key, SuspendArrived, deletedMinutesAgo: 2, """{"note":"site change"}""");
+        await SeedReplacedAsync(key, SuspendArrived.AddDays(1), deletedMinutesAgo: 1, metadata: null);
+        await _repository.UpsertStateSpanAsync(Suspension(key), WriteOrigin.Backfill);
+
+        var carried = await _repository.CarryPumpModeSpansAsync(
+            new Dictionary<string, DateTime> { [key] = SuspendArrived }, WriteOrigin.Backfill);
+
+        carried.Should().Be(1);
+        var stored = (await RowsForAsync(key)).Single(r => r.DeletedAt == null);
+        stored.CreatedAt.Should().Be(SuspendArrived);
+        stored.MetadataJson.Should().Contain("site change").And.NotContain("removed");
+    }
+
+    /// <summary>An open suspension a fold opened from a record that arrived at <see cref="SuspendArrived"/>.</summary>
+    private static StateSpan Suspension(string key)
+    {
+        var span = Span(StateSpanCategory.PumpMode, nameof(PumpModeState.Suspended), 8, key);
+        span.CreatedAt = SuspendArrived;
+        return span;
+    }
+
+    /// <summary>A suspension the system deleted, which the store dated <paramref name="createdAt"/>.</summary>
+    /// <remarks>Its date and metadata are set by statement: a save dates the row it adds, and audits the metadata.</remarks>
+    private async Task SeedReplacedAsync(string key, DateTime createdAt, int deletedMinutesAgo, string? metadata)
+    {
+        var gone = SpanEntity(
+            _context.TenantId, StateSpanCategory.PumpMode, nameof(PumpModeState.Suspended), BatchDay.AddHours(8), end: null);
+        gone.LegacyId = key;
+        gone.DeletedAt = DateTime.UtcNow.AddMinutes(-deletedMinutesAgo);
+        _context.StateSpans.Add(gone);
+        await _context.SaveChangesAsync();
+        (await _context.StateSpans.IgnoreQueryFilters().Where(s => s.Id == gone.Id)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(s => s.CreatedAt, createdAt)
+                .SetProperty(s => s.MetadataJson, metadata))).Should().Be(1);
+    }
+
     /// <summary>An open refolded suspension whose deleted row had an end.</summary>
     /// <returns>The key both rows hold.</returns>
     private async Task<string> SeedSuspensionThatLostItsEndAsync()

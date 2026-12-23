@@ -63,7 +63,7 @@ internal interface ITreatmentDecomposer
         DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.ReplayPumpSuspensionsAsync"/>
-    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+    Task ReplayPumpSuspensionsAsync(
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
         CancellationToken ct = default);
 
