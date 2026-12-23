@@ -1,3 +1,5 @@
+using Nocturne.Infrastructure.Data.Extensions;
+
 namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
@@ -16,7 +18,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 [Trait("Category", "Guard")]
 public class HistoryClampLiftAllowlistTests
 {
-    private const string Method = "WriteWithHistoryClampLiftedAsync";
+    private const string Method = nameof(HistoryClampLiftExtensions.WriteWithHistoryClampLiftedAsync);
 
     private static readonly string[] Allowed =
     [
@@ -165,21 +167,29 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/LinkedRecordTypes.cs: LinkedRecordTypes.UnlinkedAsync",
     ];
 
-    private static readonly IReadOnlyList<string> Callers = Scan();
+    private static readonly AllowlistFence Callers = new(
+        $"{Method} lifts the member history clamp", Allowed, AllowlistFence.Using(typeof(HistoryClampLiftExtensions), Method));
 
     [Fact]
-    public void OnlyTheAllowlistLiftsTheClamp()
-    {
-        Callers.Except(Allowed).Should().BeEmpty(
-            $"{Method} lifts the member history clamp; allowlist a new caller here deliberately");
-    }
+    public void OnlyTheAllowlistLiftsTheClamp() => Callers.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    public void EveryAllowlistEntryStillCallsIt()
-    {
-        Allowed.Except(Callers).Should().BeEmpty("a stale entry would silently cover a future call in that member");
-    }
+    public void EveryAllowlistEntryStillCallsIt() => Callers.ShouldHaveNoStaleEntry();
 
-    private static List<string> Scan() =>
-        RepoSources.Src.SelectMany(source => SourceMentions.Calling(source, [Method])).ToList();
+    [Theory]
+    [InlineData("using L = Nocturne.Infrastructure.Data.Extensions.HistoryClampLiftExtensions;\nclass C { object M(NocturneDbContext db) => L.WriteWithHistoryClampLiftedAsync(db); }")]
+    [InlineData("using static Nocturne.Infrastructure.Data.Extensions.HistoryClampLiftExtensions;\nclass C { object M(NocturneDbContext db) => db.WriteWithHistoryClampLiftedAsync(); }")]
+    [InlineData("using Nocturne.Infrastructure.Data.Extensions;\nclass C { object M(NocturneDbContext db) => db.WriteWithHistoryClampLiftedAsync(); }")]
+    public void TheGuardSeesALiftHoweverItIsSpelt(string source) =>
+        Callers.Unlisted(new SourceFile("src/X.cs", source), "global using Nocturne.Infrastructure.Data;").Should().Equal("src/X.cs: C.M");
+
+    [Fact]
+    public void AMethodOfTheSameNameOnAnotherTypeIsNotALift()
+    {
+        var found = Callers.FoundIn(new SourceFile(
+            "src/X.cs", $"class Other {{ public void {Method}() {{ }} }} class C {{ void M(Other o) => o.{Method}(); }}"));
+
+        found.Unbound.Should().BeEmpty();
+        found.Members.Should().BeEmpty();
+    }
 }

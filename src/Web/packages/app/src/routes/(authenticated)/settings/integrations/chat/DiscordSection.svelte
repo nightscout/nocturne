@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { instanceNotFound } from "#lib/api/sign-in-messages.svelte.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import Plus from "@lucide/svelte/icons/plus";
@@ -52,7 +53,7 @@
       case "busy":
         return "Nocturne Relay is busy. Try again in a minute.";
       case "no_tenant":
-        return "Could not determine tenant slug from current host.";
+        return instanceNotFound();
       case "unreachable":
         return "Nocturne Relay could not be reached. Try again later.";
     }

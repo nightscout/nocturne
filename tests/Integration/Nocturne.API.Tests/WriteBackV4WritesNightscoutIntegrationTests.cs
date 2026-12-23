@@ -541,6 +541,33 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await TreatmentsUpstreamAsync()).Sum(d => Number(d, "carbs") ?? 0).Should().Be(IsOldest && minutes == 0 ? 0 : 25);
     }
 
+    [Fact]
+    public async Task AMealDeletedAndRestoredHalfByHalfAtOnce_IsWholeAgain()
+    {
+        var group = Guid.CreateVersion7();
+        var bolus = await CreateV4Async(Boluses, BolusOf(4, group));
+        var carbs = await CreateV4Async(Carbs, CarbsOf(45, group));
+        await V4Async(HttpMethod.Post, $"{Carbs}/{carbs}/foods", new JsonObject { ["carbs"] = 45, ["note"] = "rice" });
+        var stored = (await StoredAsync(Treatments)).Should().ContainSingle().Subject;
+
+        await Task.WhenAll(DeleteAsync($"/api/v4/{Boluses}/{bolus}"), DeleteAsync($"/api/v4/{Carbs}/{carbs}"));
+        (await StoredAsync(Treatments)).Should().BeEmpty();
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+
+        await Task.WhenAll(
+            V4Async(HttpMethod.Post, $"{Boluses}/{bolus}/restore", new JsonObject()),
+            V4Async(HttpMethod.Post, $"{Carbs}/{carbs}/restore", new JsonObject()));
+
+        var restored = (await StoredAsync(Treatments)).Should().ContainSingle().Subject;
+        foreach (var field in (string[])["_id", "eventType", "insulin", "carbs", "foodType", "created_at"])
+            (restored[field]?.ToJsonString()).Should().Be(stored[field]?.ToJsonString(), field);
+        var meal = await TreatmentUpstreamAsync();
+        ((string?)meal["eventType"]).Should().Be("Meal Bolus");
+        Number(meal, "insulin").Should().Be(4);
+        Number(meal, "carbs").Should().Be(45);
+        await AssertPullsBackAsEchoAsync();
+    }
+
     /// <summary>
     /// The bolus's document is still on its way when the carbs commit, and lands after whatever the carbs' request sends
     /// meanwhile.

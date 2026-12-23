@@ -47,7 +47,10 @@ internal sealed class FoodEntityConfiguration : IEntityTypeConfiguration<FoodEnt
 
         entity.Property(f => f.Unit).HasDefaultValue("g");
 
-        entity.Property(f => f.Position).HasDefaultValue(99999);
+        entity
+            .Property(f => f.Position)
+            .HasDefaultValue(99999)
+            .HasSentinel(99999); // 0 is a position a person gives, so it must reach the insert
     }
 }
 

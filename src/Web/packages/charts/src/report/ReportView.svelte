@@ -320,7 +320,7 @@
             class="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm select-none [&::-webkit-details-marker]:hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             <ChevronRight
-              class="size-3.5 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+              class="size-3.5 shrink-0 transition-transform group-open:rotate-90 print:hidden motion-reduce:transition-none"
               aria-hidden="true"
             />
             {labels.fullSummary}

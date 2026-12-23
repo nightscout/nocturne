@@ -133,10 +133,14 @@ public class ConnectorFoodEntry
     [JsonPropertyName("nutrients")]
     public List<FoodNutrient>? Nutrients { get; set; }
 
+    /// <summary>
+    /// How many portions of the catalog food were eaten. <see cref="ServingDescription"/> is in the serving the
+    /// person logged, which can be another size.
+    /// </summary>
     [JsonPropertyName("servings")]
     public decimal Servings { get; set; }
 
-    /// <summary>Human-readable description of the serving size (e.g., "1 cup", "100g")</summary>
+    /// <summary>Human-readable description of the whole amount logged (e.g., "1 cup", "2 x 100 g")</summary>
     [JsonPropertyName("servingDescription")]
     public string? ServingDescription { get; set; }
 
@@ -211,10 +215,11 @@ public class ConnectorFoodEntryImport
     [JsonPropertyName("nutrients")]
     public List<FoodNutrient>? Nutrients { get; set; }
 
+    /// <summary>How many portions of the catalog food were eaten (<see cref="ConnectorFoodEntry.Servings"/>)</summary>
     [JsonPropertyName("servings")]
     public decimal Servings { get; set; }
 
-    /// <summary>Human-readable description of the serving size (e.g., "1 cup")</summary>
+    /// <summary>Human-readable description of the whole amount logged (<see cref="ConnectorFoodEntry.ServingDescription"/>)</summary>
     [JsonPropertyName("servingDescription")]
     public string? ServingDescription { get; set; }
 

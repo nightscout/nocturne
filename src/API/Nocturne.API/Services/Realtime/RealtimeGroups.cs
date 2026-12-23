@@ -21,6 +21,12 @@ public static class RealtimeGroups
     /// </summary>
     public const string Authorized = "authorized";
 
+    /// <summary>
+    /// The alarm subscribers that may read treatments, for the announcements people write as treatments.
+    /// The other alarm subscribers need only <c>glucose.read</c>, which does not cover a note's text.
+    /// </summary>
+    public const string TreatmentAnnouncements = "treatment-announcements";
+
     /// <summary>Tenant administrators, for admin-only notices.</summary>
     public const string Admin = "admin";
 
