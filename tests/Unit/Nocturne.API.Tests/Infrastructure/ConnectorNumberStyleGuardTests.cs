@@ -13,7 +13,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// names a constant <see cref="NumberStyles"/> without <see cref="NumberStyles.AllowThousands"/>, which the
 /// default styles hold, and none goes through <see cref="Convert"/>, which takes no style.
 /// </summary>
-/// <remarks>It does not see a parse through a type parameter, a <c>TypeConverter</c> or another project's helper.</remarks>
+/// <remarks>It does not see a parse through a type parameter, a <c>TypeConverter</c>, <see cref="IConvertible"/> or another project's helper.</remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
 public class ConnectorNumberStyleGuardTests
@@ -21,7 +21,7 @@ public class ConnectorNumberStyleGuardTests
     private const string Connectors = "src/Connectors";
 
     private static readonly HashSet<string> Names =
-        ["Parse", "TryParse", "ToDouble", "ToDecimal", "ToSingle"];
+        ["Parse", "TryParse", "ToDouble", "ToDecimal", "ToSingle", "ChangeType"];
 
     private static readonly HashSet<string> NumberTypes = ["double", "float", "decimal", "System.Half"];
 
@@ -54,6 +54,7 @@ public class ConnectorNumberStyleGuardTests
     [InlineData("Convert.ToDouble(s)")]
     [InlineData("Convert.ToDecimal(s, CultureInfo.InvariantCulture)")]
     [InlineData("Convert.ToSingle((object)s)")]
+    [InlineData("Convert.ChangeType(s, typeof(double))")]
     [InlineData("new[] { s }.Select(double.Parse)")]
     public void TheGuardSeesAParseThatAllowsThousands(string expression) =>
         ScanOf(expression).Violations.Should().ContainSingle();
@@ -102,7 +103,7 @@ public class ConnectorNumberStyleGuardTests
         foreach (var name in names)
         {
             var where = $"{tree.FilePath}:{tree.GetLineSpan(name.Span).StartLinePosition.Line + 1}: {name.Operand()}";
-            if (model.GetSymbolInfo(name) is var info && (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is not { } symbol)
+            if (model.BoundLoosely(name) is not { } symbol)
             {
                 findings.Unbound.Add(where);
                 continue;
@@ -125,7 +126,7 @@ public class ConnectorNumberStyleGuardTests
     private static bool ReadsNumberText(ISymbol symbol) =>
         symbol is IMethodSymbol { ContainingType: { } type } method
         && (type.ToDisplayString() == "System.Convert"
-            ? method.Name is "ToDouble" or "ToDecimal" or "ToSingle"
+            ? method.Name is "ToDouble" or "ToDecimal" or "ToSingle" or "ChangeType"
                 && method.Parameters[0].Type.SpecialType is SpecialType.System_String or SpecialType.System_Object
             : method.Name is "Parse" or "TryParse" && NumberTypes.Contains(type.ToDisplayString()));
 

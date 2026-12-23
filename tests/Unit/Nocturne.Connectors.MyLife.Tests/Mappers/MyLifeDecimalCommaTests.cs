@@ -134,4 +134,33 @@ public class MyLifeDecimalCommaTests
     [InlineData(null, null)]
     public void BolusCarbsThatCannotBeReadAreNotTakenFromAnotherField(string? info, double? expected) =>
         MyLifeMapperHelpers.ResolveBolusCarbs(MyLifeMapperHelpers.ParseInfo(info)).Should().Be(expected);
+
+    [Theory]
+    [InlineData("""{"ValueInUperH":"0,8","Percentage":0,"Minutes":"22,5"}""", 0.8)]
+    [InlineData("""{"ValueInUperH":"1,234.5","Percentage":0,"Minutes":"22,5"}""", null)]
+    [InlineData("""{"ValueInUperH":"1.234,5","Percentage":0,"Minutes":"22,5"}""", null)]
+    [InlineData("""{"ValueInUperH":"","Percentage":0,"Minutes":"22,5"}""", 0.0)]
+    public void ATempBasalRateThatCannotBeReadIsNotTakenFromThePercentage(string info, double? expected)
+    {
+        var basal = MyLifeStateSpanMapper.MapTempBasals([Event(MyLifeEventType.TempBasal, info: info)], false, 0)
+            .Should().ContainSingle().Which;
+
+        basal.Rate.Should().Be(expected);
+        basal.EndTimestamp.Should().Be(basal.StartTimestamp.AddMinutes(22.5));
+    }
+
+    [Fact]
+    public void AnAmbiguousTempBasalLengthGivesNoEnd() =>
+        MyLifeStateSpanMapper.MapTempBasals(
+                [Event(MyLifeEventType.TempBasal, info: $$"""{"ValueInUperH":"0,8","Minutes":"{{Ambiguous}}"}""")], false, 0)
+            .Should().ContainSingle().Which.EndTimestamp.Should().BeNull();
+
+    [Fact]
+    public void ABasalRateKeepsItsSizeAndAnAmbiguousOneIsNotStored() =>
+        MyLifeStateSpanMapper.MapTempBasals(
+                [
+                    Event(MyLifeEventType.BasalRate, info: """{"BasalRate":"0,8"}"""),
+                    Event(MyLifeEventType.BasalRate, info: $$"""{"BasalRate":"{{Ambiguous}}"}""", minutes: 60),
+                ], false, 0)
+            .Should().ContainSingle().Which.Rate.Should().Be(0.8);
 }

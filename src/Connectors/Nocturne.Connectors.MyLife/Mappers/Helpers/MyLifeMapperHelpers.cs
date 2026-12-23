@@ -165,7 +165,8 @@ internal static class MyLifeMapperHelpers
     private static readonly string[] BolusCarbNames =
         [MyLifeJsonKeys.CalcCarbs, MyLifeJsonKeys.Carbs, MyLifeJsonKeys.CalcCarb];
 
-    private static bool HoldsText(JsonElement? info, string name) =>
+    /// <summary>Whether the field holds a text, so that one no number can be read from is unknown and not absent.</summary>
+    internal static bool HoldsText(JsonElement? info, string name) =>
         info is { } element
         && element.TryGetProperty(name, out var value)
         && value.ValueKind == JsonValueKind.String
