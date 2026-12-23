@@ -32,7 +32,7 @@
     DeviceCategory,
     AidAlgorithm,
   } from "#lib/api/index.js";
-  import { deviceCategoryLabels, aidAlgorithmLabels } from "./labels";
+  import { deviceCategoryLabels, aidAlgorithmLabels } from "./labels.svelte";
   import { DeviceListState } from "./state.svelte";
   import { FormError, useSubmission } from "#lib/forms/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
@@ -246,10 +246,10 @@
               </Card.Title>
               <Card.Description size="sm">
                 {device.deviceCategory
-                  ? (deviceCategoryLabels[device.deviceCategory] ?? device.deviceCategory)
+                  ? (deviceCategoryLabels()[device.deviceCategory] ?? device.deviceCategory)
                   : "Unknown category"}
                 {#if device.aidAlgorithm && device.aidAlgorithm !== AidAlgorithm.None}
-                  &middot; {aidAlgorithmLabels[device.aidAlgorithm] ?? device.aidAlgorithm}
+                  &middot; {aidAlgorithmLabels()[device.aidAlgorithm] ?? device.aidAlgorithm}
                 {/if}
               </Card.Description>
             </div>
@@ -315,11 +315,11 @@
               >
                 <Select.Trigger id="device-category">
                   {inlineCategory
-                    ? (labelFor(deviceCategoryLabels, inlineCategory) ?? inlineCategory)
+                    ? (labelFor(deviceCategoryLabels(), inlineCategory) ?? inlineCategory)
                     : "Select category"}
                 </Select.Trigger>
                 <Select.Content>
-                  {#each Object.entries(deviceCategoryLabels) as [value, label] (value)}
+                  {#each Object.entries(deviceCategoryLabels()) as [value, label] (value)}
                     <Select.Item {value} {label} />
                   {/each}
                 </Select.Content>
@@ -346,11 +346,11 @@
                 >
                   <Select.Trigger id="aid-algorithm">
                     {inlineAidAlgorithm
-                      ? (labelFor(aidAlgorithmLabels, inlineAidAlgorithm) ?? inlineAidAlgorithm)
+                      ? (labelFor(aidAlgorithmLabels(), inlineAidAlgorithm) ?? inlineAidAlgorithm)
                       : "Select algorithm"}
                   </Select.Trigger>
                   <Select.Content>
-                    {#each Object.entries(aidAlgorithmLabels) as [value, label] (value)}
+                    {#each Object.entries(aidAlgorithmLabels()) as [value, label] (value)}
                       <Select.Item {value} {label} />
                     {/each}
                   </Select.Content>
@@ -411,7 +411,7 @@
                 {device.model ?? ""}
               </span>
               <Badge variant="secondary">
-                {labelFor(deviceCategoryLabels, device.deviceCategory) ?? device.deviceCategory}
+                {labelFor(deviceCategoryLabels(), device.deviceCategory) ?? device.deviceCategory}
               </Badge>
               {#if device.isCurrent}
                 <Badge variant="success">Current</Badge>
@@ -420,7 +420,7 @@
             <div class="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
               {#if device.aidAlgorithm && device.aidAlgorithm !== AidAlgorithm.None}
                 <span>
-                  AID: {aidAlgorithmLabels[device.aidAlgorithm] ?? device.aidAlgorithm}
+                  AID: {aidAlgorithmLabels()[device.aidAlgorithm] ?? device.aidAlgorithm}
                 </span>
               {/if}
               {#if device.startDate}
@@ -584,10 +584,10 @@
               }}
             >
               <Select.Trigger id="device-category">
-                {labelFor(deviceCategoryLabels, deviceCategory) ?? deviceCategory}
+                {labelFor(deviceCategoryLabels(), deviceCategory) ?? deviceCategory}
               </Select.Trigger>
               <Select.Content>
-                {#each Object.entries(deviceCategoryLabels) as [value, label] (value)}
+                {#each Object.entries(deviceCategoryLabels()) as [value, label] (value)}
                   <Select.Item {value} {label} />
                 {/each}
               </Select.Content>
@@ -614,11 +614,11 @@
               >
                 <Select.Trigger id="device-aid">
                   {deviceAidAlgorithm
-                    ? (labelFor(aidAlgorithmLabels, deviceAidAlgorithm) ?? deviceAidAlgorithm)
+                    ? (labelFor(aidAlgorithmLabels(), deviceAidAlgorithm) ?? deviceAidAlgorithm)
                     : "Select algorithm"}
                 </Select.Trigger>
                 <Select.Content>
-                  {#each Object.entries(aidAlgorithmLabels) as [value, label] (value)}
+                  {#each Object.entries(aidAlgorithmLabels()) as [value, label] (value)}
                     <Select.Item {value} {label} />
                   {/each}
                 </Select.Content>

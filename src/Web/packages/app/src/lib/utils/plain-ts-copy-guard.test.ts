@@ -42,7 +42,6 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/components/auth/labels.ts": [LABEL_MODULES, 3],
   "lib/components/auth/passkey-errors.ts": [LABEL_MODULES, 9],
   "lib/components/patient/device-catalog.ts": [LABEL_MODULES, 4],
-  "lib/components/patient/labels.ts": [LABEL_MODULES, 13],
   "lib/components/reports/custom/workspace/produced-specs.ts": [LABEL_MODULES, 1],
   "lib/components/reports/score-card-status.ts": [LABEL_MODULES, 1],
   "lib/components/therapy-timeline/timeline-format.ts": [LABEL_MODULES, 1],
