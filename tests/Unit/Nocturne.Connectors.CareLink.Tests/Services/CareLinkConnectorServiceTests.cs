@@ -25,7 +25,7 @@ using Xunit;
 
 namespace Nocturne.Connectors.CareLink.Tests.Services;
 
-public class CareLinkConnectorServiceTests
+public partial class CareLinkConnectorServiceTests
 {
     /// <summary>
     /// Authentication succeeds but every data endpoint fails. A working CareLink account always
@@ -289,7 +289,7 @@ public class CareLinkConnectorServiceTests
                 }
                 """
         };
-        var fixture = new ServiceFixture(handler, AlarmOnlyConfiguration());
+        var fixture = new ServiceFixture(handler, AlarmOnlyConfiguration(), withPublisher: true) { SystemEventsLand = false };
 
         var first = await fixture.Service.SyncDataAsync(
             new SyncRequest(), fixture.Config, CancellationToken.None);
@@ -300,7 +300,8 @@ public class CareLinkConnectorServiceTests
         first.Errors.Should().Contain("DeviceEvents publish failed");
         second.Errors.Should().Contain("DeviceEvents publish failed",
             "an alarm that was never published is offered again");
-        second.ItemsSynced.Should().Contain(SyncDataType.DeviceEvents, 0, "a batch that was not saved counts as none");
+        fixture.PublishedSystemEvents.Should().HaveCount(2, "the second cycle must attempt the same alarm again");
+        second.ItemsSynced[SyncDataType.DeviceEvents].Should().Be(0, "the alarm was not saved");
     }
 
     /// <summary>
@@ -321,7 +322,7 @@ public class CareLinkConnectorServiceTests
             new SyncRequest(), fixture.Config, CancellationToken.None);
 
         result.ItemsSynced.GetValueOrDefault(SyncDataType.DeviceEvents).Should().Be(expectedCount);
-        fixture.PublishedSystemEvents.Should().HaveCount(expectedCount);
+        fixture.PublishedSystemEvents.Should().HaveCount(expectedCount, "a switched-off type is never handed to the publisher");
     }
 
     /// <summary>
@@ -1557,6 +1558,7 @@ public class CareLinkConnectorServiceTests
         internal List<Nocturne.Core.Models.DeviceStatus> PublishedDeviceStatuses { get; } = [];
         internal List<Bolus> PublishedBoluses { get; } = [];
         internal List<SystemEvent> PublishedSystemEvents { get; } = [];
+        internal bool SystemEventsLand { get; init; } = true;
         internal List<TempBasal> PublishedTempBasals { get; } = [];
         internal List<TempBasal> RedatedTempBasals { get; } = [];
 
@@ -1659,7 +1661,7 @@ public class CareLinkConnectorServiceTests
                         It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                     .Callback<IEnumerable<SystemEvent>, string, WriteOrigin, CancellationToken>(
                         (batch, _, _, _) => PublishedSystemEvents.AddRange(batch))
-                    .ReturnsAsync(true);
+                    .ReturnsAsync(() => SystemEventsLand);
 
                 var mock = new Mock<IConnectorPublisher>();
                 mock.Setup(p => p.IsAvailable).Returns(true);

@@ -10,6 +10,7 @@ using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
@@ -50,6 +51,7 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
     private readonly FakeTimeProvider _time = new(Now);
     private readonly ListLogger<AlertAcknowledgementService> _ackLog = new();
     private readonly ListLogger<AlertSnoozeService> _snoozeLog = new();
+    private readonly Mock<ISignalRBroadcastService> _broadcast = new();
 
     public sealed class Database() : MigratedDatabase("clock_alert_actions");
 
@@ -73,7 +75,7 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
         var tenantAccessor = SettableTenantAccessor.Resolved(tenant);
         var acknowledgements = new AlertAcknowledgementService(
             contexts,
-            Mock.Of<ISignalRBroadcastService>(),
+            _broadcast.Object,
             Mock.Of<ITenantMemberService>(MockBehavior.Strict),
             Mock.Of<IEngineAlarmRelay>(),
             Lifecycles.Engine(_time),
@@ -194,6 +196,17 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
         var audit = await db.MutationAuditLog.AsNoTracking().SingleAsync(r => r.EntityType == "AlertExcursion");
         audit.Endpoint.Should().NotContain(face.Id.ToString());
         JsonSerializer.Serialize(audit).Should().NotContain(face.Id.ToString());
+    }
+
+    [Fact]
+    public async Task A_clock_acknowledgement_reaches_the_screens_and_devices_that_still_sound()
+    {
+        var (tenant, excursion, _) = await SeedFiringAsync();
+
+        await Actions(tenant).AcknowledgeAsync(Face(), OwnerChangesAlerts, excursion, CancellationToken.None);
+
+        _broadcast.Verify(b => b.BroadcastAlertAcknowledgedAsync(It.Is<AlertAcknowledgedEvent>(e =>
+            e.TenantId == tenant && e.ExcursionIds.Single() == excursion && e.AcknowledgedBy == FaceName)), Times.Once);
     }
 
     [Fact]
@@ -338,20 +351,56 @@ public class ClockAlertActionsPostgresTests(ClockAlertActionsPostgresTests.Datab
     {
         var (tenant, excursion, instances) = await SeedFiringAsync(
             clientConfiguration: """{"snooze":{"maxCount":1}}""", snoozeCounts: [1, 0]);
-        var handler = new AlarmAckHandler(
-            new SuppliedContextFactory(() => Context(tenant)),
-            Snoozes(tenant),
-            Mock.Of<INotificationV1Service>(MockBehavior.Strict),
-            _time,
-            NullLogger<AlarmAckHandler>.Instance);
 
-        var result = await handler.AckAsync(
+        var result = await AckHandler(tenant, Mock.Of<INotificationV1Service>(MockBehavior.Strict)).AckAsync(
             2, excursion.ToString(), 15 * 60_000, new AlertActor(AlertActorKind.NightscoutClient, null), CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Contain(nameof(SnoozeResult.LimitReached));
+        result.StillSounds.Should().BeTrue();
         await AssertNothingSnoozedAsync(tenant, instances, [1, 0]);
         (await EventsAsync(tenant)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public async Task A_nightscout_ack_of_the_default_group_snoozes_a_critical_alarm_only_at_its_level(int level, bool snoozed)
+    {
+        var (tenant, _, instances) = await SeedFiringAsync(AlertRuleSeverity.Critical, instances: 2);
+        var (other, _, _) = await SeedFiringAsync(AlertRuleSeverity.Critical);
+        var legacy = new Mock<INotificationV1Service>();
+        legacy.Setup(l => l.AckNotificationAsync(It.IsAny<NotificationAckRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new NotificationAckResponse { Success = true });
+
+        await AckHandler(tenant, legacy.Object).AckAsync(
+            level, "default", 30 * 60_000, new AlertActor(AlertActorKind.NightscoutClient, null), CancellationToken.None);
+
+        await using var db = TestContexts.Context(database.AppConnectionString, tenant);
+        (await db.AlertInstances.AsNoTracking().Select(i => i.SnoozedUntil).ToListAsync())
+            .Should().HaveCount(instances.Length).And.OnlyContain(until => until == (snoozed ? Now.AddMinutes(30) : null));
+        (await EventsAsync(tenant)).Should().HaveCount(snoozed ? instances.Length : 0);
+        (await EventsAsync(other)).Should().BeEmpty();
+        legacy.Verify(l => l.AckNotificationAsync(
+            It.Is<NotificationAckRequest>(r => r.Clear == AlarmClearReach.WebOverlay), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private AlarmAckHandler AckHandler(Guid tenant, INotificationV1Service legacy)
+    {
+        var contexts = new SuppliedContextFactory(() => Context(tenant));
+        return new AlarmAckHandler(
+            contexts,
+            Snoozes(tenant),
+            new EngineAlarmRelay(
+                contexts,
+                SettableTenantAccessor.Resolved(tenant),
+                Mock.Of<ITenantGlucoseUnits>(),
+                Mock.Of<ICanonicalGlucoseService>(),
+                Mock.Of<ISignalRBroadcastService>(),
+                _time,
+                NullLogger<EngineAlarmRelay>.Instance),
+            legacy,
+            _time,
+            NullLogger<AlarmAckHandler>.Instance);
     }
 
     [Fact]

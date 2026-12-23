@@ -44,15 +44,33 @@ public class AlertRulesControllerRenotifyRequestTests
         var database = Guid.NewGuid().ToString();
         using var host = BuildHost(database);
 
-        var response = await host.GetTestClient().PostAsync(Route, new StringContent(
-            $$"""{"name":"Low","conditionType":"threshold","conditionParams":{"schema_version":2,"operator":"<","value":70},"renotify":{{renotify}}}""",
-            Encoding.UTF8, "application/json"));
+        var response = await CreateAsync(host, renotify);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         await using var db = Context(database);
         var stored = AlertRenotify.FromStored((await db.AlertRules.AsNoTracking().SingleAsync()).Renotify);
         (stored!.IntervalMinutes, stored.Steps.Count).Should().Be((10, 0));
     }
+
+    [NativeTheory]
+    [InlineData("""{"intervalMinutes":10,"steps":[{"after":1,"level":1},{"after":3,"level":2}]}""", 2, HttpStatusCode.Created)]
+    [InlineData("""{"intervalMinutes":10,"steps":[{"after":1,"level":1},{"after":3,"level":2}]}""", 3, HttpStatusCode.BadRequest)]
+    [InlineData("""{"intervalMinutes":10}""", 1, HttpStatusCode.BadRequest)]
+    public async Task A_channel_may_wait_only_for_a_level_the_repeats_reach(
+        string renotify, int fromLevel, HttpStatusCode expected)
+    {
+        using var host = BuildHost(Guid.NewGuid().ToString());
+
+        var response = await CreateAsync(host, renotify,
+            $$"""[{"channelType":"webhook","destination":"https://example.test/first"},{"channelType":"webhook","destination":"https://example.test/later","fromLevel":{{fromLevel}}}]""");
+
+        response.StatusCode.Should().Be(expected, await response.Content.ReadAsStringAsync());
+    }
+
+    private static Task<HttpResponseMessage> CreateAsync(IHost host, string renotify, string channels = "[]") =>
+        host.GetTestClient().PostAsync(Route, new StringContent(
+            $$"""{"name":"Low","conditionType":"threshold","conditionParams":{"schema_version":2,"operator":"<","value":70},"renotify":{{renotify}},"channels":{{channels}}}""",
+            Encoding.UTF8, "application/json"));
 
     private static NocturneDbContext Context(string database) =>
         new(new DbContextOptionsBuilder<NocturneDbContext>().UseInMemoryDatabase(database).Options) { TenantId = Tenant };
