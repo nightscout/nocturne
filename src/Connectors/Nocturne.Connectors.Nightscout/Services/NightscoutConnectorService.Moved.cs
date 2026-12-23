@@ -6,8 +6,8 @@ namespace Nocturne.Connectors.Nightscout.Services;
 public partial class NightscoutConnectorServiceBase<TConfig>
 {
     /// <summary>
-    ///     The most ids one find names. Each is sent in up to four forms, so a find lists at most 20 values. How long a
-    ///     list Nightscout's query parser accepts is not checked here.
+    ///     The most ids one find names. Each is sent in up to four forms, so a find lists at most
+    ///     <see cref="ValuesPerList"/> values.
     /// </summary>
     private const int IdsPerFind = 5;
 
@@ -112,6 +112,11 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             throw;
         }
     }
+
+    /// <summary>The readable documents <paramref name="path"/> serves, asked for with one attempt.</summary>
+    private async Task<IReadOnlyList<ProcessableDocumentBase>> FindOnceAsync<T>(string path, CancellationToken cancellationToken)
+        where T : ProcessableDocumentBase =>
+        (await FetchDocumentsAsync<T>(path, LookUpMoved<T>(), cancellationToken, maxAttempts: 1)).Documents;
 
     private static string LookUpMoved<T>() => $"LookUpMoved{typeof(T).Name}";
 

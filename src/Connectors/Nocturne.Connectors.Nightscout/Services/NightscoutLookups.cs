@@ -4,9 +4,10 @@ namespace Nocturne.Connectors.Nightscout.Services;
 
 /// <summary>
 ///     Treatments a Nightscout connector looked up by id, per source, with when each may be looked up
-///     again: one a lookup found although the read missed it, an open span read again, or one no
-///     lookup could confirm gone. A treatment the read keeps missing then costs one lookup a period,
-///     not one a sync. A singleton, because the connector is resolved afresh for every sync.
+///     again: one a lookup found although the read missed it, an open span read again, one no
+///     lookup could confirm gone, or one of many missing that was not found as moved. A treatment the read
+///     keeps missing then costs one lookup a period, not one a sync. A singleton, because the connector is
+///     resolved afresh for every sync.
 /// </summary>
 /// <remarks>
 ///     Each source is pruned only by its own reads, under its own clock, so connectors whose clocks
