@@ -161,6 +161,35 @@ internal sealed class RustBackedAlertEngine(
         };
     }
 
+    /// <inheritdoc/>
+    public async Task<bool> HoldsAsync(AlertRuleSnapshot rule, SensorContext context, CancellationToken ct)
+    {
+        using var lease = await gate.AcquireAsync(rule.Id, ct);
+
+        if (await trackerRepository.GetRuleAsync(rule.Id, ct) is not { } ruleRow
+            || await trackerRepository.GetTrackerStateAsync(rule.Id, ct) is not { ActiveExcursionId: not null } state)
+            return false;
+        var timers = notTrueFloor.Raise(await trackerRepository.Timers.GetAllForRuleAsync(rule.Id, ct));
+
+        try
+        {
+            var result = errors.Track("evaluate", () => RustAlertEngine.GetRuleResult(
+                RustAlertEngine.Evaluate(
+                    RustEnvelopeMapper.BuildRule(ruleRow, opening: false),
+                    RustEnvelopeMapper.BuildContext(context),
+                    timeProvider.GetUtcNow().UtcDateTime,
+                    RustEnvelopeMapper.BuildTimers(timers.FirstTrue),
+                    RustEnvelopeMapper.BuildTracker(state),
+                    notTrue: RustEnvelopeMapper.BuildTimers(timers.NotTrue))));
+            return result is { Skipped: false, Root: true, Unknown: false, AutoResolved: false };
+        }
+        catch (RustAlertEngineException ex)
+        {
+            logger.LogDebug(ex, "Alert rule {AlertRuleId} cannot be evaluated, so whether it still holds is not known", rule.Id);
+            return false;
+        }
+    }
+
     /// <summary>How long one batch of readings can take to store.</summary>
     private static readonly TimeSpan BatchSpread = TimeSpan.FromMinutes(1);
 

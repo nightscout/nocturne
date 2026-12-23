@@ -231,6 +231,23 @@ public interface IAlertRepository
     /// </summary>
     Task<bool> StartRepeatClockAsync(RepeatCandidate read, DateTime renotifyFrom, CancellationToken ct);
 
+    /// <summary>
+    /// The open alerts that Do Not Disturb kept from being sent (<see cref="MarkInstanceSuppressedAsync"/>)
+    /// and nobody has answered: active, unacknowledged, unsnoozed, not silent, a test fire aside, with an
+    /// opening that owes no work.
+    /// </summary>
+    Task<IReadOnlyList<MutedAlert>> GetMutedAlertsAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Clears the mark that <paramref name="alert"/> was kept from being sent and holds its opening owed,
+    /// taken up at <paramref name="at"/>, for the caller to dispatch. The repeat clock, when the excursion
+    /// has one, moves to <paramref name="at"/>, since it runs from the last notification
+    /// (docs/alerts/engine-semantics.md §6.5.7). Only while the alert is still one
+    /// <see cref="GetMutedAlertsAsync"/> returns; false otherwise, with nothing written, so of two runs
+    /// one sends.
+    /// </summary>
+    Task<bool> OweMutedOpeningAsync(MutedAlert alert, DateTime at, CancellationToken ct);
+
     /// <param name="excursionId">The <see cref="AlertExcursion"/> identifier.</param>
     /// <returns>A read-only list of alert instances for the excursion.</returns>
     Task<IReadOnlyList<AlertInstanceSnapshot>> GetInstancesForExcursionAsync(Guid excursionId, CancellationToken ct);
@@ -335,9 +352,10 @@ public interface IAlertRepository
     /// (<c>DndSuppressionGate.SuppressionReason</c>).
     /// </summary>
     /// <remarks>
-    /// The mark stands until the instance is sent: each write that records a re-notification
+    /// The mark stands until the instance is sent: the write that owes its opening once Do Not Disturb no
+    /// longer covers it (<see cref="OweMutedOpeningAsync"/>) and each write that records a re-notification
     /// (<see cref="RecordRepeatAsync"/>, <see cref="EndLapsedSnoozeAsync"/> and
-    /// <see cref="EndSilenceAsync"/> with a <c>renotifyAt</c>) clears it. A re-notification Do Not
+    /// <see cref="EndSilenceAsync"/> with a <c>renotifyAt</c>) clear it. A re-notification Do Not
     /// Disturb covers is not recorded, so it leaves the mark, and marks an instance never sent. The one after a long gap is recorded before
     /// Do Not Disturb is read, and marks the instance again when it is covered.
     /// <para>
@@ -454,6 +472,9 @@ public record RepeatCandidate(
     DateTime? HysteresisStartedAt,
     DateTime? SnoozedUntil,
     int SnoozeCount);
+
+/// <summary>An open alert that Do Not Disturb kept from being sent (<see cref="IAlertRepository.GetMutedAlertsAsync"/>).</summary>
+public record MutedAlert(Guid ExcursionId, Guid AlertRuleId, Guid InstanceId);
 
 /// <summary>
 /// An open excursion a supersession action is applied to, with the lifecycle fields of its rows

@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -618,6 +619,54 @@ public class AlertRepository : IAlertRepository
             standsWithoutCheck: started => !started,
             ct: ct);
     }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<MutedAlert>> GetMutedAlertsAsync(CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        return await MutedInstances(context)
+            .AsNoTracking()
+            .Where(i => context.AlertExcursions.Where(AwaitsItsSend).Any(e => e.Id == i.AlertExcursionId))
+            .OrderBy(i => i.TriggeredAt)
+            .Select(i => new MutedAlert(i.AlertExcursionId, i.AlertExcursion!.AlertRuleId, i.Id))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> OweMutedOpeningAsync(MutedAlert alert, DateTime at, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+        var owedAt = NocturneDbContext.AtStoredPrecision(at);
+
+        return await context.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                // Rewriting the close it read holds the excursion's row, so no answer, silence, hysteresis
+                // or close lands between this check and the writes below.
+                var excursion = context.AlertExcursions.OfCondition().Where(e => e.Id == alert.ExcursionId);
+                if (await excursion.Where(AwaitsItsSend)
+                        .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndedAt, e => e.EndedAt), token) == 0
+                    || await MutedInstances(context).Where(i => i.Id == alert.InstanceId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, (string?)null), token) == 0)
+                    return false;
+
+                await excursion.ExecuteUpdateAsync(s => s
+                    .SetProperty(e => e.OpenedOwedAt, owedAt)
+                    .SetProperty(e => e.RenotifyFrom, e => e.RenotifyFrom == null ? null : owedAt), token);
+                return true;
+            },
+            standsWithoutCheck: owed => !owed,
+            ct: ct);
+    }
+
+    private static readonly Expression<Func<AlertExcursionEntity, bool>> AwaitsItsSend =
+        e => e.EndedAt == null && e.AcknowledgedAt == null && e.SilencedAt == null
+             && e.HysteresisStartedAt == null && e.OpenedOwedAt == null;
+
+    private static IQueryable<AlertInstanceEntity> MutedInstances(NocturneDbContext context) =>
+        context.AlertInstances.OfCondition()
+            .Where(i => i.ResolvedAt == null && i.SuppressionReason != null && i.SnoozedUntil == null);
 
     /// <inheritdoc/>
     public virtual async Task<bool> SilenceExcursionAsync(

@@ -126,6 +126,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                      (EvaluateAutoResolveAsync, "evaluating auto-resolve"),
                      (CheckSupersessionAsync, "checking superseded alerts"),
                      (CheckRepeatsAsync, "sending due repeats"),
+                     (CheckMutedAlertsAsync, "sending alerts Do Not Disturb no longer mutes"),
                      (FallBackFromSilentRelaySendsAsync, "falling back from relay sends that did not deliver"),
                      (FailUnreportedChatDeliveriesAsync, "failing chat deliveries the bot never reported"),
                  })
@@ -365,11 +366,19 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         sweep.Services.GetRequiredService<IAlertSupersessionCheck>().CheckAsync(ct);
 
     /// <summary>
-    /// Runs <see cref="IAlertRepeatCheck"/> last, after the supersession check, so an alert that check
+    /// Runs <see cref="IAlertRepeatCheck"/> after the supersession check, so an alert that check
     /// silences is not sent again.
     /// </summary>
     private static Task CheckRepeatsAsync(Sweep sweep, CancellationToken ct) =>
         sweep.Services.GetRequiredService<IAlertRepeatCheck>().CheckAsync(ct);
+
+    /// <summary>
+    /// Runs <see cref="IMutedAlertCheck"/> after the repeats, since a repeat that is due sends a muted
+    /// alert itself, and after every pass that can close an excursion.
+    /// </summary>
+    private async Task CheckMutedAlertsAsync(Sweep sweep, CancellationToken ct) =>
+        await sweep.Services.GetRequiredService<IMutedAlertCheck>()
+            .CheckAsync(await sweep.EnabledRulesAsync(ct), token => CurrentContextAsync(sweep, token), ct);
 
     /// <summary>
     /// Closes excursions whose hysteresis window has elapsed, so a window still expires when no
