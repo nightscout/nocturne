@@ -87,6 +87,8 @@
         return "Auto";
       case BasalDeliveryOrigin.Manual:
         return "Manual";
+      case BasalDeliveryOrigin.ExtendedBolus:
+        return "Extended bolus";
       case BasalDeliveryOrigin.Suspended:
         return "Suspended";
       case BasalDeliveryOrigin.Scheduled:
@@ -107,6 +109,7 @@
       case BasalDeliveryOrigin.Suspended:
         return "destructive" as const;
       case BasalDeliveryOrigin.Manual:
+      case BasalDeliveryOrigin.ExtendedBolus:
         return "warning" as const;
       default:
         return "secondary" as const;
@@ -165,7 +168,7 @@
               &middot; Scheduled: {scheduledBasalRate.toFixed(2)} U/hr
             {/if}
           </span>
-        {:else if scheduledBasalRate != null && basalOrigin === BasalDeliveryOrigin.Algorithm}
+        {:else if scheduledBasalRate != null && (basalOrigin === BasalDeliveryOrigin.Algorithm || basalOrigin === BasalDeliveryOrigin.ExtendedBolus)}
           <span class="block text-xs mt-1">Scheduled: {scheduledBasalRate.toFixed(2)} U/hr</span>
         {/if}
       </Dialog.Description>

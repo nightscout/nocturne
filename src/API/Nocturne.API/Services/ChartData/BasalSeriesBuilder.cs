@@ -134,15 +134,22 @@ internal sealed class BasalSeriesBuilder(
         series.Add(PointOf(start, rate: null, scheduledRate: null, BasalDeliveryOrigin.Unknown));
     }
 
-    private static BasalPoint PointOf(long timestamp, double? rate, double? scheduledRate, BasalDeliveryOrigin origin) => new()
+    private static BasalPoint PointOf(long timestamp, double? rate, double? scheduledRate, BasalDeliveryOrigin origin)
     {
-        Timestamp = timestamp,
-        Rate = rate,
-        ScheduledRate = scheduledRate,
-        Origin = origin,
-        FillColor = ChartColorMapper.FillFromBasalOrigin(origin),
-        StrokeColor = ChartColorMapper.StrokeFromBasalOrigin(origin),
-    };
+        var bolus = new BasalPiece(timestamp, timestamp, rate, scheduledRate, NetInsulinAboveSchedule.OriginOf(origin)).Bolus;
+        // An extended bolus with nothing above a known schedule counts as basal, so it is drawn as a temp basal
+        var drawnAs = origin == BasalDeliveryOrigin.ExtendedBolus && bolus == 0 ? BasalDeliveryOrigin.Manual : origin;
+        return new()
+        {
+            Timestamp = timestamp,
+            Rate = rate,
+            ScheduledRate = scheduledRate,
+            ExtendedBolusRate = bolus > 0 ? bolus : null,
+            Origin = origin,
+            FillColor = ChartColorMapper.FillFromBasalOrigin(drawnAs),
+            StrokeColor = ChartColorMapper.StrokeFromBasalOrigin(drawnAs),
+        };
+    }
 
     /// <summary>
     /// Index of the segment covering <paramref name="mills"/>, or the nearest one when none does.

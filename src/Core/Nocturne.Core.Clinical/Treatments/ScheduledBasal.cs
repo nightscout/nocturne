@@ -32,7 +32,14 @@ public sealed class ScheduledBasal
     }
 
     /// <summary>The rate under <paramref name="temp"/> at <paramref name="mills"/>, or null where there is none.</summary>
-    public double? Under(TempBasal temp, long mills) => temp.ScheduledRate ?? At(mills);
+    public double? Under(TempBasal temp, long mills) => Measured(temp) ?? At(mills);
+
+    /// <summary>
+    /// The one rate the whole of <paramref name="temp"/> is measured against: its own, or for an extended bolus that
+    /// reports none the rate at its start, since it runs at that rate plus the bolus until it ends.
+    /// </summary>
+    private double? Measured(TempBasal temp) =>
+        temp.ScheduledRate ?? (temp.Origin == TempBasalOrigin.ExtendedBolus ? At(temp.RecordStartMills) : null);
 
     /// <summary>The rate at <paramref name="mills"/> where no temp basal reports one, or null outside the profile.</summary>
     public double? At(long mills)
@@ -45,7 +52,7 @@ public sealed class ScheduledBasal
 
     /// <summary>
     /// The baseline as steps over the profile: its rate scaled by the overrides, with each of
-    /// <paramref name="temps"/> that carries a scheduled rate in its place over the temp's own time.
+    /// <paramref name="temps"/> that is measured against one rate (<see cref="Measured"/>) in its place over the temp's own time.
     /// </summary>
     /// <param name="temps">Non-overlapping, each with an end; see <see cref="NetInsulinAboveSchedule.ClipTempBasals"/>.</param>
     public List<RateSegment> Segments(IEnumerable<TempBasal> temps)
@@ -68,8 +75,10 @@ public sealed class ScheduledBasal
         }
 
         var reported = temps
-            .Where(t => t.ScheduledRate is not null && t.EndMills > t.StartMills)
-            .Select(t => new RateSegment(t.StartMills, t.EndMills!.Value, t.ScheduledRate!.Value))
+            .Where(t => t.EndMills > t.StartMills)
+            .Select(t => (Temp: t, Rate: Measured(t)))
+            .Where(t => t.Rate is not null)
+            .Select(t => new RateSegment(t.Temp.StartMills, t.Temp.EndMills!.Value, t.Rate!.Value))
             .ToList();
         if (reported.Count == 0)
             return scaled;

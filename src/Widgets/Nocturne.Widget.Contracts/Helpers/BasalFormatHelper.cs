@@ -23,7 +23,7 @@ public static class BasalFormatHelper
         var label = basal.Origin switch
         {
             BasalDeliveryOrigin.Suspended => "Suspended",
-            BasalDeliveryOrigin.Algorithm or BasalDeliveryOrigin.Manual => "Temp basal",
+            BasalDeliveryOrigin.Algorithm or BasalDeliveryOrigin.Manual or BasalDeliveryOrigin.ExtendedBolus => "Temp basal",
             _ => "Basal",
         };
         return $"{label} {basal.Rate:0.###} U/h";

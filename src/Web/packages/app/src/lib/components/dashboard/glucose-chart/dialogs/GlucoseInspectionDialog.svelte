@@ -106,7 +106,11 @@
   const basalDisplay = $derived.by(() => {
     if (basalRate == null) return null;
     let text = `${basalRate.toFixed(2)} U/hr`;
-    if (scheduledBasalRate != null && basalOrigin === BasalDeliveryOrigin.Algorithm) {
+    if (
+      scheduledBasalRate != null &&
+      (basalOrigin === BasalDeliveryOrigin.Algorithm ||
+        basalOrigin === BasalDeliveryOrigin.ExtendedBolus)
+    ) {
       text += ` (sched: ${scheduledBasalRate.toFixed(2)})`;
     }
     return text;
