@@ -345,7 +345,6 @@ public class FoodsController : ControllerBase, IWriteScopedController
     /// <param name="attributionMode">How to handle existing attributions: "clear" (default) sets them to Other, "remove" deletes them.</param>
     [HttpDelete("{foodId}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetFavorites", "GetRecentFoods"])]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

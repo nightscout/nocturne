@@ -212,6 +212,46 @@ describe("settings/profile editing", () => {
   });
 });
 
+describe("settings/profile for a reader", () => {
+  it.each([
+    ["the default profile", "Default"],
+    ["another profile", "Weekend"],
+  ])("offers no write action with therapy.read on %s", async (_, selected) => {
+    permissions(["therapy.read"]);
+    therapySettings = [
+      therapy({ profileName: "Default", isDefault: true, carbsHr: undefined }),
+      therapy({ profileName: "Weekend", carbsHr: undefined }),
+    ];
+    select(selected);
+
+    await render(ProfilePage, {});
+
+    await expect.element(page.getByText("Select a profile to view its settings.")).toBeVisible();
+    await expect.element(page.getByText("Default", { exact: true }).first()).toBeVisible();
+    await expect.element(page.getByText("Not set").first()).toBeVisible();
+    expect(page.getByRole("button").elements()).toHaveLength(0);
+    expect(page.getByText(/delete this one/).elements()).toHaveLength(0);
+    expect(
+      page.getByRole("link", { name: "Set the carbs absorbed per hour" }).elements()
+    ).toHaveLength(0);
+  });
+
+  it("offers a writer the default, the switch and the delete", async () => {
+    permissions(["therapy.readwrite"]);
+    therapySettings = [
+      therapy({ profileName: "Default", isDefault: true }),
+      therapy({ profileName: "Weekend" }),
+    ];
+    select("Weekend");
+
+    await render(ProfilePage, {});
+
+    await expect.element(page.getByRole("button", { name: "Make default" })).toBeVisible();
+    expect(page.getByRole("button", { name: "Switch…" }).elements()).toHaveLength(3);
+    await expect.element(deleteButton()).toBeEnabled();
+  });
+});
+
 describe("settings/profile default", () => {
   it.each([
     ["no profile has the mark", {}],

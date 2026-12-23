@@ -461,7 +461,7 @@ public class SignalRBroadcastServiceTests
                     LogLevel.Error,
                     It.IsAny<EventId>(),
                     It.Is<It.IsAnyType>(
-                        (v, t) => v!.ToString()!.Contains("Error broadcasting storage create event")
+                        (v, t) => LoggedState.Text(v).Contains("Error broadcasting storage create event")
                     ),
                     It.IsAny<Exception?>(),
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()
@@ -605,7 +605,7 @@ public class SignalRBroadcastServiceTests
         );
 
         var payload = _mockDataGroupProxy.Invocations
-            .Where(i => i.Method.Name == "SendCoreAsync" && (string)i.Arguments[0] == "notificationArchived")
+            .Where(i => i.Method.Name == "SendCoreAsync" && Assert.IsType<string>(i.Arguments[0]) == "notificationArchived")
             .Select(i => Assert.IsType<object[]>(i.Arguments[1])[0])
             .First();
         var wire = JsonSerializer.SerializeToElement(

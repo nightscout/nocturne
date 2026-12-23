@@ -4,6 +4,7 @@ using Moq;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -22,7 +23,7 @@ public class GlookoProfileMapperBolusTests
     private int Logged(string fragment, LogLevel level = LogLevel.Information) => _logger.Invocations.Count(i =>
         i.Method.Name == nameof(ILogger.Log)
         && i.Arguments[0] is LogLevel l && l == level
-        && i.Arguments[2]?.ToString()?.Contains(fragment) == true);
+        && LoggedState.Text(i.Arguments[2]).Contains(fragment));
 
     private static GlookoV3BasalProfile Basal(string name) => new()
     {

@@ -106,7 +106,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     ///         </item>
     ///         <item>
     ///             How far the crawls reached, read by <see cref="ResumePointAsync"/>. An open-ended
-    ///             full crawl sets it from its first page; an open-ended catch-up sets it, or moves it
+    ///             full crawl sets it from its first page with a time; an open-ended catch-up sets it, or moves it
     ///             on, only when it starts at or below what the crawls already covered.
     ///         </item>
     ///     </list>
@@ -165,21 +165,31 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     /// <summary>
     ///     A crawl with an open lower bound. It moves the mark down after every page, so a run that
     ///     ends anywhere leaves it on what it published, and on reaching the source's beginning clears
-    ///     the mark and <paramref name="gap"/>, both covered. With <paramref name="reachesNow"/> the crawl
+    ///     the mark and <paramref name="gap"/>, both covered. One that starts below the mark or the top of
+    ///     the gap skips records that one owes, and leaves it as it is. With <paramref name="reachesNow"/> the crawl
     ///     starts at the newest record, and so sets how far the crawls reached.
     /// </summary>
     private async Task<PagedCrawlOutcome> CrawlFullAsync<T>(
         string collection, DateTime? to, DateTime? mark, Gap? gap, PageCrawl<T> crawl, bool reachesNow)
     {
         var progress = new CrawlProgress();
+        var reached = false;
+        var coversMark = to is null || mark is null || to >= mark;
+        var coversGap = to is null || gap is null || to >= gap.To;
         try
         {
             await PublishPagesAsync(crawl, null, to, progress, budgeted: true,
                 afterPage: () =>
                 {
+                    if (!coversMark)
+                        return Task.CompletedTask;
+
                     var changes = new Dictionary<string, DateTime?> { [collection] = progress.Lowest };
-                    if (reachesNow && progress.Pages == 1 && progress.Newest is { } newest)
+                    if (reachesNow && !reached && progress.Newest is { } newest)
+                    {
                         changes[ThroughKey(collection)] = newest;
+                        reached = true;
+                    }
                     return progress.Lowest is null ? Task.CompletedTask : WriteResumeStateAsync(changes, CancellationToken.None);
                 });
         }
@@ -192,9 +202,9 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         if (progress.Exhausted)
         {
             var changes = new Dictionary<string, DateTime?>();
-            if (mark is not null || progress.Lowest is not null)
+            if (coversMark && (mark is not null || progress.Lowest is not null))
                 changes[collection] = null;
-            if (gap is not null)
+            if (gap is not null && coversGap)
                 AddGap(changes, collection, null);
             await WriteResumeStateAsync(changes, CancellationToken.None);
         }
