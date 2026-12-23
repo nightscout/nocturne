@@ -235,4 +235,21 @@ export default [
       ],
     },
   },
+  {
+    files: ["src/lib/components/wrapped/**/*.{ts,svelte}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "water-ui",
+              message:
+                "The watercolour engine blocks the story while it boots and paints. Paint the picture ahead of time; see engine/paintings.ts.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];

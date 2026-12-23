@@ -479,6 +479,17 @@ describe("authenticated layout", () => {
       expect(warm()).toHaveBeenCalledOnce();
     });
 
+    it("does not warm while the year in review plays", async () => {
+      appState.page.route.id = "/(authenticated)/wrapped";
+      try {
+        await render(AuthenticatedLayoutHarness, { props: { data: layoutData() } });
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(warm()).not.toHaveBeenCalled();
+      } finally {
+        appState.page.route.id = "";
+      }
+    });
+
     it("does not warm with illustrations off", async () => {
       illustrations.current = "off";
       await render(AuthenticatedLayoutHarness, { props: { data: layoutData() } });
