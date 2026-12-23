@@ -217,25 +217,182 @@ public class NightscoutMovedEntryTests
         harness.Upstream.IdReads.Count(ListsIds).Should().Be(searches);
     }
 
-    /// <summary>More missing than a sync looks up: none is asked for, none is deleted, and the moved ones stay where they were.</summary>
+    private static string[] Ids(char digit, int count) =>
+        [.. Enumerable.Range(0, count).Select(i => $"{new string(digit, 20)}{i:x4}")];
+
+    private static DateTimeOffset MovedAt(int i) => StoredAt.AddDays(-10).AddMinutes(i);
+
+    /// <summary>A harness of 40 records that the source and the store hold, each moved ten days back at the source.</summary>
+    private static (Harness Harness, string[] Moved) WithManyMoved(string kind, string version = "15.0.8")
+    {
+        var harness = new Harness(kind, version);
+        var moved = Ids('d', 40);
+        for (var i = 0; i < moved.Length; i++)
+        {
+            harness.AddBoth(moved[i]);
+            harness.Move(moved[i], MovedAt(i));
+        }
+
+        return (harness, moved);
+    }
+
+    /// <summary>
+    /// A corrected clock. A list finds an ObjectId from 15.0.7 on. Before, each record costs a request, so a sync takes
+    /// ten and the next goes on. No list is longer than the source's query parser keeps.
+    /// </summary>
+    [Theory]
+    [InlineData("sgv", "15.0.8", new[] { 2, 0 })]
+    [InlineData("sgv", "15.0.6", new[] { 12, 10, 10, 10, 0 })]
+    [InlineData("exercise", "15.0.8", new[] { 2, 0 })]
+    [InlineData("exercise", "15.0.6", new[] { 12, 10, 10, 10, 0 })]
+    public async Task Forty_moved_records_take_their_new_time_for_a_limited_number_of_requests(
+        string kind, string version, int[] requests)
+    {
+        var (harness, moved) = WithManyMoved(kind, version);
+
+        var sent = new List<int>();
+        foreach (var _ in requests)
+        {
+            var before = harness.Upstream.IdReads.Count();
+            (await harness.SyncAsync()).Success.Should().BeTrue();
+            sent.Add(harness.Upstream.IdReads.Count() - before);
+        }
+
+        sent.Should().Equal(requests);
+        moved.Select(id => harness.Store[id]).Should().Equal(moved.Select((_, i) => MovedAt(i).UtcDateTime));
+        harness.Republished.Should().BeEquivalentTo(moved, "each is written once");
+        harness.Deleted.Should().BeEmpty();
+        harness.Upstream.IdReads.Should().OnlyContain(q => q.Split("[$in]", StringSplitOptions.None).Length - 1 <= 20);
+    }
+
+    /// <summary>
+    /// The source holds only the newest record. Each missing one is asked for in a list and alone, then not again for
+    /// six hours, and still counts as missing, so the search never brings the rows under the limit of the deletes.
+    /// </summary>
+    [Theory]
+    [InlineData("sgv", "15.0.6")]
+    [InlineData("sgv", "15.0.8")]
+    [InlineData("exercise", "15.0.6")]
+    [InlineData("exercise", "15.0.8")]
+    public async Task Forty_records_the_source_lost_stay_however_many_syncs_search_for_them(string kind, string version)
+    {
+        var harness = new Harness(kind, version);
+        var lost = Ids('d', 40);
+        foreach (var id in lost)
+            harness.Store[id] = StoredAt.UtcDateTime;
+
+        for (var sync = 0; sync < 7; sync++)
+            (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Deleted.Should().BeEmpty();
+        lost.Should().OnlyContain(id => harness.Store[id] == StoredAt.UtcDateTime);
+        harness.Upstream.IdReads.Should().HaveCount(42, "two lists and each record alone");
+    }
+
+    /// <summary>
+    /// Once the moved ones are gone from the window, the few left are under the limit of the deletes. No answer of the
+    /// search deletes them: the later sync looks each up by id, and keeps all while that lookup fails.
+    /// </summary>
     [Theory]
     [InlineData("sgv")]
     [InlineData("exercise")]
-    public async Task More_moved_records_than_a_sync_looks_up_stay_at_their_old_time(string kind)
+    public async Task Records_the_search_did_not_find_are_deleted_only_after_a_later_sync_looks_each_up(string kind)
     {
         var harness = new Harness(kind);
-        string[] moved = [.. Enumerable.Range(0, 11).Select(i => $"dddddddddddddddddddd{i:x4}")];
-        foreach (var id in moved)
+        foreach (var id in Ids('c', 50))
+            harness.AddBoth(id);
+        foreach (var id in Ids('d', 33))
         {
             harness.AddBoth(id);
             harness.Move(id, StoredAt.AddDays(-10));
         }
 
-        await harness.SyncAsync();
+        var gone = Ids('e', 7);
+        foreach (var id in gone)
+            harness.Store[id] = StoredAt.UtcDateTime;
 
-        harness.Upstream.IdReads.Should().BeEmpty();
+        await harness.SyncAsync();
+        harness.Republished.Should().BeEquivalentTo(Ids('d', 33));
         harness.Deleted.Should().BeEmpty();
-        moved.Should().OnlyContain(id => harness.Store[id] == StoredAt.UtcDateTime);
+
+        harness.Upstream.IdReadAnswer = HttpStatusCode.BadGateway;
+        await harness.SyncAsync();
+        harness.Deleted.Should().BeEmpty();
+
+        harness.Upstream.IdReadAnswer = null;
+        var before = harness.Upstream.IdReads.Count();
+        await harness.SyncAsync();
+        harness.Deleted.Should().BeEquivalentTo(gone);
+        var asked = harness.Upstream.IdReads.Skip(before).ToList();
+        gone.Should().OnlyContain(id => asked.Any(q => q.EndsWith($"find[_id]={id}", StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("exercise")]
+    public async Task What_a_search_found_before_it_failed_moves_and_the_next_sync_goes_on_with_the_rest(string kind)
+    {
+        var (harness, moved) = WithManyMoved(kind);
+        harness.Upstream.FailsWithBadGateway = q => q.Contains(moved[^1], StringComparison.Ordinal);
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+        harness.Upstream.IdReads.Should().HaveCount(2, "each find is tried once, and a failure ends the search");
+        harness.Republished.Should().BeEquivalentTo(moved[..20]);
+
+        harness.Upstream.FailsWithBadGateway = null;
+        await harness.SyncAsync();
+        harness.Republished.Should().BeEquivalentTo(moved);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("exercise")]
+    public async Task A_search_for_many_moved_records_that_does_not_end_is_cut_off_and_sent_again_after_an_hour(string kind)
+    {
+        var (harness, moved) = WithManyMoved(kind);
+        harness.Upstream.BeforeAnswer = async (query, ct) =>
+        {
+            if (!ListsIds(query))
+                return;
+            harness.Clock.Advance(TimeSpan.FromSeconds(10));
+            await Task.Delay(TimeSpan.FromSeconds(30), ct);
+        };
+
+        (await harness.SyncAsync(alsoTreatments: kind == "sgv")).Success.Should().BeTrue();
+        harness.Upstream.IdReads.Should().ContainSingle();
+        harness.Republished.Should().BeEmpty();
+        if (kind == "sgv")
+            harness.Upstream.OtherReads.Should().Contain(path => path.EndsWith("/treatments.json", StringComparison.Ordinal));
+
+        harness.Upstream.BeforeAnswer = null;
+        harness.Clock.Advance(TimeSpan.FromMinutes(50));
+        await harness.SyncAsync();
+        harness.Upstream.IdReads.Should().ContainSingle();
+
+        harness.Clock.Advance(TimeSpan.FromMinutes(11));
+        await harness.SyncAsync();
+        harness.Republished.Should().BeEquivalentTo(moved);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>A source that ignores the ids serves records nobody asked for, which move nothing and prove nothing.</summary>
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("exercise")]
+    public async Task Many_missing_records_stay_when_the_source_ignores_the_ids_it_is_asked_for(string kind)
+    {
+        var harness = new Harness(kind);
+        foreach (var id in Ids('d', 40))
+            harness.Store[id] = StoredAt.UtcDateTime;
+        harness.Upstream.IgnoresIds = _ => true;
+
+        for (var sync = 0; sync < 7; sync++)
+            (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Upstream.IdReads.Should().NotBeEmpty();
+        harness.Republished.Should().BeEmpty();
+        harness.Deleted.Should().BeEmpty();
     }
 
     /// <summary>A control: the lookups cost nothing while no row is missing.</summary>

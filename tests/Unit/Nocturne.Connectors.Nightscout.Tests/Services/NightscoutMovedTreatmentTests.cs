@@ -233,6 +233,47 @@ public class NightscoutMovedTreatmentTests
         harness.Upstream.IdReads.Count(SearchesEveryDate).Should().Be(searches);
     }
 
+    /// <summary>As for entries: a list finds an ObjectId from 15.0.7 on, and before, ten move in each sync.</summary>
+    [Theory]
+    [InlineData("15.0.8", new[] { 2, 0 })]
+    [InlineData("15.0.6", new[] { 12, 10, 10, 10, 0 })]
+    public async Task Forty_moved_treatments_take_their_new_time_for_a_limited_number_of_requests(string version, int[] requests)
+    {
+        await MovesAllAsync(
+            new Harness(version), [.. Enumerable.Range(0, 40).Select(i => $"dddddddddddddddddddd{i:x4}")], asObjectId: true, requests);
+    }
+
+    /// <summary>A uuid is asked for in two spellings, so a list holds ten. No find names one alone, which 15.0.6 refuses.</summary>
+    [Fact]
+    public async Task Forty_moved_treatments_under_a_uuid_are_asked_for_in_lists_alone()
+    {
+        await MovesAllAsync(
+            new Harness("15.0.6"), [.. Enumerable.Range(0, 40).Select(i => $"aaaaaaaa-bbbb-4ccc-8ddd-{i:x12}")], asObjectId: false, [4, 0]);
+    }
+
+    private static async Task MovesAllAsync(Harness harness, string[] moved, bool asObjectId, int[] requests)
+    {
+        foreach (var id in moved)
+        {
+            harness.AddBoth(id, asObjectId);
+            harness.Upstream.Edit(id, t => MoveTo(t, StoredAt.AddDays(-10)));
+        }
+
+        var sent = new List<int>();
+        foreach (var _ in requests)
+        {
+            var before = harness.Upstream.IdReads.Count();
+            (await harness.SyncAsync()).Success.Should().BeTrue();
+            sent.Add(harness.Upstream.IdReads.Count() - before);
+        }
+
+        sent.Should().Equal(requests);
+        moved.Should().OnlyContain(id => harness.Store[id] == StoredAt.UtcDateTime.AddDays(-10));
+        harness.Republished.Should().BeEquivalentTo(moved, "each is written once");
+        harness.Deleted.Should().BeEmpty();
+        harness.Upstream.IdReads.Should().OnlyContain(q => q.Split("[$in]", StringSplitOptions.None).Length - 1 <= 20);
+    }
+
     /// <summary>A control: the lookups cost nothing while no row is missing.</summary>
     [Fact]
     public async Task A_sync_with_nothing_missing_looks_nothing_up()

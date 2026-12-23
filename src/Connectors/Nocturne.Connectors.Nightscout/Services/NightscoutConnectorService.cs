@@ -627,7 +627,10 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// </summary>
     private static readonly TimeSpan ReconcileReadMargin = TimeSpan.FromHours(1);
 
-    /// <summary>The most stored records of one collection a sync looks up by id; past this it deletes none.</summary>
+    /// <summary>
+    ///     The most stored records of one collection a sync looks up by id to delete them; past this it deletes none
+    ///     and only looks for moved ones (<see cref="FindMovedAsync"/>).
+    /// </summary>
     private const int MaxLookupsPerSync = 10;
 
     /// <summary>
@@ -1184,6 +1187,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     Adds to the set each of the ids the source may still hold at another time, by the keys
     ///     <paramref name="ExistsAsync"/> does not search every date for.
     /// </param>
+    /// <param name="FindOnceAsync">The readable documents a path of the collection serves, asked for with one attempt.</param>
     private sealed record GoneUpstream(
         string Collection,
         Func<DateTime, DateTime, CancellationToken, Task<IReadOnlyDictionary<string, DateTime>>> StoredAsync,
@@ -1191,7 +1195,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         Func<string, DateTime, CancellationToken, Task<bool>> ExistsAsync,
         Func<IReadOnlySet<string>, CancellationToken, Task<int>> DeleteAsync,
         Func<string, DateTime, CancellationToken, Task<bool>> FoundAroundAsync,
-        Func<IReadOnlyCollection<string>, ISet<string>, CancellationToken, Task> FindAtAnyDateAsync)
+        Func<IReadOnlyCollection<string>, ISet<string>, CancellationToken, Task> FindAtAnyDateAsync,
+        Func<string, CancellationToken, Task<IReadOnlyList<ProcessableDocumentBase>>> FindOnceAsync)
     {
         /// <summary>
         ///     The documents the lookups served, those of a canary and of a source that ignored the find among them
@@ -1224,7 +1229,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 found.AddRange(copies);
                 return copies.Count > 0 || mayHold;
             },
-            (ids, held, ct) => FindTreatmentsAtAnyDateAsync(ids, found, held, ct))
+            (ids, held, ct) => FindTreatmentsAtAnyDateAsync(ids, found, held, ct),
+            FindOnceAsync<Treatment>)
         {
             Found = found,
         };
@@ -1244,7 +1250,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             (id, at, ct) => EntryExistsUpstreamAsync(id, at, found, ct),
             (ids, ct) => publisher.Glucose.DeleteEntriesAsync(ConnectorSource, ids, ct),
             (id, at, ct) => EntryFoundAroundAsync(id, at, found, ct),
-            (ids, held, ct) => FindEntriesAtAnyDateAsync(ids, found, held, ct))
+            (ids, held, ct) => FindEntriesAtAnyDateAsync(ids, found, held, ct),
+            FindOnceAsync<Entry>)
         {
             Found = found,
         };
@@ -1261,7 +1268,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             (id, _, ct) => ActivityExistsUpstreamAsync(id, found, ct),
             (ids, ct) => publisher.Metadata.DeleteActivityAsync(ConnectorSource, ids, ct),
             (id, at, ct) => ActivityFoundAroundAsync(id, at, found, ct),
-            (ids, held, ct) => FindActivitiesAtAnyDateAsync(ids, found, held, ct))
+            (ids, held, ct) => FindActivitiesAtAnyDateAsync(ids, found, held, ct),
+            FindOnceAsync<Activity>)
         {
             Found = found,
         };
@@ -1362,7 +1370,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     read did return, so a source that cannot answer it deletes nothing. A failed lookup also
     ///     deletes nothing and leaves the sync's result alone, also one that was cut off
     ///     (<see cref="FindAtAnyDateAsync{T}"/>), as does more missing than
-    ///     <see cref="MaxLookupsPerSync"/> or <see cref="FewMissing"/> allow. A failed lookup of a row in
+    ///     <see cref="MaxLookupsPerSync"/> or <see cref="FewMissing"/> allow. So many missing are only searched for as
+    ///     moved (<see cref="FindMovedAsync"/>), which deletes nothing. A failed lookup of a row in
     ///     <paramref name="kept"/> keeps only that row, so one that fails each time does not stop the others.
     /// </summary>
     /// <param name="read">
@@ -1411,6 +1420,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             _logger.LogWarning(
                 "[{ConnectorSource}] {Missing} of {Stored} stored {Collection} since {Since:u} are missing from the source; deleting none",
                 ConnectorSource, candidates.Count, judged, gone.Collection, windowStart);
+            await FindMovedAsync(gone, candidates, held, cancellationToken);
             return none;
         }
 
