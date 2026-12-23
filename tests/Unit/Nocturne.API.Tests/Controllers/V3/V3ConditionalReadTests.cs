@@ -54,8 +54,6 @@ public class V3ConditionalReadTests
         var settings = new Mock<ISettingsRepository>();
         settings.Setup(s => s.GetSettingsByIdAsync("s1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Settings { Id = "s1", Key = "s1", SrvModified = srvModified });
-        settings.Setup(s => s.GetSettingsByKeyAsync("s1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Settings { Id = "s1", Key = "s1", SrvModified = srvModified });
         return At(new SettingsController(
             settings.Object, Mock.Of<IDocumentProcessingService>(), NullLogger<SettingsController>.Instance), since);
     }
