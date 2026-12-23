@@ -18,20 +18,26 @@ export function ruleReviewMessage(
 }
 
 /**
- * An unknown condition type has a stand-in in the editor, which a save would store. An implausible
- * threshold would be stored as it is, and its warning would be gone.
+ * The reasons for which the editor holds the rule as it is stored, so there is only something to
+ * check.
  */
-const REASONS_THAT_NEED_AN_EDIT = ["condition_type_unrecognized", "legacy_threshold_implausible"];
+const REASONS_TO_CHECK = [
+  "legacy_condition_converted",
+  "condition_duration_rounded",
+  "severity_unrecognized",
+];
 
 /**
- * Whether the review asks only for a check and a save. A condition issue needs an edit, because the
- * server refuses it, except an old format, which a save rewrites.
+ * Whether the review asks only for a check and a save. Any other reason needs an edit: the editor
+ * can hold a stand-in, which a save would store, or a value that is not plausible. So does each
+ * condition issue. For an old format, the editor leaves out the parts it cannot read, and the
+ * server accepts the rest.
  */
 export function reviewAllowsUnchangedSave(rule: ReviewedRule | undefined): boolean {
-  const issues = rule?.conditionIssues ?? [];
+  const reasons = rule?.reviewReasons ?? [];
   return (
-    (!!rule?.reviewReasons?.length || issues.length > 0) &&
-    !rule?.reviewReasons?.some((reason) => REASONS_THAT_NEED_AN_EDIT.includes(reason)) &&
-    issues.every((issue) => issue.reason === "unsupported_schema")
+    reasons.length > 0 &&
+    reasons.every((reason) => REASONS_TO_CHECK.includes(reason)) &&
+    !rule?.conditionIssues?.length
   );
 }

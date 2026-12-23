@@ -32,7 +32,23 @@ describe("reviewAllowsUnchangedSave", () => {
     ["a reason to check", { reviewReasons: ["severity_unrecognized"] }, true],
     ["a condition type to replace", { reviewReasons: ["condition_type_unrecognized"] }, false],
     ["a threshold to correct", { reviewReasons: ["legacy_threshold_implausible"] }, false],
-    ["an old format", { conditionIssues: [oldFormat] }, true],
+    ["a reason this version does not know", { reviewReasons: ["new_reason"] }, false],
+    [
+      "two reasons to check",
+      { reviewReasons: ["severity_unrecognized", "condition_duration_rounded"] },
+      true,
+    ],
+    [
+      "a reason to check and a threshold to correct",
+      { reviewReasons: ["severity_unrecognized", "legacy_threshold_implausible"] },
+      false,
+    ],
+    ["an old format", { conditionIssues: [oldFormat] }, false],
+    [
+      "a reason to check and an old format",
+      { reviewReasons: ["severity_unrecognized"], conditionIssues: [oldFormat] },
+      false,
+    ],
     ["a condition to repair", { conditionIssues: [missing] }, false],
     [
       "a reason to check and a condition to repair",
