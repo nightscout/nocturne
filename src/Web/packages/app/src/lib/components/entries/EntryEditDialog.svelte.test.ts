@@ -216,6 +216,117 @@ describe("EntryEditDialog saves", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  describe("a save whose answer was lost", () => {
+    const kinds = ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"];
+    const added = ["BG checks", "Notes", "Device events", "Long-acting injection"];
+    const save = () => page.getByRole("button", { name: "Save", exact: true });
+    const sentIds = (kind: string) =>
+      handlers[`${kind}.create`].mock.calls.map(
+        ([body]) => (body as { recordId: string }).recordId
+      );
+
+    const repeats = (kind: string) =>
+      handlers[`${kind}.create`].mock.calls.map(
+        ([body]) => (body as { isRepeat: boolean }).isRepeat
+      );
+
+    async function fillEverySection() {
+      for (const name of added) {
+        await page.getByRole("button", { name: "Add section" }).click();
+        await page.getByRole("menuitem", { name }).click();
+      }
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await page.getByLabelText("Carbs (g)").fill("30");
+      await page.getByLabelText("Glucose").fill("120");
+      await page.getByLabelText("Units (U)").fill("10");
+    }
+
+    it("is repeated under the same id for each kind of section, and the next entry has new ids", async () => {
+      for (const kind of kinds)
+        handlers[`${kind}.create`].mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      const props = { open: true, entry: null, onClose: () => {} };
+      const { rerender } = await render(EntryEditDialog, props);
+      await fillEverySection();
+
+      await save().click();
+      await vi.waitFor(() => {
+        for (const kind of kinds) expect(sentIds(kind), kind).toHaveLength(1);
+        expect(toastError).toHaveBeenCalled();
+      });
+      await expect.element(save()).toBeEnabled();
+      await save().click();
+      await vi.waitFor(() => {
+        for (const kind of kinds) expect(sentIds(kind), kind).toHaveLength(2);
+      });
+
+      const first = kinds.map((kind) => sentIds(kind)[0]);
+      expect(kinds.map((kind) => sentIds(kind)[1])).toEqual(first);
+      for (const kind of kinds) expect(repeats(kind), kind).toEqual([false, true]);
+      expect(new Set(first).size).toBe(kinds.length);
+      for (const sent of first) expect(sent).toMatch(/^[0-9a-f-]{36}$/);
+
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      await rerender({ open: false });
+      await rerender({ open: true });
+      await page.getByLabelText("Insulin (U)").fill("3");
+      await page.getByLabelText("Carbs (g)").fill("20");
+      await save().click();
+      await vi.waitFor(() => expect(sentIds("carbs")).toHaveLength(3));
+      expect(sentIds("bolus")[2]).not.toBe(first[0]);
+      expect(sentIds("carbs")[2]).not.toBe(first[1]);
+      expect(repeats("carbs")[2]).toBe(false);
+    });
+
+    it("keeps the id of a section that is removed and added again", async () => {
+      handlers["carbs.create"].mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      handlers["bolus.create"].mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+      const amount = page.getByLabelText("Carbs (g)");
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await amount.fill("30");
+      await save().click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
+      await expect.element(save()).toBeEnabled();
+
+      const [, removeCarbs] = document.querySelectorAll("button svg.lucide-x");
+      removeCarbs.closest("button")!.click();
+      await expect.element(amount).not.toBeInTheDocument();
+      await page.getByRole("button", { name: "Add section" }).click();
+      await page.getByRole("menuitem", { name: "Carbs" }).click();
+      await amount.fill("30");
+      await save().click();
+
+      await vi.waitFor(() => expect(sentIds("carbs")).toHaveLength(2));
+      expect(sentIds("carbs")[1]).toBe(sentIds("carbs")[0]);
+    });
+  });
+
+  it("gives a section added to another entry an id of its own", async () => {
+    const note = (n: number): EntryRecord => ({ kind: "note", data: { id: id(n), mills: at } });
+    handlers["carbs.create"].mockRejectedValue(new TypeError("Failed to fetch"));
+    const addCarbs = async (times: number) => {
+      await page.getByRole("button", { name: "Add section" }).click();
+      await page.getByRole("menuitem", { name: "Carbs" }).click();
+      await page.getByLabelText("Carbs (g)").fill("30");
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(times));
+    };
+    const props = { open: true, entry: note(1), onClose: () => {} };
+    const { rerender } = await render(EntryEditDialog, props);
+    await addCarbs(1);
+
+    await rerender({ entry: note(2) });
+    await expect.element(page.getByLabelText("Carbs (g)")).not.toBeInTheDocument();
+    await addCarbs(2);
+
+    const sent = handlers["carbs.create"].mock.calls.map(
+      ([body]) => (body as { recordId: string }).recordId
+    );
+    handlers["carbs.create"].mockResolvedValue({ id: "saved" });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).not.toBe(sent[0]);
+  });
+
   describe("a stored entry whose records have different times", () => {
     const later = at + 15 * 60_000;
     const kinds = ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"];

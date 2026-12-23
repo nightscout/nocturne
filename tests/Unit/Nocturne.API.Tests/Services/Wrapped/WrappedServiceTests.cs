@@ -180,7 +180,7 @@ public class WrappedServiceTests
         var availability = await harness.Service().GetAvailabilityAsync(Member(), default);
 
         availability.Should().Be(new WrappedAvailability(
-            false, 2026, false, new DateOnly(2025, 12, 1), new DateOnly(2026, 11, 30), new DateOnly(2026, 12, 1),
+            false, 2026, new DateOnly(2025, 12, 1), new DateOnly(2026, 11, 30), new DateOnly(2026, 12, 1),
             new DateOnly(2027, 1, 31), WrappedUnavailableReason.NotInWindow));
     }
 
@@ -196,7 +196,6 @@ public class WrappedServiceTests
 
         availability.Available.Should().Be(available);
         availability.Year.Should().Be(2026);
-        availability.Final.Should().BeTrue();
         availability.From.Should().Be(new DateOnly(2025, 12, 1));
         availability.To.Should().Be(new DateOnly(2026, 11, 30));
         availability.Reason.Should().Be(available ? null : WrappedUnavailableReason.NotEnoughData);
@@ -235,7 +234,7 @@ public class WrappedServiceTests
         var subject = Guid.Parse("0190a7e1-0000-7000-8000-000000000002");
         var access = WrappedAccess.Of(Everything, hasAccount: true);
         var calendarYear = new WrappedOpening(
-            2026, true, true, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31));
+            2026, true, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31));
         string Key(
             int year = 2026, WrappedUnit unit = WrappedUnit.Mmol, bool? hour12 = true, string zone = SydneyId,
             Guid? who = null, WrappedAccess? reads = null, string? region = "AU", WrappedOpening? opening = null) =>
@@ -343,7 +342,7 @@ public class WrappedServiceTests
     [Fact]
     public void AComposedStoryRunsFromTheCoverToTheCodaWithOnePayloadASlide()
     {
-        var opening = new WrappedOpening(2026, true, false, HalfYear.From, HalfYear.To, new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31));
+        var opening = new WrappedOpening(2026, true, HalfYear.From, HalfYear.To, new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31));
         var from = TimeZoneHelper.ConvertTimeToUtc(HalfYear.From.ToDateTime(TimeOnly.MinValue), Sydney);
         var to = TimeZoneHelper.ConvertTimeToUtc(HalfYear.To.AddDays(1).ToDateTime(TimeOnly.MinValue), Sydney);
 
@@ -371,7 +370,7 @@ public class WrappedServiceTests
     [Fact]
     public void AWindowWithAFewDaysOfReadingsIsNotEnoughData()
     {
-        var opening = new WrappedOpening(2026, true, false, HalfYear.From, HalfYear.To, new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31));
+        var opening = new WrappedOpening(2026, true, HalfYear.From, HalfYear.To, new DateOnly(2026, 12, 1), new DateOnly(2027, 1, 31));
         var from = TimeZoneHelper.ConvertTimeToUtc(HalfYear.From.ToDateTime(TimeOnly.MinValue), Sydney);
         var threeDays = DateMatchingHalfYear().Where(r => r.Timestamp < from.AddDays(3)).ToList();
 

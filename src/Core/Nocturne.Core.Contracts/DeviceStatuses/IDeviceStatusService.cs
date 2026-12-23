@@ -100,6 +100,15 @@ public interface IDeviceStatusService
         string id, DeviceStatus status, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Replaces the stored status each of <paramref name="statuses"/> names, as
+    /// <see cref="ReplaceDeviceStatusAsync"/> does, with the document its source serves now. One that names no
+    /// stored status is not written.
+    /// </summary>
+    /// <param name="origin">Whether the write is live, and so announced, or a backfill import.</param>
+    Task RewriteFromUpstreamAsync(
+        IReadOnlyList<DeviceStatus> statuses, WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The earliest of <paramref name="from"/> and the dates of the stored pump snapshots that opened a
     /// <see cref="StateSpanCategory.PumpMode"/> span starting from <paramref name="from"/> through
     /// <paramref name="through"/>: where the snapshots the pump-mode fold read for those spans start.
