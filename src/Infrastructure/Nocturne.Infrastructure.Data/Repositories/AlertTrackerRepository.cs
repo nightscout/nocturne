@@ -301,14 +301,27 @@ public class AlertTrackerRepository : IAlertTrackerRepository
 
         // The mute the evaluation read as the answer ends whatever its age: a clock put back dates it ahead.
         var mutesEnd = !read.ForEveryone && read.At > mutedBy ? read.At : mutedBy;
+        // A release decided while the alert was acknowledged sends nothing. Moving the silence's start makes
+        // one that has not landed yet lose, so the next is decided on the alert as this leaves it.
+        var silencedAt = read.SilencedSince is null ? (DateTime?)null : at;
 
         // Clearing the acknowledgement first holds the excursion's row, so no acknowledgement or close
         // lands between this check and the writes below.
         if (await Answered(db, excursionId, read)
+                .Where(e => e.SilencedAt == read.SilencedSince
+                            && e.Instances
+                                .Where(i => i.ResolvedAt == null && !i.IsTest)
+                                .OrderBy(i => i.TriggeredAt)
+                                .Select(i => i.SnoozedUntil)
+                                .FirstOrDefault() == read.SnoozedUntil
+                            && (read.ForEveryone
+                                || db.AlertExcursionMutes.Any(
+                                    m => m.AlertExcursionId == e.Id && m.CreatedAt <= mutesEnd)))
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(e => e.AcknowledgedAt, (DateTime?)null)
                     .SetProperty(e => e.AcknowledgedBy, (string?)null)
                     .SetProperty(e => e.WatchedUntil, (DateTime?)null)
+                    .SetProperty(e => e.SilencedAt, silencedAt)
                     .SetProperty(e => e.RenotifyFrom, from), ct) == 0)
             return null;
 

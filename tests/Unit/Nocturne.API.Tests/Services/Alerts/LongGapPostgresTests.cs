@@ -447,6 +447,65 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         excursion.OpenedOwedAt.Should().BeNull();
     }
 
+    /// <summary>The evaluation that read the quiet sends nothing, since the end of it does.</summary>
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_quiet_that_ended_after_the_evaluation_read_it_leaves_the_alert_to_the_next(bool silence)
+    {
+        var patient = await AcknowledgedLowAsync();
+        void Quiet(AlertExcursionEntity excursion, DateTime? at)
+        {
+            if (silence)
+                excursion.SilencedAt = at;
+            else
+                excursion.Instances.Single().SnoozedUntil = at;
+        }
+        await patient.EditAsync(e => Quiet(e, T0.AddMinutes(10)));
+        var read = (await patient.Trackers.GetTrackerStateAsync(patient.Rule.Id))!;
+        await patient.EditAsync(e => Quiet(e, null));
+
+        await patient.Trackers.EndAcknowledgementAsync(
+            read.ActiveExcursionId!.Value, read.Answer!, T0.AddMinutes(305), T0.AddMinutes(275), renotify: false, renotifyFrom: null);
+
+        (await patient.ExcursionAsync()).AcknowledgedAt.Should().Be(T0.AddMinutes(1));
+        await patient.ReadAsync(305);
+        patient.Sent.Should().ContainSingle();
+    }
+
+    [NativeFact]
+    public async Task A_release_decided_before_the_acknowledgement_ended_does_not_end_the_silence()
+    {
+        var patient = await AcknowledgedLowAsync();
+        await patient.EditAsync(e => e.SilencedAt = T0.AddMinutes(2));
+
+        await patient.ReadAsync(305);
+
+        patient.Sent.Should().BeEmpty("the release sends it");
+        var excursion = await patient.ExcursionAsync();
+        excursion.AcknowledgedAt.Should().BeNull();
+        excursion.SilencedAt.Should().NotBeNull();
+        (await patient.Alerts.EndSilenceAsync(
+            excursion.Id, T0.AddMinutes(2), hysteresisStartedAt: null, renotifyAt: null, level: 0, renotifyFrom: null,
+            CancellationToken.None))
+            .Should().Be(QuietEnd.Lost, "it was decided on an acknowledged alert, so it would send nothing");
+    }
+
+    [NativeFact]
+    public async Task Two_evaluations_that_read_the_same_mute_send_the_alert_once()
+    {
+        var patient = await SeedAsync();
+        await patient.ReadAsync(0);
+        await MuteAsync(patient, 1);
+        var read = (await patient.Trackers.GetTrackerStateAsync(patient.Rule.Id))!;
+
+        Task<Guid?> End() => patient.Trackers.EndAcknowledgementAsync(
+            read.ActiveExcursionId!.Value, read.Answer!, T0.AddMinutes(305), T0.AddMinutes(275), renotify: true, renotifyFrom: null);
+
+        (await End()).Should().NotBeNull();
+        (await End()).Should().BeNull();
+    }
+
     [NativeFact]
     public async Task A_members_mute_ends_as_an_acknowledgement_does_and_the_escalation_goes_on()
     {

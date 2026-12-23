@@ -121,8 +121,9 @@ public interface IAlertTrackerRepository
     /// <summary>
     /// Ends the excursion's acknowledgement and its members' older mutes after a long gap
     /// (docs/alerts/engine-semantics.md §6.5.8), while the excursion still holds the answer the
-    /// evaluation read: one that landed since stands. Their events on the alarm's timeline are marked
-    /// ended.
+    /// evaluation read: one that landed since stands. A snooze or silence that changed since leaves the
+    /// acknowledgement to the next evaluation, since this one counted on its end to send the alert. Their
+    /// events on the alarm's timeline are marked ended.
     /// </summary>
     /// <param name="excursionId">The open excursion.</param>
     /// <param name="read">Its answer as the evaluation read it.</param>

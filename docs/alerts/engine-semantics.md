@@ -2230,7 +2230,9 @@ seen at all.
 **Host.** The backend stores `watched_until` on the excursion beside its acknowledgement. An
 evaluation carries both, with the snooze, the silence and the repeat clock, and what it returns is
 written in the transaction of its tracker decision, only while the excursion still holds the
-acknowledgement the evaluation read: an acknowledgement that lands meanwhile stands. Ending one also
+acknowledgement the evaluation read: an acknowledgement that lands meanwhile stands. One is ended only
+while the snooze and the silence are those the evaluation read, too, since it counts on their end to
+send the alert; otherwise the next evaluation decides again. Ending one also
 marks its event on the timeline ended, records the re-notification and holds the opening owed as a
 release does (§6.5.6), so a run that dies after the write is finished by the sweep. A member's mute is
 that member's acknowledgement: with no acknowledgement for everyone, the first mute is sent as one.
