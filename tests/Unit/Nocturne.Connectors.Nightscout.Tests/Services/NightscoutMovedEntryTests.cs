@@ -280,6 +280,49 @@ public class NightscoutMovedEntryTests
         harness.Deleted.Should().Equal(Subject);
     }
 
+    /// <summary>
+    /// The search runs until its request is cancelled, as on a source that reads its whole collection for it. It is cut off
+    /// after ten seconds, so what follows in the sync still has its time.
+    /// </summary>
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("exercise")]
+    public async Task A_search_of_every_date_that_does_not_end_is_cut_off_and_sent_again_only_after_six_hours(string kind)
+    {
+        var harness = new Harness(kind);
+        harness.Store[Subject] = StoredAt.UtcDateTime;
+        harness.State.Resume.Remove(harness.FullReconcileKey);
+        bool? cutOffEarly = null;
+        harness.Upstream.BeforeAnswer = async (query, ct) =>
+        {
+            if (!ListsIds(query))
+                return;
+            harness.Clock.Advance(TimeSpan.FromSeconds(9));
+            cutOffEarly = ct.IsCancellationRequested;
+            harness.Clock.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(TimeSpan.FromSeconds(30), ct);
+        };
+
+        (await harness.SyncAsync(alsoTreatments: kind == "sgv")).Success.Should().BeTrue();
+
+        cutOffEarly.Should().BeFalse();
+        harness.Upstream.IdReads.Count(ListsIds).Should().Be(1, "it is tried once, and the first cut off ends them");
+        harness.Deleted.Should().BeEmpty();
+        harness.State.Resume.Should().ContainKey(harness.FullReconcileKey, "a held row does not make every sync a full one");
+        if (kind == "sgv")
+            harness.Upstream.OtherReads.Should().Contain(path => path.EndsWith("/treatments.json", StringComparison.Ordinal));
+
+        harness.Clock.Advance(TimeSpan.FromMinutes(61));
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+        harness.Upstream.IdReads.Count(ListsIds).Should().Be(1);
+        harness.Deleted.Should().BeEmpty();
+
+        harness.Upstream.BeforeAnswer = null;
+        harness.Clock.Advance(TimeSpan.FromHours(5));
+        await harness.SyncAsync();
+        harness.Deleted.Should().Equal(Subject);
+    }
+
     /// <summary>The source answers the search with records that were not asked for, which proves nothing.</summary>
     [Theory]
     [InlineData("sgv")]
@@ -324,7 +367,6 @@ public class NightscoutMovedEntryTests
     {
         private readonly string _kind;
         private readonly NightscoutLookups _lookups = new();
-        private readonly InMemoryConnectorStateStore _state = new();
         private readonly NightscoutConnectorConfiguration _config = new()
         {
             Url = $"https://{Guid.NewGuid():N}.ns.example",
@@ -338,7 +380,7 @@ public class NightscoutMovedEntryTests
             _kind = kind;
             Upstream = new FakeNightscoutTreatments(version, IsActivity ? "activity" : "entries") { Now = Now };
             foreach (var key in new[] { "EntriesFullReconcile", "ActivityFullReconcile" })
-                _state.Resume[key] = Now.UtcDateTime.AddMinutes(-20);
+                State.Resume[key] = Now.UtcDateTime.AddMinutes(-20);
             Upstream.Add(Canary, Now.AddMinutes(-10), Fill);
             Store[Canary] = Now.UtcDateTime.AddMinutes(-10);
         }
@@ -346,6 +388,12 @@ public class NightscoutMovedEntryTests
         private bool IsActivity => _kind == "exercise";
 
         public FakeNightscoutTreatments Upstream { get; }
+
+        public FakeTimeProvider Clock { get; } = new(Now);
+
+        public InMemoryConnectorStateStore State { get; } = new();
+
+        public string FullReconcileKey => IsActivity ? "ActivityFullReconcile" : "EntriesFullReconcile";
 
         /// <summary>The time of each stored record, by the id it is stored under.</summary>
         public Dictionary<string, DateTime> Store { get; } = new(StringComparer.Ordinal);
@@ -389,12 +437,16 @@ public class NightscoutMovedEntryTests
 
         public void Move(string id, DateTimeOffset to) => Upstream.Edit(id, d => Upstream.MoveTo(d, to));
 
-        public Task<SyncResult> SyncAsync() =>
+        public Task<SyncResult> SyncAsync(bool alsoTreatments = false) =>
             NewService().SyncDataAsync(
                 new SyncRequest
                 {
                     From = Now.UtcDateTime.AddMinutes(-5),
-                    DataTypes = [IsActivity ? SyncDataType.Activity : SyncDataType.Glucose],
+                    DataTypes =
+                    [
+                        IsActivity ? SyncDataType.Activity : SyncDataType.Glucose,
+                        .. alsoTreatments ? new[] { SyncDataType.CarbIntake } : [],
+                    ],
                 },
                 _config, CancellationToken.None);
 
@@ -480,13 +532,19 @@ public class NightscoutMovedEntryTests
                 .Setup(p => p.DeleteActivityAsync(It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((string _, IReadOnlySet<string> ids, CancellationToken _) => Delete(ids));
 
+            var treatments = new Mock<ITreatmentPublisher>();
+            treatments
+                .Setup(p => p.GetOpenSpanTreatmentsAsync(
+                    It.IsAny<string>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+
             var publisher = new Mock<IConnectorPublisher>();
             publisher.Setup(p => p.IsAvailable).Returns(true);
             publisher.Setup(p => p.Glucose).Returns(glucose.Object);
-            publisher.Setup(p => p.Treatments).Returns(Mock.Of<ITreatmentPublisher>());
+            publisher.Setup(p => p.Treatments).Returns(treatments.Object);
             publisher.Setup(p => p.Device).Returns(Mock.Of<IDevicePublisher>());
             publisher.Setup(p => p.Metadata).Returns(metadata.Object);
-            publisher.Setup(p => p.State).Returns(_state);
+            publisher.Setup(p => p.State).Returns(State);
 
             var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
             registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());
@@ -499,7 +557,7 @@ public class NightscoutMovedEntryTests
                 registration.Object,
                 _lookups,
                 SettableTenantAccessor.Resolved(),
-                new FakeTimeProvider(Now),
+                Clock,
                 publisher.Object);
         }
     }

@@ -74,6 +74,9 @@ internal sealed class FakeNightscoutTreatments(string version, string collection
     /// <summary>Every find of its collection the upstream was asked, in order.</summary>
     public List<Uri> Reads { get; } = [];
 
+    /// <summary>The path of every read of a collection this one does not serve, in order.</summary>
+    public List<string> OtherReads { get; } = [];
+
     /// <summary>The finds that named an id rather than reading a time range, as unescaped queries.</summary>
     public IEnumerable<string> IdReads => Reads
         .Select(uri => Uri.UnescapeDataString(uri.Query.TrimStart('?')))
@@ -105,7 +108,10 @@ internal sealed class FakeNightscoutTreatments(string version, string collection
         if (request.Method == HttpMethod.Get)
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/api/v1/entries.json", StringComparison.Ordinal) != _isEntries)
+            {
+                OtherReads.Add(request.RequestUri!.AbsolutePath);
                 return Json(HttpStatusCode.OK, new JsonArray());
+            }
 
             Reads.Add(request.RequestUri!);
             var query = Uri.UnescapeDataString(request.RequestUri!.Query.TrimStart('?'));

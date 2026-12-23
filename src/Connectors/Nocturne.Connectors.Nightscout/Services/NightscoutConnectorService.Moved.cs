@@ -12,9 +12,15 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     private const int IdsPerFind = 5;
 
     /// <summary>
+    ///     The time the searches of every date of this sync have, for all its collections. The finds of
+    ///     <see cref="FindMovedCarbsAsync"/> have their own: one of those not sent decides that a meal has no carbs.
+    /// </summary>
+    private FindAllowance _movedFinds = new();
+
+    /// <summary>
     ///     Searches every date for <paramref name="ids"/>, which <see cref="TreatmentExistsUpstreamAsync"/> did not find:
     ///     by a string <c>_id</c>, by <c>id</c>, then by <c>identifier</c>. That lookup has asked for an ObjectId at any
-    ///     date already. The last two fields are not indexed, so the source reads its whole collection for each, and
+    ///     date already. The source may read its whole collection for each of the last two fields, so
     ///     ids share a find: a sync sends at most three for every <see cref="IdsPerFind"/> treatments it would
     ///     otherwise delete, and none when it would delete none.
     /// </summary>
@@ -22,13 +28,14 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         IReadOnlyCollection<string> ids, List<ProcessableDocumentBase> found, ISet<string> held, CancellationToken cancellationToken)
     {
         return FindAtAnyDateAsync<Treatment>(ids, found, held,
-            asked => FindByStringIdAsync<Treatment>("treatments", asked, cancellationToken),
-            asked => FindAsync(FindAny("id", [.. asked.SelectMany(LegacyIdCase.UpstreamForms)])),
-            asked => FindAsync(FindIdentifiers(asked)));
+            cancellationToken,
+            (asked, ct) => FindByStringIdAsync<Treatment>("treatments", asked, ct, maxAttempts: 1),
+            (asked, ct) => FindAsync(FindAny("id", [.. asked.SelectMany(LegacyIdCase.UpstreamForms)]), ct),
+            (asked, ct) => FindAsync(FindIdentifiers(asked), ct));
 
         // Nightscout searches only the last four days unless the find bounds created_at.
-        Task<Served<Treatment>> FindAsync(string find) => FetchDocumentsAsync<Treatment>(
-            BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null) + find, LookUpMoved<Treatment>(), cancellationToken);
+        Task<Served<Treatment>> FindAsync(string find, CancellationToken ct) => FetchDocumentsAsync<Treatment>(
+            BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null) + find, LookUpMoved<Treatment>(), ct, maxAttempts: 1);
     }
 
     /// <summary>
@@ -40,10 +47,11 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     private Task FindEntriesAtAnyDateAsync(
         IReadOnlyCollection<string> ids, List<ProcessableDocumentBase> found, ISet<string> held, CancellationToken cancellationToken) =>
         FindAtAnyDateAsync<Entry>(ids, found, held,
-            asked => FindByStringIdAsync<Entry>("entries", asked, cancellationToken),
-            asked => FetchDocumentsAsync<Entry>(
+            cancellationToken,
+            (asked, ct) => FindByStringIdAsync<Entry>("entries", asked, ct, maxAttempts: 1),
+            (asked, ct) => FetchDocumentsAsync<Entry>(
                 BuildEntriesUrl(DateTime.UnixEpoch, null, _currentConfig.MaxCount) + FindIdentifiers(asked),
-                LookUpMoved<Entry>(), cancellationToken));
+                LookUpMoved<Entry>(), ct, maxAttempts: 1));
 
     /// <summary>
     ///     As <see cref="FindTreatmentsAtAnyDateAsync"/>, for activities by a string <c>_id</c> alone:
@@ -52,26 +60,56 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     private Task FindActivitiesAtAnyDateAsync(
         IReadOnlyCollection<string> ids, List<ProcessableDocumentBase> found, ISet<string> held, CancellationToken cancellationToken) =>
         FindAtAnyDateAsync<Activity>(ids, found, held,
-            asked => FindByStringIdAsync<Activity>("activity", asked, cancellationToken));
+            cancellationToken,
+            (asked, ct) => FindByStringIdAsync<Activity>("activity", asked, ct, maxAttempts: 1));
 
-    /// <summary>Sends each of <paramref name="finds"/> for the ids no earlier one found, <see cref="IdsPerFind"/> at a time.</summary>
+    /// <summary>
+    ///     Sends each of <paramref name="finds"/> for the ids no earlier one found, <see cref="IdsPerFind"/> at a time.
+    ///     The finds of a group are tried once and end together (<see cref="FindWithinAsync{T}"/>). When they are cut
+    ///     off, the ids not found are not looked up again before <see cref="LookUpAgainAfter"/>, so a source
+    ///     that is slow to answer is not asked by every sync.
+    /// </summary>
+    /// <remarks>
+    ///     An id is asked for only while its row is in the window of a full reconcile. A source that is too slow each
+    ///     time until then keeps a row whose document it no longer has.
+    /// </remarks>
     /// <param name="ids">The ids the source is about to be taken to have lost.</param>
     /// <param name="found">Takes every document served.</param>
     /// <param name="held">Takes the ids that are not shown to be gone (<see cref="Take{T}"/>).</param>
-    /// <param name="finds">The finds, each given the ids it asks for.</param>
+    /// <param name="cancellationToken">Cancels the finds.</param>
+    /// <param name="finds">The finds, each given the ids it asks for and the token it sends with.</param>
+    /// <exception cref="TimeoutException">The finds were cut off, or an earlier collection's used all the time.</exception>
     private async Task FindAtAnyDateAsync<T>(
         IReadOnlyCollection<string> ids, List<ProcessableDocumentBase> found, ISet<string> held,
-        params Func<string[], Task<Served<T>>>[] finds)
+        CancellationToken cancellationToken, params Func<string[], CancellationToken, Task<Served<T>>>[] finds)
         where T : ProcessableDocumentBase
     {
-        foreach (var group in ids.Chunk(IdsPerFind))
+        try
         {
-            foreach (var find in finds)
+            foreach (var group in ids.Chunk(IdsPerFind))
             {
-                string[] asked = [.. group.Where(id => !held.Contains(id))];
-                if (asked.Length > 0)
-                    Take(await find(asked), asked, found, held);
+                if (_movedFinds.Left <= TimeSpan.Zero)
+                    throw new TimeoutException("Finds by id used all the time they have in a sync.");
+
+                await FindWithinAsync(_movedFinds, async limited =>
+                {
+                    foreach (var find in finds)
+                    {
+                        string[] asked = [.. group.Where(id => !held.Contains(id))];
+                        if (asked.Length > 0)
+                            Take(await find(asked, limited), asked, found, held);
+                    }
+
+                    return true;
+                }, cancellationToken);
             }
+        }
+        catch (FindsCutOffException)
+        {
+            var until = Clock.GetUtcNow().UtcDateTime + LookUpAgainAfter;
+            foreach (var id in ids.Where(id => !held.Contains(id)))
+                _lookups.Remember(LookupSource, id, until);
+            throw;
         }
     }
 
@@ -81,12 +119,13 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     The documents of <paramref name="collection"/> stored under one of <paramref name="ids"/> as a string <c>_id</c>, at whatever time.
     ///     <c>[$in]</c> matches a string on every release, except a 24-hex one on 15.0.7 and 15.0.8, which cast it.
     /// </summary>
-    private Task<Served<T>> FindByStringIdAsync<T>(string collection, string[] ids, CancellationToken cancellationToken)
+    private Task<Served<T>> FindByStringIdAsync<T>(
+        string collection, string[] ids, CancellationToken cancellationToken, int? maxAttempts = null)
         where T : ProcessableDocumentBase =>
         FetchDocumentsAsync<T>(
             $"/api/v1/{collection}.json?count={_currentConfig.MaxCount}"
             + FindIn("_id", ids.SelectMany(LegacyIdCase.UpstreamForms)),
-            LookUpMoved<T>(), cancellationToken);
+            LookUpMoved<T>(), cancellationToken, maxAttempts: maxAttempts);
 
     /// <summary>
     ///     Takes what a find for <paramref name="asked"/> served. An id a document names, or an unreadable one may, is

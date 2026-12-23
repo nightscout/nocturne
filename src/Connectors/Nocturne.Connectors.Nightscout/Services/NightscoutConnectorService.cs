@@ -206,6 +206,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         var result = new SyncResult { Success = true };
         _unreadable.Clear();
         _unreadDoses.Clear();
+        _movedFinds = new FindAllowance();
 
         var activeTypes = ResolveActiveTypes(request, config);
 
@@ -249,7 +250,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         {
             try
             {
-                using var finds = new FindAllowance(_logger, ConnectorSource);
+                using var finds = new MealFindAllowance(_logger, ConnectorSource);
                 using var mealCarbs = ServedMealCarbs.Open((carbs, ct) => ServesMealCarbsAsync(carbs, finds, ct));
 
                 // The treatment cursor resolves to a bound rather than to an absent resume point:
@@ -1294,7 +1295,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     proves nothing: the crawl can step past a crowded millisecond, and a stored time
     ///     can differ from its created_at. The lookup is trusted only once it finds a record the
     ///     read did return, so a source that cannot answer it deletes nothing. A failed lookup also
-    ///     deletes nothing and leaves the sync's result alone, as does more missing than
+    ///     deletes nothing and leaves the sync's result alone, also one that was cut off
+    ///     (<see cref="FindAtAnyDateAsync{T}"/>), as does more missing than
     ///     <see cref="MaxLookupsPerSync"/> or <see cref="FewMissing"/> allow. A failed lookup of a row in
     ///     <paramref name="kept"/> keeps only that row, so one that fails each time does not stop the others.
     /// </summary>
