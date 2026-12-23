@@ -279,12 +279,9 @@ msgstr "Échec du chargement de la session"
 #: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/layout/GuestBanner.svelte
 #: src/lib/components/members/GuestLinksSection.svelte
-#: src/lib/components/trackers/TrackerCompletionDialog.svelte
-#: src/lib/components/trackers/TrackerStartDialog.svelte
+#: src/lib/components/trackers/completion-reasons.svelte.ts
 #: src/lib/stores/auth-store.svelte.ts
-#: src/routes/(authenticated)/notifications/+page.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Expired"
 msgstr "Expiré"
 
@@ -565,6 +562,8 @@ msgstr "Code de vérification"
 #: src/lib/components/trackers/ReservoirReportDialog.svelte
 #: src/lib/components/trackers/TrackerCompletionDialog.svelte
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
+#: src/lib/components/trackers/TrackerPresetApplyDialog.svelte
+#: src/lib/components/trackers/TrackerRunEditDialog.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 #: src/lib/components/treatments/TreatmentEditDialog.svelte
 #: src/lib/components/treatments/TreatmentEditDialog.svelte
@@ -643,6 +642,7 @@ msgstr "Aucune autorisation explicite"
 #~ msgid "<0/> Log Out"
 #~ msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/actogram/Actogram.svelte
 #: src/lib/components/actogram/ActogramRow.svelte
@@ -900,6 +900,7 @@ msgstr "Créer"
 #: src/lib/components/schedule/ScheduleEditor.svelte
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
+#: src/lib/components/trackers/TrackerRunEditDialog.svelte
 #: src/lib/components/treatments/TreatmentFoodEntryEditDialog.svelte
 #: src/lib/forms/FormActions.svelte
 #: src/lib/forms/FormGuard.test-harness.svelte
@@ -1162,12 +1163,18 @@ msgid "Page {0} of {1} ({2} total)"
 msgstr "Page {0} sur {1} ({2} au total)"
 
 #: ../cms/src/translations/TranslationEditor.svelte
+#: ../ui/src/lib/components/ui/calendar/calendar-prev-button.svelte
+#: ../ui/src/lib/components/ui/pagination/pagination-prev-button.svelte
+#: ../ui/src/lib/components/ui/range-calendar/range-calendar-prev-button.svelte
 #: src/lib/components/alerts/AlertHistoryCard.svelte
 #: src/routes/(authenticated)/alerts/history/+page.svelte
 msgid "Previous"
 msgstr "Précédent"
 
 #: ../cms/src/translations/TranslationEditor.svelte
+#: ../ui/src/lib/components/ui/calendar/calendar-next-button.svelte
+#: ../ui/src/lib/components/ui/pagination/pagination-next-button.svelte
+#: ../ui/src/lib/components/ui/range-calendar/range-calendar-next-button.svelte
 #: src/lib/coach-marks/copy.svelte.ts
 #: src/lib/components/alerts/AlertHistoryCard.svelte
 #: src/lib/components/teams/InviteDialog.svelte
@@ -1222,6 +1229,7 @@ msgstr "{0} minutes"
 #~ msgid "{0} reading{1}"
 #~ msgstr ""
 
+#: src/lib/components/therapy-timeline/timeline-labels.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
@@ -1779,6 +1787,8 @@ msgstr "Basal :"
 #~ msgid "Click to view full day report"
 #~ msgstr ""
 
+#: ../ui/src/lib/components/ui/calendar/calendar.svelte
+#: ../ui/src/lib/components/ui/range-calendar/range-calendar.svelte
 #: src/lib/components/calendar/CalendarHeader.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
@@ -1942,6 +1952,7 @@ msgid "<0/> Back"
 msgstr "<0/> Retour"
 
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 msgid "Clock name"
 msgstr "Nom de l'horloge"
 
@@ -1970,22 +1981,20 @@ msgstr "Aperçu"
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/people/attention-phrases.svelte.ts
 #: src/lib/components/status-pills/TrackerPill.svelte
+#: src/lib/components/trackers/TrackerRunEditDialog.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 #: src/lib/utils/data-source-display.svelte.ts
 msgid "Tracker"
 msgstr "Suivi"
 
-#. 0: position
-#: src/lib/components/clock-builder/DropZone.svelte
-msgid "New row at {0}"
-msgstr "Nouvelle ligne à {0}"
+#~ msgid "New row at {0}"
+#~ msgstr "Nouvelle ligne à {0}"
 
 #~ msgid "Display Settings"
 #~ msgstr ""
 
-#: src/lib/components/clock-builder/DisplaySettings.svelte
-msgid "BG-colored background"
-msgstr "Fond coloré selon la glycémie"
+#~ msgid "BG-colored background"
+#~ msgstr "Fond coloré selon la glycémie"
 
 #~ msgid "Background Image URL"
 #~ msgstr ""
@@ -1993,10 +2002,8 @@ msgstr "Fond coloré selon la glycémie"
 #~ msgid "Image brightness: {0}%"
 #~ msgstr "Luminosité de l'image : {0}%"
 
-#. 0: settings.staleMinutes ?? 13
-#: src/lib/components/clock-builder/DisplaySettings.svelte
-msgid "Stale threshold: {0} min"
-msgstr "Seuil de données obsolètes : {0} min"
+#~ msgid "Stale threshold: {0} min"
+#~ msgstr "Seuil de données obsolètes : {0} min"
 
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "Always show time"
@@ -2082,9 +2089,8 @@ msgstr "Texte"
 msgid "Enter text..."
 msgstr "Saisir du texte..."
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
-msgid "Select tracker..."
-msgstr "Sélectionner un suivi..."
+#~ msgid "Select tracker..."
+#~ msgstr "Sélectionner un suivi..."
 
 #: src/lib/components/clock-builder/ElementInspector.svelte
 msgid "No trackers defined"
@@ -2205,6 +2211,7 @@ msgstr "Activé"
 #: src/lib/components/alerts/DndPanel.svelte
 #: src/lib/components/alerts/RuleSidebar.svelte
 #: src/lib/components/alerts/alert-labels.svelte.ts
+#: src/lib/components/clock-builder/DisplaySettings.svelte
 #: src/lib/components/clock/ClockScreenControls.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/connectors/ConnectionStatusLabel.svelte
@@ -2532,6 +2539,8 @@ msgstr "<0/> Téléchargement en cours..."
 #~ msgstr ""
 
 #: ../portal/src/lib/components/docs/ScreenshotInspector.svelte
+#: ../ui/src/lib/components/ui/dialog/dialog-content.svelte
+#: ../ui/src/lib/components/ui/sheet/sheet-content.svelte
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
@@ -2901,21 +2910,15 @@ msgstr "Impossible de démarrer la déduplication"
 
 #: ../portal/src/lib/components/MilestoneCard.svelte
 #: ../portal/src/routes/roadmap/+page.svelte
-#: src/lib/components/trackers/TrackerCompletionDialog.svelte
-#: src/lib/components/trackers/TrackerStartDialog.svelte
-#: src/routes/(authenticated)/notifications/+page.svelte
+#: src/lib/components/trackers/completion-reasons.svelte.ts
 #: src/routes/(authenticated)/settings/migration/+page.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Completed"
 msgstr "Terminé"
 
 #: src/lib/components/admin/JobsTabContent.svelte
 #: src/lib/components/migration/CollectionLanes.svelte
-#: src/lib/components/trackers/TrackerCompletionDialog.svelte
-#: src/lib/components/trackers/TrackerStartDialog.svelte
-#: src/routes/(authenticated)/notifications/+page.svelte
+#: src/lib/components/trackers/completion-reasons.svelte.ts
 #: src/routes/(authenticated)/settings/migration/+page.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Failed"
 msgstr "Échoué"
 
@@ -3065,14 +3068,11 @@ msgstr "Synchronisation terminée"
 #: src/lib/components/meals/MealsTable.svelte
 #: src/lib/components/meals/MealsTable.svelte
 #: src/lib/components/patient/labels.svelte.ts
-#: src/lib/components/trackers/TrackerCompletionDialog.svelte
-#: src/lib/components/trackers/TrackerStartDialog.svelte
+#: src/lib/components/trackers/completion-reasons.svelte.ts
 #: src/lib/components/treatments/CarbBreakdownBar.svelte
 #: src/lib/components/treatments/TreatmentFoodEntryEditDialog.svelte
 #: src/lib/components/treatments/TreatmentFoodSelectorDialog.svelte
 #: src/lib/components/wrapped/slides/names.svelte.ts
-#: src/routes/(authenticated)/notifications/+page.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Other"
 msgstr "Autre"
 
@@ -3291,6 +3291,7 @@ msgstr "Alertes"
 #: src/lib/components/meals/MealSuggestionRow.svelte
 #: src/lib/components/members/JoinWelcome.svelte
 #: src/lib/components/settings/alarm-preview/AlarmBanner.svelte
+#: src/lib/utils/notification-labels.svelte.ts
 #: src/routes/(authenticated)/settings/account/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/+page.svelte
@@ -3856,16 +3857,15 @@ msgstr "Entrée créée"
 #~ msgid "Failed to save entry"
 #~ msgstr ""
 
-#: src/lib/components/entries/EntryEditDialog.svelte
-msgid "Entry deleted"
-msgstr "Entrée supprimée"
+#~ msgid "Entry deleted"
+#~ msgstr "Entrée supprimée"
 
-#: src/lib/components/entries/EntryEditDialog.svelte
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 #: src/routes/(authenticated)/settings/weight/+page.svelte
 msgid "Failed to delete entry"
 msgstr "Échec de la suppression de l'entrée"
 
+#: src/lib/components/entries/EntryEditDialog.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 #: src/lib/components/meals/MealBolusDialog.svelte
 #: src/lib/components/meals/MealBolusDialog.svelte
@@ -3873,17 +3873,21 @@ msgid "Failed to save bolus"
 msgstr "Échec de l'enregistrement du bolus"
 
 #: src/lib/components/entries/EntryEditDialog.svelte
+#: src/lib/components/entries/EntryEditDialog.svelte
 msgid "Failed to save carb intake"
 msgstr "Échec de l'enregistrement de l'apport en glucides"
 
+#: src/lib/components/entries/EntryEditDialog.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 msgid "Failed to save BG check"
 msgstr "Échec de l'enregistrement de la mesure de glycémie"
 
 #: src/lib/components/entries/EntryEditDialog.svelte
+#: src/lib/components/entries/EntryEditDialog.svelte
 msgid "Failed to save note"
 msgstr "Échec de l'enregistrement de la note"
 
+#: src/lib/components/entries/EntryEditDialog.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 msgid "Failed to save device event"
 msgstr "Échec de l'enregistrement de l'événement de l'appareil"
@@ -4066,6 +4070,7 @@ msgstr "Collation"
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/VersionList.svelte
+#: src/lib/components/therapy-timeline/timeline-labels.svelte.ts
 #: src/lib/utils/data-type-labels.svelte.ts
 #: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 #: src/routes/(authenticated)/reports/year-overview/+page.svelte
@@ -4127,10 +4132,8 @@ msgstr "Quand avez-vous mangé ceci, et en quelle quantité ?"
 msgid "Food entry"
 msgstr "Entrée alimentaire"
 
-#. 0: foodEntry.servingDescription
-#: src/lib/components/meal-matching/MealMatchReviewDialog.svelte
-msgid "<0/> x {0}"
-msgstr "<0/> × {0}"
+#~ msgid "<0/> x {0}"
+#~ msgstr "<0/> × {0}"
 
 #. 0.0: foodEntry.carbs; 1.0: carbs
 #: src/lib/components/meal-matching/MealMatchReviewDialog.svelte
@@ -4174,6 +4177,7 @@ msgstr "Heure enregistrée"
 #: src/lib/components/goals/GoalProposalAnswer.svelte
 #: src/lib/components/meal-matching/MealMatchReviewDialog.svelte
 #: src/lib/components/meals/MealSuggestionRow.svelte
+#: src/lib/utils/notification-labels.svelte.ts
 msgid "Accept"
 msgstr "Accepter"
 
@@ -4198,6 +4202,7 @@ msgstr "Rapports"
 #: src/lib/components/alerts/receipts.svelte.ts
 #: src/lib/components/dashboard/widgets/ClockWidget.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
+#: src/routes/(authenticated)/clock/+page.svelte
 msgid "Clock"
 msgstr "Horloge"
 
@@ -4365,6 +4370,7 @@ msgstr "<0/> Réinitialiser"
 #~ msgid "Refresh Session"
 #~ msgstr ""
 
+#: ../ui/src/lib/components/ui/sonner/sonner.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/layout/SidebarNotifications.svelte
 #: src/lib/components/layout/SidebarNotifications.svelte
@@ -4491,6 +4497,7 @@ msgstr "Affichage :"
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/ui/toggle-group/SegmentedHarness.test.svelte
+#: src/lib/utils/notification-labels.svelte.ts
 msgid "Review"
 msgstr "Examiner"
 
@@ -4649,7 +4656,6 @@ msgstr "À qui est-ce destiné ?"
 #: src/lib/components/members/GuestLinksSection.svelte
 #: src/lib/components/members/GuestLinksSection.svelte
 #: src/lib/components/members/GuestLinksSection.svelte
-#: src/routes/(authenticated)/clock/+page.svelte
 msgid "Untitled"
 msgstr "Sans titre"
 
@@ -5321,6 +5327,7 @@ msgstr "<0/> Glycémie prévue"
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/VersionList.svelte
+#: src/lib/components/therapy-timeline/timeline-labels.svelte.ts
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Target"
 msgstr "Cible"
@@ -5331,6 +5338,7 @@ msgstr "Cible"
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/VersionList.svelte
+#: src/lib/components/therapy-timeline/timeline-labels.svelte.ts
 msgid "Sensitivity"
 msgstr "Sensibilité"
 
@@ -5529,6 +5537,7 @@ msgstr "Glucides totaux :"
 #. 0: cob.toFixed(0)
 #. 0: bolusCalc.carbInput
 #. 0: carbs.toFixed(0)
+#. 0: value
 #. 0: amount(entry.carbs)
 #. 0: amount(entry.fat)
 #. 0: amount(entry.protein)
@@ -5550,6 +5559,7 @@ msgstr "Glucides totaux :"
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/dashboard/widgets/TddWidget.svelte
+#: src/lib/components/entries/entry-deletion.svelte.ts
 #: src/lib/components/meals/ConnectorEntryNutrients.svelte
 #: src/lib/components/meals/ConnectorEntryNutrients.svelte
 #: src/lib/components/meals/ConnectorEntryNutrients.svelte
@@ -5823,6 +5833,7 @@ msgstr "<0/> Réessayer"
 
 #: ../portal/src/routes/roadmap/+page.svelte
 #: src/lib/components/alerts/HistoryCheck.svelte
+#: src/lib/components/entries/entry-deletion.svelte.ts
 #: src/lib/components/members/PublicAccessCard.svelte
 #: src/lib/components/members/TeamAccessCard.svelte
 #: src/lib/components/people/FlagRulesEditor.svelte
@@ -6193,6 +6204,7 @@ msgstr "Créer un jeton d'API"
 #~ msgid "Choose a label and select the scopes this token should have access to."
 #~ msgstr ""
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
 msgid "Label"
 msgstr "Libellé"
@@ -6803,8 +6815,10 @@ msgid "Notes:"
 msgstr "Notes :"
 
 #. 0: new Date(instance.startedAt).toLocaleString(formatLocale(), { month\\: "short", day\\: "numeric", hour\\: "2-digit", minute\\: "2-digit", })
+#. 0: formatDayTime(run.startedAt!)
 #. 0: formatDate(notification.startedAt)
 #: src/lib/components/status-pills/TrackerPill.svelte
+#: src/lib/components/trackers/TrackerRunEditDialog.svelte
 #: src/routes/(authenticated)/notifications/+page.svelte
 msgid "Started {0}"
 msgstr "Démarré {0}"
@@ -7211,6 +7225,7 @@ msgstr "Aucun préréglage pour le moment"
 #~ msgid "<0/> Create Preset"
 #~ msgstr ""
 
+#: src/lib/components/trackers/TrackerPresetApplyDialog.svelte
 #: src/lib/components/trackers/TrackerPresetsTab.svelte
 msgid "<0/> Apply"
 msgstr "<0/> Appliquer"
@@ -7269,38 +7284,23 @@ msgstr "Aucun historique pour le moment"
 #~ msgid "Replaced Early"
 #~ msgstr ""
 
-#: src/lib/components/trackers/TrackerCompletionDialog.svelte
-#: src/lib/components/trackers/TrackerStartDialog.svelte
-#: src/routes/(authenticated)/notifications/+page.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
+#: src/lib/components/trackers/completion-reasons.svelte.ts
 msgid "Empty"
 msgstr "Vide"
 
-#: src/lib/components/trackers/TrackerCompletionDialog.svelte
-#: src/lib/components/trackers/TrackerStartDialog.svelte
-#: src/routes/(authenticated)/notifications/+page.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
+#: src/lib/components/trackers/completion-reasons.svelte.ts
 msgid "Refilled"
 msgstr "Rempli"
 
-#: src/lib/components/trackers/TrackerCompletionDialog.svelte
-#: src/lib/components/trackers/TrackerStartDialog.svelte
-#: src/routes/(authenticated)/notifications/+page.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
+#: src/lib/components/trackers/completion-reasons.svelte.ts
 msgid "Attended"
 msgstr "Honoré"
 
-#: src/lib/components/trackers/TrackerCompletionDialog.svelte
-#: src/lib/components/trackers/TrackerStartDialog.svelte
-#: src/routes/(authenticated)/notifications/+page.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
+#: src/lib/components/trackers/completion-reasons.svelte.ts
 msgid "Rescheduled"
 msgstr "Reprogrammé"
 
-#: src/lib/components/trackers/TrackerCompletionDialog.svelte
-#: src/lib/components/trackers/TrackerStartDialog.svelte
-#: src/routes/(authenticated)/notifications/+page.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
+#: src/lib/components/trackers/completion-reasons.svelte.ts
 msgid "Missed"
 msgstr "Manqué"
 
@@ -7669,18 +7669,14 @@ msgstr "Sélectionner une date"
 #~ msgid "New Clock Face"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/clock/+page.svelte
-#: src/routes/(authenticated)/clock/+page.svelte
-msgid "Failed to create clock face"
-msgstr "Impossible de créer le cadran"
+#~ msgid "Failed to create clock face"
+#~ msgstr "Impossible de créer le cadran"
 
-#: src/routes/(authenticated)/clock/+page.svelte
-msgid "Clock face deleted"
-msgstr "Cadran supprimé"
+#~ msgid "Clock face deleted"
+#~ msgstr "Cadran supprimé"
 
-#: src/routes/(authenticated)/clock/+page.svelte
-msgid "Failed to delete clock face"
-msgstr "Impossible de supprimer le cadran"
+#~ msgid "Failed to delete clock face"
+#~ msgstr "Impossible de supprimer le cadran"
 
 #~ msgid "Clock Faces - Nocturne"
 #~ msgstr ""
@@ -7688,17 +7684,14 @@ msgstr "Impossible de supprimer le cadran"
 #~ msgid "Clock Faces"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/clock/+page.svelte
-msgid "Create and manage your custom clock displays"
-msgstr "Créez et gérez vos affichages d'horloge personnalisés"
+#~ msgid "Create and manage your custom clock displays"
+#~ msgstr "Créez et gérez vos affichages d'horloge personnalisés"
 
 #~ msgid "<0/> New Clock"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/clock/+page.svelte
-#: src/routes/(authenticated)/clock/+page.svelte
-msgid "No clock faces yet"
-msgstr "Aucun cadran pour le moment"
+#~ msgid "No clock faces yet"
+#~ msgstr "Aucun cadran pour le moment"
 
 #~ msgid "<0/> Create Clock Face"
 #~ msgstr ""
@@ -7717,10 +7710,8 @@ msgstr "Ouvrir"
 #~ msgid "Delete Clock Face"
 #~ msgstr ""
 
-#. 0: clockFaceToDelete?.name
-#: src/routes/(authenticated)/clock/+page.svelte
-msgid "Are you sure you want to delete \"{0}\"? This action cannot be undone."
-msgstr "Voulez-vous vraiment supprimer « {0} » ? Cette action est irréversible."
+#~ msgid "Are you sure you want to delete \"{0}\"? This action cannot be undone."
+#~ msgstr "Voulez-vous vraiment supprimer « {0} » ? Cette action est irréversible."
 
 #: src/lib/utils/compatibility-match.svelte.ts
 #: src/routes/(authenticated)/compatibility/+page.svelte
@@ -8298,7 +8289,7 @@ msgstr "Anciennes notifications de suivi et suivis terminés"
 msgid "Completed trackers will appear here"
 msgstr "Les suivis terminés apparaîtront ici"
 
-#. 0: formatAge(instance.ageHours ?? 0); 1: completionReasonLabels[ instance.completionReason ?? CompletionReason.Completed ]
+#. 0: formatAge(instance.ageHours ?? 0); 1: completionReasonLabel( instance.completionReason ?? CompletionReason.Completed )
 #: src/routes/(authenticated)/notifications/+page.svelte
 msgid "Duration: {0} · {1} <0/>"
 msgstr "Durée : {0} · {1} <0/>"
@@ -9216,6 +9207,7 @@ msgstr "Importer"
 #~ msgid "Welcome home"
 #~ msgstr ""
 
+#: src/routes/(unauthenticated)/setup/SetupClosed.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 msgid "Get Started - Nocturne"
 msgstr "Premiers pas - Nocturne"
@@ -11490,8 +11482,10 @@ msgstr "Rapport généré à partir de {0} enregistrements entre {1} et {2}"
 #. 0: insulinLabel(insulin)
 #. 0: view.name
 #. 0: sound.name
+#. 0: instance.definitionName
 #. 0: def.name
 #. 0: preset.name
+#. 0: face.name || newClockName()
 #. 0: report.name
 #: src/lib/components/patient/PatientDeviceManager.svelte
 #: src/lib/components/patient/PatientDeviceManager.svelte
@@ -11499,8 +11493,10 @@ msgstr "Rapport généré à partir de {0} enregistrements entre {1} et {2}"
 #: src/lib/components/patient/PatientInsulinManager.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/settings/CustomSoundUpload.svelte
+#: src/lib/components/trackers/ActiveTrackersTab.svelte
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
 #: src/lib/components/trackers/TrackerPresetsTab.svelte
+#: src/routes/(authenticated)/clock/+page.svelte
 #: src/routes/(authenticated)/reports/custom/+page.svelte
 msgid "Delete {0}"
 msgstr "Supprimer {0}"
@@ -13358,6 +13354,7 @@ msgstr "Un nom convivial affiché dans l'interface. Vous pouvez le modifier à t
 msgid "<0/> Creating instance..."
 msgstr "<0/> Création de l'instance..."
 
+#: src/routes/(authenticated)/clock/+page.svelte
 #: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
 msgid "Clock - Nocturne"
 msgstr "Horloge - Nocturne"
@@ -13615,20 +13612,17 @@ msgstr "{0} U/h"
 #~ msgid "My Clock Face"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
-msgid "Failed to load clock face"
-msgstr "Échec du chargement du cadran"
+#~ msgid "Failed to load clock face"
+#~ msgstr "Échec du chargement du cadran"
 
 #~ msgid "Link copied to clipboard"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
-msgid "Clock face saved"
-msgstr "Cadran enregistré"
+#~ msgid "Clock face saved"
+#~ msgstr "Cadran enregistré"
 
-#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
-msgid "Failed to save clock face"
-msgstr "Échec de l'enregistrement du cadran"
+#~ msgid "Failed to save clock face"
+#~ msgstr "Échec de l'enregistrement du cadran"
 
 #~ msgid "Clock Builder - Nocturne"
 #~ msgstr ""
@@ -13696,9 +13690,7 @@ msgstr "Récupération (min)"
 msgid "Drag the handles on the chart to adjust"
 msgstr "Faites glisser les poignées sur le graphique pour ajuster"
 
-#. 0: element.categories.length
 #. 0: selectionCount
-#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
 msgid "{0} selected"
 msgstr "{0} sélectionné(s)"
@@ -14065,8 +14057,9 @@ msgstr "<0/> Configurer…"
 #~ msgid "1h"
 #~ msgstr ""
 
-#~ msgid "Acknowledge"
-#~ msgstr ""
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Acknowledge"
+msgstr ""
 
 #~ msgid "Mute the rule"
 #~ msgstr ""
@@ -14937,9 +14930,8 @@ msgstr "Visiter GitHub"
 msgid "{0} U/h"
 msgstr "{0} U/h"
 
-#: src/routes/(authenticated)/clock/+page.svelte
-msgid "Create your first custom clock face to display your glucose data exactly how you want it."
-msgstr "Créez votre premier cadran personnalisé pour afficher vos données de glycémie exactement comme vous le souhaitez."
+#~ msgid "Create your first custom clock face to display your glucose data exactly how you want it."
+#~ msgstr "Créez votre premier cadran personnalisé pour afficher vos données de glycémie exactement comme vous le souhaitez."
 
 #: ../portal/src/lib/components/MilestoneCard.svelte
 msgid "Due"
@@ -15306,9 +15298,8 @@ msgstr "Cette application ne figure pas dans le répertoire des applications con
 #~ msgid "{0}h ago"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/clock/+page.svelte
-msgid "Failed to load clock faces"
-msgstr "Impossible de charger les cadrans"
+#~ msgid "Failed to load clock faces"
+#~ msgstr "Impossible de charger les cadrans"
 
 #~ msgid "Month-to-Month Report — {0} {1}"
 #~ msgstr ""
@@ -15537,6 +15528,7 @@ msgstr "{0} dans un délai de"
 #~ msgstr ""
 
 #: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+#: src/lib/components/clock-builder/ElementInspector.svelte
 msgid "Select a tracker"
 msgstr "Sélectionner un suivi"
 
@@ -15638,9 +15630,8 @@ msgstr "Aucun code de récupération n'a été renvoyé. Vous pourrez en génér
 msgid "Save these recovery codes in a safe place. If you lose access to your passkey, you can use one of these codes to sign in. Each code can only be used once."
 msgstr "Conservez ces codes de récupération en lieu sûr. Si vous perdez l'accès à votre clé d'accès, vous pourrez utiliser l'un de ces codes pour vous connecter. Chaque code ne peut être utilisé qu'une seule fois."
 
-#: src/lib/components/clock-builder/DisplaySettings.svelte
-msgid "Screensaver mode (bouncing)"
-msgstr "Mode économiseur d'écran (rebond)"
+#~ msgid "Screensaver mode (bouncing)"
+#~ msgstr "Mode économiseur d'écran (rebond)"
 
 #~ msgid "{0}d ago"
 #~ msgstr ""
@@ -15856,6 +15847,7 @@ msgstr "Notes facultatives..."
 msgid "<0/> Add a food to this carb entry"
 msgstr "<0/> Ajouter un aliment à cette saisie de glucides"
 
+#: src/lib/components/entries/EntryEditDialog.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 msgid "Failed to save basal injection"
 msgstr "Échec de l'enregistrement de l'injection basale"
@@ -16587,6 +16579,7 @@ msgstr "Saisissez les unités affichées sur votre pompe ou la quantité que vou
 #~ msgid "Observed At"
 #~ msgstr ""
 
+#: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/trackers/ReservoirReportDialog.svelte
 msgid "<0/> Record"
 msgstr "<0/> Enregistrer"
@@ -17270,9 +17263,8 @@ msgstr "Enregistré le"
 msgid "Remove the {0} kg entry from {1}."
 msgstr "Supprimer l'entrée de {0} kg du {1}."
 
-#: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
-msgid "Clock face has no configuration"
-msgstr "Le cadran d'horloge n'a pas de configuration"
+#~ msgid "Clock face has no configuration"
+#~ msgstr "Le cadran d'horloge n'a pas de configuration"
 
 #~ msgid "Clock face not found"
 #~ msgstr ""
@@ -21936,10 +21928,8 @@ msgstr "Supprimer le filtre {0}"
 msgid "Remove screenshot {0}"
 msgstr "Supprimer la capture d'écran {0}"
 
-#: src/routes/(authenticated)/clock/+page.svelte
-#: src/routes/(authenticated)/clock/+page.svelte
-msgid "Delete clock face"
-msgstr "Supprimer le cadran"
+#~ msgid "Delete clock face"
+#~ msgstr "Supprimer le cadran"
 
 #~ msgid "Remove {0} minute snooze"
 #~ msgstr ""
@@ -22142,10 +22132,8 @@ msgstr "· correspondant à « {0} »"
 msgid "Showing {0} of {1} records <0/> <1/>"
 msgstr "Affichage de {0} sur {1} enregistrements <0/> <1/>"
 
-#. 0: dashClass(texture)
-#: src/routes/(authenticated)/reports/week-to-week/+page.svelte
-msgid "{0} print:stroke-2"
-msgstr "{0} print:stroke-2"
+#~ msgid "{0} print:stroke-2"
+#~ msgstr "{0} print:stroke-2"
 
 #. 0: low; 1: high
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
@@ -23498,8 +23486,9 @@ msgstr "Résultat de laboratoire"
 msgid "<0/> Mute for me"
 msgstr "<0/> Mettre en sourdine pour moi"
 
-#~ msgid "Mute for me"
-#~ msgstr ""
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Mute for me"
+msgstr ""
 
 #: src/lib/components/members/InviteSummary.svelte
 msgid "You can press Mute for me on an alert to stop it reaching you. Other people keep getting it until someone who manages alerts acknowledges it, or it ends."
@@ -23629,12 +23618,18 @@ msgstr "Insuline en bolus : {0} U"
 #. 0: contact.name
 #. 0: look.title
 #. 0: member.displayName
+#. 0: instance.definitionName
 #. 0: def.name
+#. 0: instance.definitionName
+#. 0: run.definitionName
 #. 0: row.displayName
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/schedule/ProfileScheduleCard.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
+#: src/lib/components/trackers/ActiveTrackersTab.svelte
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
+#: src/lib/components/trackers/TrackerHistoryTab.svelte
+#: src/lib/components/trackers/TrackerRunEditDialog.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "Edit {0}"
 msgstr "Modifier {0}"
@@ -24379,6 +24374,7 @@ msgstr "Entraînements"
 msgid "Body fat"
 msgstr "Masse grasse"
 
+#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Height"
 msgstr "Taille"
@@ -24389,7 +24385,6 @@ msgstr "Taille"
 #~ msgid "Hydration"
 #~ msgstr "Hydratation"
 
-#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Blood glucose"
@@ -24591,9 +24586,8 @@ msgstr "Cet aperçu est incomplet. Utilisez le bouton Imprimer du rapport pour c
 msgid "Prepare print"
 msgstr "Préparer l'impression"
 
-#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
-msgid "Failed to reset clock face"
-msgstr "Impossible de réinitialiser le cadran"
+#~ msgid "Failed to reset clock face"
+#~ msgstr "Impossible de réinitialiser le cadran"
 
 #~ msgid "Guest User"
 #~ msgstr ""
@@ -25317,7 +25311,6 @@ msgstr "Dernier envoi"
 msgid "Times sent"
 msgstr "Nombre d'envois"
 
-#: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/goals/GoalsPage.svelte
 #: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
 msgid "Record"
@@ -27899,6 +27892,7 @@ msgstr "Un ISF plus élevé signifie que chaque unité fait baisser davantage la
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/VersionList.svelte
+#: src/lib/components/therapy-timeline/timeline-labels.svelte.ts
 msgid "Carb ratio"
 msgstr "Ratio insuline/glucides"
 
@@ -28528,6 +28522,7 @@ msgstr "Les enregistrements de la pompe étaient incomplets"
 msgid "Too little insulin to calculate a ratio"
 msgstr "Trop peu d'insuline pour calculer un ratio"
 
+#: src/lib/components/calendar/CalendarDayCell.svelte
 #: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
 msgid "Not used"
@@ -28749,9 +28744,8 @@ msgstr "<0/> Acquitté"
 msgid "<0/> Snoozed"
 msgstr "<0/> Reporté"
 
-#: src/lib/components/clock-builder/DisplaySettings.svelte
-msgid "Show firing alerts"
-msgstr "Afficher les alertes déclenchées"
+#~ msgid "Show firing alerts"
+#~ msgstr "Afficher les alertes déclenchées"
 
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "Let viewers mark alerts as seen"
@@ -28857,12 +28851,9 @@ msgstr "Ajoutez les aliments que vous consommez régulièrement avec leur teneur
 #~ msgid "Showing {0} of {1}. Scroll or refine the search to see more."
 #~ msgstr ""
 
-#: src/lib/components/trackers/TrackerCompletionDialog.svelte
-#: src/lib/components/trackers/TrackerStartDialog.svelte
-#: src/routes/(authenticated)/notifications/+page.svelte
+#: src/lib/components/trackers/completion-reasons.svelte.ts
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
 msgid "Canceled"
 msgstr "Annulé"
 
@@ -29100,9 +29091,8 @@ msgstr "Une partie des conditions de cette règle est mal formée ; elle ne peut
 msgid "Part of this rule's conditions has a setting its kind of condition does not have, so it cannot be saved."
 msgstr "Une partie des conditions de cette règle comporte un paramètre dont ce type de condition ne dispose pas ; elle ne peut donc pas être enregistrée."
 
-#: src/lib/components/clock-builder/TextStyleControls.svelte
-msgid "Add custom CSS properties (for example, text-shadow, letter-spacing)"
-msgstr "Ajouter des propriétés CSS personnalisées (par exemple, text-shadow, letter-spacing)"
+#~ msgid "Add custom CSS properties (for example, text-shadow, letter-spacing)"
+#~ msgstr "Ajouter des propriétés CSS personnalisées (par exemple, text-shadow, letter-spacing)"
 
 #: src/lib/components/connectors/CareLinkConnectPanel.svelte
 msgid "Sign in to Medtronic CareLink in your browser. Your password is never sent to Nocturne. Nocturne stores only a revocable access token."
@@ -30247,9 +30237,8 @@ msgstr "État actif"
 msgid "Sleep session"
 msgstr "Session de sommeil"
 
-#: src/routes/(authenticated)/clock/+page.svelte
-msgid "Your clock displays"
-msgstr "Votre horloge affiche"
+#~ msgid "Your clock displays"
+#~ msgstr "Votre horloge affiche"
 
 #: src/lib/components/dashboard/glucose-chart/meal-period-labels.svelte.ts
 #: src/lib/constants/meal-time-labels.svelte.ts
@@ -32169,6 +32158,7 @@ msgstr "Code d'appareil invalide ou expiré. Vérifiez le code et réessayez."
 msgid "Could not approve the device. The code possibly expired."
 msgstr "Impossible d'autoriser l'appareil. Le code a peut-être expiré."
 
+#: src/lib/components/RockitQuickConnect.svelte
 #: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Quick connect"
 msgstr "Connexion rapide"
@@ -32177,6 +32167,7 @@ msgstr "Connexion rapide"
 msgid "In Prelude, select Settings → Account → Connect with QR and scan this code"
 msgstr "Dans Prelude, sélectionnez Paramètres → Compte → Se connecter avec un QR code et scannez ce code"
 
+#: src/lib/components/RockitQuickConnect.svelte
 #: src/lib/components/connectors/UploaderSetupView.svelte
 #: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Enter authorization code"
@@ -32374,25 +32365,22 @@ msgstr "{0} Certaines règles ont été créées dans un ancien format. Une mise
 msgid "Month-to-month report: {0} {1}"
 msgstr "Rapport mensuel comparatif : {0} {1}"
 
-#: src/routes/(authenticated)/clock/+page.svelte
-msgid "New clock face"
-msgstr "Nouveau cadran"
+#~ msgid "New clock face"
+#~ msgstr "Nouveau cadran"
+
+#~ msgid "Clock faces - Nocturne"
+#~ msgstr "Cadrans - Nocturne"
+
+#~ msgid "Clock faces"
+#~ msgstr "Cadrans"
 
 #: src/routes/(authenticated)/clock/+page.svelte
-msgid "Clock faces - Nocturne"
-msgstr "Cadrans - Nocturne"
-
-#: src/routes/(authenticated)/clock/+page.svelte
-msgid "Clock faces"
-msgstr "Cadrans"
-
 #: src/routes/(authenticated)/clock/+page.svelte
 msgid "<0/> New clock"
 msgstr "<0/> Nouvelle horloge"
 
-#: src/routes/(authenticated)/clock/+page.svelte
-msgid "<0/> Create clock face"
-msgstr "<0/> Créer un cadran"
+#~ msgid "<0/> Create clock face"
+#~ msgstr "<0/> Créer un cadran"
 
 #: src/lib/utils/compatibility-match.svelte.ts
 #: src/routes/(authenticated)/compatibility/+page.svelte
@@ -32476,17 +32464,11 @@ msgstr "<0/> Synthèse générale"
 msgid "<0/> AGP report"
 msgstr "<0/> Rapport AGP"
 
-#: src/lib/components/trackers/TrackerCompletionDialog.svelte
-#: src/lib/components/trackers/TrackerStartDialog.svelte
-#: src/routes/(authenticated)/notifications/+page.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
+#: src/lib/components/trackers/completion-reasons.svelte.ts
 msgid "Fell off"
 msgstr "S'est décollé"
 
-#: src/lib/components/trackers/TrackerCompletionDialog.svelte
-#: src/lib/components/trackers/TrackerStartDialog.svelte
-#: src/routes/(authenticated)/notifications/+page.svelte
-#: src/routes/(authenticated)/trackers/+page.svelte
+#: src/lib/components/trackers/completion-reasons.svelte.ts
 msgid "Replaced early"
 msgstr "Remplacé prématurément"
 
@@ -32670,8 +32652,9 @@ msgstr "Fournisseurs d'identité"
 msgid "<0/> Add provider"
 msgstr "<0/> Ajouter un fournisseur"
 
-#~ msgid "Resend (email)"
-#~ msgstr ""
+#: src/lib/utils/platform-categories.svelte.ts
+msgid "Resend (email)"
+msgstr ""
 
 #~ msgid "Telegram webhook calls are refused until one is set. Choose a random value of letters, digits, <0/> or <1/> (for example from <2/>). Save it here with the bot enabled. Then register the webhook again with the same value:"
 #~ msgstr ""
@@ -32815,6 +32798,7 @@ msgid "Avg glucose:"
 msgstr "Glycémie moyenne :"
 
 #: src/lib/components/calendar/CalendarDayCell.svelte
+#: src/lib/components/calendar/CalendarDayCell.svelte
 msgid "Select to view full day report"
 msgstr "Sélectionner pour afficher le rapport complet de la journée"
 
@@ -32863,10 +32847,10 @@ msgstr "Dans Discord, activez Paramètres → Avancés → Mode développeur, pu
 msgid "Add element"
 msgstr "Ajouter un élément"
 
-#: src/lib/components/clock-builder/DisplaySettings.svelte
-msgid "Background image URL"
-msgstr "URL de l'image d'arrière-plan"
+#~ msgid "Background image URL"
+#~ msgstr "URL de l'image d'arrière-plan"
 
+#: src/lib/components/clock-builder/DisplaySettings.svelte
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "Display settings"
 msgstr "Paramètres d'affichage"
@@ -34988,7 +34972,6 @@ msgstr "<0/> Unités et formats"
 msgid "UTC offset"
 msgstr "Décalage UTC"
 
-#: src/lib/clock-builder/labels.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Current time"
 msgstr "Heure actuelle"
@@ -35445,9 +35428,8 @@ msgstr "En vous connectant, vous acceptez nos <0>conditions d'utilisation</0> et
 #~ msgid "Recovery mode"
 #~ msgstr ""
 
-#: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
-msgid "<0/> Back to clock faces"
-msgstr "<0/> Retour aux cadrans"
+#~ msgid "<0/> Back to clock faces"
+#~ msgstr "<0/> Retour aux cadrans"
 
 #: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
 msgid "Demo mode"
@@ -35972,14 +35954,11 @@ msgstr "Google Health est déconnecté. Nocturne a conservé vos données import
 #~ msgid "Discord OAuth2 is not configured on this instance. Ask the administrator to add the Application ID and Client Secret under Settings > Admin > Integrations. The administrator can also set <0/> and <1/>. Or run <2/> directly from Discord."
 #~ msgstr ""
 
-#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
-#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
-msgid "My clock face"
-msgstr "Mon cadran"
+#~ msgid "My clock face"
+#~ msgstr "Mon cadran"
 
-#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
-msgid "Clock builder - Nocturne"
-msgstr "Éditeur de cadran - Nocturne"
+#~ msgid "Clock builder - Nocturne"
+#~ msgstr "Éditeur de cadran - Nocturne"
 
 #: src/lib/components/clock/ClockFaceRendererHarness.test.svelte
 #: src/routes/(authenticated)/clock/config/[id]/+page.svelte
@@ -38284,6 +38263,7 @@ msgstr "Accès en lecture seule"
 msgid "You can read this data, but you cannot change it. This banner shows the time that remains. When the time ends, ask the person who gave you the code for a new code."
 msgstr "Vous pouvez consulter ces données, mais vous ne pouvez pas les modifier. Cette bannière indique le temps restant. Une fois ce délai écoulé, demandez un nouveau code à la personne qui vous a donné celui-ci."
 
+#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/coach-marks/copy.svelte.ts
 #: src/lib/coach-marks/copy.svelte.ts
 msgid "Glucose chart"
@@ -38659,6 +38639,7 @@ msgstr "Vous ne pouvez pas utiliser cette adresse."
 msgid "Could not save the setting. Try again."
 msgstr "Impossible d'enregistrer le paramètre. Réessayez."
 
+#: src/lib/api/remote-messages.svelte.ts
 #: src/lib/components/teams/InviteDialog.svelte
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
@@ -40985,7 +40966,6 @@ msgstr "Une seule condition du groupe suffit"
 #~ msgid "Direction"
 #~ msgstr ""
 
-#: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
 msgid "Trend"
 msgstr "Tendance"
@@ -43431,6 +43411,7 @@ msgid "Choose the second signal first."
 msgstr "Choisissez d'abord le second signal."
 
 #: src/lib/components/reports/custom/workspace/report.svelte.ts
+#: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "This chart cannot show it."
 msgstr "Ce graphique ne peut pas l'afficher."
 
@@ -43451,6 +43432,8 @@ msgstr "Terminez ou supprimez d'abord le bloc {0}. {1}"
 msgid "Pick both periods."
 msgstr "Choisissez les deux périodes."
 
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+#: src/lib/components/entries/entry-deletion.svelte.ts
 #: src/lib/components/reports/custom/workspace/undo.svelte.ts
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "Undo"
@@ -47372,9 +47355,8 @@ msgstr "Courbe de prévision"
 msgid "from"
 msgstr "depuis"
 
-#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
-msgid "If the loop does not send a curve that you select, the rule waits and shows the cause."
-msgstr "Si la boucle n'envoie pas une courbe que vous sélectionnez, la règle attend et en affiche la cause."
+#~ msgid "If the loop does not send a curve that you select, the rule waits and shows the cause."
+#~ msgstr "Si la boucle n'envoie pas une courbe que vous sélectionnez, la règle attend et en affiche la cause."
 
 #: src/lib/components/alerts/RuleBuilderRow.svelte
 msgid "<0/> Choose a forecast curve"
@@ -48466,14 +48448,14 @@ msgstr "Nocturne peut copier l'historique d'un site Nightscout ou démarrer sans
 #~ msgid "Show recovery codes"
 #~ msgstr ""
 
-#: src/lib/components/auth/FirstRecoveryCodes.svelte
-msgid "You are signed in. Your account had no recovery codes, so we made them now."
-msgstr "Vous êtes connecté. Votre compte n'avait pas de codes de récupération, nous venons donc d'en générer."
+#~ msgid "You are signed in. Your account had no recovery codes, so we made them now."
+#~ msgstr "Vous êtes connecté. Votre compte n'avait pas de codes de récupération, nous venons donc d'en générer."
 
 #: src/routes/(unauthenticated)/setup/steps/AccountCreation.svelte
 msgid "Your passkey is saved, but setup did not finish. Sign in with the passkey you made to continue."
 msgstr "Votre clé d'accès est enregistrée, mais la configuration ne s'est pas terminée. Connectez-vous avec la clé d'accès que vous avez créée pour continuer."
 
+#: src/routes/(unauthenticated)/setup/SetupClosed.svelte
 #: src/routes/(unauthenticated)/setup/steps/AccountCreation.svelte
 msgid "Go to sign in"
 msgstr "Accéder à la connexion"
@@ -48538,6 +48520,7 @@ msgid "These values look like mmol/L values stored as mg/dL. Nocturne uses them 
 msgstr "Ces valeurs ressemblent à des valeurs en mmol/L enregistrées comme des mg/dL. Nocturne les utilise en tant que mg/dL, ce qui modifie les calculs d'insuline et d'alertes. Vérifiez chaque programmation et corrigez ses valeurs."
 
 #: src/lib/components/profile/RawMmolSchedulesAlert.svelte
+#: src/lib/utils/notification-labels.svelte.ts
 msgid "Some profile values look like mmol/L"
 msgstr "Certaines valeurs du profil ressemblent à des mmol/L"
 
@@ -52632,13 +52615,11 @@ msgstr "<0/> Une alerte de priorité supérieure était active ; celle-ci serait
 msgid "Alerts this alert replaces"
 msgstr "Alertes remplacées par cette alerte"
 
-#: src/routes/(authenticated)/alerts/[id]/+page.svelte
-msgid "While this alert is active, the alerts you select stay in the list but send nothing. When this alert stops, an alert that is still active sends again."
-msgstr "Tant que cette alerte est active, les alertes sélectionnées restent dans la liste mais n'envoient aucune notification. Lorsque cette alerte cesse, toute alerte encore active recommence à envoyer des notifications."
+#~ msgid "While this alert is active, the alerts you select stay in the list but send nothing. When this alert stops, an alert that is still active sends again."
+#~ msgstr "Tant que cette alerte est active, les alertes sélectionnées restent dans la liste mais n'envoient aucune notification. Lorsque cette alerte cesse, toute alerte encore active recommence à envoyer des notifications."
 
-#: src/lib/components/clock/ClockScreenBadge.svelte
-msgid "<0/> On now"
-msgstr "<0/> Actif maintenant"
+#~ msgid "<0/> On now"
+#~ msgstr "<0/> Actif maintenant"
 
 #: src/lib/components/clock/ClockScreenBadge.svelte
 msgid "<0/> Screen asleep"
@@ -53202,10 +53183,8 @@ msgstr "Le navigateur n'a pas pu copier le lien. Copiez-le ici :"
 msgid "Clock link"
 msgstr "Lien de l'horloge"
 
-#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
-#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
-msgid "The clock face is not saved."
-msgstr "Le cadran de l'horloge n'est pas enregistré."
+#~ msgid "The clock face is not saved."
+#~ msgstr "Le cadran de l'horloge n'est pas enregistré."
 
 #: src/routes/(authenticated)/clock/config/[id]/+page.svelte
 msgid "Link not copied"
@@ -53450,9 +53429,8 @@ msgstr "Une personne devant cette horloge peut maintenir un bouton enfoncé pour
 msgid "It cannot stop an alert."
 msgstr "Elle ne peut pas arrêter une alerte."
 
-#: src/lib/components/clock-builder/DisplaySettings.svelte
-msgid "The clock shows the alerts that fire. <0/> It makes a sound only after a person selects Sound on this screen on the device. Sound plays only while the clock page is open and the screen is on."
-msgstr "L'horloge affiche les alertes qui se déclenchent. <0/> Elle n'émet un son qu'après qu'une personne a sélectionné « Son sur cet écran » sur l'appareil. Le son est émis uniquement tant que la page de l'horloge est ouverte et que l'écran est allumé."
+#~ msgid "The clock shows the alerts that fire. <0/> It makes a sound only after a person selects Sound on this screen on the device. Sound plays only while the clock page is open and the screen is on."
+#~ msgstr "L'horloge affiche les alertes qui se déclenchent. <0/> Elle n'émet un son qu'après qu'une personne a sélectionné « Son sur cet écran » sur l'appareil. Le son est émis uniquement tant que la page de l'horloge est ouverte et que l'écran est allumé."
 
 #: src/lib/components/clock-builder/DisplaySettings.svelte
 msgid "A person at this clock can select Seen. This records that the clock saw the alert. It does not stop the alert."
@@ -53539,18 +53517,14 @@ msgstr "Code QR du lien de l'horloge"
 msgid "Could not make the QR code. Use the link."
 msgstr "Impossible de créer le code QR. Utilisez le lien."
 
-#. 0: faceName
-#: src/lib/components/clock/ClockScreenSetupDialog.svelte
-msgid "The screen shows the clock face \"{0}\" with live data."
-msgstr "L'écran affiche le cadran « {0} » avec les données en direct."
+#~ msgid "The screen shows the clock face \"{0}\" with live data."
+#~ msgstr "L'écran affiche le cadran « {0} » avec les données en direct."
 
-#: src/lib/components/clock/ClockScreenSetupDialog.svelte
-msgid "The screen shows this clock face with live data."
-msgstr "L'écran affiche ce cadran avec les données en direct."
+#~ msgid "The screen shows this clock face with live data."
+#~ msgstr "L'écran affiche ce cadran avec les données en direct."
 
-#: src/lib/components/clock/ClockScreenSetupDialog.svelte
-msgid "It also shows the alerts that fire."
-msgstr "Il affiche également les alertes qui se déclenchent."
+#~ msgid "It also shows the alerts that fire."
+#~ msgstr "Il affiche également les alertes qui se déclenchent."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "It does not show alerts."
@@ -53580,21 +53554,18 @@ msgstr "Impossible de lire les actions disponibles sur l'horloge lorsqu'une aler
 msgid "When an alert fires"
 msgstr "Lorsqu'une alerte se déclenche"
 
-#: src/lib/components/clock/ClockScreenSetupDialog.svelte
-msgid "To stop the alerts on the screen, clear \"Show firing alerts\" in the display settings of the clock face."
-msgstr "Pour ne plus afficher les alertes à l'écran, décochez « Afficher les alertes déclenchées » dans les paramètres d'affichage du cadran."
+#~ msgid "To stop the alerts on the screen, clear \"Show firing alerts\" in the display settings of the clock face."
+#~ msgstr "Pour ne plus afficher les alertes à l'écran, décochez « Afficher les alertes déclenchées » dans les paramètres d'affichage du cadran."
 
 #: src/lib/components/clock/ClockScreenSetupDialog.svelte
 msgid "How to stop it"
 msgstr "Comment l'arrêter"
 
-#: src/lib/components/clock/ClockScreenSetupDialog.svelte
-msgid "To stop all screens, delete this clock face. The link then stops working. In about one minute, each open screen shows that the clock cannot be found."
-msgstr "Pour arrêter tous les écrans, supprimez ce cadran. Le lien cessera alors de fonctionner. Au bout d'environ une minute, chaque écran ouvert indiquera que l'horloge est introuvable."
+#~ msgid "To stop all screens, delete this clock face. The link then stops working. In about one minute, each open screen shows that the clock cannot be found."
+#~ msgstr "Pour arrêter tous les écrans, supprimez ce cadran. Le lien cessera alors de fonctionner. Au bout d'environ une minute, chaque écran ouvert indiquera que l'horloge est introuvable."
 
-#: src/lib/components/clock/ClockScreenSetupDialog.svelte
-msgid "Could not read the settings of this clock face. Close this window and try again."
-msgstr "Impossible de lire les paramètres de ce cadran. Fermez cette fenêtre et réessayez."
+#~ msgid "Could not read the settings of this clock face. Close this window and try again."
+#~ msgstr "Impossible de lire les paramètres de ce cadran. Fermez cette fenêtre et réessayez."
 
 #: src/lib/components/clock/ClockSoundNotice.svelte
 msgid "The browser stopped the sound on this screen."
@@ -54773,9 +54744,8 @@ msgstr "Ce groupe n'existe pas dans cette équipe. <0>Voir tous les groupes</0>"
 msgid "Android and iOS"
 msgstr "Android et iOS"
 
-#: src/lib/components/connectors/UploaderSetupDialog.svelte
-msgid "In Rockit, open Uploads, select Add an upload, then select Nocturne. Enter the Nocturne URL below in Your Nocturne's address. Rockit opens your browser. Sign in there and allow Rockit."
-msgstr "Dans Rockit, ouvrez Uploads, sélectionnez Add an upload, puis Nocturne. Saisissez l'URL de Nocturne ci-dessous dans Your Nocturne's address. Rockit ouvrira votre navigateur. Connectez-vous et autorisez Rockit."
+#~ msgid "In Rockit, open Uploads, select Add an upload, then select Nocturne. Enter the Nocturne URL below in Your Nocturne's address. Rockit opens your browser. Sign in there and allow Rockit."
+#~ msgstr "Dans Rockit, ouvrez Uploads, sélectionnez Add an upload, puis Nocturne. Saisissez l'URL de Nocturne ci-dessous dans Your Nocturne's address. Rockit ouvrira votre navigateur. Connectez-vous et autorisez Rockit."
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "AID use"
@@ -58006,6 +57976,8 @@ msgid_plural "# records selected"
 msgstr[0] "# enregistrement sélectionné"
 msgstr[1] "# enregistrements sélectionnés"
 
+#: src/lib/components/meal-matching/MealMatchReviewDialog.svelte
+#: src/lib/components/meal-matching/MealMatchReviewDialog.svelte
 #: src/lib/components/treatments/FoodEntryDetails.svelte
 msgid "# portion"
 msgid_plural "# portions"
@@ -58896,7 +58868,7 @@ msgstr[1] "# parties de la période contiennent des mesures qu'une personne ou l
 #~ msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0>See data quality</0>"
 #~ msgstr "{0} Les chiffres de ce rapport n'utilisent pas ces mesures. Nocturne les conserve. <0>Voir la qualité des données</0>"
 
-#. 0: duration
+#. 0: excluded[0].duration
 #: src/lib/components/reports/ExcludedTimeNotice.svelte
 msgid "Statistics do not use {0} of this report period"
 msgstr "Les statistiques excluent {0} de la période de ce rapport"
@@ -59215,11 +59187,11 @@ msgstr "Fenêtre de correspondance en minutes"
 #~ msgid "A meal and a treatment can match when they are this many minutes apart or less. <0/>"
 #~ msgstr ""
 
+#: ../ui/src/lib/components/ui/navigation-menu/navigation-menu.svelte
 #: src/lib/utils/chart-option-labels.svelte.ts
 msgid "Main"
 msgstr "Principal"
 
-#: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
 msgid "Line color"
 msgstr "Couleur de la ligne"
@@ -59499,6 +59471,7 @@ msgstr "Mise à jour de Nocturne"
 msgid "A new release of Nocturne is available."
 msgstr "Une nouvelle version de Nocturne est disponible."
 
+#: src/lib/utils/notification-labels.svelte.ts
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Nocturne is updated"
 msgstr "Nocturne a été mis à jour"
@@ -59635,6 +59608,7 @@ msgstr "Clé API à remplacer"
 msgid "An app uses an API key with full access."
 msgstr "Une application utilise une clé API avec un accès complet."
 
+#: src/lib/utils/notification-labels.svelte.ts
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Device clock deviation corrected"
 msgstr "Décalage d'horloge de l'appareil corrigé"
@@ -59897,25 +59871,21 @@ msgstr "Flèche"
 msgid "Age"
 msgstr "Ancienneté"
 
-#: src/lib/clock-builder/labels.svelte.ts
-msgid "Predicted BG"
-msgstr "Glycémie prévue"
+#~ msgid "Predicted BG"
+#~ msgstr "Glycémie prévue"
 
-#: src/lib/clock-builder/labels.svelte.ts
-msgid "Single tracker"
-msgstr "Un seul suivi"
+#~ msgid "Single tracker"
+#~ msgstr "Un seul suivi"
 
 #: src/lib/clock-builder/labels.svelte.ts
 msgid "All trackers"
 msgstr "Tous les suivis"
 
-#: src/lib/clock-builder/labels.svelte.ts
-msgid "Custom text"
-msgstr "Texte personnalisé"
+#~ msgid "Custom text"
+#~ msgstr "Texte personnalisé"
 
-#: src/lib/clock-builder/labels.svelte.ts
-msgid "Full glucose chart"
-msgstr "Graphique complet de glycémie"
+#~ msgid "Full glucose chart"
+#~ msgstr "Graphique complet de glycémie"
 
 #: src/lib/clock-builder/labels.svelte.ts
 msgid "Display"
@@ -59977,13 +59947,11 @@ msgstr "Marqueurs de bolus"
 msgid "Carb markers"
 msgstr "Marqueurs de glucides"
 
-#: src/lib/clock-builder/labels.svelte.ts
-msgid "IOB track"
-msgstr "Piste IOB"
+#~ msgid "IOB track"
+#~ msgstr "Piste IOB"
 
-#: src/lib/clock-builder/labels.svelte.ts
-msgid "COB track"
-msgstr "Piste COB"
+#~ msgid "COB track"
+#~ msgstr "Piste COB"
 
 #: src/lib/clock-builder/labels.svelte.ts
 msgid "Basal track"
@@ -62477,9 +62445,8 @@ msgstr "Enregistrez les paramètres du connecteur avec le bon secret API pour re
 msgid "{0} <0/> Nocturne does not send the records it saves while write-back is paused. {1}"
 msgstr "{0} <0/> Nocturne n'envoie pas les enregistrements qu'il sauvegarde pendant que l'écriture en retour est en pause. {1}"
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "The Nightscout connector is not configured."
-msgstr "Le connecteur Nightscout n'est pas configuré."
+#~ msgid "The Nightscout connector is not configured."
+#~ msgstr "Le connecteur Nightscout n'est pas configuré."
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Nocturne has not imported your history yet."
@@ -62598,10 +62565,8 @@ msgstr ""
 msgid "Consensus target: at least {0} of time in range."
 msgstr ""
 
-#. 0: typedPercent(settings.backgroundOpacity ?? 0)
-#: src/lib/components/clock-builder/DisplaySettings.svelte
-msgid "Image brightness: {0}"
-msgstr ""
+#~ msgid "Image brightness: {0}"
+#~ msgstr ""
 
 #. 0: wholePercent((element.style?.opacity ?? 1.0) * 100)
 #: src/lib/components/clock-builder/TextStyleControls.svelte
@@ -62658,10 +62623,8 @@ msgstr ""
 msgid "Importing history from Nightscout: {0} <0/>"
 msgstr ""
 
-#. 0: wholePercent(Math.floor(percent))
-#: src/lib/components/calendar/CalendarDayCell.svelte
-msgid "Not much data: the readings cover {0} of the day, so the figures for this day are less certain."
-msgstr ""
+#~ msgid "Not much data: the readings cover {0} of the day, so the figures for this day are less certain."
+#~ msgstr ""
 
 #. 0: dateLabel; 1: onePlacePercent(figures.veryHighPercent); 2: onePlacePercent(figures.highPercent); 3: onePlacePercent(figures.inRangePercent); 4: onePlacePercent(figures.lowPercent); 5: onePlacePercent(figures.veryLowPercent); 6: bgText(figures.averageGlucose, units); 7: unitLabel; 8: figures.lowCoverage ? ` ${lowCoverageText(figures.coveragePercent)}` \\: ""
 #: src/lib/components/calendar/CalendarDayCell.svelte
@@ -63334,6 +63297,7 @@ msgstr ""
 msgid "The relay continues to send alerts for now. If the plan stays unpaid, alerts that go through the relay stop. <0/>"
 msgstr ""
 
+#: src/lib/utils/notification-labels.svelte.ts
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Nocturne Relay stops"
 msgstr ""
@@ -63540,6 +63504,7 @@ msgstr ""
 msgid "Alerts that go through Nocturne Relay are not sent"
 msgstr ""
 
+#: src/lib/utils/notification-labels.svelte.ts
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
 msgid "Nocturne Relay does not send alerts"
 msgstr ""
@@ -63827,7 +63792,7 @@ msgstr ""
 msgid "See data quality"
 msgstr ""
 
-#. 0: plural(excluded.periods ?? 0, [ "One part of the period has readings that a person or the sensor marked as not accurate.", "# parts of the period have readings that a person or the sensor marked as not accurate.", ])
+#. 0: plural(parts, [ "One part of the period has readings that a person or the sensor marked as not accurate.", "# parts of the period have readings that a person or the sensor marked as not accurate.", ])
 #: src/lib/components/reports/ExcludedTimeNotice.svelte
 msgid "{0} The figures in this report do not use these readings. Nocturne keeps them. <0/>"
 msgstr ""
@@ -64131,9 +64096,8 @@ msgstr ""
 msgid "Authenticator app setups. Each person who used an authenticator app signs in without a code until they set it up again. Trusted devices are removed."
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
-msgid "The client secrets of sign-in providers (OIDC) that Nocturne stores. Sign-in through such a provider fails until its client secret is entered again."
-msgstr ""
+#~ msgid "The client secrets of sign-in providers (OIDC) that Nocturne stores. Sign-in through such a provider fails until its client secret is entered again."
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "The identity of this server to other servers that link to it. Each of those servers must approve the new identity."
@@ -64149,9 +64113,8 @@ msgstr ""
 msgid "Delete the keys that the old <0/> encrypted, and the data that only they can read: <1/>"
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
-msgid "<0>Sign-in providers.</0> A platform administrator enters the client secret of each sign-in provider (OIDC) again. In Nocturne, go to Settings, Administration, Identity providers, and edit each provider."
-msgstr ""
+#~ msgid "<0>Sign-in providers.</0> A platform administrator enters the client secret of each sign-in provider (OIDC) again. In Nocturne, go to Settings, Administration, Identity providers, and edit each provider."
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 msgid "The <0/> file holds the instance key, the data protection key and the database passwords of your server. The database does not hold them, so a database backup cannot give them back. This guide makes new values and sets them in your database."
@@ -64169,9 +64132,8 @@ msgstr ""
 msgid "<0/>. It holds <1/>, <2/> and the database passwords. The database does not hold them. If you lost it, see <3>Lost the .env file</3>."
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-msgid "The script writes <0/> to <1/>. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy of that file in a different location from your database backups. If you lose the value, Nocturne does not start until you set the original value again. As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Sign-in through a provider with a stored client secret fails until the secret is entered again. The steps are in <2>\"If you lose DATA_PROTECTION_KEY\"</2> in the Docker Compose guide. Run them on the server in <3/>, and put <4/> in front of each <5/> command. A boot volume backup holds the database and the file together, so keep each boot volume backup as safe as the server."
-msgstr ""
+#~ msgid "The script writes <0/> to <1/>. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy of that file in a different location from your database backups. If you lose the value, Nocturne does not start until you set the original value again. As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Sign-in through a provider with a stored client secret fails until the secret is entered again. The steps are in <2>\"If you lose DATA_PROTECTION_KEY\"</2> in the Docker Compose guide. Run them on the server in <3/>, and put <4/> in front of each <5/> command. A boot volume backup holds the database and the file together, so keep each boot volume backup as safe as the server."
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
 msgid "If you installed before <0/> was added, run <1/> on the server one time. It adds the key, and Nocturne then encrypts the stored keys. Data that these keys protect stays readable."
@@ -64221,10 +64183,8 @@ msgstr ""
 msgid "In your <0>nocturne</0> stack, put a new value in <1/>. Use a value from <2/>. Then update the stack. This starts the API again."
 msgstr ""
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "The client secrets of sign-in providers (OIDC) that Nocturne stores. The providers stay on, but sign-in through such a provider fails until its client secret is entered again. A platform administrator who can still sign in, for example with a passkey, enters each secret again. In Nocturne, go to Settings, Administration, Identity providers, and edit each provider. If no platform administrator can sign in, use the instance key. The steps are in \"Sign in again after a key reset\" in the <0>operator guide</0>. Providers that you set in the configuration are not changed."
-msgstr ""
+#~ msgid "The client secrets of sign-in providers (OIDC) that Nocturne stores. The providers stay on, but sign-in through such a provider fails until its client secret is entered again. A platform administrator who can still sign in, for example with a passkey, enters each secret again. In Nocturne, go to Settings, Administration, Identity providers, and edit each provider. If no platform administrator can sign in, use the instance key. The steps are in \"Sign in again after a key reset\" in the <0>operator guide</0>. Providers that you set in the configuration are not changed."
+#~ msgstr ""
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
@@ -67313,4 +67273,1015 @@ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
 msgid "If no app sends these settings to Nocturne, copy the profile on the <0>profile page</0>. You can change all values of the copy there."
+msgstr ""
+
+#: ../ui/src/lib/modifier-key.svelte.ts
+msgid "Ctrl"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "New clock"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Enter an image address that starts with https://."
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Trend arrow"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "One tracker"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Insulin on board track"
+msgstr ""
+
+#: src/lib/clock-builder/labels.svelte.ts
+msgid "Carbs on board track"
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+msgid "Nocturne could not do this. Try again."
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+msgid "Could not load the clock. Try again."
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+msgid "Could not get the chart of this goal. Try again."
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+msgid "The date range is too long. Select a shorter range."
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+msgid "The date is not valid. Select another date."
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+msgid "Enter a title and a description."
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+msgid "The support team of this server cannot receive messages from Nocturne."
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+msgid "Could not send your issue. Try again."
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+msgid "An image is missing."
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+msgid "The year is not valid."
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+msgid "The link type is not valid."
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+msgid "Could not load the comparison results. Try again."
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+msgid "This comparison no longer exists."
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+msgid "Could not run the test. Try again."
+msgstr ""
+
+#: src/lib/api/remote-messages.svelte.ts
+msgid "Could not delete the entry. Try again."
+msgstr ""
+
+#: src/lib/components/RockitQuickConnect.svelte
+#: src/lib/components/connectors/UploaderSetupView.svelte
+msgid "In Rockit, open Uploads and select Add an upload. Select Scan a QR code instead, then scan this code."
+msgstr ""
+
+#: src/lib/components/RockitQuickConnect.svelte
+msgid "QR code to connect Rockit"
+msgstr ""
+
+#: src/lib/components/RockitQuickConnect.svelte
+msgid "Rockit shows a short code after the scan. Enter it here to approve the connection."
+msgstr ""
+
+#: src/lib/components/RockitQuickConnect.svelte
+msgid "If you use Nocturne on the same phone as Rockit, enter the Nocturne URL below in Rockit. Rockit opens your browser. Sign in there and allow Rockit."
+msgstr ""
+
+#: src/lib/test-stubs/AccountCreation.test-stub.svelte
+msgid "Stub: attempt"
+msgstr ""
+
+#: src/lib/test-stubs/AccountCreation.test-stub.svelte
+msgid "Stub: account made"
+msgstr ""
+
+#: src/lib/test-stubs/ConnectorSetupComplete.test-stub.svelte
+msgid "Stub: connector saved"
+msgstr ""
+
+#: src/lib/test-stubs/DataSourceSelection.test-stub.svelte
+msgid "Stub: choose dexcom"
+msgstr ""
+
+#: src/lib/test-stubs/DataSourceSelection.test-stub.svelte
+msgid "Stub: choose xdrip"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Compression low detected"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Possible overnight compression lows are ready to review"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Release notes"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "A Nocturne update is available"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Enter some secrets again"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Enter the platform credentials again"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Set DATA_PROTECTION_KEY on the server"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "The keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key are not encrypted in the database. A person with a copy of the database can read them. Set DATA_PROTECTION_KEY on the server. Then start Nocturne again."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Open connectors"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Open alerts"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "This rule cannot run as set, so it sends no alerts."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "This rule sends alerts, but its auto-resolve or smart snooze conditions cannot run as set."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "This rule sends alerts, but its repeat settings cannot run as set, so it sends each alert one time only."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "No level 0 channel of this rule sends, so the first alert goes to the next level that has a channel that sends."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "This rule has waited 24 hours for usable data, so it cannot send alerts until usable data comes back."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "This alert had no usable data for 24 hours, so Nocturne closes the alert. The rule cannot send alerts until usable data comes back."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "This rule uses the glucose forecast, but there is no forecast because a therapy setting is not set."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "An alert channel stopped"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "An alert channel stopped."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "An alert channel has no recipient"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "An alert channel has no recipient."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Open platform settings"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Nocturne Relay sends alerts again"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Your Discord alerts do not arrive"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "A team has a new name"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "A team has new staff"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Team staff are waiting for your approval"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Your sharing link was replaced"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "The previous link no longer opens your data. Go to Public access in settings to create a new link, then send it to anyone who was using the old one."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "A connected account's device clock ran at a different offset from its timezone for a while. Affected timestamps are adjusted as that data syncs, so some historical entries may shift."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "A device clock is ahead"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "A device sent data with a time more than 5 minutes after the current time. Alerts do not use this data until the current time is near that time. Set the clock on the device to the correct time."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Timezone updated from your connected account"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Some uploads could not be stored"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "An uploader sent a record Nocturne could not store. Most uploaders treat it as saved, so it is kept under Data Quality for you to review or export."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Some target or ISF values look like mmol/L values stored as mg/dL. These values change insulin and alert calculations. Go to your profile settings to check and correct them."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Manage keys"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Your membership request was approved"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Your membership request was denied"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Your connected account now reports a different timezone, so a matching entry was added to your timezone timeline. You can review or edit it in settings."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Open the rule, check its settings, and save it."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Open the rule and check its channels."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Open the rule to see the cause."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Open the rule to see which setting."
+msgstr ""
+
+#: src/routes/(authenticated)/clock/+page.svelte
+msgid "Could not delete the clock. Try again."
+msgstr ""
+
+#: src/routes/(authenticated)/clock/+page.svelte
+#: src/routes/(authenticated)/clock/+page.svelte
+msgid "Could not create the clock. Try again."
+msgstr ""
+
+#: src/routes/(authenticated)/clock/+page.svelte
+msgid "Clock deleted"
+msgstr ""
+
+#: src/routes/(authenticated)/clock/+page.svelte
+msgid "Create a clock that shows live glucose on a screen."
+msgstr ""
+
+#: src/routes/(authenticated)/clock/+page.svelte
+msgid "The clocks that you made."
+msgstr ""
+
+#: src/routes/(authenticated)/clock/+page.svelte
+msgid "Could not load the clocks. Try again."
+msgstr ""
+
+#: src/routes/(authenticated)/clock/+page.svelte
+#: src/routes/(authenticated)/clock/+page.svelte
+msgid "No clocks yet"
+msgstr ""
+
+#: src/routes/(authenticated)/clock/+page.svelte
+msgid "Create a clock to show live glucose on a phone, a tablet or a monitor."
+msgstr ""
+
+#: src/routes/(authenticated)/clock/+page.svelte
+msgid "Delete clock"
+msgstr ""
+
+#. 0: clockFaceToDelete?.name
+#: src/routes/(authenticated)/clock/+page.svelte
+msgid "Delete \"{0}\"? In about one minute, each screen that shows this clock stops showing it. You cannot undo this."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/setup-refusal.svelte.ts
+msgid "Setup is already complete. Sign in instead."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/setup-refusal.svelte.ts
+msgid "This account is not a member."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/setup-refusal.svelte.ts
+msgid "Sign-in failed. Try again."
+msgstr ""
+
+#: src/lib/components/admin/OidcProvidersTabContent.svelte
+msgid "Nocturne cannot read the private key. Nobody can sign in with this provider until you enter the key again."
+msgstr ""
+
+#: src/lib/components/admin/OidcProvidersTabContent.svelte
+msgid "Nocturne cannot read the client secret. Nobody can sign in with this provider until you enter the secret again."
+msgstr ""
+
+#. 0: wholePercent(Math.floor(percent))
+#: src/lib/components/calendar/CalendarDayCell.svelte
+msgid "Not much data: the readings that statistics use cover {0} of the day, so the figures for this day are less certain."
+msgstr ""
+
+#: src/lib/components/calendar/CalendarDayCell.svelte
+msgid "Statistics do not use the readings of this day. A person or the sensor marked them as not accurate."
+msgstr ""
+
+#: src/lib/components/auth/FirstRecoveryCodes.svelte
+msgid "Your account had no recovery codes, so we made them now."
+msgstr ""
+
+#: src/lib/components/auth/RecoveryCodes.svelte
+msgid "Leave without saving your codes?"
+msgstr ""
+
+#: src/lib/components/auth/RecoveryCodes.svelte
+msgid "You will not see them again."
+msgstr ""
+
+#: src/lib/components/clock-builder/AddElementMenu.svelte
+msgid "Add an element to the first row"
+msgstr ""
+
+#: src/lib/components/clock-builder/AddElementMenu.svelte
+msgid "Add an element to the last row"
+msgstr ""
+
+#: src/lib/components/clock-builder/ClockBuilderHeader.svelte
+msgid "Redo"
+msgstr ""
+
+#: src/lib/components/clock-builder/DropZone.svelte
+msgid "New row at the top"
+msgstr ""
+
+#: src/lib/components/clock-builder/DropZone.svelte
+msgid "New row at the bottom"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Close element settings"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "On the canvas, use the Delete key to remove this element."
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "On the canvas, use the arrow keys to move this element and the Delete key to remove it."
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "This tracker no longer exists"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "# selected"
+msgid_plural "# selected"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Width"
+msgstr ""
+
+#: src/lib/components/clock-builder/ElementInspector.svelte
+msgid "Single line color"
+msgstr ""
+
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "Size"
+msgstr ""
+
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "Custom color"
+msgstr ""
+
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "Custom color code"
+msgstr ""
+
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "Opacity"
+msgstr ""
+
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "CSS property"
+msgstr ""
+
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "CSS value"
+msgstr ""
+
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "Remove CSS property"
+msgstr ""
+
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "New CSS property"
+msgstr ""
+
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "New CSS value"
+msgstr ""
+
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "Add CSS property"
+msgstr ""
+
+#: src/lib/components/clock-builder/TextStyleControls.svelte
+msgid "Add CSS properties, for example text-shadow or letter-spacing. If a value has an address, each screen loads it, and its host can see the IP address of each person who opens the clock."
+msgstr ""
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "Old readings are not marked"
+msgstr ""
+
+#. 0: minutesText(minutes)
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "Mark a reading as old after {0}"
+msgstr ""
+
+#. 0: typedPercent(imageOpacity)
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "Image opacity: {0}"
+msgstr ""
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "The clock shows each active alert. <0/> It makes a sound only after a person selects Sound on this screen on the device. Sound plays only while the clock page is open and the screen is on."
+msgstr ""
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "Color the background by glucose"
+msgstr ""
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "Image opacity"
+msgstr ""
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "Background image address"
+msgstr ""
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "Each screen loads the image from this address. The host of the image can see the IP address of each person who opens the clock."
+msgstr ""
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "Minutes before a reading is marked as old"
+msgstr ""
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "The check is off. An old reading stays on the clock as if it were new."
+msgstr ""
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "Show active alerts"
+msgstr ""
+
+#: src/lib/components/clock-builder/DisplaySettings.svelte
+msgid "Screensaver: the clock moves around the screen"
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenBadge.svelte
+msgid "On now on # screen"
+msgid_plural "On now on # screens"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/clock/ClockScreenBadge.svelte
+msgid "On now"
+msgstr ""
+
+#. 0: faceName
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "The screen shows the clock \"{0}\" with live data."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "The screen shows this clock with live data."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "It also shows each active alert."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "To stop the alerts on the screen, clear \"Show active alerts\" in the display settings of the clock."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "To stop all screens, delete this clock. The link then stops working. In about one minute, each open screen shows that the clock cannot be found."
+msgstr ""
+
+#: src/lib/components/clock/ClockScreenSetupDialog.svelte
+msgid "Could not read the settings of this clock. Close this window and try again."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "An alert-state condition uses a rule that does not exist."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Choose another rule, or remove the condition."
+msgstr ""
+
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+msgid "If the loop does not send this curve, the rule waits and shows the cause."
+msgstr ""
+
+#: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
+msgid "If the loop does not send one of these curves, the rule uses the others. If it sends none of them, the rule waits and shows the cause."
+msgstr ""
+
+#. 0: entry.supersededBy
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "Not silenced by \"{0}\", because no channel of that alert works"
+msgstr ""
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "Not silenced by an alert that replaces this one, because no channel of that alert works"
+msgstr ""
+
+#: src/lib/components/entries/BGCheckSection.svelte
+msgid "Remove BG check"
+msgstr ""
+
+#: src/lib/components/entries/BasalInjectionSection.svelte
+msgid "Remove long-acting injection"
+msgstr ""
+
+#: src/lib/components/entries/BolusSection.svelte
+msgid "Remove insulin"
+msgstr ""
+
+#: src/lib/components/entries/CarbIntakeSection.svelte
+msgid "Remove carbs"
+msgstr ""
+
+#: src/lib/components/entries/DeviceEventSection.svelte
+msgid "Remove device event"
+msgstr ""
+
+#. 0: label
+#: src/lib/components/entries/EntryEditDialog.svelte
+msgid "Nocturne cannot read the number in {0}. Enter it again."
+msgstr ""
+
+#: src/lib/components/entries/EntryEditDialog.svelte
+msgid "This record is stored with an amount. You cannot save it without one."
+msgstr ""
+
+#: src/lib/components/entries/EntryEditDialog.svelte
+msgid "Enter the glucose for this BG check. You cannot save it without a value."
+msgstr ""
+
+#: src/lib/components/entries/EntryEditDialog.svelte
+msgid "Enter the units for this injection. You cannot save it without an amount."
+msgstr ""
+
+#: src/lib/components/entries/EntryEditDialog.svelte
+msgid "Enter the insulin for this bolus. You cannot save it without an amount."
+msgstr ""
+
+#: src/lib/components/entries/EntryEditDialog.svelte
+msgid "Enter the carbs for these foods. You cannot save them without an amount."
+msgstr ""
+
+#: src/lib/components/entries/EntryEditDialog.svelte
+msgid "Nocturne did not save all sections."
+msgstr ""
+
+#: src/lib/components/entries/EntryEditDialog.svelte
+msgid "This entry was already deleted."
+msgstr ""
+
+#: src/lib/components/entries/EntryEditDialog.svelte
+msgid "Keep"
+msgstr ""
+
+#: src/lib/components/entries/EntryEditDialog.svelte
+msgid "Nocturne saved some of these sections. Save again to finish."
+msgstr ""
+
+#: src/lib/components/entries/EntryEditDialog.svelte
+msgid "Enter an amount to save."
+msgstr ""
+
+#. 0: app
+#: src/lib/components/entries/EntryEditDialog.svelte
+msgid "{0} still counts a dose or carbs that you delete here."
+msgstr ""
+
+#: src/lib/components/entries/NoteSection.svelte
+msgid "Remove note"
+msgstr ""
+
+#. 0: value
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "{0} U of long-acting insulin"
+msgstr ""
+
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "a BG check"
+msgstr ""
+
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "a note"
+msgstr ""
+
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "a device event"
+msgstr ""
+
+#. 0: value
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "Insulin, {0} U, will be deleted when you save."
+msgstr ""
+
+#. 0: value
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "Carbs, {0} g, will be deleted when you save."
+msgstr ""
+
+#. 0: value
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "Long-acting injection, {0} U, will be deleted when you save."
+msgstr ""
+
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "This BG check will be deleted when you save."
+msgstr ""
+
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "This note will be deleted when you save."
+msgstr ""
+
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "This device event will be deleted when you save."
+msgstr ""
+
+#. 0: names
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "Nocturne did not delete {0}. Try again."
+msgstr ""
+
+#. 0: names
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "Nocturne could not confirm that it deleted {0}. Try again."
+msgstr ""
+
+#. 0: names
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "You do not have permission to change {0}. Save and Delete do not change this data."
+msgstr ""
+
+#. 0: names
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "Deleted {0}"
+msgstr ""
+
+#. 0: names
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "Nocturne did not restore {0}, because newer records exist."
+msgstr ""
+
+#. 0: names
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "Nocturne did not restore {0}. Try again."
+msgstr ""
+
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "Entry restored"
+msgstr ""
+
+#: src/lib/components/patient/device-catalog.svelte.ts
+msgid "Also adds sensor and transmitter trackers for this model."
+msgstr ""
+
+#: src/lib/components/patient/device-catalog.svelte.ts
+msgid "Also adds a sensor tracker for this model."
+msgstr ""
+
+#: src/lib/components/patient/device-catalog.svelte.ts
+msgid "Also adds a pod tracker for this model."
+msgstr ""
+
+#: src/lib/components/patient/device-catalog.svelte.ts
+msgid "Also adds infusion site and reservoir trackers for this model."
+msgstr ""
+
+#: src/lib/components/people/PeopleRoster.svelte
+msgid "Goals, sort by goals not met"
+msgstr ""
+
+#: src/lib/components/people/PeopleFilters.svelte
+#: src/lib/components/people/people-filter-text.svelte.ts
+msgid "A goal is not met"
+msgstr ""
+
+#: src/lib/components/people/PeopleFilters.svelte
+#: src/lib/components/people/people-filter-text.svelte.ts
+msgid "No goals set"
+msgstr ""
+
+#: src/lib/components/people/people-sort-text.svelte.ts
+msgid "Goals met"
+msgstr ""
+
+#: src/lib/components/people/people-sort-text.svelte.ts
+msgid "Goals not met"
+msgstr ""
+
+#: src/lib/components/reports/ExcludedTimeNotice.svelte
+msgid "Statistics do not use some of the time in this report"
+msgstr ""
+
+#: src/lib/components/trackers/ReplacedReasonField.svelte
+msgid "Completion reason for the running tracker"
+msgstr ""
+
+#. 0: run.definitionName; 1: formatDayTime(run.startedAt!)
+#: src/lib/components/trackers/ReplacedReasonField.svelte
+msgid "This start completes {0}, started {1}."
+msgstr ""
+
+#. 0: preset.name
+#: src/lib/components/trackers/TrackerPresetApplyDialog.svelte
+msgid "Apply {0}"
+msgstr ""
+
+#: src/lib/components/trackers/TrackerPresetApplyDialog.svelte
+msgid "Select why the running tracker ended."
+msgstr ""
+
+#: src/lib/components/trackers/TrackerRunEditDialog.svelte
+msgid "Failed to save the changes"
+msgstr ""
+
+#: src/lib/components/trackers/TrackerRunEditDialog.svelte
+msgid "Select a preset"
+msgstr ""
+
+#: src/lib/components/trackers/TrackerRunEditDialog.svelte
+msgid "Preset (optional)"
+msgstr ""
+
+#: src/lib/components/trackers/TrackerRunEditDialog.svelte
+msgid "A preset fills in the tracker and the start notes."
+msgstr ""
+
+#: src/lib/components/trackers/TrackerRunEditDialog.svelte
+msgid "Start notes (optional)"
+msgstr ""
+
+#: src/lib/components/trackers/TrackerRunEditDialog.svelte
+msgid "Completion notes (optional)"
+msgstr ""
+
+#: src/lib/components/trackers/TrackerStartDialog.svelte
+msgid "Nocturne could not check for a running tracker. If one is running, this start completes it."
+msgstr ""
+
+#: src/routes/(fullscreen)/connect/rockit/+page.svelte
+msgid "Connect Rockit - Nocturne"
+msgstr ""
+
+#: src/routes/(fullscreen)/connect/rockit/+page.svelte
+msgid "Connect Rockit"
+msgstr ""
+
+#: src/routes/(fullscreen)/connect/rockit/+page.svelte
+msgid "Scan the QR code from Rockit, not from your camera app."
+msgstr ""
+
+#: src/routes/(fullscreen)/connect/rockit/+page.svelte
+msgid "Copy the Nocturne URL"
+msgstr ""
+
+#: src/routes/(fullscreen)/connect/rockit/+page.svelte
+msgid "Connect without the QR code"
+msgstr ""
+
+#: src/routes/(fullscreen)/connect/rockit/+page.svelte
+msgid "In Rockit, enter this URL in Your Nocturne's address. Rockit opens your browser. Sign in there and allow Rockit."
+msgstr ""
+
+#: src/routes/(fullscreen)/connect/rockit/+page.svelte
+msgid "In Rockit, open Uploads and select Add an upload. Select Scan a QR code instead, then scan the code again."
+msgstr ""
+
+#: ../ui/src/lib/components/ui/glucose-value-indicator.svelte
+msgid "Syncing..."
+msgstr ""
+
+#: ../ui/src/lib/components/ui/glucose-value-indicator.svelte
+msgid "Select to sync data"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "While this alert is active, the alerts you select stay in the list but send nothing. When this alert stops, an alert that is still active sends again. If no channel of this alert works, it does not silence the others."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "The Nightscout connector is off or is not set up correctly."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
+msgid "<0/> Off"
+msgstr ""
+
+#: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
+msgid "This clock has no layout. Ask its owner to save it again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
+msgid "<0/> Back to Clock"
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/steps/AccountCreation.svelte
+msgid "Sign in to continue setup"
+msgstr ""
+
+#. 0: date
+#: src/lib/components/reports/custom/custom-report-labels.svelte.ts
+msgid "Reached {0}"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "The client secrets of sign-in providers (OIDC) that Nocturne stores. The providers stay on, but nobody can sign in with such a provider until its client secret is entered again. The sign-in page does not show it. If no administrator can sign in another way, your site is in recovery mode. A platform administrator who can still sign in, for example with a passkey, enters each secret again. In Nocturne, go to Settings, Administration, Identity providers. The list shows which providers need their secret. If no platform administrator can sign in, use the instance key. The steps are in \"Sign in again after a key reset\" in the <0>operator guide</0>. Providers that you set in the configuration are not changed."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "The client secrets of sign-in providers (OIDC) that Nocturne stores. Nobody can sign in with such a provider until its client secret is entered again. The sign-in page does not show it. If no administrator can sign in another way, your site is in recovery mode."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
+msgid "<0>Sign-in providers.</0> A platform administrator enters the client secret of each sign-in provider (OIDC) again. In Nocturne, go to Settings, Administration, Identity providers. The list shows which providers need their secret. Edit each of them."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+msgid "The script writes <0/> to <1/>. Nocturne uses it to encrypt the keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key. Keep a copy of that file in a different location from your database backups. If you lose the value, Nocturne does not start until you set the original value again. As a last resort only, you can delete the encrypted keys. That loses every authenticator app setup, the stored client secrets of sign-in providers, the identity of this server to other servers, and guest-link sessions. Nobody can sign in with a provider that has a stored client secret until the secret is entered again. The steps are in <2>\"If you lose DATA_PROTECTION_KEY\"</2> in the Docker Compose guide. Run them on the server in <3/>, and put <4/> in front of each <5/> command. A boot volume backup holds the database and the file together, so keep each boot volume backup as safe as the server."
+msgstr ""
+
+#: ../ui/src/lib/components/ui/breadcrumb/breadcrumb-ellipsis.svelte
+msgid "More"
+msgstr ""
+
+#: ../ui/src/lib/components/ui/breadcrumb/breadcrumb.svelte
+msgid "Breadcrumb"
+msgstr ""
+
+#: ../ui/src/lib/components/ui/command/command-dialog.svelte
+msgid "Command palette"
+msgstr ""
+
+#: ../ui/src/lib/components/ui/command/command-dialog.svelte
+msgid "Search for a command to run"
+msgstr ""
+
+#: ../ui/src/lib/components/ui/command/command-list.svelte
+msgid "Suggestions"
+msgstr ""
+
+#: ../ui/src/lib/components/ui/pagination/pagination-ellipsis.svelte
+msgid "More pages"
+msgstr ""
+
+#. 0: page.value
+#: ../ui/src/lib/components/ui/pagination/pagination-link.svelte
+msgid "Page {0}"
+msgstr ""
+
+#: ../ui/src/lib/components/ui/pagination/pagination-next-button.svelte
+msgid "Go to next page"
+msgstr ""
+
+#: ../ui/src/lib/components/ui/pagination/pagination-prev-button.svelte
+msgid "Go to previous page"
+msgstr ""
+
+#: ../ui/src/lib/components/ui/pagination/pagination.svelte
+msgid "Pagination"
+msgstr ""
+
+#: ../ui/src/lib/components/ui/range-calendar/range-calendar-month-select.svelte
+msgid "Select a month"
+msgstr ""
+
+#: ../ui/src/lib/components/ui/range-calendar/range-calendar-year-select.svelte
+msgid "Select a year"
+msgstr ""
+
+#: ../ui/src/lib/components/ui/sonner/sonner.svelte
+msgid "Close notification"
+msgstr ""
+
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+msgid "Could not save the clock. Try again."
+msgstr ""
+
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+msgid "The clock is not saved."
+msgstr ""
+
+#. 0: place.row + 1; 1: place.position + 1
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+msgid "Row {0}, position {1}."
+msgstr ""
+
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+msgid "Could not reset the clock. Try again."
+msgstr ""
+
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+msgid "Clock saved"
+msgstr ""
+
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+msgid "Edit clock - Nocturne"
+msgstr ""
+
+#. 0: rowIndex + 1
+#: src/routes/(authenticated)/clock/config/[id]/+page.svelte
+msgid "Row {0}"
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "To finish, keep the channel that stopped, or replace it with one that works while Nocturne is closed. Then send another test."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "Nocturne Relay does not send alerts now. To finish, send another test when it sends alerts again, or add a channel that does not use it."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "An alert-state condition uses a rule that does not exist, so this rule cannot alert."
 msgstr ""

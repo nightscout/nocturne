@@ -59,6 +59,11 @@ export function baseConfig({ out, content, aliases = [], compilerOptions }) {
         },
       },
       {
+        name: "paint-in-a-task",
+        enforce: "pre",
+        resolveId: (source) => (/\/after-next-paint(\.js)?$/.test(source) ? here("src/replay/after-next-paint.js") : null),
+      },
+      {
         // app.css loads the fonts from the app's static root.
         name: "copy-fonts",
         closeBundle() {
@@ -87,10 +92,17 @@ export function baseConfig({ out, content, aliases = [], compilerOptions }) {
         ...aliases,
       ],
     },
+    experimental: {
+      // The page that loads the bundle is a level above `vendor/`, where the build puts its images.
+      renderBuiltUrl: (file, { hostType }) => (hostType === "js" ? `vendor/${file}` : { relative: true }),
+    },
     build: {
       outDir: `${out}vendor`,
       emptyOutDir: true,
       cssCodeSplit: false,
+      // One file holds the modules layerchart imports on demand too, and without this a static import
+      // of one (its Spline) can run before the module has: "... is not a constructor", and no charts.
+      rolldownOptions: { output: { strictExecutionOrder: true } },
       lib: {
         entry: here("src/tour/index.js"),
         name: "NocturneTour",

@@ -331,6 +331,9 @@ public class AlertRulesController : ControllerBase
                     null, request.Severity ?? AlertRuleSeverity.Warning, request.Supersedes, token) is { } badSupersedes)
                 return this.BadRequestProblem(badSupersedes);
             if (request.IsEnabled
+                && await RejectMissingTargetsAsync(null, request.ConditionType, conditionParamsJson, token) is { } missingTarget)
+                return missingTarget;
+            if (request.IsEnabled
                 && await RejectMissingAuxiliaryTargetsAsync(
                     request.AutoResolveEnabled ? trees.AutoResolveParams : null, trees.ClientConfiguration, token) is { } missing)
                 return missing;
@@ -459,6 +462,9 @@ public class AlertRulesController : ControllerBase
             if (await _referenceService.CheckSupersedesAsync(id, write.Severity, request.Supersedes, token) is { } badSupersedes)
                 return this.BadRequestProblem(badSupersedes);
             if (request.IsEnabled
+                && await RejectMissingTargetsAsync(id, request.ConditionType, conditionParamsJson, token) is { } missingTarget)
+                return missingTarget;
+            if (request.IsEnabled
                 && await RejectMissingAuxiliaryTargetsAsync(
                     request.AutoResolveEnabled ? trees.AutoResolveParams : null, trees.ClientConfiguration, token) is { } missing)
                 return missing;
@@ -482,7 +488,7 @@ public class AlertRulesController : ControllerBase
             return refused;
         _rearm.Committed();
         if (wasEnabled && !request.IsEnabled)
-            await _retirement.CloseAsync([id], tenantId, CancellationToken.None);
+            await _retirement.CloseDisabledAsync([id], tenantId, CancellationToken.None);
 
         return Ok(await ReadBackAsync(id, ct));
     }
@@ -498,43 +504,48 @@ public class AlertRulesController : ControllerBase
     [ProducesResponseType(typeof(ReferencingRulesResponse), StatusCodes.Status409Conflict)]
     public async Task<ActionResult> DeleteRule(Guid id, CancellationToken ct)
     {
-        var tenantId = _tenantAccessor.TenantId;
-        var rule = await _alerts.GetRuleAsync(id, ct);
-        if (rule is null)
-            return NotFound();
-
-        // Managed rules are owned by their source feature's configuration (e.g. a tracker
-        // notification threshold) — deleting here would only get re-synthesised by the
-        // backfill. Delete the source config instead.
-        if (rule.ManagedBy is not null)
+        await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
+        return await unit.CommitAsync<ActionResult>(async token =>
         {
-            return Conflict(new ReferencingRulesResponse([], rule.ManagedBy));
-        }
+            var rules = new AlertRuleRepository(unit, _time);
+            await rules.LockRelationsAsync(token);
+            var rule = await _alerts.GetRuleAsync(id, token);
+            if (rule is null)
+                return NotFound();
 
-        // Refuse to break the alert_state graph: if any other rule references this one, the
-        // caller must update or delete those first. Returning the offending ids lets the FE
-        // either link to them or offer a cascade-delete.
-        var referencing = await _referenceService.FindReferencingRulesAsync(id, ct);
-        if (referencing.Count > 0)
-        {
-            return Conflict(new ReferencingRulesResponse(referencing));
-        }
+            // Managed rules are owned by their source feature's configuration (e.g. a tracker
+            // notification threshold) — deleting here would only get re-synthesised by the
+            // backfill. Delete the source config instead.
+            if (rule.ManagedBy is not null)
+                return Conflict(new ReferencingRulesResponse([], rule.ManagedBy));
 
-        // AlertRuleRetirement's remarks: a delete closes first. An abort here leaves the rule in
-        // place with its excursion closed.
-        if (rule.IsEnabled)
-            await _retirement.CloseAsync([id], tenantId, ct);
+            // Refuse to break the alert_state graph: if any other rule references this one, the
+            // caller must update or delete those first. Returning the offending ids lets the FE
+            // either link to them or offer a cascade-delete.
+            var referencing = await _referenceService.FindReferencingRulesAsync(id, token);
+            if (referencing.Count > 0)
+                return Conflict(new ReferencingRulesResponse(referencing));
 
-        if (!await _rules.DeleteAsync(id, ct))
-            return NotFound();
+            // AlertRuleRetirement's remarks: a delete closes first. An abort here leaves the rule in
+            // place with its excursion closed.
+            if (rule.IsEnabled)
+                await _retirement.CloseAsync([id], _tenantAccessor.TenantId, token);
 
-        return NoContent();
+            if (!await rules.DeleteAsync(id, token))
+                return NotFound();
+            await unit.Context.SaveChangesAsync(token);
+            return NoContent();
+        },
+        verifySucceeded: async (answer, token) =>
+            answer is not NoContentResult || await _alerts.GetRuleAsync(id, token) is null,
+        ct: ct);
     }
 
     /// <summary>
     /// Turn an alert rule on or off. A rule already in the state asked for is not written again. Every
     /// "off" closes the alert the rule has open, so a repeat finishes a close that failed. A rule is not
-    /// turned on with channels that <see cref="RelayChannelRequirements.Refuses"/>.
+    /// turned on with channels that <see cref="RelayChannelRequirements.Refuses"/>, or while its body reads
+    /// a rule that is gone.
     /// </summary>
     [HttpPut("{id:guid}/enabled")]
     [RequireScope(Scope.AlertsReadWrite)]
@@ -691,15 +702,28 @@ public class AlertRulesController : ControllerBase
 
         await using var unit = await DbUnitOfWork.OpenAsync(_contextFactory, ct);
 
-        if (await new AlertRuleRepository(unit, _time).SetEnabledAsync(id, enabled, ct) is not { } wasEnabled)
-            return NotFound();
+        var refused = await unit.CommitAsync<ActionResult?>(async token =>
+        {
+            var rules = new AlertRuleRepository(unit, _time);
+            await rules.LockRelationsAsync(token);
+            if (enabled
+                && await _alerts.GetRuleAsync(id, token) is { IsEnabled: false } off
+                && await RejectMissingTargetsAsync(id, off.Rule.ConditionType, off.Rule.ConditionParams, token) is { } missingTarget)
+                return missingTarget;
+            if (await rules.SetEnabledAsync(id, enabled, token) is not { } wasEnabled)
+                return NotFound();
 
-        if (wasEnabled != enabled)
-            await _rearm.SaveAndClearAsync(unit, id, ct);
+            if (wasEnabled != enabled)
+                await _rearm.SaveAndClearAsync(unit, id, token);
+            return null;
+        }, ct: ct);
+        if (refused is not null)
+            return refused;
+        _rearm.Committed();
 
         // Also when the rule was off already: the close of the request that turned it off can have failed.
         if (!enabled)
-            await _retirement.CloseAsync([id], unit.Context.TenantId, CancellationToken.None);
+            await _retirement.CloseDisabledAsync([id], unit.Context.TenantId, CancellationToken.None);
 
         return Ok(await ReadBackAsync(id, ct));
     }
@@ -732,9 +756,10 @@ public class AlertRulesController : ControllerBase
             ct);
 
     /// <summary>
-    /// What a save of the stored rule would reject, given every rule of the tenant. A rule the engine
-    /// cannot take at all is logged and listed without issues, so one such rule does not fail the whole
-    /// list. The result is null then, which tells a rule that could not be checked from one with no issues.
+    /// What a save that turns the stored rule on would reject, given every rule of the tenant. A rule
+    /// the engine cannot take at all is logged and listed without issues, so one such rule does not
+    /// fail the whole list. The result is null then, which tells a rule that could not be checked from
+    /// one with no issues.
     /// </summary>
     private IReadOnlyList<RustValidationIssue>? StoredIssues(AlertRuleSnapshot rule, IReadOnlySet<Guid> tenantRuleIds)
     {
@@ -745,6 +770,7 @@ public class AlertRulesController : ControllerBase
                 .. _conditionValidator.Validate(
                     rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled,
                     rule.AutoResolveParams, rule.ClientConfiguration, rule.Renotify),
+                .. RuleReferenceResolver.MissingTargets(rule.Id, rule.ConditionType, rule.ConditionParams, tenantRuleIds),
                 .. RuleReferenceResolver.MissingAuxiliaryTargets(
                     rule.AutoResolveEnabled ? rule.AutoResolveParams : null, rule.ClientConfiguration,
                     id => !tenantRuleIds.Contains(id)),
@@ -837,7 +863,7 @@ public class AlertRulesController : ControllerBase
         AllowThroughDnd = record.Rule.AllowThroughDnd,
         ScopeClass = record.Rule.ScopeClass,
         ManagedBy = record.ManagedBy,
-        ReviewReason = record.ShownReviewReason,
+        ReviewReasons = [.. record.ShownReviewReasons],
         ConditionIssues = [.. conditionIssues ?? []],
         AutoResolveEnabled = record.Rule.AutoResolveEnabled,
         AutoResolveParams = record.Rule.AutoResolveParams is null
@@ -892,6 +918,18 @@ public class AlertRulesController : ControllerBase
         AlertConditionType type, RequestTrees trees, bool autoResolveEnabled, AlertRenotify? renotify) =>
         ConditionProblem(_conditionValidator.Validate(
             type, trees.ConditionParams, autoResolveEnabled, trees.AutoResolveParams, trees.ClientConfiguration, renotify));
+
+    /// <summary>
+    /// <see cref="RejectInvalidConditions"/> for a body that names, through <c>alert_state</c>, a rule
+    /// the tenant does not have, so a rule turned on with it would never fire. Called under
+    /// <see cref="AlertRuleRepository.LockRelationsAsync"/>, which a delete also takes. A rule left off
+    /// is not refused: a client that sends the whole rule back can still turn it off.
+    /// </summary>
+    private async Task<ActionResult?> RejectMissingTargetsAsync(
+        Guid? ruleId, AlertConditionType type, string conditionParams, CancellationToken ct) =>
+        await _referenceService.FindMissingTargetsAsync(ruleId, type, conditionParams, ct) is { } missing
+            ? ConditionProblem(missing)
+            : null;
 
     /// <summary>
     /// <see cref="RejectInvalidConditions"/> for an auto-resolve tree or smart-snooze conditions that name,
@@ -1115,9 +1153,9 @@ public class AlertRuleResponse
     /// cannot be deleted here — the owning configuration re-syncs their condition, name and
     /// severity; channels and client configuration remain user-editable.</summary>
     public string? ManagedBy { get; set; }
-    /// <summary>Why a data repair changed or disabled this rule (<see cref="AlertRuleReviewReasons"/>);
-    /// null when none did. Cleared by the next edit.</summary>
-    public string? ReviewReason { get; set; }
+    /// <summary>Every reason a data repair changed or disabled this rule, or Nocturne cannot read it
+    /// (<see cref="AlertRuleReviewReasons"/>); empty when there is none. Cleared by the next edit.</summary>
+    public List<string> ReviewReasons { get; set; } = [];
     /// <summary>Every problem that keeps one of the rule's stored condition trees from being
     /// evaluated: with one in its body the rule is skipped, in its auto-resolve tree it never
     /// resolves, and in its smart-snooze conditions the snooze clears.</summary>
