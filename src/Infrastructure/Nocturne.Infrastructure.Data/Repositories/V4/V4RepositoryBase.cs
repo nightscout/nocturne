@@ -975,6 +975,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var moves = await DedupCommittedAsync([entity], [], ct);
         var created = ToDomain(entity);
         await RaiseBroadcastAsync([created], [], [], origin, ct, hidden: moves.Hidden, joined: moves.Joined);
+        if (origin != WriteOrigin.Live && moves.Hidden.Count > 0)
+            await OnOutrankedAsync(moves.Hidden, ct);
         await AnnounceShownAsync(moves, [], origin, ct);
         await AnnouncePromotedAsync(promoted, [entity.Id], origin, ct);
         return created;
@@ -1189,7 +1191,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.IV4Repository{T}.DeleteAsync" />
     /// <remarks>
-    /// Deletes every copy in the record's duplicate group, unless <see cref="UserDeleteOfAsync"/> keeps
+    /// Deletes every copy in the record's duplicate group, unless <see cref="UserDeletesOfAsync"/> keeps
     /// them.
     /// </remarks>
     public async Task DeleteAsync(Guid id, WriteOrigin origin, CancellationToken ct = default)
@@ -1198,7 +1200,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var entity = await ctx.Set<TEntity>().FindAsync([id], ct)
             ?? throw new KeyNotFoundException($"{typeof(TModel).Name} {id} not found");
         var row = ctx.Set<TEntity>().Where(e => e.Id == id);
-        if (await UserDeleteOfAsync(ctx, row, ct) == DuplicateDelete.PromoteSurvivor)
+        if (await UserDeletesOfAsync(ctx, row, ct) is [(_, DuplicateDelete.PromoteSurvivor)])
         {
             ctx.Entry(entity).State = EntityState.Detached;
             await AuditedSoftDeleteAndBroadcastAsync(ctx, row, $"id={id}", DuplicateDelete.PromoteSurvivor, origin, ct);
@@ -1211,12 +1213,24 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <summary>
-    /// What a person deleting <paramref name="rows"/> does to the other copies in their duplicate
-    /// groups: by default every copy goes with them (<see cref="DuplicateDelete.EveryCopy"/>).
+    /// The deletes that together are a person's delete of <paramref name="rows"/>, by what each does to the other
+    /// copies in its rows' duplicate groups: by default one, and every copy goes with it
+    /// (<see cref="DuplicateDelete.EveryCopy"/>).
     /// </summary>
-    protected virtual Task<DuplicateDelete> UserDeleteOfAsync(
+    protected virtual Task<IReadOnlyList<(IQueryable<TEntity> Rows, DuplicateDelete Duplicates)>> UserDeletesOfAsync(
         NocturneDbContext ctx, IQueryable<TEntity> rows, CancellationToken ct) =>
-        Task.FromResult(DuplicateDelete.EveryCopy);
+        Task.FromResult<IReadOnlyList<(IQueryable<TEntity>, DuplicateDelete)>>([(rows, DuplicateDelete.EveryCopy)]);
+
+    /// <summary>A person's delete of <paramref name="rows"/> (<see cref="UserDeletesOfAsync"/>), broadcast.</summary>
+    /// <returns>The number of rows soft-deleted.</returns>
+    protected async Task<int> UserDeleteAndBroadcastAsync(
+        NocturneDbContext ctx, IQueryable<TEntity> rows, string scope, WriteOrigin origin, CancellationToken ct)
+    {
+        var deleted = 0;
+        foreach (var (part, duplicates) in await UserDeletesOfAsync(ctx, rows, ct))
+            deleted += await AuditedSoftDeleteAndBroadcastAsync(ctx, part, scope, duplicates, origin, ct);
+        return deleted;
+    }
 
     /// <inheritdoc cref="Core.Contracts.V4.Repositories.IV4Repository{T}.RestoreAsync" />
     /// <remarks>
@@ -1306,7 +1320,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>
     /// Soft-deletes the record(s) with the given legacy id, and every other source's copy
-    /// deduplication linked them to unless <see cref="UserDeleteOfAsync"/> keeps them. Returns the
+    /// deduplication linked them to unless <see cref="UserDeletesOfAsync"/> keeps them. Returns the
     /// number affected.
     /// </summary>
     /// <remarks>
@@ -1319,8 +1333,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var forms = LegacyKeyCase.LookupForms<TEntity>(legacyId);
         var rows = ctx.Set<TEntity>().Where(e => e.LegacyId != null && forms.Contains(e.LegacyId));
-        return await AuditedSoftDeleteAndBroadcastAsync(
-            ctx, rows, $"legacy_id={legacyId}", await UserDeleteOfAsync(ctx, rows, ct), origin, ct);
+        return await UserDeleteAndBroadcastAsync(ctx, rows, $"legacy_id={legacyId}", origin, ct);
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.InvalidateAsync" />
@@ -1384,6 +1397,13 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         return result.Count;
     }
+
+    /// <summary>
+    /// Runs after a write that is not live has linked its records, on the stored records its linking made copies of
+    /// another (<paramref name="outranked"/>). A live write reacts to the record it created instead
+    /// (<see cref="OnLiveCreatedAsync"/>). Default nothing.
+    /// </summary>
+    protected virtual Task OnOutrankedAsync(IReadOnlyCollection<Guid> outranked, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>
     /// The <see cref="OnLiveDeletedAsync"/> counterpart for the copies a live soft-delete promoted in
@@ -1679,7 +1699,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// Runs with the history clamp lifted, as the upsert that follows matches: the rows a write replaces do
     /// not depend on which of them its caller could read, and none is answered.
     /// </remarks>
-    private static Task DeleteReplacedAsync(
+    private Task DeleteReplacedAsync(
         NocturneDbContext ctx, IReadOnlyList<ReplacedRecords> replaced, CancellationToken ct) =>
         ctx.WriteWithHistoryClampLiftedAsync(
             async token =>
@@ -1693,9 +1713,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                         rows.Kept,
                         rows.WithCopies ? DuplicateDelete.EveryCopy : DuplicateDelete.PromoteSurvivor,
                         token);
-                    foreach (var (query, copies) in deletes)
-                        deleted += await ctx.AuditedSoftDeleteAsync(
-                            query, rows.AsWriter ? ctx.AuditContext : null, rows.Reason, copies, token);
+                    foreach (var (sparing, asked) in deletes)
+                        foreach (var (query, copies) in asked == DuplicateDelete.EveryCopy
+                                     ? await UserDeletesOfAsync(ctx, sparing, token)
+                                     : [(sparing, asked)])
+                            deleted += await ctx.AuditedSoftDeleteAsync(
+                                query, rows.AsWriter ? ctx.AuditContext : null, rows.Reason, copies, token);
                 }
 
                 return deleted;
@@ -1790,6 +1813,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     hidden: moves.HiddenWith(HiddenCopies(upserts.MateriallyChanged)),
                     joined: moves.Joined);
                 await AnnounceShownAsync(moves, upserts.MateriallyChanged, origin, ct);
+                if (origin != WriteOrigin.Live && moves.Hidden.Count > 0)
+                    await OnOutrankedAsync(moves.Hidden, ct);
                 await AnnouncePromotedAsync(
                     promoted,
                     [.. inserted.Select(e => e.Id), .. upserts.MateriallyChanged.Select(e => e.Id)],

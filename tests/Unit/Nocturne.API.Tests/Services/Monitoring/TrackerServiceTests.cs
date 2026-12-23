@@ -5,6 +5,7 @@ using Moq;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Repositories;
@@ -31,6 +32,7 @@ public class TrackerServiceTests
     private readonly Mock<ITrackerAlertRuleSyncService> _ruleSync = new();
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
+    private readonly Mock<IDuplicateGroupReader> _duplicates = new();
     private readonly List<string> _steps = [];
     private readonly TrackerService _service;
 
@@ -66,6 +68,7 @@ public class TrackerServiceTests
                 _deviceEvents.Object,
                 Mock.Of<IPatientDeviceStamper>(),
                 NullLogger<TrackerDeviceEventWriter>.Instance),
+            _duplicates.Object,
             new FakeTimeProvider(Now),
             NullLogger<TrackerService>.Instance);
     }

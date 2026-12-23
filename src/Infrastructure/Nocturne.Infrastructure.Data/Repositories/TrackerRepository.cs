@@ -489,20 +489,21 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     public virtual async Task<TrackerStartRevert?> RevertStartAsync(
         Guid definitionId,
         string startTreatmentId,
+        DateTime? completedAt = null,
         CancellationToken cancellationToken = default
     )
     {
         await using var lease = await OpenAsync(cancellationToken);
         var db = lease.Context;
         var removed = await Runs(db).FirstOrDefaultAsync(
-            i => i.DefinitionId == definitionId && i.StartTreatmentId == startTreatmentId && i.CompletedAt == null,
+            i => i.DefinitionId == definitionId && i.StartTreatmentId == startTreatmentId && i.CompletedAt == completedAt,
             cancellationToken
         );
         if (removed == null)
             return null;
 
         var deleted = await db.TrackerInstances
-            .Where(i => i.Id == removed.Id && i.CompletedAt == null)
+            .Where(i => i.Id == removed.Id && i.CompletedAt == completedAt)
             .ExecuteDeleteAsync(cancellationToken);
         if (deleted == 0)
             return null;

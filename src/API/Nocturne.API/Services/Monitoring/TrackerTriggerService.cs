@@ -101,13 +101,32 @@ public class TrackerTriggerService : IDeviceEventReactor
                     continue;
 
                 await UndoAsync(copyIds, definition.Id, ct);
-                if (starting)
-                    await AdvanceAsync(definition, deviceEvent, replay, ct);
-                else
+                if (!starting)
+                {
                     await EndAsync(definition, deviceEvent, ct);
+                    continue;
+                }
+
+                for (var attempt = 1;
+                     await AdvanceAsync(definition, deviceEvent, replay, ct) == TrackerSuccessionOutcome.CopyRunning
+                         && attempt < MaxAttempts;
+                     attempt++)
+                    await UndoAsync(await CopiesOfAsync(deviceEvent, ct) ?? copyIds, definition.Id, ct);
             }
         }
     }
+
+    /// <summary>
+    /// How often a start is tried while copies of its change start runs beside it. Each copy starts one run, so this
+    /// is more than any change has copies written at once.
+    /// </summary>
+    private const int MaxAttempts = 5;
+
+    /// <summary>The other records of the change <paramref name="deviceEvent"/> stands for, or null when another record does.</summary>
+    private async Task<IReadOnlySet<string>?> CopiesOfAsync(DeviceEvent deviceEvent, CancellationToken ct) =>
+        (await _duplicates.GetSurvivorsAsync(RecordType.DeviceEvent, [deviceEvent.Id], ct)).TryGetValue(deviceEvent.Id, out var copies)
+            ? copies.Select(id => id.ToString()).ToHashSet()
+            : null;
 
     /// <summary>
     /// Completes whatever is running for the definition at the event's timestamp and starts nothing.
@@ -184,7 +203,7 @@ public class TrackerTriggerService : IDeviceEventReactor
         {
             var revert = await _trackerRepository.ExecuteUnderDefinitionLockAsync(
                 run.DefinitionId,
-                (tx, token) => tx.RevertStartAsync(run.DefinitionId, run.StartTreatmentId!, token),
+                (tx, token) => tx.RevertStartAsync(run.DefinitionId, run.StartTreatmentId!, cancellationToken: token),
                 standsWithoutCheck: attempt => attempt is null,
                 ct);
             if (revert is null)
@@ -260,7 +279,12 @@ public class TrackerTriggerService : IDeviceEventReactor
     /// Completes whatever is running for the definition and starts a fresh instance at the event's
     /// timestamp, unless a guard says this event does not represent a new change.
     /// </summary>
-    private async Task AdvanceAsync(
+    /// <remarks>
+    /// Two records of one change can be written at once, and each can read itself as the survivor before the other
+    /// is linked to it. So the group is read again under the definition's lock: whichever of the two starts comes
+    /// second sees the other, and leaves the change to it or takes its run back first.
+    /// </remarks>
+    private async Task<TrackerSuccessionOutcome> AdvanceAsync(
         TrackerDefinition definition,
         DeviceEvent deviceEvent,
         bool replay,
@@ -292,7 +316,12 @@ public class TrackerTriggerService : IDeviceEventReactor
             ),
             ct,
             alreadyStarted: (running, _) => running.Any(i => i.StartTreatmentId == startTreatmentId),
-            replay
+            replay,
+            stop: async (running, token) => await CopiesOfAsync(deviceEvent, token) is not { } copies
+                ? TrackerSuccessionOutcome.Outranked
+                : running.Any(i => i.StartTreatmentId is { } startedBy && copies.Contains(startedBy))
+                    ? TrackerSuccessionOutcome.CopyRunning
+                    : null
         );
         if (succession.Started is not { } newInstance)
         {
@@ -302,7 +331,7 @@ public class TrackerTriggerService : IDeviceEventReactor
                 deviceEvent.Timestamp,
                 succession.Outcome
             );
-            return;
+            return succession.Outcome;
         }
 
         _logger.LogInformation(
@@ -311,6 +340,7 @@ public class TrackerTriggerService : IDeviceEventReactor
             definition.Name,
             deviceEvent.EventType
         );
+        return succession.Outcome;
     }
 
     /// <summary>

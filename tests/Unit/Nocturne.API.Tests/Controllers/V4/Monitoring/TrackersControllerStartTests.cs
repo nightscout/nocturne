@@ -9,6 +9,7 @@ using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Realtime;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Repositories;
@@ -68,6 +69,7 @@ public class TrackersControllerStartTests
                     _deviceEvents.Object,
                     Mock.Of<IPatientDeviceStamper>(),
                     NullLogger<TrackerDeviceEventWriter>.Instance),
+                Mock.Of<IDuplicateGroupReader>(),
                 time,
                 Mock.Of<ILogger<TrackerService>>()),
             time

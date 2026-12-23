@@ -19,6 +19,7 @@ using Nocturne.API.Services.Compatibility;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Realtime;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Glucose;
@@ -600,6 +601,7 @@ public class V4ReadLimitClampTests
                     Mock.Of<IDeviceEventRepository>(),
                     Mock.Of<IPatientDeviceStamper>(),
                     Mock.Of<ILogger<TrackerDeviceEventWriter>>()),
+                Mock.Of<IDuplicateGroupReader>(),
                 TimeProvider.System,
                 Mock.Of<ILogger<TrackerService>>()), timeProvider: TimeProvider.System)
         {

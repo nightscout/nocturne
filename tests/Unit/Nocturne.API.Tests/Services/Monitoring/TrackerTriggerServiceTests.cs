@@ -623,8 +623,8 @@ public class TrackerTriggerServiceTests
             .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<TrackerStartRevert?>> work,
                 Func<TrackerStartRevert?, bool> _, CancellationToken ct) => work(_repository.Object, ct));
         _repository
-            .Setup(r => r.RevertStartAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid definitionId, string startTreatmentId, CancellationToken _) =>
+            .Setup(r => r.RevertStartAsync(It.IsAny<Guid>(), It.IsAny<string>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid definitionId, string startTreatmentId, DateTime? _, CancellationToken _) =>
             {
                 _reverts.Add((definitionId, startTreatmentId));
                 var run = running.FirstOrDefault(r => r.DefinitionId == definitionId && r.StartTreatmentId == startTreatmentId);

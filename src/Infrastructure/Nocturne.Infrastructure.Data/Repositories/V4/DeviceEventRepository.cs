@@ -12,6 +12,7 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
@@ -107,46 +108,75 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         }
     }
 
-    /// <inheritdoc cref="PersonsDeleteOfAsync"/>
-    protected override Task<DuplicateDelete> UserDeleteOfAsync(
+    /// <inheritdoc />
+    protected override Task OnOutrankedAsync(IReadOnlyCollection<Guid> outranked, CancellationToken ct) =>
+        TrackerRepicks.TellAsync(ContextFactory, _reactor, outranked, Logger, ct);
+
+    /// <inheritdoc cref="PersonsDeletesOfAsync"/>
+    protected override Task<IReadOnlyList<(IQueryable<DeviceEventEntity> Rows, DuplicateDelete Duplicates)>> UserDeletesOfAsync(
         NocturneDbContext ctx, IQueryable<DeviceEventEntity> rows, CancellationToken ct) =>
-        PersonsDeleteOfAsync(ctx, rows, ct);
+        PersonsDeletesOfAsync(ctx, rows, ct);
 
     /// <summary>
-    /// What a person deleting <paramref name="rows"/> does to the other copies of those changes. A change
-    /// the precedence covers (<see cref="DeviceEventPrecedence.Covers"/>) that Nocturne also inferred
-    /// still happened when a person deletes their entry of it, so when every other live copy is an
-    /// inference (<see cref="DeviceEventPrecedence.IsInferred"/>) it is promoted in place of the entry.
+    /// The deletes that together are a person's delete of <paramref name="rows"/>, by what each does to the other
+    /// copies of its changes. A change the precedence covers (<see cref="DeviceEventPrecedence.Covers"/>) that
+    /// Nocturne also inferred still happened when a person deletes their entry of it, so when every other live copy
+    /// is an inference (<see cref="DeviceEventPrecedence.IsInferred"/>) it is promoted in place of the entry.
     /// A copy another source recorded means the change is gone whoever recorded it, so every copy goes,
-    /// as it does for every other kind. Deleting the inference itself deletes it alone.
+    /// as it does for every other kind. Deleting the inference itself deletes it alone. Each change is decided by
+    /// its own duplicate group, whatever else the delete takes.
     /// </summary>
     /// <remarks>
     /// A batch that reclassifies its treatments deletes as many changes as it holds, so the groups are read
     /// planned for them (<see cref="ArrayFilterPlans"/>). Inside the delete's open transaction that plans the rest
     /// of it too, the delete of the same rows first.
     /// </remarks>
-    internal static async Task<DuplicateDelete> PersonsDeleteOfAsync(
+    internal static async Task<IReadOnlyList<(IQueryable<DeviceEventEntity> Rows, DuplicateDelete Duplicates)>> PersonsDeletesOfAsync(
         NocturneDbContext ctx, IQueryable<DeviceEventEntity> rows, CancellationToken ct)
     {
-        var deleted = await rows.Select(e => new { e.EventType, e.IsInferred, e.DataSource }).ToListAsync(ct);
-        if (!deleted.All(e => DeviceEventPrecedence.Covers(DeviceEventMapper.EventTypeOf(e.EventType))))
-            return DuplicateDelete.EveryCopy;
-        if (deleted.All(e => DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource)))
-            return DuplicateDelete.PromoteSurvivor;
+        var deleted = await rows.Select(e => new { e.Id, e.EventType, e.IsInferred, e.DataSource }).ToListAsync(ct);
+        var covered = deleted.Where(e => DeviceEventPrecedence.Covers(DeviceEventMapper.EventTypeOf(e.EventType))).ToList();
+        if (covered.Count == 0)
+            return [(rows, DuplicateDelete.EveryCopy)];
 
-        var ids = await rows.Select(e => e.Id).ToArrayAsync(ct);
-        return await ctx.ReadPlannedForAsync(ids.Length, async token =>
-        {
-            var mates = await DuplicateGroupPrimaries.GroupMatesAsync(ctx, RecordType.DeviceEvent, ids, token);
-            var stillToPlan = ids.Length >= ArrayFilterPlans.HashedArrayLength ? 0 : mates.Length;
-            var others = await ctx.ReadPlannedForAsync(stillToPlan, inner => DuplicateGroupPrimaries.GroupCopies(ctx.DeviceEvents)
-                .Where(e => mates.Contains(e.Id))
-                .Select(e => new { e.IsInferred, e.DataSource })
-                .ToListAsync(inner), token);
-            return others.All(e => DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource))
-                ? DuplicateDelete.PromoteSurvivor
-                : DuplicateDelete.EveryCopy;
-        }, ct);
+        var recorded = covered.Where(e => !DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource)).Select(e => e.Id).ToHashSet();
+        var deletedIds = deleted.Select(e => e.Id).ToHashSet();
+        Guid[] ids = [.. covered.Select(e => e.Id)];
+        var alone = recorded.Count == 0
+            ? [.. ids]
+            : await ctx.ReadPlannedForAsync(ids.Length, async token =>
+            {
+                var groups = (await DuplicateGroupPrimaries.GroupLinksAsync(ctx, RecordType.DeviceEvent, ids, token))
+                    .GroupBy(l => l.CanonicalId, l => l.RecordId)
+                    .Select(g => g.ToHashSet())
+                    .ToList();
+                Guid[] mates = [.. groups.SelectMany(g => g).Where(id => !deletedIds.Contains(id)).Distinct()];
+                var stillToPlan = ids.Length >= ArrayFilterPlans.HashedArrayLength ? 0 : mates.Length;
+                var recordedMates = (await ctx.ReadPlannedForAsync(stillToPlan, inner => DuplicateGroupPrimaries.GroupCopies(ctx.DeviceEvents)
+                        .Where(e => mates.Contains(e.Id))
+                        .Select(e => new { e.Id, e.IsInferred, e.DataSource })
+                        .ToListAsync(inner), token))
+                    .Where(e => !DeviceEventPrecedence.IsInferred(e.IsInferred, e.DataSource))
+                    .Select(e => e.Id)
+                    .ToHashSet();
+                var gone = groups
+                    .Where(g => g.Overlaps(recorded) && g.Overlaps(recordedMates))
+                    .SelectMany(g => g)
+                    .ToHashSet();
+                return ids.Where(id => !gone.Contains(id)).ToHashSet();
+            }, ct);
+
+        if (alone.Count == 0)
+            return [(rows, DuplicateDelete.EveryCopy)];
+        if (alone.Count == deleted.Count)
+            return [(rows, DuplicateDelete.PromoteSurvivor)];
+
+        Guid[] promoting = [.. alone];
+        return
+        [
+            (rows.Where(e => promoting.Contains(e.Id)), DuplicateDelete.PromoteSurvivor),
+            (rows.Where(e => !promoting.Contains(e.Id)), DuplicateDelete.EveryCopy),
+        ];
     }
 
     /// <inheritdoc />

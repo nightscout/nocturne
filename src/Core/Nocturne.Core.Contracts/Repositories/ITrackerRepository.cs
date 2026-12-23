@@ -151,10 +151,18 @@ public interface ITrackerRepository
     /// since been replaced is history and is left as it is. Call it under the definition's lock
     /// (<see cref="ExecuteUnderDefinitionLockAsync{T}"/>).
     /// </summary>
-    /// <returns>What was undone, or null when no running instance was started by the id.</returns>
+    /// <param name="definitionId">The definition of the run.</param>
+    /// <param name="startTreatmentId">The id the run was started by.</param>
+    /// <param name="completedAt">
+    /// Undoes the run that ended then instead of the running one, for a caller that knows the end was another start
+    /// of the same change.
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>What was undone, or null when there is no such run.</returns>
     Task<TrackerStartRevert?> RevertStartAsync(
         Guid definitionId,
         string startTreatmentId,
+        DateTime? completedAt = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>

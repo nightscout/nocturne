@@ -35,16 +35,17 @@ public sealed class TrackerDeviceEventWriter(
     /// the start or completion it records is already committed, and failing the request would invite a
     /// retry that starts a second run.
     /// </remarks>
-    public async Task WriteAsync(
+    /// <returns>The event's id, or null when none was written.</returns>
+    public async Task<Guid?> WriteAsync(
         string? eventType, DateTime at, string? notes, string syncIdentifier, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(eventType))
-            return;
+            return null;
 
         if (!TreatmentTypeMaps.DeviceEventTypeMap.TryGetValue(eventType.Trim(), out var type))
         {
             logger.LogDebug("Tracker event type {EventType} is not a device event; none written", eventType);
-            return;
+            return null;
         }
 
         var deviceEvent = new DeviceEvent
@@ -58,11 +59,12 @@ public sealed class TrackerDeviceEventWriter(
         try
         {
             await deviceStamper.StampAsync([deviceEvent], DeviceAttributionCategories.DeviceEvent(type), batchSource: null, ct);
-            await deviceEvents.CreateAsync(deviceEvent, WriteOrigin.Live, ct);
+            return (await deviceEvents.CreateAsync(deviceEvent, WriteOrigin.Live, ct)).Id;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Tracker device event {SyncIdentifier} was not written", syncIdentifier);
+            return null;
         }
     }
 }
