@@ -24,27 +24,38 @@ public class ScopeConnectionHoldAllowlistTests
                 "one person's review figures, in the scope TenantOverviewService opens with TenantJobScope.OpenFor; "
                 + "the reads run one at a time and write nothing",
         },
-        source => SourceMentions.Calling(source, [nameof(ScopeConnection.HoldConnectionAsync)]));
+        AllowlistFence.Using(typeof(ScopeConnection), nameof(ScopeConnection.HoldConnectionAsync)));
 
     [Fact]
-    public void OnlyTheAllowlistHoldsAScopeConnection()
+    public void OnlyTheAllowlistHoldsAScopeConnection() => Holders.ShouldAdmitOnlyTheListed();
+
+    [Fact]
+    public void EveryAllowlistEntryStillHoldsIt() => Holders.ShouldHaveNoStaleEntry();
+
+    [Theory]
+    [InlineData("class Elsewhere { async Task M(ScopeConnection c) { await using var held = await c.HoldConnectionAsync(default); } }")]
+    [InlineData("using S = Nocturne.Infrastructure.Data.Services.ScopeConnection;\nclass Elsewhere { async Task M(S? c) { await using var held = await c!.HoldConnectionAsync(default); } }")]
+    [InlineData("class Elsewhere { Func<CancellationToken, ValueTask<IAsyncDisposable>> M(ScopeConnection c) => c.HoldConnectionAsync; }")]
+    public void AnUnlistedHolderIsReported(string source)
     {
-        Holders.Unlisted(RepoSources.Src).Should().BeEmpty($"{Holders.Rule}; allowlist a new caller here deliberately");
+        var elsewhere = new SourceFile("src/API/Nocturne.API/Services/Elsewhere.cs", source);
+
+        Holders.Unlisted(elsewhere, Support).Should().Equal("src/API/Nocturne.API/Services/Elsewhere.cs: Elsewhere.M");
     }
 
     [Fact]
-    public void EveryAllowlistEntryStillHoldsIt()
+    public void AMethodOfTheSameNameOnAnotherTypeIsNotAHold()
     {
-        Holders.Stale(RepoSources.Src).Should().BeEmpty("a stale entry would silently cover a future call in that member");
+        var found = Holders.FoundIn(new SourceFile(
+            "src/X.cs", "class Other { public Task HoldConnectionAsync() => Task.CompletedTask; } class C { Task M(Other o) => o.HoldConnectionAsync(); }"));
+
+        found.Unbound.Should().BeEmpty();
+        found.Members.Should().BeEmpty();
     }
 
     [Fact]
-    public void AnUnlistedHolderIsReported()
-    {
-        var elsewhere = new SourceFile(
-            "src/API/Nocturne.API/Services/Elsewhere.cs",
-            "class Elsewhere { async Task M(ScopeConnection c) { await using var held = await c.HoldConnectionAsync(ct); } }");
+    public void ACallTheScanCannotBindIsReported() =>
+        Holders.FoundIn(new SourceFile("src/X.cs", "class C { object M(Missing m) => m.HoldConnectionAsync(); }")).Unbound.Should().ContainSingle();
 
-        Holders.Unlisted([elsewhere]).Should().Equal("src/API/Nocturne.API/Services/Elsewhere.cs: Elsewhere.M");
-    }
+    private const string Support = "global using Nocturne.Infrastructure.Data.Services;";
 }
