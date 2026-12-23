@@ -53,8 +53,27 @@ public class MyLifePercentProgramTests
         Shapes(records).Should().Equal((0.4, 0.0, 30.0));
         records[0].Origin.Should().Be(TempBasalOrigin.Manual);
         records[0].Percent.Should().BeNull();
+        records[0].ReportedPercent.Should().Be(-50);
         records[0].LegacyId.Should().Be(MyLifeMapperHelpers.BuildEventKey(rate));
         records[0].SyncIdentifier.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("""{"Percentage": 50, "Minutes": 30}""", -50.0, null)]
+    [InlineData("""{"Percentage": "150", "Minutes": 30}""", 50.0, null)]
+    [InlineData("""{"Percentage": 100, "Minutes": 30}""", 0.0, null)]
+    [InlineData("""{"Percentage": 0, "Minutes": 30}""", -100.0, 0.0)]
+    [InlineData("""{"Percentage": 50, "ValueInUperH": 0.4, "Minutes": 30}""", -50.0, 0.4)]
+    [InlineData("""{"Percentage": -20, "Minutes": 30}""", null, null)]
+    [InlineData("""{"Percentage": "1.234,5", "Minutes": 30}""", null, null)]
+    [InlineData("""{"ValueInUperH": 0.4, "Minutes": 30}""", null, 0.4)]
+    public void AProgramKeepsThePercentageItWasSetTo(string info, double? percent, double? rate)
+    {
+        var record = Map(Program(info)).Should().ContainSingle().Subject;
+
+        record.ReportedPercent.Should().Be(percent);
+        record.Percent.Should().BeNull();
+        record.Rate.Should().Be(rate);
     }
 
     [Fact]

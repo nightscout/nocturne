@@ -31,6 +31,7 @@ public static class TempBasalMapper
             Rate = model.Rate,
             ScheduledRate = model.ScheduledRate,
             Percent = model.Percent,
+            ReportedPercent = model.ReportedPercent,
             RateFromSchedule = model.RateFromSchedule,
             Origin = model.Origin.ToString(),
             OriginEvidence = model.OriginEvidence?.ToString(),
@@ -71,6 +72,7 @@ public static class TempBasalMapper
             Rate = entity.Rate,
             ScheduledRate = entity.ScheduledRate,
             Percent = entity.Percent,
+            ReportedPercent = entity.ReportedPercent,
             RateFromSchedule = entity.RateFromSchedule,
             Origin = TempBasalOriginColumns.OriginOf(entity.Origin),
             OriginEvidence = TempBasalOriginColumns.EvidenceOf(entity.OriginEvidence),
@@ -110,6 +112,8 @@ public static class TempBasalMapper
         entity.Rate = model.Rate;
         entity.ScheduledRate = model.ScheduledRate;
         entity.Percent = model.Percent;
+        // No edit states it, so one that rebuilds the record from a request or a treatment must not drop it
+        entity.ReportedPercent = model.ReportedPercent ?? entity.ReportedPercent;
         entity.RateFromSchedule = model.RateFromSchedule;
         entity.Origin = origin.Origin.ToString();
         entity.OriginEvidence = origin.Evidence?.ToString();

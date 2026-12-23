@@ -178,6 +178,43 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
     }
 
     /// <summary>
+    /// A percentage that a connector reports beside the pump's rate gives no rate of its own, so an unknown rate
+    /// stays unknown under every schedule, and a Nightscout client is served the pump's rate alone.
+    /// </summary>
+    [Theory]
+    [InlineData(0.4)]
+    [InlineData(null)]
+    public async Task AReportedPercentage_IsKeptAndGivesNoRate(double? rate)
+    {
+        var store = StoreName();
+        await PostAsync("/api/v1/profile", FlatProfile(store, 1.0, DaysAgo(20)));
+        var createdAt = At(DaysAgo(rate is null ? 14 : 13));
+        await WithTenantScopeAsync(sp => sp.GetRequiredService<ITempBasalRepository>().CreateAsync(
+            new V4Models.TempBasal
+            {
+                StartTimestamp = DateTimeOffset.Parse(createdAt).UtcDateTime,
+                EndTimestamp = DateTimeOffset.Parse(createdAt).UtcDateTime.AddMinutes(30),
+                Rate = rate,
+                ReportedPercent = -50,
+                Origin = V4Models.TempBasalOrigin.Manual,
+                DataSource = "mylife-connector",
+                LegacyId = Guid.NewGuid().ToString("N"),
+            }));
+
+        await PostAsync("/api/v1/profile", FlatProfile(store, 2.0, DaysAgo(18)));
+
+        var stored = await StoredAtAsync(createdAt);
+        stored.Rate.Should().Be(rate);
+        stored.ReportedPercent.Should().Be(-50);
+        stored.RateFromSchedule.Should().BeFalse();
+
+        var served = (await CreateAuthenticatedClient().GetFromJsonAsync<JsonElement>(
+            $"/api/v1/treatments?find[created_at]={Uri.EscapeDataString(createdAt)}")).EnumerateArray().Single();
+        (served.TryGetProperty("absolute", out var absolute) ? absolute.GetDouble() : (double?)null).Should().Be(rate);
+        served.TryGetProperty("percent", out _).Should().BeFalse();
+    }
+
+    /// <summary>
     /// An import pages treatments newest first, so a temp can land a page before the profile switch it
     /// ran under. Writing the switch re-resolves the temp, percentage included. Runs the real
     /// activation resolver and profile version cache.

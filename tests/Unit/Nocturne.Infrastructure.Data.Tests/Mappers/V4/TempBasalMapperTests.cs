@@ -52,6 +52,20 @@ public class TempBasalMapperTests
 
     [Fact]
     [Trait("Category", "Unit")]
+    public void ReportedPercent_RoundTripsThroughEntity_AndOutlastsAnUpdateThatDoesNotStateIt()
+    {
+        var entity = TempBasalMapper.ToEntity(new TempBasal { Rate = 0.4, ReportedPercent = -50 });
+        TempBasalMapper.ToDomainModel(entity).ReportedPercent.Should().Be(-50);
+
+        TempBasalMapper.UpdateEntity(entity, new TempBasal { Rate = 0.6 });
+        TempBasalMapper.ToDomainModel(entity).ReportedPercent.Should().Be(-50);
+
+        TempBasalMapper.UpdateEntity(entity, new TempBasal { Rate = 0.6, ReportedPercent = -20 });
+        TempBasalMapper.ToDomainModel(entity).ReportedPercent.Should().Be(-20);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public void Percent_RoundTripsThroughEntity()
     {
         var model = new TempBasal

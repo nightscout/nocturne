@@ -101,8 +101,8 @@ internal sealed class MyLifeStateSpanMapper
     ///     No capture shows whether the pump marks the rate of a temp basal that a person set as temporary, so a
     ///     program of unknown rate also takes an unmarked one. A 0 % program is known to deliver 0 U/h, and an
     ///     unmarked rate above 0 can be the start of a schedule segment, so it does not take that.
-    ///     <see cref="TempBasal.Percent"/> stays null: a record that has one is served to Nightscout clients without
-    ///     its absolute rate, and they would work out another from their profile.
+    ///     The percentage goes in <see cref="TempBasal.ReportedPercent"/>: a record with a <see cref="TempBasal.Percent"/>
+    ///     is served to Nightscout clients without its absolute rate, and they would work out another from their profile.
     /// </remarks>
     /// <returns>The programs that were given a rate.</returns>
     private static HashSet<TempBasal> JoinProgramsToReportedRates(
