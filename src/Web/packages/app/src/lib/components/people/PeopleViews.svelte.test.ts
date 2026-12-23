@@ -412,6 +412,22 @@ describe("the tab strip and the filter control", () => {
     await expect.element(menuItem(/^Manage views/)).toBeVisible();
   });
 
+  it("keeps the whole filter menu in a low window, where it scrolls to its last item", async () => {
+    await page.viewport(1280, 480);
+    await openAt("");
+    await openFilterMenu();
+
+    const menu = page.getByRole("menu").element();
+    await expect
+      .poll(() => menu.getBoundingClientRect().bottom)
+      .toBeLessThanOrEqual(window.innerHeight);
+    expect(menu.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+    menuItem("Manage views").element().scrollIntoView({ block: "nearest" });
+    expect(menuItem("Manage views").element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      window.innerHeight
+    );
+  });
+
   it("puts the saved views, then the kinds of filter, then save and manage in the one menu", async () => {
     await openAt("");
     await openFilterMenu();

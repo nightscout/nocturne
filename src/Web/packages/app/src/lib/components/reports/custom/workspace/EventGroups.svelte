@@ -359,7 +359,7 @@
               </DropdownMenu.Trigger>
               <DropdownMenu.Content
                 align="start"
-                class="max-h-(--bits-dropdown-menu-content-available-height) w-80 overflow-y-auto"
+                class="w-80"
                 data-testid="anchor-menu"
               >
                 <DropdownMenu.RadioGroup
