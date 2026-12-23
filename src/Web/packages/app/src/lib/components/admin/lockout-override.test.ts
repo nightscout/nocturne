@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { error } from "@sveltejs/kit";
-import { withLockoutOverride } from "./lockout-override";
+import { withLockoutOverride } from "./lockout-override.svelte";
 
 function refusedUnlessForced() {
   return vi.fn(async (force: boolean) => {
