@@ -172,6 +172,21 @@ describe("ProfileScheduleCard", () => {
       .toBeVisible();
   });
 
+  it.each([
+    [[{ time: "00:00", value: 0.8 }], /Earlier dates keep the values they had/],
+    [[], /also to earlier dates, because this profile had no values/],
+  ])("says what a save does to earlier dates, for %j", async (entries, text) => {
+    await render(ProfileScheduleCard, {
+      kind: "basal",
+      profileName: "Mine",
+      entries,
+      versionId: "v1",
+    });
+    await page.getByRole("button").click();
+
+    await expect.element(page.getByText(text)).toBeVisible();
+  });
+
   it("flags a value that reads as the other unit", async () => {
     await render(ProfileScheduleCard, {
       kind: "sensitivity",

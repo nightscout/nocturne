@@ -154,8 +154,10 @@
   );
 
   // The card goes away with its editor open when another profile is selected.
+  let gone = false;
   onDestroy(() => {
     if (editing) onediting?.(false);
+    gone = true;
   });
 
   let refusal = $state<string | null>(null);
@@ -168,6 +170,7 @@
   }
 
   function close() {
+    if (gone) return;
     editing = null;
     onediting?.(false);
   }
@@ -209,8 +212,13 @@
     </Alert.Description>
   </Alert.Root>
   <p class="text-xs text-muted-foreground">
-    The new values apply from now. Earlier dates keep the values they had. A profile switch that
-    runs now keeps its own values until it ends.
+    {#if entries.length > 0}
+      The new values apply from now. Earlier dates keep the values they had.
+    {:else}
+      The values apply from now, and also to earlier dates, because this profile had no values for
+      them.
+    {/if}
+    A profile switch that runs now keeps its own values until it ends.
   </p>
 {/snippet}
 
