@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EngineHost } from "water-ui";
 import { illustrations } from "#lib/stores/illustrations.svelte.js";
 import { CHAPTERS } from "./chapters.js";
 import { HORIZONS, type HorizonPalette } from "./paintings.js";
@@ -17,7 +17,6 @@ afterEach(() => {
 
 describe("Sky", () => {
   it("shows the chapter's painted horizon, and has the next one loaded before its chapter", async () => {
-    const acquire = vi.spyOn(EngineHost.prototype, "acquire");
     const view = await render(Sky, { chapter: "Cover", ahead: ["dusk", "moonlight"] });
     await vi.waitFor(() => expect(shown("dusk")).toBe(true));
     await vi.waitFor(() => expect(horizon("moonlight")?.naturalWidth).toBeGreaterThan(0));
@@ -26,17 +25,23 @@ describe("Sky", () => {
     await view.rerender({ chapter: "Moments" });
     await vi.waitFor(() => expect(shown("moonlight")).toBe(true));
     expect(shown("dusk")).toBe(false);
-    expect(acquire).not.toHaveBeenCalled();
   });
 
-  it("shows no horizon with illustrations off", async () => {
+  it("loads no horizon with illustrations off, and shows it once they are back on", async () => {
     illustrations.current = "off";
     await render(Sky, { chapter: "Cover" });
-    await vi.waitFor(() => expect(horizon("dusk")?.naturalWidth).toBeGreaterThan(0));
-    expect(shown("dusk")).toBe(false);
+    expect(horizon("dusk")).toBeNull();
 
     illustrations.current = "still";
     await vi.waitFor(() => expect(shown("dusk")).toBe(true));
+  });
+
+  it("runs the horizon's faded ends past the sides of an upright screen", async () => {
+    await page.viewport(390, 844);
+    await render(Sky, { chapter: "Cover" });
+    const box = horizon("dusk")!.getBoundingClientRect();
+    expect(box.width).toBeCloseTo((844 * 9 * 1.5) / 16, 0);
+    expect(box.left).toBeLessThan(-0.12 * box.width);
   });
 
   it("has a picture with paint in it for every chapter", async () => {

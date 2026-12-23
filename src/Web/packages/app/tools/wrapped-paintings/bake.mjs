@@ -20,7 +20,7 @@ const out = path("../../src/lib/components/wrapped/engine/paintings/");
 
 /** Screen pixels to a CSS pixel. */
 const DPR = 2;
-/** The horizon's box on a 16:9 desktop, in CSS px. */
+/** The box of `.horizon` in Sky.svelte on a 16:9 desktop, in CSS px. */
 const HORIZON = { width: 1536, height: 192 };
 /** The horizon's image, at 1x its box: the wash is soft, so 2x costs four times the bytes unseen. */
 const HORIZON_IMAGE = { w: HORIZON.width, h: HORIZON.height };
