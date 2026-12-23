@@ -1394,6 +1394,18 @@ internal static class LegacyTreatmentTables
         return await carbs.LongCountAsync(ct) - await pairedMeals.LongCountAsync(ct);
     }
 
+    /// <summary>
+    /// The times of the newest <paramref name="count"/> boluses and temp basals reads show in the window, bounds
+    /// inclusive, newest first.
+    /// </summary>
+    internal static IQueryable<DateTime> NewestDoseTimes(NocturneDbContext context, DateTime? from, DateTime? to, int count)
+    {
+        return Newest(context.Boluses).Concat(Newest(context.TempBasals)).OrderByDescending(at => at).Take(count);
+
+        IQueryable<DateTime> Newest<TEntity>(IQueryable<TEntity> rows) where TEntity : class, IObservationTimestamped, IDuplicateFlagged =>
+            rows.AsNoTracking().ExcludeDuplicates().InWindow(from, to).Select(e => e.Timestamp).OrderByDescending(at => at).Take(count);
+    }
+
     private static IQueryable<TEntity> VisibleInWindow<TEntity>(IQueryable<TEntity> rows, DateTime? from, DateTime? to)
         where TEntity : V4TimeSeriesEntityBase, IDuplicateFlagged =>
         rows.AsNoTracking().ExcludeDuplicates().InWindow(from, to);

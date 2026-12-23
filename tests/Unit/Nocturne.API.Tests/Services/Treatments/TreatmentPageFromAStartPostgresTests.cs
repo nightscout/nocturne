@@ -1,0 +1,209 @@
+using System.Data.Common;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
+
+namespace Nocturne.API.Tests.Services.Treatments;
+
+/// <summary>
+/// A large newest-first page of <see cref="V4ToLegacyProjectionService.GetProjectedTreatmentsAsync"/> is read back to
+/// where it probably starts, and is the page the unlimited read, which never does that, begins with.
+/// </summary>
+[Trait("Category", "Integration")]
+public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgresTests.Database database)
+    : IClassFixture<TreatmentPageFromAStartPostgresTests.Database>
+{
+    private static readonly DateTime Newest = new(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    public sealed class Database() : MigratedDatabase("treatment_page_start");
+
+    /// <summary>The page reads of the notes table, by whether each had a lower time bound.</summary>
+    private sealed class NotePages : DbCommandInterceptor
+    {
+        public List<bool> Bounded { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("FROM notes AS", StringComparison.Ordinal)
+                && command.CommandText.Contains("LIMIT", StringComparison.Ordinal))
+                Bounded.Add(command.CommandText.Contains(".timestamp >= ", StringComparison.Ordinal));
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private NocturneDbContext Context(Guid tenant, params IInterceptor[] interceptors) =>
+        TestContexts.Context(database.AppConnectionString, tenant, interceptors);
+
+    private V4ToLegacyProjectionService Projection(Guid tenant, params IInterceptor[] interceptors)
+    {
+        var contexts = new SuppliedContextFactory(() => Context(tenant, interceptors));
+        var linker = Mock.Of<IDuplicateLinker>();
+        var audit = new TestAuditActor();
+        var foods = new Mock<ITreatmentFoodService>();
+        foods.Setup(f => f.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        return new V4ToLegacyProjectionService(
+            TestLegacyRepositories.Of(
+                boluses: new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance),
+                carbIntakes: new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance),
+                bgChecks: new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance),
+                notes: new NoteRepository(contexts, linker, audit, NullLogger<NoteRepository>.Instance),
+                deviceEvents: new DeviceEventRepository(contexts, linker, audit, NullLogger<DeviceEventRepository>.Instance),
+                tempBasals: new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance),
+                bolusCalculations: new BolusCalculationRepository(contexts, linker, audit, NullLogger<BolusCalculationRepository>.Instance),
+                profileActivations: ProfileActivationTestDeps.Repository(contexts)),
+            foods.Object,
+            contexts,
+            NullLogger<V4ToLegacyProjectionService>.Instance);
+    }
+
+    private async Task<Guid> TenantAsync()
+    {
+        var tenant = Guid.NewGuid();
+        await using var connection = new NpgsqlConnection(database.MigratorConnectionString);
+        await connection.OpenAsync();
+        await connection.SeedTenantAsync(tenant, $"page-{tenant:N}", "treatment-page-test");
+        return tenant;
+    }
+
+    /// <summary>
+    /// <paramref name="doses"/> temp basals and boluses five minutes apart, two of them at each fifth instant. Every
+    /// ninth dose is the bolus of a meal, whose carbs come up to two days before it or a day after it, and every
+    /// eleventh has a note of its treatment. Another note and carb intake stand alone every few hours, back to well
+    /// before the first dose.
+    /// </summary>
+    private async Task SeedAsync(Guid tenant, int doses)
+    {
+        await using var db = Context(tenant);
+        for (var i = 0; i < doses; i++)
+        {
+            var at = Newest.AddMinutes(-5 * i);
+            var key = $"dose-{i}";
+            if (i % 3 == 0)
+            {
+                var meal = i % 9 == 0 ? Guid.CreateVersion7() : (Guid?)null;
+                db.Boluses.Add(new BolusEntity
+                {
+                    Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, Timestamp = at, Insulin = 1 + i % 4, CorrelationId = meal,
+                });
+                if (meal is not null)
+                {
+                    db.CarbIntakes.Add(new CarbIntakeEntity
+                    {
+                        Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, CorrelationId = meal, Carbs = 20 + i % 7,
+                        Timestamp = at.AddHours(i % 72 - 48),
+                    });
+                }
+            }
+            else
+            {
+                db.TempBasals.Add(new TempBasalEntity
+                {
+                    Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, Timestamp = at, EndTimestamp = at.AddMinutes(5),
+                    Rate = i % 5 * 0.1, Origin = "Algorithm",
+                });
+            }
+
+            if (i % 5 == 0)
+            {
+                db.Boluses.Add(new BolusEntity
+                {
+                    Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"same-time-{i}", Timestamp = at, Insulin = 0.1,
+                });
+            }
+
+            if (i % 11 == 0)
+                db.Notes.Add(Note(tenant, key, at));
+        }
+
+        for (var i = 0; i < 400; i++)
+        {
+            var at = Newest.AddHours(-3 * i);
+            db.Notes.Add(Note(tenant, $"note-{i}", at));
+            db.CarbIntakes.Add(new CarbIntakeEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"carbs-{i}", Timestamp = at.AddMinutes(1), Carbs = 5,
+            });
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    private static NoteEntity Note(Guid tenant, string key, DateTime at) =>
+        new() { Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = key, Timestamp = at, Text = $"note of {key}" };
+
+    private static async Task<List<string>> ReadAsync(
+        V4ToLegacyProjectionService projection, int limit, int take, DateTime? from = null, DateTime? to = null) =>
+        [.. (await projection.GetProjectedTreatmentsAsync(new LegacyTreatmentRange(from, to, limit, Descending: true)))
+            .Take(take).Select(t => JsonSerializer.Serialize(t))];
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(233)]
+    [InlineData(500)]
+    [InlineData(1000)]
+    public async Task AFullPageIsReadFromItsStartAndIsWhatTheUnlimitedReadBeginsWith(int limit)
+    {
+        var tenant = await TenantAsync();
+        await SeedAsync(tenant, doses: 1500);
+        var notes = new NotePages();
+
+        var page = await ReadAsync(Projection(tenant, notes), limit, limit);
+
+        page.Should().HaveCount(limit);
+        page.Should().Equal(await ReadAsync(Projection(tenant), int.MaxValue, limit));
+        notes.Bounded.Should().Equal(true);
+    }
+
+    [Fact]
+    public async Task APageInsideAWindowIsWhatTheUnlimitedReadOfThatWindowBeginsWith()
+    {
+        var tenant = await TenantAsync();
+        await SeedAsync(tenant, doses: 1500);
+        var (from, to) = (Newest.AddDays(-3), Newest.AddDays(-1));
+
+        var page = await ReadAsync(Projection(tenant), 300, 300, from, to);
+
+        page.Should().HaveCount(300).And.Equal(await ReadAsync(Projection(tenant), int.MaxValue, 300, from, to));
+    }
+
+    [Fact]
+    public async Task TooFewDosesForAPageReadEveryTableToTheLimit()
+    {
+        var tenant = await TenantAsync();
+        await SeedAsync(tenant, doses: 100);
+        var notes = new NotePages();
+
+        var page = await ReadAsync(Projection(tenant, notes), 300, 300);
+
+        page.Should().HaveCount(300).And.Equal(await ReadAsync(Projection(tenant), int.MaxValue, 300));
+        notes.Bounded.Should().Equal(false);
+    }
+
+    [Theory]
+    [InlineData(199, true)]
+    [InlineData(300, false)]
+    public async Task ASmallPageAndAnOldestFirstPageAreNotReadFromAStart(int limit, bool descending)
+    {
+        var tenant = await TenantAsync();
+        await SeedAsync(tenant, doses: 1000);
+        var notes = new NotePages();
+
+        await Projection(tenant, notes).GetProjectedTreatmentsAsync(new LegacyTreatmentRange(null, null, limit, descending));
+
+        notes.Bounded.Should().Equal(false);
+    }
+}
