@@ -51,7 +51,7 @@ public class TotpService : ITotpService
     /// <param name="contexts">Context factory for reading and redeeming the single-use step-up tokens.</param>
     /// <param name="credentials">Repository of the stored TOTP credentials and their consumed steps.</param>
     /// <param name="subjects">Repository for looking up the subject a step-up token names.</param>
-    /// <param name="trustedDevices">Tells whether a sign-in comes from a device trusted to skip the code, and forgets those devices when an authenticator is removed.</param>
+    /// <param name="trustedDevices">Tells whether a sign-in comes from a device trusted to skip the code.</param>
     /// <param name="attempts">Bounds the wrong codes tried at the sign-in step, per step-up token and per subject.</param>
     /// <param name="dataProtectionProvider">ASP.NET Data Protection provider for encrypting setup challenge tokens.</param>
     /// <param name="logger">Logger for credential changes, rejected codes and undecryptable tokens.</param>
@@ -119,7 +119,8 @@ public class TotpService : ITotpService
         return new TotpCredentialResult(credentialId, payload.SubjectId);
     }
 
-    public async Task<string> CreateStepUpTokenAsync(Guid subjectId, Guid? tenantId, bool admittedByInvite)
+    public async Task<string> CreateStepUpTokenAsync(
+        Guid subjectId, Guid? tenantId, bool admittedByInvite, SignInFactor primary)
     {
         await using var db = await _contexts.CreateAsync();
         // The subject lives on the row, not in the token, so the token cannot assert an identity of
@@ -141,6 +142,8 @@ public class TotpService : ITotpService
         {
             TokenId = entity.Id,
             ExpiresAt = entity.ExpiresAt,
+            PasskeyId = (primary as SignInFactor.Passkey)?.CredentialId,
+            OidcIdentityId = (primary as SignInFactor.OidcIdentity)?.IdentityId,
         };
 
         return _stepUpProtector.Protect(JsonSerializer.Serialize(payload));
@@ -150,9 +153,10 @@ public class TotpService : ITotpService
     {
         await using var db = await _contexts.CreateAsync();
         Guid tokenId;
+        SignInFactor primary;
         try
         {
-            tokenId = ReadStepUpToken(stepUpToken);
+            (tokenId, primary) = ReadStepUpToken(stepUpToken);
         }
         catch (InvalidOperationException)
         {
@@ -283,7 +287,7 @@ public class TotpService : ITotpService
 
         return new TotpLoginResult(
             subject.Id, subject.Username ?? subject.Name, subject.Name,
-            stepUp.BoundTenantId, stepUp.AdmittedByInvite);
+            stepUp.BoundTenantId, stepUp.AdmittedByInvite, primary, matchedCredential.Id);
     }
 
     public async Task<List<TotpCredentialInfo>> GetCredentialsAsync(Guid subjectId)
@@ -294,16 +298,14 @@ public class TotpService : ITotpService
 
     public async Task<int> RemoveCredentialAsync(Guid credentialId, Guid subjectId)
     {
-        if (!await _credentials.RemoveAsync(credentialId, subjectId, CancellationToken.None))
-            throw new InvalidOperationException("Credential not found.");
-
         // A device was trusted on the strength of a code from the authenticators enrolled then.
         // Removing one, most often because the phone holding it is lost, ends that trust.
-        var untrusted = await _trustedDevices.RevokeAllAsync(subjectId);
+        if (await _credentials.RemoveAsync(credentialId, subjectId, CancellationToken.None) is not { } untrusted)
+            throw new InvalidOperationException("Credential not found.");
 
         _logger.LogInformation(
-            "TOTP credential {CredentialId} removed for subject {SubjectId}",
-            credentialId, subjectId);
+            "TOTP credential {CredentialId} removed for subject {SubjectId}, with {Devices} trusted devices",
+            credentialId, subjectId, untrusted);
 
         return untrusted;
     }
@@ -359,9 +361,10 @@ public class TotpService : ITotpService
     /// <summary>
     /// Decrypts a step-up token and returns the id of the row it refers to. The row is the
     /// authority on the subject, the expiry and whether the token is still redeemable; the expiry
-    /// carried in the payload only avoids a query for a token that is already stale.
+    /// carried in the payload only avoids a query for a token that is already stale. The primary
+    /// factor it carries can only narrow: the session is stored only while the row's subject holds it.
     /// </summary>
-    private Guid ReadStepUpToken(string stepUpToken)
+    private (Guid TokenId, SignInFactor Primary) ReadStepUpToken(string stepUpToken)
     {
         string json;
         try
@@ -387,7 +390,14 @@ public class TotpService : ITotpService
             throw new InvalidOperationException("Step-up token carries no token id.");
         }
 
-        return payload.TokenId;
+        SignInFactor primary = payload switch
+        {
+            { PasskeyId: { } passkeyId } => new SignInFactor.Passkey(passkeyId),
+            { OidcIdentityId: { } identityId } => new SignInFactor.OidcIdentity(identityId),
+            _ => throw new InvalidOperationException("Step-up token names no primary factor."),
+        };
+
+        return (payload.TokenId, primary);
     }
 
     private sealed class TotpChallengePayload
@@ -402,5 +412,7 @@ public class TotpService : ITotpService
         /// <summary>The <c>totp_step_up_tokens</c> row this token refers to.</summary>
         public Guid TokenId { get; set; }
         public DateTime ExpiresAt { get; set; }
+        public Guid? PasskeyId { get; set; }
+        public Guid? OidcIdentityId { get; set; }
     }
 }

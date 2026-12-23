@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -21,21 +22,41 @@ public class TrustedDeviceRepository : ITrustedDeviceRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<Guid> CreateAsync(NewTrustedDevice device, CancellationToken ct)
+    /// <remarks>
+    /// Holds the subject's row shared, so the removal of the authenticator and the end of the other sessions,
+    /// which each remove devices too, either commit before the basis is read or wait and remove this device
+    /// (<see cref="MembershipLock"/>).
+    /// </remarks>
+    public virtual async Task<Guid?> CreateAsync(NewTrustedDevice device, DeviceTrustBasis basis, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var entity = new TrustedDeviceEntity
-        {
-            Id = Guid.CreateVersion7(),
-            SubjectId = device.SubjectId,
-            TokenHash = device.TokenHash,
-            DeviceDescription = device.DeviceDescription,
-            CreatedAt = device.CreatedAt,
-            ExpiresAt = device.ExpiresAt,
-        };
-        db.TrustedDevices.Add(entity);
-        await db.SaveChangesAsync(ct);
-        return entity.Id;
+        var id = Guid.CreateVersion7();
+        return await db.ExecuteInTransactionAsync<Guid?>(
+            async token =>
+            {
+                await db.LockSubjectRowSharedAsync(device.SubjectId, token);
+                if (!await db.TotpCredentials.AnyAsync(
+                        c => c.Id == basis.AuthenticatorId && c.SubjectId == device.SubjectId, token)
+                    || !await db.RefreshTokens.AnyAsync(
+                        t => t.TokenHash == basis.SessionTokenHash && t.SubjectId == device.SubjectId && t.RevokedAt == null,
+                        token))
+                    return null;
+
+                db.TrustedDevices.Add(new TrustedDeviceEntity
+                {
+                    Id = id,
+                    SubjectId = device.SubjectId,
+                    TokenHash = device.TokenHash,
+                    DeviceDescription = device.DeviceDescription,
+                    CreatedAt = device.CreatedAt,
+                    ExpiresAt = device.ExpiresAt,
+                });
+                await db.SaveChangesAsync(token);
+                return id;
+            },
+            verifySucceeded: async (stored, token) =>
+                stored is not null && await db.TrustedDevices.AnyAsync(d => d.Id == id, token),
+            ct: ct);
     }
 
     /// <inheritdoc/>
@@ -77,11 +98,11 @@ public class TrustedDeviceRepository : ITrustedDeviceRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<int> RemoveAllAsync(Guid subjectId, string? keepTokenHash, CancellationToken ct)
+    public virtual async Task<int> RemoveAllAsync(Guid subjectId, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await db.TrustedDevices
-            .Where(d => d.SubjectId == subjectId && (keepTokenHash == null || d.TokenHash != keepTokenHash))
+            .Where(d => d.SubjectId == subjectId)
             .ExecuteDeleteAsync(ct);
     }
 
