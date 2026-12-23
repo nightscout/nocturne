@@ -19,7 +19,9 @@
   } from "#lib/api/generated/dataOverviews.generated.remote.js";
   import * as labResultsApi from "#lib/api/generated/labHbA1cs.generated.remote.js";
   import type {
+    DataOverviewYearsResponse,
     EHbA1cPoint,
+    EHbA1cTimelineResponse,
     LabHbA1cResult,
     A1cDisplayValue,
     A1cDisplayReferences,
@@ -41,6 +43,9 @@
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { CHART_TEXTURES, patternClass, type TextureKey } from "@nocturne/charts/core";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+
+  const sent = documentAnswers();
 
   type ChartPoint = {
     date: Date;
@@ -81,7 +86,8 @@
 
   let loading = $state(true);
   let error = $state<unknown>(null);
-  let pointsByYear = $state<Map<number, EHbA1cPoint[]>>(new Map());
+  let timelines = $state.raw<EHbA1cTimelineResponse[]>([]);
+  const points = $derived(timelines.flatMap((timeline): EHbA1cPoint[] => timeline.points ?? []));
   let references = $state<A1cDisplayReferences>();
   let timeZoneReason = $state<TimeZoneUnavailableReason>();
 
@@ -108,30 +114,27 @@
     return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
   }
 
-  function toChartPoints(pointsMap: Map<number, EHbA1cPoint[]>): ChartPoint[] {
+  function toChartPoints(points: EHbA1cPoint[]): ChartPoint[] {
     const all: ChartPoint[] = [];
-    for (const points of pointsMap.values()) {
-      for (const point of points) {
-        const [y, m, d] = (point.date ?? "").split("-").map(Number);
-        if (!y || !m || !d) continue;
-        all.push({
-          date: new Date(y, m - 1, d),
-          estimatedA1cPercent: point.estimatedA1cPercent ?? 0,
-          a1cDisplay: point.a1cDisplay,
-          weightedAverageGlucoseMgdl: point.weightedAverageGlucoseMgdl ?? 0,
-          readingCount: point.readingCount ?? 0,
-          daysWithData: point.daysWithData ?? 0,
-        });
-      }
+    for (const point of points) {
+      const [y, m, d] = (point.date ?? "").split("-").map(Number);
+      if (!y || !m || !d) continue;
+      all.push({
+        date: new Date(y, m - 1, d),
+        estimatedA1cPercent: point.estimatedA1cPercent ?? 0,
+        a1cDisplay: point.a1cDisplay,
+        weightedAverageGlucoseMgdl: point.weightedAverageGlucoseMgdl ?? 0,
+        readingCount: point.readingCount ?? 0,
+        daysWithData: point.daysWithData ?? 0,
+      });
     }
     return all.sort((a, b) => a.date.getTime() - b.date.getTime());
   }
 
-  const chartData = $derived(toChartPoints(pointsByYear));
+  const chartData = $derived(toChartPoints(points));
 
   const timelineBounds = $derived.by(() => {
-    const dates = [...pointsByYear.values()]
-      .flat()
+    const dates = points
       .map((p) => p.date)
       .filter((d): d is string => !!d)
       .sort();
@@ -208,26 +211,40 @@
       .filter((band) => band !== null)
   );
 
+  async function readYears(): Promise<DataOverviewYearsResponse> {
+    const years = await sent.take<DataOverviewYearsResponse>("getAvailableYears");
+    return years ?? fresh(getAvailableYears());
+  }
+
+  async function readLabResults(): Promise<LabHbA1cResult[]> {
+    const results = await sent.take<LabHbA1cResult[]>("getLabResults");
+    return results ?? fresh(labResultsApi.getAll());
+  }
+
+  async function readTimelines(years: number[] | undefined): Promise<EHbA1cTimelineResponse[]> {
+    const arrived = await sent.take<EHbA1cTimelineResponse[]>("getEHbA1cTimelines");
+    if (arrived) return arrived;
+    return Promise.all(
+      (years?.length ? years : [new Date().getFullYear()]).map((year) =>
+        fresh(getEHbA1cTimeline({ year }))
+      )
+    );
+  }
+
   async function loadAll() {
     loading = true;
     error = null;
     try {
       const [{ years, timeZoneUnavailableReason }, results] = await Promise.all([
-        fresh(getAvailableYears()),
-        fresh(labResultsApi.getAll()),
+        readYears(),
+        readLabResults(),
       ]);
       labResults = results ?? [];
-      const timelineReasons: (TimeZoneUnavailableReason | undefined)[] = [];
-      const pointResults = await Promise.all(
-        (years?.length ? years : [new Date().getFullYear()]).map(async (year) => {
-          const response = await fresh(getEHbA1cTimeline({ year }));
-          references = response.a1cReferences;
-          timelineReasons.push(response.timeZoneUnavailableReason);
-          return [year, response.points ?? []] as const;
-        })
-      );
-      pointsByYear = new Map(pointResults);
-      timeZoneReason = timeZoneUnavailableReason ?? timelineReasons.find((reason) => reason);
+      timelines = await readTimelines(years);
+      references = timelines[0]?.a1cReferences;
+      timeZoneReason =
+        timeZoneUnavailableReason ??
+        timelines.find((timeline) => timeline.timeZoneUnavailableReason)?.timeZoneUnavailableReason;
     } catch (err) {
       error = err;
       console.error("Failed to load eHbA1c timeline:", err);

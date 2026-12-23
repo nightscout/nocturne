@@ -17,8 +17,9 @@ const reads = vi.hoisted(() => {
       ReturnType<typeof query>
     >;
   return {
-    overviews: named("getAvailableYears", "getYearSummary"),
+    overviews: named("getAvailableYears", "getEHbA1cTimeline", "getYearSummary"),
     glucose: named("getAll"),
+    labs: named("getAll"),
     profiles: named("getActiveSchedules"),
     statistics: named(
       "getAidSystemMetrics",
@@ -61,6 +62,7 @@ vi.mock("#lib/api/generated/dataOverviews.generated.remote.js", () => reads.over
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => reads.statistics);
 vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => reads.loop);
 vi.mock("#lib/api/generated/profiles.generated.remote.js", () => reads.profiles);
+vi.mock("#lib/api/generated/labHbA1cs.generated.remote.js", () => reads.labs);
 vi.mock("#lib/api/generated/sensorGlucoses.generated.remote.js", () => reads.glucose);
 vi.mock("#lib/api/actogram.remote.js", () => reads.actogram);
 vi.mock("#lib/api/chart-data.remote.js", () => reads.chart);
@@ -138,6 +140,7 @@ describe("the reads a page opens with", () => {
       },
     ],
     ["comparison", "", { getReportsToday: {} }],
+    ["ehba1c", "", { getAvailableYears: {}, getLabResults: {}, getEHbA1cTimelines: {} }],
     [
       "readings",
       "",
@@ -236,6 +239,32 @@ describe("the reads a page opens with", () => {
     await open(INSULIN_DELIVERY, `isDefault=false&days=${days}`);
 
     expect(reads.reports.getInsulinDeliveryReport).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["every year with data", [2025, 2024]],
+    ["this year when none has data", []],
+  ])("cover the eHbA1c of %s, read once the years are known", async (_, years) => {
+    reads.overviews.getAvailableYears.mockResolvedValue({ years });
+    reads.overviews.getEHbA1cTimeline.mockImplementation(async (arg) => arg);
+
+    const opening = await open("/(authenticated)/reports/ehba1c");
+
+    await expect(opening?.answers[openingKey("getEHbA1cTimelines")]).resolves.toEqual(
+      (years.length ? years : [2026]).map((year) => ({ year }))
+    );
+    expect(reads.overviews.getAvailableYears).toHaveBeenCalledOnce();
+  });
+
+  it("are null for the eHbA1c when the years cannot be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    reads.overviews.getAvailableYears.mockRejectedValueOnce(new Error("down"));
+
+    const opening = await open("/(authenticated)/reports/ehba1c");
+
+    await expect(opening?.answers[openingKey("getAvailableYears")]).resolves.toBeNull();
+    await expect(opening?.answers[openingKey("getEHbA1cTimelines")]).resolves.toBeNull();
+    expect(reads.overviews.getEHbA1cTimeline).not.toHaveBeenCalled();
   });
 
   it("are left to the page when its range takes too long", async () => {
