@@ -16,8 +16,9 @@
 
   import { getRealtimeStore, RECENT_READINGS } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { formatGlucoseDelta, getUnitLabel, time, bgText } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta, getUnitLabel, time } from "#lib/utils/formatting.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
+  import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
 
   interface ComponentProps {
@@ -57,12 +58,16 @@
         {#each recentEntries as entry, i (entry._id || `${entry.mills}-${i}`)}
           {@const directionInfo = getDirectionInfo(entry.direction)}
           {@const Icon = directionInfo.icon}
+          {@const side = rangeSideOf(entry.outsideSensorRange)}
           <li class="flex items-center justify-between py-2.5">
             <div class="flex items-center gap-2 @md:gap-3">
               <div>
                 <div class="font-medium tabular-nums">
                   {#if entry.sgv}
-                    {bgText(entry.sgv, units)} {unitLabel}
+                    {shownGlucose(entry.sgv, side, units)}
+                    {#if !side}
+                      {unitLabel}
+                    {/if}
                   {/if}
                   {#if entry.notes}
                     - {entry.notes}
@@ -74,7 +79,11 @@
               </div>
             </div>
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
-              {#if entry.delta !== undefined}
+              {#if
+                entry.delta !== undefined &&
+                !side &&
+                !rangeSideOf(displayEntries[i + 1]?.outsideSensorRange)
+              }
                 {formatGlucoseDelta(entry.delta, units)}
               {:else}
                 —

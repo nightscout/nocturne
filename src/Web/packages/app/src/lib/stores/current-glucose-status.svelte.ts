@@ -1,9 +1,10 @@
 import { untrack } from "svelte";
 import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
-import type { GlucoseStatus, V4SummaryResponse } from "@nocturne/api-client";
+import type { GlucoseStatus, SensorRangeSide, V4SummaryResponse } from "@nocturne/api-client";
 import { isReadingStale, staleAfterMs } from "@nocturne/ui/glucose";
 import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
+import { rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
 import { readingKey, type ReadingIdentity, type ServedReading } from "./first-reading";
 
 /** Longest a superseded reading stays on screen while the summary catches up. */
@@ -369,6 +370,8 @@ export interface DisplayedGlucose {
    * rather than a reading of 0.
    */
   readonly value: number | null;
+  /** The side of the sensor's range glucose was past, so {@link value} is a stand-in. */
+  readonly outsideSensorRange: SensorRangeSide | undefined;
   readonly bgDelta: number | null;
   readonly direction: string;
   readonly status: GlucoseStatus | undefined;
@@ -449,6 +452,7 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
         key,
         mills: reading.mills,
         currentBG: store!.currentBG,
+        outsideSensorRange: rangeSideOf(reading.outsideSensorRange),
         bgDelta: currentGlucoseChange(reading),
         direction: store!.direction,
         status,
@@ -493,6 +497,10 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
     get value() {
       const mgdl = this.currentBG;
       return mgdl > 0 ? mgdl : null;
+    },
+    get outsideSensorRange() {
+      const pair = held();
+      return pair ? pair.outsideSensorRange : rangeSideOf(store?.currentEntry?.outsideSensorRange);
     },
     get bgDelta() {
       const pair = held();

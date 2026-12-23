@@ -13,9 +13,10 @@ namespace Nocturne.Core.Contracts.Repositories;
 /// <remarks>
 /// A sleep session counts only as held, and only when an activity stored it, so a session of another
 /// source under the same id does not hold it. Its row names no connector, so no source's stored ids,
-/// fingerprints or deletes reach it.
+/// fingerprints or deletes reach it, and <see cref="IWriteBackSentKeys.GetSentKeysAsync"/> counts one the Nightscout
+/// connector pulled once upstream accepted an edit of it.
 /// </remarks>
-public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackSends
+public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackSentKeys
 {
     /// <summary>
     /// The ids of <paramref name="source"/>'s live activities whose time falls in
@@ -33,12 +34,13 @@ public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackS
         IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct = default);
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.FindUnkeyedOwnIdsAsync" />
-    /// <remarks>Only an activity stored as a state span is among them, and only under its whole uuid.</remarks>
+    /// <remarks>An activity stored as a state span, heart rate or step count is among them, and only under its whole uuid.</remarks>
     Task<IEnumerable<UnkeyedOwnId>> FindUnkeyedOwnIdsAsync(
         IReadOnlyCollection<string> ids, string skippedSource, CancellationToken ct = default);
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.AdoptOwnIdsAsync" />
-    /// <returns>The ids a stored span took.</returns>
+    /// <remarks>A heart rate or step count is written by its uuid as it is, so it takes the id without storing it.</remarks>
+    /// <returns>The ids a stored record took.</returns>
     Task<IReadOnlyCollection<string>> AdoptOwnIdsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
