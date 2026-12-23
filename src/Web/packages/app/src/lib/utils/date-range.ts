@@ -18,10 +18,10 @@ import {
 const MS_PER_DAY = 86_400_000;
 
 /**
- * The most days a relative range may span. The count comes from the address, and the calendar walks
- * back month by month, so a count without a limit would hold the server's only thread.
+ * The most days a range may span. It comes from the address, and the calendar walks it, so a range
+ * without a limit would hold the server's only thread.
  */
-const MAX_RANGE_DAYS = 36_525;
+export const MAX_RANGE_DAYS = 36_525;
 
 export type DayRangeStrings = { from: string; to: string };
 
@@ -168,6 +168,11 @@ export function outsideDaySpan(
 
 /** Every `YYYY-MM-DD` day in an inclusive range, in calendar order. */
 export function daysBetween(from: string | Date, to: string | Date): string[] {
-  const start = parseDate(toDay(from));
-  return Array.from({ length: dayCount(from, to) }, (_, i) => start.add({ days: i }).toString());
+  let day = parseDate(toDay(from));
+  // From one day to the next: adding a long count walks the calendar from its start every time.
+  return Array.from({ length: dayCount(from, to) }, () => {
+    const current = day.toString();
+    day = day.add({ days: 1 });
+    return current;
+  });
 }
