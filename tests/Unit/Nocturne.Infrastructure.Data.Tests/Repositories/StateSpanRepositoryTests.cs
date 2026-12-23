@@ -3406,6 +3406,81 @@ public class StateSpanRepositoryTests : IDisposable
         (row.Category, row.StartTimestamp, row.EndTimestamp).Should().Be(("Override", BatchDay.AddHours(8), (DateTime?)BatchDay.AddHours(10)));
     }
 
+    [Fact]
+    public async Task UpdateStateSpanAsync_AnOpenSpanMovedToDataExclusion_IsRefused_AndNothingIsStoredOrAnnounced()
+    {
+        var (repository, changes) = AnnouncingRepository();
+        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Exercise, "Running", 8, "ex-open"), WriteOrigin.Backfill);
+        changes.Announced.Clear();
+
+        var edit = () => repository.UpdateStateSpanAsync(
+            "ex-open", Span(StateSpanCategory.DataExclusion, "Running", 8, "ex-open"), WriteOrigin.Live);
+
+        await edit.Should().ThrowAsync<DataExclusionWithoutEndException>();
+        changes.Announced.Should().BeEmpty();
+        var row = (await LiveRowsAsync())["ex-open"];
+        (row.Category, row.EndTimestamp).Should().Be((nameof(StateSpanCategory.Exercise), (DateTime?)null));
+    }
+
+    [Fact]
+    public async Task UpdateStateSpanAsync_ASupersededSpanMovedToDataExclusion_KeepsTheEndItRead()
+    {
+        await SeedOverrideChainAsync();
+
+        await _repository.UpdateStateSpanAsync(
+            "ov-a", Span(StateSpanCategory.DataExclusion, "UserMarked", 8, "ov-a", endHour: 10), WriteOrigin.Live);
+        await _repository.DeleteStateSpanAsync("ov-b", WriteOrigin.Live);
+
+        var row = (await LiveRowsAsync())["ov-a"];
+        (row.Category, row.EndTimestamp, row.SupersededById)
+            .Should().Be((nameof(StateSpanCategory.DataExclusion), (DateTime?)BatchDay.AddHours(10), (Guid?)null));
+    }
+
+    /// <summary>One stored before the rule keeps its effect until an edit ends it or moves it to another category.</summary>
+    [Theory]
+    [InlineData(StateSpanCategory.DataExclusion, null, true)]
+    [InlineData(StateSpanCategory.DataExclusion, 9, false)]
+    [InlineData(StateSpanCategory.Illness, null, false)]
+    public async Task UpdateStateSpanAsync_AStoredOpenDataExclusion_TakesOnlyAnEditThatStopsItBeingOne(
+        StateSpanCategory category, int? endHour, bool refused)
+    {
+        await SeedOpenExclusionAsync("excl-open");
+
+        var edit = () => _repository.UpdateStateSpanAsync(
+            "excl-open", Span(category, "Edited", 8, "excl-open", endHour), WriteOrigin.Live);
+
+        if (refused)
+            await edit.Should().ThrowAsync<DataExclusionWithoutEndException>();
+        else
+            await edit.Should().NotThrowAsync();
+        var row = (await LiveRowsAsync())["excl-open"];
+        (row.Category, row.State, row.EndTimestamp).Should().Be((
+            category.ToString(),
+            refused ? nameof(DataExclusionState.UserMarked) : "Edited",
+            endHour is { } end ? BatchDay.AddHours(end) : (DateTime?)null));
+    }
+
+    [Fact]
+    public async Task RestoreAsync_AStoredOpenDataExclusion_ComesBackAsItWasDeleted()
+    {
+        await SeedOpenExclusionAsync("excl-restored");
+        var id = await RowIdAsync("excl-restored");
+        await _repository.DeleteStateSpanAsync("excl-restored", WriteOrigin.Live);
+
+        var restored = await _repository.RestoreAsync(id, WriteOrigin.Live);
+
+        restored.LeavesOutEveryLaterReading().Should().BeTrue();
+    }
+
+    private async Task SeedOpenExclusionAsync(string originalId)
+    {
+        await _repository.UpsertStateSpanAsync(
+            Span(StateSpanCategory.DataExclusion, nameof(DataExclusionState.UserMarked), 8, originalId, endHour: 9), WriteOrigin.Live);
+        await _context.StateSpans.Where(s => s.LegacyId == originalId)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndTimestamp, (DateTime?)null));
+        _context.ChangeTracker.Clear();
+    }
+
     private Task SeedOverrideChainAsync() => _repository.BulkUpsertAsync(
     [
         Span(StateSpanCategory.Override, "Custom", 8, "ov-a"),

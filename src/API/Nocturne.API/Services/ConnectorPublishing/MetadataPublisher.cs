@@ -333,6 +333,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 profileSpans.Select(ConnectorProfileActivations.FromSpan), source, origin, cancellationToken))
             return false;
 
+        var withoutEnd = 0;
         try
         {
             foreach (var span in spans.Where(s => s.Category != StateSpanCategory.Profile))
@@ -356,7 +357,17 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 {
                     // A row of another source holds the span's id: the store logged and counted it.
                 }
+                catch (DataExclusionWithoutEndException)
+                {
+                    // Refused alone: a failed publish would send the same span again at every sync.
+                    withoutEnd++;
+                }
             }
+
+            if (withoutEnd > 0)
+                Logger.LogWarning(
+                    "{Count} state spans from {Source} were not written: each would leave a data exclusion with no end",
+                    withoutEnd, source);
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))

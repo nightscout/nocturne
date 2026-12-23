@@ -329,7 +329,9 @@ public class StateSpansController : ControllerBase
     /// `source` that a person moved to another category, only the start, end and state are written. Over a span
     /// of another source, nothing is written and the request is refused with `409 Conflict`. A span with no
     /// `startMills` is refused with `400 Bad Request`. A span that ends before it starts is refused with
-    /// `400 Bad Request` and the code `state_span_ends_before_start`.
+    /// `400 Bad Request` and the code `state_span_ends_before_start`. A `DataExclusion` span with no `endMills`, or
+    /// a span with none that updates one stored as a `DataExclusion`, is refused with `400 Bad Request` and the code
+    /// `state_span_data_exclusion_without_end`.
     /// </remarks>
     [HttpPost]
     [RemoteCommand]
@@ -363,9 +365,18 @@ public class StateSpansController : ControllerBase
 
         if (stateSpan.EndTimestamp is { } end && end < stateSpan.StartTimestamp)
             return EndsBeforeStart(stateSpan.StartTimestamp, end);
+        if (stateSpan.LeavesOutEveryLaterReading())
+            return DataExclusionWithoutEnd();
 
-        var created = await _stateSpanService.UpsertStateSpanAsync(stateSpan, WriteOrigin.Live, cancellationToken);
-        return CreatedAtAction(nameof(GetStateSpan), new { id = created.Id }, created);
+        try
+        {
+            var created = await _stateSpanService.UpsertStateSpanAsync(stateSpan, WriteOrigin.Live, cancellationToken);
+            return CreatedAtAction(nameof(GetStateSpan), new { id = created.Id }, created);
+        }
+        catch (DataExclusionWithoutEndException)
+        {
+            return DataExclusionWithoutEnd();
+        }
     }
 
     /// <summary>
@@ -377,7 +388,8 @@ public class StateSpansController : ControllerBase
     /// span has only because a later span started is not a reason to refuse in the categories where a later span
     /// ends an open one (`Override`, `TemporaryTarget`, `PumpMode` and `Motion`): the span opens, and ends again at
     /// the next span that follows it. In any other category, send an end. Sending such a stored end back counts as
-    /// leaving it out.
+    /// leaving it out. An edit that would leave a `DataExclusion` span with no end is refused with
+    /// `400 Bad Request` and the code `state_span_data_exclusion_without_end`.
     /// </remarks>
     [HttpPut("{id}")]
     [RemoteCommand]
@@ -427,6 +439,10 @@ public class StateSpansController : ControllerBase
         catch (StateSpanEndsBeforeStartException refused)
         {
             return EndsBeforeStart(refused.Start, refused.End);
+        }
+        catch (DataExclusionWithoutEndException)
+        {
+            return DataExclusionWithoutEnd();
         }
     }
 
@@ -539,6 +555,12 @@ public class StateSpansController : ControllerBase
         StatusCodes.Status400BadRequest,
         "Bad Request");
 
+    private ObjectResult DataExclusionWithoutEnd() => this.ProblemWithCode(
+        StateSpanProblemCodes.DataExclusionWithoutEnd,
+        "A span that is, or is stored as, a DataExclusion needs an end. Without one, statistics leave out every later reading.",
+        StatusCodes.Status400BadRequest,
+        "Bad Request");
+
     /// <summary>
     /// No <see cref="StateSpanCategory.Profile"/> span is written: a profile switch is a
     /// <see cref="Core.Models.V4.ProfileActivation"/>, written as a Profile Switch treatment.
@@ -551,6 +573,9 @@ public static class StateSpanProblemCodes
 {
     /// <summary>The span would end before it starts, so nothing was written.</summary>
     public const string EndsBeforeStart = "state_span_ends_before_start";
+
+    /// <summary>A data exclusion would have no end, so nothing was written.</summary>
+    public const string DataExclusionWithoutEnd = "state_span_data_exclusion_without_end";
 }
 
 #region Request Models
