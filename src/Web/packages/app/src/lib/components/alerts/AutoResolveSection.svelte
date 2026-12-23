@@ -8,6 +8,7 @@
   import { toast } from "svelte-sonner";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { oppositeCondition } from "./oppositeCondition.js";
+  import AutoResolveOverlapWarning from "./AutoResolveOverlapWarning.svelte";
 
   interface AvailableRule {
     id: string;
@@ -92,6 +93,14 @@
   </div>
 
   {#if enabled && condition !== null}
+    {#if canEdit && firingCondition}
+      <AutoResolveOverlapWarning
+        {firingCondition}
+        resolveCondition={condition}
+        {suggesting}
+        onSuggest={applySuggestion}
+      />
+    {/if}
     <RuleBuilder bind:node={condition} {availableRules} purpose="resolve" />
   {:else if enabled}
     <p class="text-sm text-muted-foreground">
