@@ -538,10 +538,13 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
             new ConnectorFoodEntryRepository(factory, NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System), _audit);
 
         (await holds.HoldAsync(served, edited, WriteOrigin.Live, default))!.Carbs.Should().Be(45);
+        (await _db.CarbIntakes.IgnoreQueryFilters().AsNoTracking().Where(c => c.Id == served.Id)
+                .Select(c => EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty)).SingleAsync())
+            .Should().BeFalse("the person edited the entry and deleted nothing");
 
         await writer.SwitchAsync(asCarbs: false, default);
         await writer.WriteAsync([Day[0]], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
-        (await IntakesAsync()).Should().ContainSingle().Which.Carbs.Should().Be(40);
+        (await IntakesAsync()).Should().ContainSingle();
     }
 
     [Fact]

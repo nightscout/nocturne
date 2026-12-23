@@ -348,13 +348,16 @@ public class OwnIdAdoptionTests : IDisposable
         written!.Select(r => r.LegacyId).Should().Equal("66f0a1b2c3d4e0f6a7b8c9d1");
     }
 
-    /// <summary>Another writer can key the reading an identifier names between the plan and the adoption.</summary>
+    /// <summary>The reading an identifier names can be erased between the plan and the adoption.</summary>
     [Fact]
-    public async Task EntryBatch_ACopyWhoseIdentifiersReadingCanNoLongerTakeIt_IsTheEchoOfTheReadingItsIdNames()
+    public async Task EntryBatch_ACopyWhoseIdentifiersReadingIsGone_IsTheEchoOfTheReadingItsIdNames()
     {
         using var pull = NightscoutPull.Begin();
         const string sentId = "66f0a1b2c3d4e0f6a7b8c9d0";
         var sg = LegacyKeyed<ISensorGlucoseRepository, SensorGlucose>("sg", Uuid);
+        sg.SetupSequence(r => r.FindUnkeyedOwnIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new UnkeyedOwnId(Uuid, WriteBackMaySend: false)])
+            .ReturnsAsync([]);
         sg.Setup(r => r.AdoptOwnIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         sg.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { sentId }, new HashSet<string>()));

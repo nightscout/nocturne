@@ -515,11 +515,11 @@ public class NightscoutTreatmentReconcileTests
         harness.Deleted.Should().BeEmpty();
     }
 
-    /// <summary>A server clock that ran ahead during one full reconcile must not stop those after it.</summary>
+    /// <summary>A future date comes from a server clock that ran ahead, which must not stop the reconciles after it.</summary>
     [Theory]
     [InlineData(-61)]
     [InlineData(30 * 24 * 60)]
-    public async Task A_full_reconcile_runs_and_is_recorded_unless_the_last_was_in_the_past_hour(int lastMinutesFromNow)
+    public async Task A_full_reconcile_runs_and_is_recorded_when_the_last_was_over_an_hour_ago_or_is_dated_in_the_future(int lastMinutesFromNow)
     {
         var harness = new Harness
         {
