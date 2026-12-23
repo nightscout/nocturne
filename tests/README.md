@@ -348,20 +348,24 @@ them again. Before a merge, wait for six checks by name: `tests-passed`, `video-
 green run or "no check failed" does not mean that it was tested.
 
 Going back to draft cancels the three and turns `tests-passed` red. The next `gh pr ready` starts
-new runs, and the red check stays until the new one replaces it at the end of the run.
+new runs, and the red check stays until the new one replaces it at the end of the run. When a ready
+pull request has no run in progress and one of the six is missing, go back to draft and make it
+ready again. That can happen to a pull request from a fork, and after a merge conflict. Do the same
+after you change the base branch by hand: no run starts by itself, and the old checks did not see
+the new difference.
 
 Auto-merge waits only for the checks a ruleset for main requires; without one it merges at once.
 With it, `gh pr merge <number> --auto --squash --match-head-commit <sha>` merges when they are
-green. The head is compared only when the command runs: auto-merge stays on after a later push and
-merges that commit once its own checks are green. A Claude cloud session cannot turn it on, since
-GitHub has it only in GraphQL. There, `gh api -X PUT repos/nightscout/nocturne/pulls/<number>/merge
--f merge_method=squash -f sha=<sha>` merges at once, and GitHub answers 405 until the required
-checks are green.
+green. The head is compared only when the command runs: when someone with write access pushes later,
+auto-merge stays on and merges the new commit once its own checks are green. A Claude cloud session
+cannot turn it on, since GitHub has it only in GraphQL. There, `gh api -X PUT
+repos/nightscout/nocturne/pulls/<number>/merge -f merge_method=squash -f sha=<sha>` merges at once,
+and GitHub answers 405 until the required checks are green.
 
 Two workflows change main without a pull request, and both change translations only:
 `sync-translations.yml` and `translator-merge.yml`. They write each required check on their own
-commit as a status that says it was not tested (`.github/scripts/land-commit.cjs`). Any other direct
-push to main is refused once a check is required.
+commit as a status that says it was not tested (`.github/scripts/land-commit.cjs`). Once a check is
+required, GitHub refuses every other direct push to main of a commit without it.
 
 `build` compiles every test project once and runs the API client codegen; `unit`, `integration-db`,
 `integration-api`, `alert-corpus-check` and `alerts-ffi-parity` run its assemblies with

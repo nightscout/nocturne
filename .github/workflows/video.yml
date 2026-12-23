@@ -41,34 +41,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: write
       contents: read
       pull-requests: read
     outputs:
-      # 'true' only for a pull request that is a draft now.
-      draft: ${{ steps.draft.outputs.draft }}
+      skip: ${{ steps.run.outputs.skip }}
       video: ${{ steps.filter.outputs.video == 'true' || github.event_name != 'pull_request' }}
     steps:
-      # See the concurrency group in tests.yml for why the event is not enough.
-      - name: Is it still a draft?
-        id: draft
-        if: github.event.pull_request.draft
+      - uses: actions/checkout@v5
+      - name: Must this run do the work?
+        id: run
+        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          draft=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .draft)
-          echo "draft=$draft" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v5
-        if: steps.draft.outputs.draft != 'true'
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_DRAFT: ${{ github.event.pull_request.draft }}
+        run: bash .github/scripts/pull-request-run.sh
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
-        if: steps.draft.outputs.draft != 'true'
+        if: steps.run.outputs.skip != 'true'
         with:
           # The films bundle the app's pages and every package they import, so a change to any can
           # break a build. The push trigger above has the same list.
           filters: |
             video:
               - '.github/workflows/video.yml'
+              - '.github/scripts/pull-request-run.sh'
               - '.github/actions/**'
               - 'Directory.Packages.props'
               - 'global.json'
@@ -116,7 +115,7 @@ jobs:
     name: video-build (${{ matrix.films }})
     needs: [changes, client]
     if: >-
-      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.draft != 'true'
+      ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.skip != 'true'
       && (needs.client.result == 'success' || needs.client.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30

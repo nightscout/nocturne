@@ -28,31 +28,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: write
+      contents: read
       pull-requests: read
     outputs:
-      # 'true' only for a pull request that is a draft now.
-      draft: ${{ steps.draft.outputs.draft }}
+      skip: ${{ steps.run.outputs.skip }}
       csharp: ${{ steps.filter.outputs.csharp == 'true' || github.event_name != 'pull_request' }}
       javascript-typescript: ${{ steps.filter.outputs.javascript-typescript == 'true' || github.event_name != 'pull_request' }}
       actions: ${{ steps.filter.outputs.actions == 'true' || github.event_name != 'pull_request' }}
     steps:
-      # See the concurrency group in tests.yml for why the event is not enough.
-      - name: Is it still a draft?
-        id: draft
-        if: github.event.pull_request.draft
+      - uses: actions/checkout@v5
+      - name: Must this run do the work?
+        id: run
+        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          draft=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .draft)
-          echo "draft=$draft" >> "$GITHUB_OUTPUT"
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_DRAFT: ${{ github.event.pull_request.draft }}
+        run: bash .github/scripts/pull-request-run.sh
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
-        if: github.event_name == 'pull_request' && steps.draft.outputs.draft != 'true'
+        if: github.event_name == 'pull_request' && steps.run.outputs.skip != 'true'
         with:
           filters: |
             shared: &shared
               - '.github/workflows/codeql.yml'
+              - '.github/scripts/pull-request-run.sh'
             csharp:
               - *shared
               - '**/*.cs'
@@ -85,7 +87,7 @@ jobs:
   analyze:
     name: CodeQL (${{ matrix.language }})
     needs: changes
-    if: needs.changes.outputs.draft != 'true'
+    if: needs.changes.outputs.skip != 'true'
     runs-on: ubuntu-latest
     permissions:
       security-events: write

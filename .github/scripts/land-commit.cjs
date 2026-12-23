@@ -19,10 +19,14 @@ async function requiredChecks({ github, owner, repo, branch }) {
 
 /**
  * Commits `files` (`{ path, content }`, a string or a Buffer) on top of `parentSha` and moves the
- * branch to it, never by force. Returns `{ landed: sha }`, or `{ raced: true }` when the branch has
- * moved from `parentSha`.
+ * branch to it, never by force. Returns `{ landed: sha }`, or `{ raced: true }` when `parentSha` is
+ * not the branch's tip. That is checked before anything is written: a child of the tip would move the
+ * branch as well, and bring its own changes with the checks below.
  */
 async function landCommit({ github, core, owner, repo, branch, parentSha, files, message, author, reason }) {
+  const tip = async () => (await github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` })).data.object.sha;
+  if ((await tip()) !== parentSha) return { raced: true };
+
   const tree = [];
   for (const { path, content } of files) {
     const { data: blob } = await github.rest.git.createBlob({
@@ -44,8 +48,7 @@ async function landCommit({ github, core, owner, repo, branch, parentSha, files,
   try {
     await github.rest.git.updateRef({ owner, repo, ref: `heads/${branch}`, sha: commit.sha, force: false });
   } catch (error) {
-    const { data: now } = await github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` });
-    if (now.object.sha === parentSha) throw error;
+    if ((await tip()) === parentSha) throw error;
     core.info(`${branch} moved while landing: ${error.message}`);
     return { raced: true };
   }

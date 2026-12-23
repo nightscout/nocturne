@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { landCommit } = require("./land-commit.cjs");
 
 /** A GitHub API double that records what is written, in order. */
-function fake({ rules = [], updateRef = () => {}, tip = "base" } = {}) {
+function fake({ rules = [], updateRef = () => {}, tips = ["base"] } = {}) {
   const calls = [];
   const record = (name, data) => async (args) => {
     calls.push([name, args]);
@@ -23,7 +23,7 @@ function fake({ rules = [], updateRef = () => {}, tip = "base" } = {}) {
           calls.push(["ref", args]);
           updateRef();
         },
-        getRef: async () => ({ data: { object: { sha: tip } } }),
+        getRef: async () => ({ data: { object: { sha: tips.length > 1 ? tips.shift() : tips[0] } } }),
       },
     },
   };
@@ -58,6 +58,12 @@ test("writes each required check once, before it moves the branch", async () => 
   assert.equal(Buffer.from(f.of("blob")[0].content, "base64").toString(), "é");
 });
 
+test("writes nothing on a parent that is not the branch's tip", async () => {
+  const f = fake({ tips: ["other"] });
+  assert.deepEqual(await land(f.github), { raced: true });
+  assert.deepEqual(f.calls, []);
+});
+
 test("writes no status while nothing is required", async () => {
   const f = fake();
   assert.deepEqual(await land(f.github), { landed: "next" });
@@ -68,6 +74,6 @@ test("tells a branch that moved from a refused update", async () => {
   const refuse = () => {
     throw new Error("Repository rule violations found");
   };
-  assert.deepEqual(await land(fake({ updateRef: refuse, tip: "other" }).github), { raced: true });
+  assert.deepEqual(await land(fake({ updateRef: refuse, tips: ["base", "other"] }).github), { raced: true });
   await assert.rejects(land(fake({ updateRef: refuse }).github), /rule violations/);
 });

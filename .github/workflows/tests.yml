@@ -25,11 +25,8 @@ env:
 # A draft gets no tests: only `changes` runs, and `ready_for_review` starts the rest. video.yml and
 # codeql.yml do the same.
 #
-# A pull request's new push cancels its previous run, and so does its return to draft. GitHub can
-# start the runs of two events in the wrong order: after `git push && gh pr ready` the draft's run
-# is often the last. That run must then do the tests, since GitHub counts a required check only from
-# the newest run of a workflow on the commit. So a run whose event says draft asks whether that is
-# still true.
+# A pull request's new push cancels its previous run, and so does its return to draft. For two events
+# within seconds the run that is left can be the wrong one, which pull-request-run.sh repairs.
 #
 # Pushes to main share a group: a run that has started always finishes, and a newer push replaces
 # the one that waits, so in a burst of merges some main commits get no run and no coverage baseline
@@ -46,11 +43,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: write
       contents: read
       pull-requests: read
     outputs:
-      # 'true' only for a pull request that is a draft now.
-      draft: ${{ steps.draft.outputs.draft }}
+      draft: ${{ steps.run.outputs.draft }}
+      skip: ${{ steps.run.outputs.skip }}
       dotnet: ${{ steps.filter.outputs.dotnet == 'true' || github.event_name != 'pull_request' }}
       guards: ${{ steps.filter.outputs.guards == 'true' || github.event_name != 'pull_request' }}
       web: ${{ steps.filter.outputs.web == 'true' || github.event_name != 'pull_request' }}
@@ -65,21 +63,19 @@ jobs:
       homeAssistant: ${{ steps.filter.outputs.homeAssistant == 'true' || github.event_name != 'pull_request' }}
       imageDigests: ${{ steps.filter.outputs.imageDigests == 'true' || github.event_name != 'pull_request' }}
     steps:
-      # See the concurrency group above for why the event is not enough.
-      - name: Is it still a draft?
-        id: draft
-        if: github.event.pull_request.draft
+      - uses: actions/checkout@v5
+      - name: Must this run do the work?
+        id: run
+        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          draft=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .draft)
-          echo "draft=$draft" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v5
-        if: steps.draft.outputs.draft != 'true'
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_DRAFT: ${{ github.event.pull_request.draft }}
+        run: bash .github/scripts/pull-request-run.sh
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
-        if: steps.draft.outputs.draft != 'true'
+        if: steps.run.outputs.skip != 'true'
         with:
           filters: |
             shared: &shared
@@ -592,7 +588,7 @@ jobs:
             echo "::error::Wuchale is $version; translator-merge.cjs copies the loading rules of $expected. Check itemKey and readCatalog against wuchale/dist/pofile.js and adapters.js, then update WUCHALE_VERSION."
             exit 1
           }
-          node --test ../../.github/scripts/translator-merge.test.cjs ../../.github/scripts/land-commit.test.cjs
+          node --test ../../.github/scripts/translator-merge.test.cjs ../../.github/scripts/land-commit.test.cjs ../../.github/scripts/pull-request-run.test.cjs
       - name: Typecheck Svelte packages
         if: ${{ !cancelled() && steps.client.outcome == 'success' }}
         run: |
@@ -1607,9 +1603,9 @@ jobs:
   #
   # GitHub counts a skipped required job as passed, unless it is skipped before its matrix expands:
   # then the check has the unexpanded name, and the required one stays pending. That is what the
-  # matrix of one is for, on a draft. A return to draft runs it to fail, or a green check of the
-  # same commit would stay and count again before the next run has ended. A cancelled run leaves no
-  # check, since the run that cancelled it can be on the same commit.
+  # matrix of one is for, on a draft. A return to draft runs it to fail, so that no
+  # green check of the same commit stays on the draft. A cancelled run leaves no check, since the run
+  # that cancelled it can be on the same commit.
   tests-passed:
     name: ${{ matrix.check }}
     strategy:
@@ -1642,7 +1638,8 @@ jobs:
       - sdk-rust
       - slots
       - coverage
-    if: ${{ !cancelled() && (needs.changes.outputs.draft != 'true' || github.event.action == 'converted_to_draft') }}
+    if: ${{ !cancelled() && (needs.changes.outputs.skip != 'true'
+      || needs.changes.outputs.draft == 'true' && github.event.action == 'converted_to_draft') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
