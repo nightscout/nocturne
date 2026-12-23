@@ -12,7 +12,7 @@ namespace Nocturne.Core.Models.Basal;
 /// callers that care about visual deduplication can post-process.
 ///
 /// Closed-form integration (no time-step sampling): each segment is one schedule entry's tenure
-/// inside one assignment's overlap with the window, so total cost is O(assignments × entries × days).
+/// within one local day, inside one assignment's overlap with the window, so total cost is O(assignments × entries × days).
 /// For typical inputs (1 assignment, 4 entries, 90 days) that's ~360 segments — bounded and tiny.
 /// </remarks>
 public static class BasalCalculator
@@ -77,7 +77,7 @@ public static class BasalCalculator
     /// <summary>
     /// The instants strictly inside (<paramref name="fromMills"/>, <paramref name="toMills"/>) the rate can
     /// change, in order: each entry's start, and local midnight, where the day's last entry gives way to
-    /// its earliest when none starts there.
+    /// its earliest when none starts there. A start the clock repeats in autumn counts once, the first time.
     /// </summary>
     private static SortedSet<long> Boundaries(
         long fromMills,
