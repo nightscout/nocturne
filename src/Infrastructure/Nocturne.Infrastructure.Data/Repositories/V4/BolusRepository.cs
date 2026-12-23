@@ -100,6 +100,20 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     }
 
     /// <inheritdoc />
+    public async Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        string?[] extended = [nameof(BolusType.Square), nameof(BolusType.Dual)];
+        var entities = await PagedRead(
+            ctx.Boluses.AsNoTracking(), at - Bolus.MaxExtendedDuration, at, device: null, source: null,
+            int.MaxValue, offset: 0, descending: false,
+            query => query.Where(e => e.Duration > 0 && extended.Contains(e.BolusType))).ToListAsync(ct);
+        return entities
+            .Where(e => e.Timestamp < at && (at - e.Timestamp).TotalMinutes < e.Duration)
+            .Select(BolusMapper.ToDomainModel);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<Bolus>> GetUnattributedAsync(DateTime? from, DateTime? to, int limit, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);

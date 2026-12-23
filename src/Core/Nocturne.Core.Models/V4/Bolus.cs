@@ -79,9 +79,30 @@ public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISy
     private BolusKind _kind = BolusKind.Manual;
 
     /// <summary>
-    /// Duration in minutes for extended/square boluses
+    /// How long the extended part of a <see cref="V4.BolusType.Square"/> or <see cref="V4.BolusType.Dual"/> bolus was
+    /// programmed to take, in minutes. One that gave less than <see cref="Programmed"/> ran for less.
     /// </summary>
     public double? Duration { get; set; }
+
+    /// <summary>
+    /// The units of <see cref="Insulin"/> a <see cref="V4.BolusType.Dual"/> bolus gave at once; the rest was given
+    /// evenly over <see cref="Duration"/>. Null when the source does not say, and for any other type.
+    /// </summary>
+    public double? ImmediateInsulin { get; set; }
+
+    /// <summary>
+    /// A shallow copy that gave <paramref name="insulin"/> units and was stopped <paramref name="duration"/> minutes
+    /// into its extended part.
+    /// </summary>
+    public Bolus StoppedAfter(double insulin, double duration)
+    {
+        var copy = (Bolus)MemberwiseClone();
+        (copy.Insulin, copy.Duration, copy.Programmed) = (insulin, duration, null);
+        return copy;
+    }
+
+    /// <summary>The longest extended bolus a pump accepts. A longer <see cref="Duration"/> is not a real one.</summary>
+    public static readonly TimeSpan MaxExtendedDuration = TimeSpan.FromHours(12);
 
     /// <summary>
     /// APS system sync/deduplication identifier (used by Loop and AAPS)

@@ -100,16 +100,8 @@ internal sealed class DataFetchStage(
             descending: true,
             ct: cancellationToken);
 
-        var bolusTask = bolusRepository.GetAsync(
-            from: window.InsulinReadStart.ToUtcDateTime(),
-            to: window.ReadEnd.ToUtcDateTime(),
-            device: null,
-            source: null,
-            limit: treatmentLimit,
-            offset: 0,
-            descending: true,
-            ct: cancellationToken
-        );
+        var bolusTask = bolusRepository.ReadActingAsync(
+            window.InsulinReadStart.ToUtcDateTime(), window.ReadEnd.ToUtcDateTime(), treatmentLimit, descending: true, cancellationToken);
 
         var carbIntakeTask = carbIntakeRepository.GetAsync(
             from: window.InsulinReadStart.ToUtcDateTime(),

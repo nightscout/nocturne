@@ -162,7 +162,7 @@ internal sealed partial class LoopAnalysisService(
         var series = window.Series;
 
         var glucoseTask = glucoseRepository.GetForAnalyticsAsync(fromUtc, toUtc, null, null, int.MaxValue, descending: false, ct: ct, streams: GlucoseStreams.Canonical);
-        var bolusTask = bolusRepository.GetAsync(series.InsulinReadStart.ToUtcDateTime(), toUtc, null, null, int.MaxValue, descending: false, ct: ct);
+        var bolusTask = bolusRepository.ReadActingAsync(series.InsulinReadStart.ToUtcDateTime(), toUtc, int.MaxValue, descending: false, ct);
         var tempBasalTask = tempBasalRepository.GetAsync(
             series.TempBasalReadStart.ToUtcDateTime(), (to + NetInsulinAboveSchedule.MaxInferredGapMs).ToUtcDateTime(), null, null, int.MaxValue, descending: false, ct: ct);
         var spanTask = stateSpanRepository.GetByCategories(

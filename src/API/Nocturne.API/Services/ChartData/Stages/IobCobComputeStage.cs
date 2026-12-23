@@ -212,7 +212,8 @@ internal sealed class IobCobComputeStage(
         var sb = new StringBuilder();
         foreach (var b in boluses.Where(b => b.Insulin > 0))
         {
-            sb.Append(b.Mills).Append(':').Append(b.Insulin).Append(':');
+            sb.Append(b.Mills).Append(':').Append(b.Insulin).Append(':')
+                .Append(BolusDelivery.Of(b)).Append(':');
             AppendInsulinContext(sb, b.InsulinContext);
             sb.Append('|');
         }

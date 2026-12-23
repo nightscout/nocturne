@@ -14,7 +14,7 @@ public interface IIobCobReader
 
     /// <summary>
     /// The treatments that can still be on board at <paramref name="at"/>: boluses dated in the
-    /// look-back before it, temp basals that began early enough to still be running in it, the pump
+    /// look-back before it, extended ones still running at its start, temp basals that began early enough to still be running in it, the pump
     /// suspensions over the time those temp basals are read over, and none after it.
     /// </summary>
     Task<IobCobInputs> ReadInputsAsync(long at, CancellationToken ct = default);
