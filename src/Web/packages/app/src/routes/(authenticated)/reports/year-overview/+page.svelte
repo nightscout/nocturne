@@ -664,10 +664,12 @@
       unit={METRIC_UNITS[selectedMetric]}
       {scale}
       limits={scaleLimits}
-      windowEditable={Number.isFinite(scaleLimits[1]) ||
+      windowEditable={
+        Number.isFinite(scaleLimits[1]) ||
         metricMax > 0 ||
         !!colorPreferences[scaleKeys.range] ||
-        !!colorPreferences[scaleKeys.band]}
+        !!colorPreferences[scaleKeys.band]
+      }
       onWindowChange={setScaleWindow}
       onRangeChange={setScaleRange}
       onBoundariesChange={setScaleBoundaries}

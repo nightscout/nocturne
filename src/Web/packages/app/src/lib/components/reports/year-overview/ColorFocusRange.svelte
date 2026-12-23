@@ -257,9 +257,9 @@
     step={step ?? "any"}
     value={display(scale.domain[index])}
     oninput={(event: Event & { currentTarget: HTMLInputElement }) => typeRange(index, event)}
-    aria-label={index === 0
-      ? `${metricLabel} low color position`
-      : `${metricLabel} high color position`}
+    aria-label={
+      index === 0 ? `${metricLabel} low color position` : `${metricLabel} high color position`
+    }
     aria-invalid={invalid === "range"}
     size="xs"
     class="w-20 tabular-nums"
@@ -319,7 +319,8 @@
             step={step ?? "any"}
             value={display(scale.window[index])}
             oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
-              typeWindow(index, event)}
+              typeWindow(index, event)
+            }
             aria-label={focusLabel(index)}
             disabled={!windowEditable}
             aria-invalid={invalid === "window"}
@@ -402,9 +403,11 @@
                 {@const end = thumb.index === 0 ? "low" : "high"}
                 <Slider.Thumb
                   index={thumb.index}
-                  aria-label={end === "low"
-                    ? `${metricLabel} low color position`
-                    : `${metricLabel} high color position`}
+                  aria-label={
+                    end === "low"
+                      ? `${metricLabel} low color position`
+                      : `${metricLabel} high color position`
+                  }
                   aria-valuetext={`${formatted(thumb.value)}${tail}`}
                   class="pointer-events-auto relative z-20 block size-5 cursor-ew-resize rounded-full border-2 border-foreground bg-(--pin) shadow-md before:absolute before:inset-y-0 before:-inset-x-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
                   style="--pin: {end === 'low' ? lowColor : highColor}"
@@ -428,7 +431,11 @@
       <!-- The end colors, the boundaries and the button that adds the next boundary share one
            row, in the order they sit on the bar. -->
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 tabular-nums">
-        {#each rowItems as item (item.kind === "boundary" ? `b${scale.boundaries[item.index].position}` : item.kind)}
+        {#each
+          rowItems as item (item.kind === "boundary"
+            ? `b${scale.boundaries[item.index].position}`
+            : item.kind)
+        }
           {#if item.kind === "low"}
             <span class="flex items-center gap-1.5">
               <ColorSwatchInput
@@ -470,7 +477,8 @@
                 step={step ?? "any"}
                 value={display(boundary.value)}
                 oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
-                  typeBoundary(index, event)}
+                  typeBoundary(index, event)
+                }
                 aria-label={`${metricLabel} color boundary ${index + 1}`}
                 aria-invalid={invalid === "boundary"}
                 size="xs"
