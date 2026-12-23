@@ -48,6 +48,7 @@ public class AlertSweepJobSnoozeTests
     private Func<Guid, bool> _extendLostFor = _ => false;
     private Func<Guid, bool> _extendThrowsFor = _ => false;
     private readonly List<SensorContext> _enricherInputs = [];
+    private readonly List<IReadOnlyList<AlertRuleSnapshot>> _enrichedFor = [];
     private readonly List<(Guid InstanceId, Guid TenantId, string? AuditEndpoint)> _resumed = [];
     private Func<Guid, bool> _resumeThrowsFor = _ => false;
     private List<SensorGlucose> _readings = [];
@@ -66,7 +67,8 @@ public class AlertSweepJobSnoozeTests
             });
         _canonical
             .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => _readings.OrderByDescending(r => r.Timestamp).ToList());
+            .ReturnsAsync((DateTime since, CancellationToken _) =>
+                _readings.Where(r => r.Timestamp >= since).OrderByDescending(r => r.Timestamp).ToList());
         _canonical
             .Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _readings.MaxBy(r => r.Timestamp));
@@ -125,7 +127,11 @@ public class AlertSweepJobSnoozeTests
             .Setup(e => e.EnrichAsync(
                 It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
             .Callback<SensorContext, IEnumerable<AlertRuleSnapshot>, CancellationToken>(
-                (ctx, _, _) => _enricherInputs.Add(ctx))
+                (ctx, rules, _) =>
+                {
+                    _enricherInputs.Add(ctx);
+                    _enrichedFor.Add([.. rules]);
+                })
             .Returns(async (SensorContext ctx, IEnumerable<AlertRuleSnapshot> _, CancellationToken ct) =>
                 RecentReadings.NewestOf(ctx) is { } newest
                     ? ctx with { GlucoseSeries = await RecentReadings.ReadAsync(newest, _canonical.Object, ct) }
@@ -302,6 +308,18 @@ public class AlertSweepJobSnoozeTests
     }
 
     [NativeFact]
+    public async Task LowSnooze_AReadingTheSensorMarkedInvalid_IsNotARise()
+    {
+        FiveMinuteReadings(60, 60, 90);
+        _readings[^1].Quality = SensorGlucoseQuality.Invalid;
+        var instance = Instance(SmartOn);
+
+        await SweepAsync(instance);
+
+        ShouldBeCleared(instance);
+    }
+
+    [NativeFact]
     public async Task StaleReadings_ClearTheSnooze()
     {
         FiveMinuteReadings(50, 60, 75, ageMinutes: 20);
@@ -405,6 +423,28 @@ public class AlertSweepJobSnoozeTests
         context.LatestValue.Should().Be(72m);
         context.LatestTimestamp.Should().Be(Now.AddMinutes(-2));
         context.TrendRate.Should().Be(1.5m);
+    }
+
+    [NativeFact]
+    public async Task The_context_is_enriched_for_the_stored_conditions_of_every_lapsed_snooze()
+    {
+        _readings = [Reading(2, 72)];
+        var one = Instance("""
+            {"snooze":{"smartSnooze":true,"conditions":[
+              {"schema_version":2,"type":"iob","iob":{"operator":">","value":1}}]}}
+            """);
+        var two = Instance("""
+            {"snooze":{"smartSnooze":true,"conditions":[
+              {"schema_version":2,"type":"cob","cob":{"operator":">","value":10}},
+              {"schema_version":2,"type":"threshold","threshold":{"operator":">","value":65}}]}}
+            """);
+
+        await SweepAsync(one, two, Instance(SmartOn));
+
+        var rules = _enrichedFor.Should().ContainSingle().Subject;
+        rules.Select(r => r.Id).Should().BeEquivalentTo([one.AlertRuleId, two.AlertRuleId]);
+        rules.Single(r => r.Id == one.AlertRuleId).ConditionParams.Should().Contain("\"iob\"");
+        rules.Single(r => r.Id == two.AlertRuleId).ConditionParams.Should().Contain("\"cob\"").And.Contain("\"threshold\"");
     }
 
     private const string ExtendWhileTheLowestOf15MinutesIsBelow70 = """
@@ -587,6 +627,21 @@ public class AlertSweepJobSnoozeTests
 
         ShouldBeExtended(malformed);
         ShouldBeExtended(healthy);
+    }
+
+    /// <summary>The engine refuses a tracker whose count is below zero.</summary>
+    [NativeFact]
+    public async Task ASnoozeTheEngineRefuses_IsLeftLapsed_AndDoesNotStopTheOthers()
+    {
+        FiveMinuteReadings(58, 60, 65);
+        var refused = Instance(SmartOn, snoozeCount: -1);
+        var next = Instance(SmartOn);
+
+        await SweepAsync(refused, next);
+
+        _updates.Should().NotContain(u => u.Id == refused.InstanceId);
+        _resumed.Should().NotContain(r => r.InstanceId == refused.InstanceId, "nothing decided that it ended");
+        ShouldBeExtended(next);
     }
 
     [NativeFact]

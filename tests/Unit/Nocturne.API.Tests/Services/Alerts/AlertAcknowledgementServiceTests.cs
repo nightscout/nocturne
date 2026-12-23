@@ -88,7 +88,8 @@ public class AlertAcknowledgementServiceTests
     private async Task<(Guid excursionId, Guid instanceId)> SeedActiveExcursionAsync(
         Guid? tenantId = null,
         DateTime? endedAt = null,
-        DateTime? acknowledgedAt = null)
+        DateTime? acknowledgedAt = null,
+        bool isTest = false)
     {
         var t = tenantId ?? _tenantId;
         await using var db = new NocturneDbContext(_options);
@@ -110,6 +111,7 @@ public class AlertAcknowledgementServiceTests
             AlertExcursionId = excursion.Id,
             Status = "triggered",
             TriggeredAt = excursion.StartedAt,
+            IsTest = isTest,
         };
         db.AlertExcursions.Add(excursion);
         db.AlertInstances.Add(instance);
@@ -140,6 +142,41 @@ public class AlertAcknowledgementServiceTests
         _broadcast.Verify(
             x => x.BroadcastAlertAcknowledgedAsync(It.IsAny<AlertAcknowledgedEvent>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task AcknowledgeExcursion_AcknowledgesOnlyTheAlertAsked()
+    {
+        var before = await SeedActiveExcursionAsync();
+        var asked = await SeedActiveExcursionAsync();
+        var after = await SeedActiveExcursionAsync();
+
+        await _service.AcknowledgeExcursionAsync(
+            _tenantId, asked.excursionId, "user:bob", AlertAcknowledgementAuthority.System, broadcast: true, CancellationToken.None);
+
+        await using var db = NewUnfilteredContext();
+        (await db.AlertExcursions.Where(e => e.AcknowledgedAt != null).Select(e => e.Id).ToListAsync())
+            .Should().Equal(asked.excursionId);
+        (await db.AlertInstances.ToDictionaryAsync(i => i.Id, i => i.Status)).Should().BeEquivalentTo(
+            new Dictionary<Guid, string>
+            {
+                [before.instanceId] = "triggered",
+                [asked.instanceId] = "acknowledged",
+                [after.instanceId] = "triggered",
+            });
+    }
+
+    [Fact]
+    public async Task AcknowledgeExcursion_BroadcastsNothingWhenTheCallerAsksForNoBroadcast()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+
+        await _service.AcknowledgeExcursionAsync(
+            _tenantId, excursionId, "system:auto-ack-on-trigger", AlertAcknowledgementAuthority.System,
+            broadcast: false, CancellationToken.None);
+
+        AnnouncedAcknowledgements.Should().Equal(1);
+        _broadcast.Verify(x => x.BroadcastAlertAcknowledgedAsync(It.IsAny<AlertAcknowledgedEvent>()), Times.Never);
     }
 
     [Fact]
@@ -194,7 +231,7 @@ public class AlertAcknowledgementServiceTests
         // active-intents snapshot (AlertDeliveryService.TestFireAsync). While that window is
         // open the tray is flashing — acknowledging it must work, not silently no-op.
         var (excursionId, instanceId) = await SeedActiveExcursionAsync(
-            endedAt: DateTime.UtcNow.AddSeconds(90));
+            endedAt: DateTime.UtcNow.AddSeconds(90), isTest: true);
 
         await _service.AcknowledgeExcursionAsync(_tenantId, excursionId, "user:bob", AlertAcknowledgementAuthority.System, broadcast: true, CancellationToken.None);
 
@@ -315,6 +352,22 @@ public class AlertAcknowledgementServiceTests
             _tenantId, excursionId, "user:viewer", authority, broadcast: true, CancellationToken.None);
 
         (await MutesAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AcknowledgeExcursion_AMuteIsOneMembersAndOneAlerts()
+    {
+        var (low, _) = await SeedActiveExcursionAsync();
+        var (urgentLow, _) = await SeedActiveExcursionAsync();
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+
+        foreach (var (member, excursionId) in new[] { (first, low), (first, urgentLow), (second, low) })
+            await _service.AcknowledgeExcursionAsync(
+                _tenantId, excursionId, "user:viewer", Member(member, ViewerPermissions, Scope.DeviceNotify),
+                broadcast: true, CancellationToken.None);
+
+        (await MutesAsync()).Select(m => (m.SubjectId, m.AlertExcursionId))
+            .Should().BeEquivalentTo([(first, low), (first, urgentLow), (second, low)]);
     }
 
     [Fact]
@@ -596,6 +649,21 @@ public class AlertAcknowledgementServiceTests
     }
 
     [Fact]
+    public async Task AcknowledgeAll_ClearsTheAlarmOfEveryAlertItCovers()
+    {
+        var (first, _) = await SeedActiveExcursionAsync();
+        var (second, _) = await SeedActiveExcursionAsync();
+
+        await _service.AcknowledgeAllAsync(_tenantId, "user:bob", CancellationToken.None);
+
+        _alarmRelay.Verify(
+            r => r.ClearIfQuietAsync(
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.ToHashSet().SetEquals(new[] { first, second })),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
     public async Task AcknowledgeAll_KeepsTheFirstAcknowledgementOfAnExcursionAlreadyAcknowledged()
     {
         var first = new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc);
@@ -689,7 +757,7 @@ public class AlertAcknowledgementServiceTests
     public async Task AcknowledgeAll_IncludesFutureEndedTestFire_ExcludesPastEnded()
     {
         var (openId, _) = await SeedActiveExcursionAsync();
-        var (testFireId, _) = await SeedActiveExcursionAsync(endedAt: DateTime.UtcNow.AddSeconds(90));
+        var (testFireId, _) = await SeedActiveExcursionAsync(endedAt: DateTime.UtcNow.AddSeconds(90), isTest: true);
         var (closedId, _) = await SeedActiveExcursionAsync(endedAt: DateTime.UtcNow.AddMinutes(-1));
 
         await _service.AcknowledgeAllAsync(_tenantId, "user:bob", CancellationToken.None);

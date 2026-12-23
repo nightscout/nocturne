@@ -138,6 +138,19 @@ public class TenantAlertSettingsRepositoryTests
         (await repo.GetAsync(default)).Should().Be(hasSettings ? Settings : TenantAlertSettingsSnapshot.Empty);
     }
 
+    /// <summary>A tenant that chose no fallback channel has none, which leaves the alert to its owners.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATenantThatSetNoRelayFallbackChannelsHasNone(bool hasSettings)
+    {
+        var repo = new TenantAlertSettingsRepository(new TestNocturneDbContextFactory(Db()), _clock);
+        if (hasSettings)
+            await repo.UpdateAsync(Settings, null, default);
+
+        (await repo.GetRelayFallbackChannelsAsync(default)).Should().BeEmpty();
+    }
+
     /// <summary>Stores a concurrent read's row, then refuses this save as the unique index would.</summary>
     private sealed class LoseCreateRace(Func<NocturneDbContext> other, TenantAlertSettingsSnapshot winner)
         : SaveChangesInterceptor

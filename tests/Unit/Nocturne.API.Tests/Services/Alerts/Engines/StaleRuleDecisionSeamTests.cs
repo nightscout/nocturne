@@ -50,10 +50,10 @@ public class StaleRuleDecisionSeamTests
         rule.AutoResolveParams = """{"schema_version":2,"type":"threshold","threshold":{"operator":"<","value":50}}""";
 
     private sealed record Fixture(
-        IAlertEvaluationEngine Engine, InMemoryTrackerRepository Store, Guid ExcursionId);
+        IAlertEvaluationEngine Engine, InMemoryTrackerRepository Store, Guid ExcursionId, ManualTimeProvider Time);
 
     /// <summary>An engine over a rule with an active excursion, whose edit lands at the first transition lock.</summary>
-    private static async Task<Fixture> BuildAsync(AlertRule rule, Action<AlertRule> edit)
+    private static async Task<Fixture> BuildAsync(AlertRule rule, Action<AlertRule> edit, ExcursionAnswer? answer = null)
     {
         var time = new ManualTimeProvider();
         time.SetUtcNow(T0);
@@ -65,6 +65,7 @@ public class StaleRuleDecisionSeamTests
             State = "active",
             ActiveExcursionId = excursion.Id,
             UpdatedAt = T0.AddMinutes(-5),
+            Answer = answer,
         });
 
         var repository = new EditAtLockRepository(store, async () =>
@@ -73,7 +74,7 @@ public class StaleRuleDecisionSeamTests
             if (await store.GetTrackerStateAsync(RuleId) is { AwaitingRearm: true } held)
                 held.AwaitingRearm = false;
         });
-        return new Fixture(EngineTestHarness.BuildRustEngine(time, repository), store, excursion.Id);
+        return new Fixture(EngineTestHarness.BuildRustEngine(time, repository), store, excursion.Id, time);
     }
 
     [NativeFact]
@@ -170,6 +171,25 @@ public class StaleRuleDecisionSeamTests
             ExcursionTransitionType.ExcursionClosed, fixture.ExcursionId, ExcursionCloseReason.AutoResolve, T0));
         var state = await fixture.Store.GetTrackerStateAsync(RuleId);
         state.Should().BeEquivalentTo(new { State = "idle", ActiveExcursionId = (Guid?)null, AwaitingRearm = true });
+        (await fixture.Store.GetExcursionAsync(fixture.ExcursionId))!.EndedAt.Should().Be(T0);
+    }
+
+    [NativeFact]
+    public async Task The_sweep_resolves_an_acknowledged_alert_once_its_sustained_auto_resolve_has_held_long_enough()
+    {
+        var rule = Rule();
+        rule.AutoResolveParams =
+            """{"schema_version":2,"type":"sustained","sustained":{"minutes":5,"child":{"type":"threshold","threshold":{"operator":"<","value":90}}}}""";
+        var fixture = await BuildAsync(
+            rule, _ => { }, new ExcursionAnswer(T0.AddMinutes(-4), ForEveryone: true, WatchedUntil: null, SnoozedUntil: null, SilencedSince: null));
+
+        var early = await fixture.Engine.EvaluateAutoResolveAsync(Snapshot(rule), Glucose(60), CancellationToken.None);
+        fixture.Time.SetUtcNow(T0.AddMinutes(5));
+        var due = await fixture.Engine.EvaluateAutoResolveAsync(Snapshot(rule), Glucose(60), CancellationToken.None);
+
+        early.Type.Should().Be(ExcursionTransitionType.None);
+        due.Should().Be(new ExcursionTransition(
+            ExcursionTransitionType.ExcursionClosed, fixture.ExcursionId, ExcursionCloseReason.AutoResolve, T0.AddMinutes(5)));
     }
 
     /// <summary>

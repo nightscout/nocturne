@@ -151,6 +151,31 @@ public class RustEnvelopeMapperTests
     }
 
     [Fact]
+    public void BuildContext_sends_a_lone_named_curve_and_a_lone_recent_reading()
+    {
+        var at = new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc);
+        var context = BuildContext() with
+        {
+            PredictionCurves = new Dictionary<ForecastCurve, IReadOnlyList<PredictedGlucosePoint>>
+            {
+                [ForecastCurve.Iob] = [new PredictedGlucosePoint(5, 64m)],
+            },
+            GlucoseSeries = [new GlucoseSeriesPoint(at, 55m)],
+        };
+
+        var wire = RustEnvelopeMapper.BuildContext(context);
+
+        var curve = wire.GetProperty("prediction_curves").GetProperty("iob");
+        curve.GetArrayLength().Should().Be(1);
+        curve[0].GetProperty("offset_minutes").GetInt32().Should().Be(5);
+        curve[0].GetProperty("mgdl").GetDecimal().Should().Be(64m);
+        var series = wire.GetProperty("glucose_series");
+        series.GetArrayLength().Should().Be(1);
+        series[0].GetProperty("at").GetDateTime().Should().Be(at);
+        series[0].GetProperty("mgdl").GetDecimal().Should().Be(55m);
+    }
+
+    [Fact]
     public void BuildContext_sends_an_unknown_temp_basal_only_when_it_is_one()
     {
         RustEnvelopeMapper.BuildContext(BuildContext() with { ActiveTempBasalUnknown = true })

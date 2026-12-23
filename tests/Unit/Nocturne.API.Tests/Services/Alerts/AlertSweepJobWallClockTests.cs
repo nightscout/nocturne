@@ -268,6 +268,31 @@ public class AlertSweepJobWallClockTests
         fixture.InstancesCreated.Should().Be(1);
     }
 
+    [NativeFact]
+    public async Task An_edit_that_adds_a_wall_clock_condition_moves_the_rule_onto_the_sweep()
+    {
+        var fixture = new Fixture(
+            AlertConditionType.Composite,
+            """{"schema_version": 2, "operator": "or", "conditions": [{"type": "threshold", "threshold": {"operator": "<", "value": 70}}]}""")
+        {
+            LastReadingAt = T0,
+        };
+        await fixture.SweepAt(T0.AddMinutes(1));
+        fixture.Evaluations.Should().Be(0, "a threshold is evaluated per reading only");
+
+        const string edited = """
+            {"schema_version": 2, "operator": "or", "conditions": [
+              {"type": "threshold", "threshold": {"operator": "<", "value": 70}},
+              {"type": "signal_loss", "signal_loss": {"timeout_minutes": 15}}
+            ]}
+            """;
+        fixture.Rules[0] = fixture.Rules[0] with { ConditionParams = edited };
+        (await fixture.TrackerRepo.GetRuleAsync(RuleId))!.ConditionParams = edited;
+        await fixture.SweepAt(T0.AddMinutes(16));
+
+        fixture.InstancesCreated.Should().Be(1);
+    }
+
     /// <summary>
     /// A reading's age runs from when it was stored (docs/alerts/engine-semantics.md §3): one
     /// that arrives 20 minutes after its timestamp is fresh on arrival, and stale one bound later.
@@ -764,8 +789,9 @@ public class AlertSweepJobWallClockTests
 
     /// <summary>
     /// A newest reading with no value is read as that reading, with the sensor's no_value state
-    /// from the first reading without one, and signal loss measured from the last reading with a
-    /// value (docs/alerts/engine-semantics.md §4, sensor state).
+    /// from the first reading without one since the last value, and signal loss measured from the last
+    /// reading with a value (docs/alerts/engine-semantics.md §4, sensor state). An earlier spell without
+    /// values, and the values before the last one, count for neither.
     /// </summary>
     [NativeFact]
     public async Task Behind_a_newest_reading_with_no_value_the_sweep_reads_the_no_value_state()
@@ -777,6 +803,8 @@ public class AlertSweepJobWallClockTests
             ]}
             """;
         var fixture = new Fixture(AlertConditionType.Composite, lowOrLost);
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddHours(-20), Mgdl = 0 });
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddHours(-19), Mgdl = 110 });
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0, CreatedAt = T0, Mgdl = 60 });
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddMinutes(5), CreatedAt = T0.AddMinutes(5), Mgdl = 0 });
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddMinutes(10), CreatedAt = T0.AddMinutes(10), Mgdl = 0 });

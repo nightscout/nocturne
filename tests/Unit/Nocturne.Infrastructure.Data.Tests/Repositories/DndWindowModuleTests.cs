@@ -196,6 +196,62 @@ public class DndWindowModuleTests
     }
 
     [Fact]
+    public async Task ClearEndsOnlyTheWindowAsked()
+    {
+        var windows = new[] { Window(DndScope.Highs, At(-3)), Window(DndScope.Lows, At(-2)), Window(DndScope.All, At(-1)) };
+        await using (var seed = Db())
+        {
+            seed.DndWindows.AddRange(windows);
+            await seed.SaveChangesAsync();
+        }
+
+        var cleared = await new DndWindowRepository(Factory(), _clock).ClearAsync(windows[1].Id, default);
+
+        cleared!.Id.Should().Be(windows[1].Id);
+        await using var db = Db();
+        (await db.DndWindows.Where(w => w.ClearedAt != null).Select(w => w.Id).ToListAsync()).Should().Equal(windows[1].Id);
+    }
+
+    [Fact]
+    public async Task ClearManualEndsTheMuteOfEveryAlertAndLeavesAMuteOfLowsOrHighs()
+    {
+        var all = Window(DndScope.All, At(-1));
+        await using (var seed = Db())
+        {
+            seed.DndWindows.AddRange(
+                Window(DndScope.Lows, At(-2)), all, Window(DndScope.Highs, At(1), endsAt: At(2)));
+            await seed.SaveChangesAsync();
+        }
+
+        await new DndWindowRepository(Factory(), _clock).ClearManualAsync(default);
+
+        await using var db = Db();
+        (await db.DndWindows.Where(w => w.ClearedAt != null).Select(w => w.Id).ToListAsync()).Should().Equal(all.Id);
+    }
+
+    /// <summary>A window cleared earlier keeps the time it was cleared, so a replay shows the mute only while it was on.</summary>
+    [Fact]
+    public async Task CreateLeavesAWindowAlreadyClearedAsItWas()
+    {
+        var running = Window(DndScope.All, At(-2), clearedAt: At(-1));
+        var scheduled = Window(DndScope.All, At(0.5), clearedAt: At(-1));
+        await using (var seed = Db())
+        {
+            seed.DndWindows.AddRange(running, scheduled);
+            await seed.SaveChangesAsync();
+        }
+
+        await new DndWindowRepository(Factory(), _clock).CreateAsync(
+            new NewDndWindow(Guid.CreateVersion7(), DndScope.All, At(0), At(1), "test"), default);
+
+        await using var db = Db();
+        var windows = await db.DndWindows.ToDictionaryAsync(w => w.Id);
+        foreach (var cleared in new[] { running, scheduled })
+            (windows[cleared.Id].ClearedAt, windows[cleared.Id].ClearedBy, windows[cleared.Id].EndsAt)
+                .Should().Be(((DateTime?)At(-1), (string?)null, (DateTime?)null));
+    }
+
+    [Fact]
     public async Task EnsureManualStoresAWebWindowStartingNowWhenNoneIsActive()
     {
         await new DndWindowRepository(Factory(), _clock).EnsureManualAsync(At(1), default);

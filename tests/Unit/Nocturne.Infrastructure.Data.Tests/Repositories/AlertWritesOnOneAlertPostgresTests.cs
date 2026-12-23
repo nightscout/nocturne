@@ -29,12 +29,13 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
     private sealed record Seeded(Guid Tenant, Alert Subject, Alert Twin, Alert Past, Alert Opening);
 
     /// <summary>What an open alert looks like before the write.</summary>
-    public enum Before { Sounding, Snoozed, Silenced, Acknowledged, Muted }
+    public enum Before { Sounding, Snoozed, Silenced, Acknowledged, Muted, InHysteresis, Owed }
 
     public enum Write
     {
         EndSnoozeAndSend, EndSnoozeQuietly, ExtendSnooze, Snooze, Silence, Release, Repeat, StartClock,
-        EndAcknowledgement, EndMutes, Watch, Close, Resolve, ExpireDeliveries, DropMutes,
+        EndAcknowledgement, EndMutes, Watch, Close, Resolve, ExpireDeliveries, DropMutes, ClearHysteresis,
+        TakeUpOpening, TakeUpClose, SettleOpening, SettleClose,
     }
 
     private NocturneDbContext Context(Guid tenant) => TestContexts.Context(database.AppConnectionString, tenant);
@@ -76,6 +77,9 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
                 EndedAt = ended ? Now.AddMinutes(-5) : null,
                 SilencedAt = quiet == Before.Silenced ? Quieted : null,
                 AcknowledgedAt = quiet == Before.Acknowledged ? Quieted : null,
+                HysteresisStartedAt = quiet == Before.InHysteresis ? Quieted : null,
+                OpenedOwedAt = quiet == Before.Owed ? Quieted : null,
+                ClosedOwedAt = quiet == Before.Owed ? Quieted : null,
             });
             if (instance)
                 db.AlertInstances.Add(new AlertInstanceEntity
@@ -117,6 +121,10 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         await db.SaveChangesAsync();
         // The save dates a mute by its own clock.
         await db.AlertExcursionMutes.ExecuteUpdateAsync(s => s.SetProperty(m => m.CreatedAt, Quieted));
+        // The save inserts in the order of the ids, which one millisecond leaves to chance; the rewrite puts the
+        // subject's row last.
+        await db.AlertExcursions.Where(e => e.Id == subject.Excursion)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.StartedAt, e => e.StartedAt));
         return new(tenant, subject, twin, past, opening);
     }
 
@@ -181,6 +189,19 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
             case Write.DropMutes:
                 await alerts.DeleteExcursionMutesAsync(excursion, ct);
                 break;
+            case Write.ClearHysteresis:
+                await trackers.ClearHysteresisAsync(excursion, Now, ct);
+                break;
+            case Write.TakeUpOpening:
+                return await alerts.TakeUpOwedTransitionAsync(excursion, ExcursionTransitionType.ExcursionOpened, Quieted, Now, ct);
+            case Write.TakeUpClose:
+                return await alerts.TakeUpOwedTransitionAsync(excursion, ExcursionTransitionType.ExcursionClosed, Quieted, Now, ct);
+            case Write.SettleOpening:
+                await alerts.SettleTransitionAsync(excursion, ExcursionTransitionType.ExcursionOpened, Quieted, ct);
+                break;
+            case Write.SettleClose:
+                await alerts.SettleTransitionAsync(excursion, ExcursionTransitionType.ExcursionClosed, Quieted, ct);
+                break;
         }
         return true;
     }
@@ -201,6 +222,11 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
     [InlineData(Write.Resolve, Before.Sounding)]
     [InlineData(Write.ExpireDeliveries, Before.Sounding)]
     [InlineData(Write.DropMutes, Before.Muted)]
+    [InlineData(Write.ClearHysteresis, Before.InHysteresis)]
+    [InlineData(Write.TakeUpOpening, Before.Owed)]
+    [InlineData(Write.TakeUpClose, Before.Owed)]
+    [InlineData(Write.SettleOpening, Before.Owed)]
+    [InlineData(Write.SettleClose, Before.Owed)]
     public async Task A_write_for_one_alert_leaves_every_other_alert_as_it_was(Write write, Before before)
     {
         var seeded = await SeedAsync(before);
@@ -245,6 +271,64 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
                 [AlertExcursionEventKind.Muted] = Now,
                 [AlertExcursionEventKind.Snoozed] = null,
             });
+    }
+
+    /// <summary>
+    /// An alert that drops again before its hysteresis ends is sounding, not recovering: repeats and
+    /// escalation read the start that is cleared here.
+    /// </summary>
+    [Fact]
+    public async Task An_alert_that_resumes_leaves_hysteresis()
+    {
+        var seeded = await SeedAsync(Before.InHysteresis);
+
+        await MakeAsync(Write.ClearHysteresis, seeded);
+
+        await using var db = Context(seeded.Tenant);
+        var excursion = await db.AlertExcursions.SingleAsync(e => e.Id == seeded.Subject.Excursion);
+        (excursion.HysteresisStartedAt, excursion.RenotifyFrom).Should().Be(((DateTime?)null, (DateTime?)Now));
+    }
+
+    /// <summary>An acknowledgement that a gap ended earlier keeps the time it ended at.</summary>
+    [Fact]
+    public async Task An_acknowledgement_that_ended_before_keeps_its_end()
+    {
+        var seeded = await SeedAsync(Before.Acknowledged);
+        var ended = Guid.CreateVersion7();
+        await using (var db = Context(seeded.Tenant))
+        {
+            db.AlertExcursionEvents.Add(new()
+            {
+                Id = ended, TenantId = seeded.Tenant, AlertExcursionId = seeded.Subject.Excursion,
+                Kind = AlertExcursionEventKind.Acknowledged, OccurredAt = Now.AddMinutes(-28),
+                ActorKind = AlertActorKind.System, EndedAt = Now.AddMinutes(-25),
+            });
+            await db.SaveChangesAsync();
+        }
+
+        (await MakeAsync(Write.EndAcknowledgement, seeded)).Should().BeTrue();
+
+        await using var after = Context(seeded.Tenant);
+        (await after.AlertExcursionEvents.SingleAsync(e => e.Id == ended)).EndedAt.Should().Be(Now.AddMinutes(-25));
+    }
+
+    /// <summary>An open alert closed because another had ended would be resolved just after it was sent.</summary>
+    [Fact]
+    public async Task Only_an_alert_that_ended_itself_owes_its_close()
+    {
+        var seeded = await SeedAsync(Before.Sounding);
+        var repository = Repository(seeded.Tenant);
+        async Task<Guid[]> OwedAsync()
+        {
+            await using var db = Context(seeded.Tenant);
+            return await db.AlertExcursions.Where(e => e.ClosedOwedAt != null).Select(e => e.Id).ToArrayAsync();
+        }
+
+        (await repository.OweCloseIfEndedAsync(seeded.Subject.Excursion, Now, CancellationToken.None)).Should().BeFalse();
+        (await OwedAsync()).Should().BeEmpty();
+
+        (await repository.OweCloseIfEndedAsync(seeded.Past.Excursion, Now, CancellationToken.None)).Should().BeTrue();
+        (await OwedAsync()).Should().Equal(seeded.Past.Excursion);
     }
 
     public enum Meanwhile { Closed, Acknowledged, InHysteresis, Silenced, Snoozed }
@@ -295,6 +379,20 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         ended.Should().BeNull("an alert that is over is not sent, whatever else is open");
     }
 
+    /// <summary>A new alert is sent although others are, or were, silent under a rule that supersedes theirs.</summary>
+    [Fact]
+    public async Task A_new_alert_is_silent_only_when_it_is_itself()
+    {
+        var seeded = await SeedAsync(Before.Silenced);
+        var repository = Repository(seeded.Tenant);
+
+        var opened = await repository.EnsureInstanceAsync(seeded.Opening.Excursion, Now, whileOpen: true, CancellationToken.None);
+        var silenced = await repository.EnsureInstanceAsync(seeded.Subject.Excursion, Now, whileOpen: true, CancellationToken.None);
+
+        opened!.Silenced.Should().BeFalse();
+        silenced!.Silenced.Should().BeTrue();
+    }
+
     /// <summary>
     /// What can repeat is each open alert that has been raised, by its own rule's policy: one that ended,
     /// or has no instance yet, is not one, and does not stop the others.
@@ -335,6 +433,19 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
                 (seeded.Twin.Excursion, (Guid?)seeded.Twin.Instance, 60),
             ]);
         superseded.Should().HaveCount(3).And.ContainSingle(c => c.ExcursionId == seeded.Opening.Excursion && c.InstanceId == null);
+    }
+
+    /// <summary>A release sends at the level the repeats reached, so the people of that level hear it too.</summary>
+    [Fact]
+    public async Task A_supersession_candidate_keeps_the_repeats_it_had_counted()
+    {
+        var seeded = await SeedAsync(Before.Acknowledged);
+
+        var candidates = await Repository(seeded.Tenant).GetSupersessionCandidatesAsync(
+            new HashSet<Guid> { seeded.Subject.Rule, seeded.Opening.Rule }, CancellationToken.None);
+
+        candidates.Select(c => (c.ExcursionId, c.RenotifyCount))
+            .Should().BeEquivalentTo([(seeded.Subject.Excursion, 3), (seeded.Opening.Excursion, 0)]);
     }
 
     /// <summary>

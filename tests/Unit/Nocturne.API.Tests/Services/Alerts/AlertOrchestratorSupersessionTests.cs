@@ -30,6 +30,7 @@ public sealed class AlertOrchestratorSupersessionTests
     private readonly Dictionary<Guid, ExcursionTransition> _autoResolving = [];
     private readonly Mock<IExcursionResolutionHandler> _resolution = new();
     private readonly Mock<IAlertSupersessionCheck> _check = new();
+    private readonly Mock<IExcursionOpenedHandler> _opened = new();
 
     private static AlertRuleSnapshot Rule(string name) =>
         new(Guid.NewGuid(), Tenant, name, AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""",
@@ -67,7 +68,7 @@ public sealed class AlertOrchestratorSupersessionTests
             new AlertRuleDecisions(TimeProvider.System),
             SettableTenantAccessor.Resolved(Tenant),
             enricher.Object,
-            Mock.Of<IExcursionOpenedHandler>(),
+            _opened.Object,
             _resolution.Object,
             Mock.Of<IUnevaluableRuleNotice>(),
             Mock.Of<IClockAnomalyNotice>(),
@@ -159,5 +160,22 @@ public sealed class AlertOrchestratorSupersessionTests
         _resolution.Verify(h => h.HandleClosedAsync(closed, Tenant, It.IsAny<CancellationToken>()), Times.Once);
         _evaluated[1].Open.Should().BeEmpty();
         _check.Verify(c => c.CheckAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// A late opening whose excursion has ended is settled without a send, so only one that is not late
+    /// reaches anybody when its own evaluation has already closed it.
+    /// </summary>
+    [Fact]
+    public async Task An_opening_its_own_evaluation_auto_resolved_is_handed_over_as_not_late()
+    {
+        _autoResolving[Lower.Id] = new ExcursionTransition(
+            ExcursionTransitionType.ExcursionClosed, Guid.NewGuid(), ExcursionCloseReason.AutoResolve);
+
+        await PassAsync(Orchestrator(AlertSupersession.None), Lower);
+
+        _opened.Verify(h => h.HandleOpenedAsync(
+            Lower, It.IsAny<Guid>(), At, It.IsAny<SensorContext>(), Tenant, false,
+            It.IsAny<IReadOnlyList<AlertMetPoint>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

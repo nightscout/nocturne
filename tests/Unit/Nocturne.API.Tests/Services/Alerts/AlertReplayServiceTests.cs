@@ -153,7 +153,10 @@ public class AlertReplayServiceTests
     {
         _glucoseRepository.Setup(r => r.GetStreamReadingsAsync(
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(readings.Select(r => new GlucoseStreamReading(r.Id, r.Timestamp, null, "import", null)).ToList());
+            .ReturnsAsync((DateTime from, DateTime to, CancellationToken _) => readings
+                .Where(r => r.Timestamp >= from && r.Timestamp <= to)
+                .Select(r => new GlucoseStreamReading(r.Id, r.Timestamp, null, "import", null))
+                .ToList());
         _glucoseRepository.Setup(r => r.GetStreamFirstArrivalsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([new GlucoseStreamArrival(null, "import", null, readings.Max(r => r.Timestamp).AddTicks(1))]);
     }
@@ -447,6 +450,37 @@ public class AlertReplayServiceTests
 
         result.Events.Where(e => e.Kind == AlertReplayEventKind.Fired).Select(e => e.At)
             .Should().Equal(dayStart.AddMinutes(55), dayStart.AddMinutes(160));
+    }
+
+    [NativeFact]
+    public async Task An_imported_reading_in_a_windows_first_minutes_is_replayed_at_its_timestamp()
+    {
+        var windowStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
+        var low = Arriving(windowStart.AddMinutes(10), 60, TimeSpan.FromDays(1));
+        SetupReadings(low);
+        SetupImported(low);
+
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddHours(1), CancellationToken.None);
+
+        result.Events.Where(e => e.Kind == AlertReplayEventKind.Fired).Select(e => e.At).Should().Equal(low.Timestamp);
+    }
+
+    [NativeFact]
+    public async Task A_window_given_end_first_is_replayed_from_its_earlier_instant()
+    {
+        var earlier = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        var later = earlier.AddHours(2);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
+        SetupReadings(Reading(earlier.AddHours(1), 60));
+
+        var result = await _sut.ReplayAsync(null, null, later, earlier, CancellationToken.None);
+
+        result.WindowStart.Should().Be(earlier);
+        result.WindowEnd.Should().Be(later);
+        result.Events.Should().ContainSingle().Which.At.Should().Be(earlier.AddHours(1));
     }
 
     /// <summary>
@@ -958,17 +992,46 @@ public class AlertReplayServiceTests
         result.FactTimelines["reservoir_floor"].Select(p => p.Value).Should().Equal(36.5m);
     }
 
+    /// <summary>The site's age reads in hours and the sensor's in days, each since its last change.</summary>
+    [NativeFact]
+    public async Task FactTimelines_SiteAndSensorAge_AreHoursAndDaysSinceTheChange()
+    {
+        var tick = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        AlertRuleSnapshot AgeRule(AlertConditionType type) => new(
+            Guid.NewGuid(), Guid.NewGuid(), type.ToString(), type,
+            """{"schema_version":2,"operator":">","minutes":14400}""", AlertRuleSeverity.Warning, "{}", 0,
+            AutoResolveEnabled: false, AutoResolveParams: null);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { AgeRule(AlertConditionType.SiteAge), AgeRule(AlertConditionType.SensorAge) });
+        SetupReadings();
+        _deviceEventRepository.Setup(r => r.GetLatestOfAnyTypeAsync(
+                It.IsAny<IReadOnlyCollection<DeviceEventType>>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DeviceEvent { Timestamp = tick.AddHours(-30), EventType = DeviceEventType.SiteChange });
+        _deviceEventRepository.Setup(r => r.GetLatestByEventTypeAsync(
+                DeviceEventType.SensorStart, It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DeviceEvent { Timestamp = tick.AddHours(-60), EventType = DeviceEventType.SensorStart });
+
+        // Shorter than a sample, so the window holds one tick.
+        var result = await _sut.ReplayAsync(null, null, tick, tick.AddMinutes(2), CancellationToken.None);
+
+        result.FactTimelines.Should().ContainKeys("site_age_hours", "sensor_age_days");
+        result.FactTimelines["site_age_hours"].Select(p => p.Value).Should().Equal(30m);
+        result.FactTimelines["sensor_age_days"].Select(p => p.Value).Should().Equal(2.5m);
+    }
+
     /// <summary>
     /// The engine replays the rule snapshots it is handed, so a dry-run override that tightens
-    /// a stored rule's threshold is what it evaluates, not the stored row.
+    /// a stored rule's threshold is what it evaluates, not the stored row. The other stored rules are
+    /// replayed as they are.
     /// </summary>
     [NativeFact]
     public async Task DryRunOverride_OfAStoredRule_ReplaysAsWritten()
     {
         var ruleId = Guid.NewGuid();
+        var other = ThresholdRule(Guid.NewGuid(), ">", 80m);
         var dayStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
         _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { ThresholdRule(ruleId, "<", 70m) });
+            .ReturnsAsync(new[] { ThresholdRule(ruleId, "<", 70m), other });
         _glucoseRepository.Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
                 It.IsAny<int>(), It.IsAny<int>(), false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
@@ -979,8 +1042,11 @@ public class AlertReplayServiceTests
         var result = await _sut.ReplayDryRunAsync(
             null, null, dayStart, dayStart.AddHours(2), ruleOverride, CancellationToken.None);
 
-        result.Events.Should().ContainSingle().Which.Should().Be(new AlertReplayEvent(
-            dayStart.AddHours(1), ruleId, "tightened", AlertRuleSeverity.Warning, AlertReplayEventKind.Fired));
+        result.Events.Should().BeEquivalentTo(
+        [
+            new AlertReplayEvent(dayStart.AddHours(1), ruleId, "tightened", AlertRuleSeverity.Warning, AlertReplayEventKind.Fired),
+            new AlertReplayEvent(dayStart.AddHours(1), other.Id, other.Name, AlertRuleSeverity.Warning, AlertReplayEventKind.Fired),
+        ]);
     }
 
     /// <summary>A new rule is replayed beside the saved ones, whether or not there are any.</summary>
@@ -1193,6 +1259,43 @@ public class AlertReplayServiceTests
         await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: false, CancellationToken.None);
 
         _alertRepository.Verify(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>A draft over another alert's state is searched with that rule replayed, whose own firings are not the draft's.</summary>
+    [NativeFact]
+    public async Task FindFirings_ADraftOverAnotherAlertReportsOnlyItsOwnFirings()
+    {
+        var parent = ThresholdRule(Guid.NewGuid(), "<", 70m);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new[] { parent });
+        var low = SearchNow.AddHours(-2);
+        SetupReadingsByWindow(Reading(low, 60), Reading(low.AddMinutes(30), 95));
+        var draft = LowDraft() with
+        {
+            ConditionType = AlertConditionType.AlertState,
+            ConditionParams = $$"""{"schema_version":2,"alert_id":"{{parent.Id}}","state":"firing"}""",
+        };
+
+        var result = await FiringSearch().FindFiringsAsync(draft, lastDayOnly: true, CancellationToken.None);
+
+        result.Firings.Should().Equal(new AlertFiring(low, AlertReplayEventKind.Fired));
+        result.Total.Should().Be(1);
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FindFirings_ALowInTheFirstHourOfTheSearchIsReportedWhenItHappened(bool imported)
+    {
+        var low = SearchNow.AddHours(-23);
+        var stored = imported ? TimeSpan.FromHours(20) : TimeSpan.Zero;
+        SensorGlucose[] readings = [Arriving(low, 60, stored), Arriving(low.AddMinutes(30), 95, stored)];
+        SetupReadingsByWindow(readings);
+        if (imported)
+            SetupImported(readings);
+
+        var result = await FiringSearch().FindFiringsAsync(LowDraft(), lastDayOnly: true, CancellationToken.None);
+
+        result.Firings.Should().Equal(new AlertFiring(low, AlertReplayEventKind.Fired));
     }
 
     [NativeFact]

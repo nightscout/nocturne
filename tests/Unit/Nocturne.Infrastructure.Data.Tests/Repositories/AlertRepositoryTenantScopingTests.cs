@@ -145,6 +145,37 @@ public class AlertRepositoryTenantScopingTests
     }
 
     [Fact]
+    public async Task GetAutoResolveExcursionsAsync_LeavesOutARuleThatIsOffOrWhoseAutoResolveIs()
+    {
+        const string conditions = """{"schema_version":2,"type":"threshold","threshold":{"operator":">","value":80}}""";
+        var options = NewStore();
+        AlertRuleEntity Rule(string name, bool enabled, bool autoResolve)
+        {
+            var rule = NewRule(TenantA, name);
+            (rule.IsEnabled, rule.AutoResolveEnabled, rule.AutoResolveParams) = (enabled, autoResolve, conditions);
+            return rule;
+        }
+        AlertRuleEntity[] rules =
+        [
+            Rule("Auto-resolve off, conditions kept", enabled: true, autoResolve: false),
+            Rule("Auto-resolve on", enabled: true, autoResolve: true),
+            Rule("Rule off", enabled: false, autoResolve: true),
+        ];
+        await SeedAsync(options, ctx =>
+        {
+            ctx.AlertRules.AddRange(rules);
+            ctx.AlertExcursions.AddRange(rules.Select(r => new AlertExcursionEntity
+            {
+                Id = Guid.NewGuid(), TenantId = TenantA, AlertRuleId = r.Id, StartedAt = DateTime.UtcNow,
+            }));
+        });
+
+        var excursions = await Repository(options, scopeTenant: TenantA).GetAutoResolveExcursionsAsync(CancellationToken.None);
+
+        excursions.Select(e => e.Rule.Name).Should().Equal("Auto-resolve on");
+    }
+
+    [Fact]
     public async Task CountRulesAsync_CountsTheTenantsRulesEnabledOrNot()
     {
         var options = NewStore();
