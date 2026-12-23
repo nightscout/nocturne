@@ -532,7 +532,7 @@ public class LoopAnalysisServiceReadTests
             await read();
             _spans.Invocations
                 .Where(call => call.Method.Name == nameof(IStateSpanRepository.GetByCategories))
-                .SelectMany(call => (IEnumerable<StateSpanCategory>)call.Arguments[0])
+                .SelectMany(call => (IEnumerable<StateSpanCategory>)call.Arguments[0]!)
                 .Contains(StateSpanCategory.LoopSuspension).Should().Be(readable);
         }
     }
