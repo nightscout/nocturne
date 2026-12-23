@@ -312,10 +312,11 @@ internal class TreatmentService : ITreatmentService
         CancellationToken cancellationToken = default)
     {
         _processing.PurifyDocuments(treatments);
+        var began = Begin();
         var written = await _decomposer.RepublishSpansAsync(source, treatments, origin, cancellationToken);
         if (origin == WriteOrigin.Live)
             await AnnounceCreatedAsync([.. written.Select(t =>
-                new StoredTreatment.Unnamed(t) { Updated = true, Source = source })]);
+                new StoredTreatment.Unnamed(t) { Updated = true, Source = source })], began);
 
         return written.Count;
     }
@@ -324,6 +325,7 @@ internal class TreatmentService : ITreatmentService
         IEnumerable<Treatment> treatments, bool splitPreBolus, WriteOrigin origin, TreatmentWriteMode mode,
         CancellationToken cancellationToken)
     {
+        var began = Begin();
         var treatmentList = treatments.ToList();
         _processing.PurifyDocuments(treatmentList);
 
@@ -349,7 +351,7 @@ internal class TreatmentService : ITreatmentService
         {
             // Announce what committed, whatever ended the batch.
             if (origin == WriteOrigin.Live)
-                await AnnounceCreatedAsync(stored, _hiddenCopies?.Take());
+                await AnnounceCreatedAsync(stored, began, _hiddenCopies?.Take());
         }
     }
 
@@ -363,14 +365,15 @@ internal class TreatmentService : ITreatmentService
     /// treatment the create deleted (<see cref="StoredTreatment.Deleted"/>) is announced as a delete.
     /// </summary>
     /// <param name="stored">What the create stored.</param>
+    /// <param name="began"><see cref="Begin"/> of the create.</param>
     /// <param name="linked">
     /// The records it linked as copies. Write-back is told of a hidden copy as of any other treatment;
     /// a client is told only of what they changed of the treatments reads serve (<see cref="ServedChangesAsync"/>).
     /// </param>
-    private async Task AnnounceCreatedAsync(IReadOnlyList<StoredTreatment> stored, LinkedCopies? linked = null)
+    private async Task AnnounceCreatedAsync(IReadOnlyList<StoredTreatment> stored, long began, LinkedCopies? linked = null)
     {
         foreach (var deleted in stored.OfType<StoredTreatment.Deleted>())
-            await _events.OnDeletedAsync(deleted.Created, CancellationToken.None);
+            await AnnounceDeletedAsync(deleted.Created, CancellationToken.None);
 
         stored = [.. stored.Where(s => s is not StoredTreatment.Deleted)];
         if (stored.Count == 0)
@@ -406,12 +409,22 @@ internal class TreatmentService : ITreatmentService
         var told = linked is null || (linked.Hidden.Count == 0 && linked.Joined.Count == 0 && unshown.Count == 0)
             ? new ToldChanges([.. written.DistinctBy(change => change.Served.Id)])
             : await ServedChangesAsync(stored, written, linked, unshown);
-        await TellClientsAsync(told, [.. stored.SelectMany(s => s.InsertedRows.Concat(s.UpdatedRows))], CancellationToken.None);
+        await TellClientsAsync(told, [.. stored.SelectMany(s => s.InsertedRows.Concat(s.UpdatedRows))], began);
 
         if (inserted.Count > 0)
             await _events.OnCreatedAsync(inserted, CancellationToken.None);
         foreach (var reupload in reuploads)
             await _events.OnUpdatedAsync(reupload, CancellationToken.None);
+    }
+
+    /// <inheritdoc cref="OverlappingWrites.Begin"/>
+    private long Begin() => _overlapping?.Begin() ?? 0;
+
+    private async Task AnnounceDeletedAsync(Treatment deleted, CancellationToken ct)
+    {
+        await _events.OnDeletedAsync(deleted, ct);
+        if (deleted.Id is { } document)
+            _overlapping?.Forget(document);
     }
 
     /// <summary>
@@ -420,12 +433,17 @@ internal class TreatmentService : ITreatmentService
     /// </summary>
     /// <param name="told">What to tell.</param>
     /// <param name="rows">The rows the write inserted or wrote over.</param>
-    /// <param name="ct">Cancels the first events only.</param>
-    private async Task TellClientsAsync(ToldChanges told, IReadOnlyCollection<Guid> rows, CancellationToken ct)
+    /// <param name="began"><see cref="Begin"/> of the write.</param>
+    /// <remarks>
+    /// A group clients hold under another id (<see cref="ServedCopies.Untold"/>) is not corrected here: reads serve it
+    /// under an id no client holds, which this write would add as a second dose. The write that started the group began
+    /// before this one linked to it, so it finds this one's note, or has sent its document already.
+    /// </remarks>
+    private async Task TellClientsAsync(ToldChanges told, IReadOnlyCollection<Guid> rows, long began)
     {
         if (_overlapping is null)
         {
-            await SendAsync(told.Changes, ct);
+            await SendAsync(told.Changes);
             return;
         }
 
@@ -436,31 +454,36 @@ internal class TreatmentService : ITreatmentService
                 .Concat(told.Changes.SelectMany(c => new[] { c.Served.RecordId, c.Served.CarbsRecordId }).OfType<Guid>())
                 .Distinct(),
         ];
+        var heldElsewhere = told.Groups.Where(group => group.Any(told.Untold.Contains)).SelectMany(group => group)
+            .Concat(told.Untold).ToHashSet();
         _overlapping.Note(all);
-        await SendAsync(AsClientsHold(told, _overlapping), ct);
-        await _overlapping.CorrectAsync([.. all.Except(told.Untold)], async moved =>
+        await SendAsync(AsClientsHold(told, _overlapping, began));
+        await _overlapping.CorrectAsync([.. all.Except(heldElsewhere)], async moved =>
         {
             var now = await _store.ReadServedRowsAsync(moved, CancellationToken.None);
+            // The carbs of a meal bring its bolus back with them.
+            var served = now.Served.Where(t => t.RecordId is not { } record || !heldElsewhere.Contains(record));
             var changes = AsClientsHold(
-                new ToldChanges([.. now.Served.Select(t => new ServedChange(t, Created: false))]) { Groups = now.Groups },
-                _overlapping);
+                new ToldChanges([.. served.Select(t => new ServedChange(t, Created: false))]) { Groups = now.Groups },
+                _overlapping, began);
             if (changes.Count > 0)
-                await SendAsync(changes, CancellationToken.None);
-        });
+                await SendAsync(changes);
+        }, began);
     }
 
-    private Task SendAsync(IReadOnlyList<ServedChange> changes, CancellationToken ct) =>
+    /// <summary>Uncancellable, since the write has committed.</summary>
+    private Task SendAsync(IReadOnlyList<ServedChange> changes) =>
         _events.OnServedChangedAsync(
             [.. changes.Where(c => c.Created).Select(c => c.Served)],
             [.. changes.Where(c => !c.Created).Select(c => c.Served)],
-            ct);
+            CancellationToken.None);
 
     /// <summary>
     /// The changes of <paramref name="told"/> without a dose an overlapping write already sent in another treatment,
     /// each a create only when no such write created it. A v1 client appends every created document, and drops an
     /// update of one it does not hold.
     /// </summary>
-    private static List<ServedChange> AsClientsHold(ToldChanges told, OverlappingWrites overlapping)
+    private static List<ServedChange> AsClientsHold(ToldChanges told, OverlappingWrites overlapping, long began)
     {
         var copies = told.Groups
             .SelectMany(group => group.Select(row => (Row: row, Group: group)))
@@ -476,13 +499,13 @@ internal class TreatmentService : ITreatmentService
                 continue;
             }
 
-            var telling = overlapping.Tell(CopiesOf(record), document, sent, change.Created);
+            var telling = overlapping.Tell(CopiesOf(record), document, sent, change.Created, began);
             if (telling == Telling.Elsewhere)
                 continue;
 
             var holdsDocument = change.Created || telling != Telling.Unknown;
             var carbsElsewhere = change.Served.CarbsRecordId is { } carbs
-                && overlapping.Tell(CopiesOf(carbs), document, sent, holdsDocument) == Telling.Elsewhere;
+                && overlapping.Tell(CopiesOf(carbs), document, sent, holdsDocument, began) == Telling.Elsewhere;
             changes.Add(new ServedChange(
                 carbsElsewhere ? LegacyTreatmentTables.WithoutCarbs(change.Served) : change.Served,
                 telling == Telling.Moved || (change.Created && telling == Telling.Unknown)));
@@ -669,10 +692,11 @@ internal class TreatmentService : ITreatmentService
     private async Task<Treatment?> UpdateAsync(
         string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken cancellationToken)
     {
+        var began = Begin();
         var updated = await RefusingAsync(() => treatment, () => _store.UpdateAsync(id, treatment, mode, cancellationToken));
         if (updated is null) return null;
 
-        await AnnounceWrittenAsync(updated, cancellationToken);
+        await AnnounceWrittenAsync(updated, began, cancellationToken);
 
         return updated;
     }
@@ -715,6 +739,7 @@ internal class TreatmentService : ITreatmentService
     public async Task<Treatment?> PatchTreatmentAsync(
         string id, JsonElement patchData, CancellationToken cancellationToken = default)
     {
+        var began = Begin();
         Treatment? merged = null;
         var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
         {
@@ -736,7 +761,7 @@ internal class TreatmentService : ITreatmentService
             served = existing;
         }
 
-        await AnnounceWrittenAsync(served, cancellationToken);
+        await AnnounceWrittenAsync(served, began, cancellationToken);
 
         return served;
     }
@@ -745,15 +770,15 @@ internal class TreatmentService : ITreatmentService
     /// Announces an edited treatment, or its delete when the edit carried <c>isValid: false</c>, which
     /// stores it deleted.
     /// </summary>
-    private async Task AnnounceWrittenAsync(Treatment written, CancellationToken ct)
+    private async Task AnnounceWrittenAsync(Treatment written, long began, CancellationToken ct)
     {
         if (written.IsValid == false)
         {
-            await _events.OnDeletedAsync(written, ct);
+            await AnnounceDeletedAsync(written, ct);
             return;
         }
 
-        await TellClientsAsync(await ServedAfterEditAsync(written), [], ct);
+        await TellClientsAsync(await ServedAfterEditAsync(written), [], began);
         await _events.OnUpdatedAsync(written, ct);
     }
 
@@ -817,7 +842,7 @@ internal class TreatmentService : ITreatmentService
         if (deletion.Served is null)
             return true;
 
-        await _events.OnDeletedAsync(deletion.Served, cancellationToken);
+        await AnnounceDeletedAsync(deletion.Served, cancellationToken);
         if (deletion.UpstreamLegacyIds.Count > 0 && _upstreamDeletion is not null)
             await _upstreamDeletion.DeleteUpstreamAsync(deletion.Served, deletion.UpstreamLegacyIds, cancellationToken);
 
@@ -862,7 +887,7 @@ internal class TreatmentService : ITreatmentService
             if (await _store.DeleteAsync(treatment.Id!, findUpstreamCopies: false, ct) is not null)
             {
                 deleted++;
-                await _events.OnDeletedAsync(treatment, ct);
+                await AnnounceDeletedAsync(treatment, ct);
             }
         }
 

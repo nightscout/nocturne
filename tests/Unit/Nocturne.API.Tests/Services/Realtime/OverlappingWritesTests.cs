@@ -142,6 +142,42 @@ public sealed class OverlappingWritesTests
         first.Tell([Row], "b", Documents("b"), creates: false).Should().Be(Telling.Here);
     }
 
+    /// <summary>The delete names the document, and the copy it promotes carries the same mark.</summary>
+    [Fact]
+    public void A_deleted_document_is_forgotten_for_every_copy_it_held()
+    {
+        var first = Writer();
+        var second = Writer();
+        first.Note([Row, OtherRow]);
+        first.Tell([Row, OtherRow], "a", Documents("a"), creates: true);
+        Writer(OtherTenant).Forget("a");
+        second.Tell([OtherRow], "b", Documents("b"), creates: false).Should().Be(Telling.Elsewhere);
+
+        first.Forget("a");
+
+        second.Tell([OtherRow], "b", Documents("b"), creates: false).Should().Be(Telling.Unknown);
+    }
+
+    [Fact]
+    public async Task A_later_write_of_a_long_scope_is_not_overlapped_by_what_came_before_it()
+    {
+        var scope = Writer();
+        var other = Writer();
+        other.Note([Row]);
+        other.Tell([Row], "a", Documents("a"), creates: true);
+
+        var began = scope.Begin();
+
+        scope.Tell([Row], "b", Documents("b"), creates: false, began).Should().Be(Telling.Unknown);
+        var reads = 0;
+        await scope.CorrectAsync([Row], _ =>
+        {
+            reads++;
+            return Task.CompletedTask;
+        }, began);
+        reads.Should().Be(0);
+    }
+
     [Fact]
     public void An_update_does_not_count_as_the_create()
     {

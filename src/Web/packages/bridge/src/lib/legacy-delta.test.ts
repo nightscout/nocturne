@@ -154,10 +154,14 @@ describe('LegacyDeltaBuffer', () => {
     expect(treatmentsAfter([eventType, dose('a', 5, 1)], ['delete', removal('a')])).toEqual([{ _id: 'a', action: 'remove' }]);
   });
 
-  it.each(['create', 'update'] as const)('sends a removal before the %s that follows it', (eventType) => {
-    expect(treatmentsAfter(['delete', removal('a')], [eventType, dose('a', 5, 1)])).toEqual([
+  it('drops an update that follows a removal', () => {
+    expect(treatmentsAfter(['delete', removal('a')], ['update', dose('a', 5, 1)])).toEqual([{ _id: 'a', action: 'remove' }]);
+  });
+
+  it('sends a removal before the create that follows it, with the content of a later update', () => {
+    expect(treatmentsAfter(['delete', removal('a')], ['create', dose('a', 5, 1)], ['update', dose('a', 5, 3)])).toEqual([
       { _id: 'a', action: 'remove' },
-      { _id: 'a', mills: 5, insulin: 1 },
+      { _id: 'a', mills: 5, insulin: 3 },
     ]);
   });
 

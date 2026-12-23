@@ -42,10 +42,23 @@ internal sealed class StateSpanRecordChangeSubscriber(
             ];
             await corrections.SendAsync(
                 change.RecordType, rows, () => SendAsync(change),
-                (record, shown) => shown
-                    ? broadcast.StateSpanUpdatedAsync((StateSpan)record)
-                    : broadcast.StateSpanDeletedAsync((StateSpan)record));
+                (record, shown) => CorrectAsync(change, (StateSpan)record, shown));
         }
+    }
+
+    /// <summary>
+    /// Sends <paramref name="stored"/> as it is now, and its delete to each category <paramref name="change"/> sent it
+    /// to and another write moved it out of.
+    /// </summary>
+    private async Task CorrectAsync(RecordTypeChange change, StateSpan stored, bool shown)
+    {
+        var category = StateSpanBroadcast.CategoryOf(stored.Category);
+        foreach (var left in change.Created.Concat(change.Updated).Cast<StateSpan>()
+                     .Where(span => span.RecordId == stored.RecordId && StateSpanBroadcast.CategoryOf(span.Category) != category)
+                     .DistinctBy(span => StateSpanBroadcast.CategoryOf(span.Category)))
+            await broadcast.StateSpanDeletedAsync(left);
+
+        await (shown ? broadcast.StateSpanUpdatedAsync(stored) : broadcast.StateSpanDeletedAsync(stored));
     }
 
     private async Task SendAsync(RecordTypeChange change)

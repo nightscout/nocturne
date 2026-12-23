@@ -6,13 +6,19 @@ namespace Nocturne.API.Tests.TestDoubles;
 /// <summary>A point of a write at which another one can run.</summary>
 internal enum WriteStep
 {
+    /// <summary>It has begun, and stored nothing.</summary>
+    BeforeItIsStored,
+
     /// <summary>Its row is stored, and not linked.</summary>
     BeforeTheLink,
 
     /// <summary>Its row is linked, and no event of it is sent.</summary>
     BeforeTheEvent,
 
-    /// <summary>What its treatment event sends is read, and not sent.</summary>
+    /// <summary>Its V4 events are sent, and its treatments are read back and not yet compared with what clients were told.</summary>
+    AfterTheReadBack,
+
+    /// <summary>What its treatment event sends is decided, and not sent.</summary>
     BeforeTheSend,
 }
 
