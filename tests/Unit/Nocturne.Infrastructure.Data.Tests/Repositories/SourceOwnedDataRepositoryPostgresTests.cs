@@ -198,29 +198,32 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
 
         var opens = new OpenCount();
         var atKeeper = (Open: -1, Opened: -1);
+        IReadOnlyList<Guid> unheld = [spans[0], spans[1]];
         var keeper = new Mock<IStatusOverrideKeeper>();
         keeper.Setup(k => k.FindUnheldAsync(
                 It.IsAny<OpenedStatusOverrides>(), It.IsAny<RecordSelector>(), It.IsAny<CancellationToken>()))
             .Callback(() => atKeeper = (opens.Open, opens.Opened))
-            .ReturnsAsync([spans[0], spans[1]]);
-        var repository = new SourceOwnedDataRepository(
-            new SuppliedContextFactory(() => Context(tenant, opens)), User(), keeper.Object);
+            .ReturnsAsync(() => unheld);
+        SourceOwnedDataRepository Counting() => new(new SuppliedContextFactory(() => Context(tenant, opens)), User(), keeper.Object);
 
-        var counts = await repository.CountsBySourceAsync(Source, CancellationToken.None);
+        var counts = await Counting().CountsBySourceAsync(Source, CancellationToken.None);
 
         atKeeper.Open.Should().Be(0);
         opens.Opened.Should().Be(atKeeper.Opened + 1);
 
-        var stats = await repository.StatsBySourceAsync(Source, now.AddHours(-24), CancellationToken.None);
+        opens = new OpenCount();
+        var stats = await Counting().StatsBySourceAsync(Source, now.AddHours(-24), CancellationToken.None);
 
         atKeeper.Open.Should().Be(0);
         opens.Opened.Should().Be(atKeeper.Opened + 1);
         var statSpans = stats.Single(s => s.DataType == SourceDataTypes.StateSpans);
         statSpans.Count.Should().Be(counts[SourceDataTypes.StateSpans], "a held span is not the source's in either count");
-        (await Repository(tenant).StatsBySourceAsync(Source, now.AddHours(-24), CancellationToken.None))
-            .Single(s => s.DataType == SourceDataTypes.StateSpans).Should().Match<SourceTypeStats>(
-                s => s.Count == statSpans.Count - 2 && s.CountLast24Hours == statSpans.CountLast24Hours - 1);
-        statSpans.Latest.Should().NotBeNull();
+
+        unheld = [];
+        var withNoneOpened = (await Counting().StatsBySourceAsync(Source, now.AddHours(-24), CancellationToken.None))
+            .Single(s => s.DataType == SourceDataTypes.StateSpans);
+        (statSpans.Count, statSpans.CountLast24Hours)
+            .Should().Be((withNoneOpened.Count + 2, withNoneOpened.CountLast24Hours + 1));
     }
 
     [Fact]

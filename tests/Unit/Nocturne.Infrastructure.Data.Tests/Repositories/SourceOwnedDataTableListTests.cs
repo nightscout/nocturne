@@ -72,7 +72,7 @@ public class SourceOwnedDataTableListTests : IDisposable
         [typeof(BasalInjectionEntity)] = at => new BasalInjectionEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, Units = 10 },
         [typeof(StateSpanEntity)] = at => new StateSpanEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, Source = Source, StartTimestamp = at, Category = "PumpMode", State = "Automatic" },
         [typeof(ProfileActivationEntity)] = at => new ProfileActivationEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, Phase = "Requested", Origin = "Uploader", BaseProfileName = Store(at) },
-        [typeof(SensorStateReportEntity)] = at => new SensorStateReportEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at },
+        [typeof(SensorStateReportEntity)] = at => new SensorStateReportEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, ReportedField = "state", ReportedValue = "6" },
         [typeof(FluidIntakeEntity)] = at => new FluidIntakeEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at },
         [typeof(HeartRateEntity)] = at => new HeartRateEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, Bpm = 60 },
         [typeof(StepCountEntity)] = at => new StepCountEntity { Id = Guid.CreateVersion7(), TenantId = _tenant, DataSource = Source, Timestamp = at, Metric = 10 },
