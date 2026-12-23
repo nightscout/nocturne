@@ -346,9 +346,8 @@ public class ProfileSnapshotServiceTests
                 new ProfileSpan("Default", _now, switchEnd, new CircadianAdjustment(150, 0)),
                 new ProfileSpan("Default", switchEnd, _now + Day, null),
             ]);
-        activeProfile
-            .Setup(a => a.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((long t, CancellationToken _) => t < switchEnd ? new CircadianAdjustment(150, 0) : null);
+        activeProfile.SetupActiveAt(t => ActiveProfileResolverMock.Active(
+            adjustment: t < switchEnd ? new CircadianAdjustment(150, 0) : null));
         var schedules = new Mock<IBasalScheduleRepository>();
         schedules.Setup(r => r.GetByProfileNameAsync("Night", It.IsAny<CancellationToken>())).ReturnsAsync(
         [

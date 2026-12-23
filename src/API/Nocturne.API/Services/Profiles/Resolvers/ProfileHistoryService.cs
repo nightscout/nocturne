@@ -12,7 +12,7 @@ namespace Nocturne.API.Services.Profiles.Resolvers;
 
 /// <summary>
 /// Cuts a window at every profile span and every stored schedule version inside it, reading the
-/// versions as <see cref="ActiveProfileSchedulesService"/> does.
+/// versions through <see cref="ProfileVersionCache"/>, as every profile resolver reads them.
 /// </summary>
 internal sealed class ProfileHistoryService : IProfileHistoryService
 {
@@ -25,7 +25,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     private readonly ISensitivityScheduleRepository _sensitivity;
     private readonly ITargetRangeScheduleRepository _targetRange;
     private readonly ITherapySettingsRepository _therapySettings;
-    private readonly ITherapySettingsResolver _settings;
+    private readonly IPatientRecordRepository _patientRecords;
     private readonly ProfileVersionCache _versions;
     private readonly IApsSnapshotRepository _apsSnapshots;
     private readonly IStateSpanRepository _stateSpans;
@@ -38,7 +38,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
         ISensitivityScheduleRepository sensitivity,
         ITargetRangeScheduleRepository targetRange,
         ITherapySettingsRepository therapySettings,
-        ITherapySettingsResolver settings,
+        IPatientRecordRepository patientRecords,
         ProfileVersionCache versions,
         IApsSnapshotRepository apsSnapshots,
         IStateSpanRepository stateSpans)
@@ -50,7 +50,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
         _sensitivity = sensitivity;
         _targetRange = targetRange;
         _therapySettings = therapySettings;
-        _settings = settings;
+        _patientRecords = patientRecords;
         _versions = versions;
         _apsSnapshots = apsSnapshots;
         _stateSpans = stateSpans;
@@ -213,77 +213,65 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
 
     private async Task<List<Piece>> PiecesAsync(long fromMs, long toMs, CancellationToken ct)
     {
+        // Sequential: see INocturneDbContextFactory.
+        var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecords, ct);
+        var spans = await _activeProfile.GetProfileSpansForRangeAsync(fromMs, toMs, ct);
+        var settings = await _versions.GetVersionsByProfileAsync(_therapySettings, spans, ct);
+        var stored = spans.Where(s => s.Schedules is null).ToList();
+        var basalVersions = await _versions.GetVersionsByProfileAsync(_basal, stored, ct);
+        var sensitivityVersions = await _versions.GetVersionsByProfileAsync(_sensitivity, stored, ct);
+        var carbRatioVersions = await _versions.GetVersionsByProfileAsync(_carbRatio, stored, ct);
+        var targetVersions = await _versions.GetVersionsByProfileAsync(_targetRange, stored, ct);
+
         var pieces = new List<Piece>();
-        foreach (var span in await _activeProfile.GetProfileSpansForRangeAsync(fromMs, toMs, ct))
+        foreach (var span in spans)
         {
             var end = span.EndMills ?? toMs;
             var reported = Meaningful(span.Adjustment ?? span.AppliedAdjustment);
             var pending = Meaningful(span.Adjustment);
 
-            // Sequential: see INocturneDbContextFactory.
-            var settings = await StoredAsync(_therapySettings, span.ProfileName, toMs, ct);
-            if (span.Schedules is { } snapshot)
-            {
-                var from = span.StartMills;
-                foreach (var cut in Cuts(settings, span.StartMills, end).Append(end))
-                {
-                    pieces.Add(new Piece(
-                        from, cut, span.ProfileName, pending, reported,
-                        await _settings.GetTimezoneAtAsync(from, ct: ct),
-                        Values(snapshot.Basal), Values(snapshot.Sensitivity), Values(snapshot.CarbRatio), Ranges(snapshot.Targets)));
-                    from = cut;
-                }
+            var basal = Over(span, toMs, basalVersions, r => r.Entries, s => s.Basal);
+            var sensitivity = Over(span, toMs, sensitivityVersions, r => r.Entries, s => s.Sensitivity);
+            var carbRatio = Over(span, toMs, carbRatioVersions, r => r.Entries, s => s.CarbRatio);
+            var targets = Over(span, toMs, targetVersions, r => r.Entries, s => s.Targets);
+            var zones = ActiveSchedule.TimezonesOver(
+                patientTimezone, span.Schedules?.Timezone,
+                settings[span.ProfileName], span.StartMills, end).ToList();
 
-                continue;
-            }
-
-            var basal = await StoredAsync(_basal, span.ProfileName, toMs, ct);
-            var sensitivity = await StoredAsync(_sensitivity, span.ProfileName, toMs, ct);
-            var carbRatio = await StoredAsync(_carbRatio, span.ProfileName, toMs, ct);
-            var targets = await StoredAsync(_targetRange, span.ProfileName, toMs, ct);
-
-            var cuts = Cuts(basal, span.StartMills, end)
-                .Concat(Cuts(sensitivity, span.StartMills, end))
-                .Concat(Cuts(carbRatio, span.StartMills, end))
-                .Concat(Cuts(targets, span.StartMills, end))
-                .Concat(Cuts(settings, span.StartMills, end))
+            var starts = basal.Select(s => s.StartMills)
+                .Concat(sensitivity.Select(s => s.StartMills))
+                .Concat(carbRatio.Select(s => s.StartMills))
+                .Concat(targets.Select(s => s.StartMills))
+                .Concat(zones.Select(z => z.StartMills))
                 .Distinct()
                 .Order()
-                .Append(end);
-
-            var start = span.StartMills;
-            foreach (var cut in cuts)
+                .ToList();
+            foreach (var (start, next) in starts.Zip(starts.Skip(1).Append(end)))
             {
                 pieces.Add(new Piece(
-                    start, cut, span.ProfileName, pending, reported,
-                    await _settings.GetTimezoneAtAsync(start, span.ProfileName, ct),
-                    Values(InForce(basal, start)?.Entries),
-                    Values(InForce(sensitivity, start)?.Entries),
-                    Values(InForce(carbRatio, start)?.Entries),
-                    Ranges(InForce(targets, start)?.Entries)));
-                start = cut;
+                    start, next, span.ProfileName, pending, reported,
+                    zones.Last(z => z.StartMills <= start).TimeZoneId,
+                    Values(At(basal, start)), Values(At(sensitivity, start)), Values(At(carbRatio, start)), Ranges(At(targets, start))));
             }
         }
 
         return pieces;
     }
 
+    private static List<EntrySlice<TEntry>> Over<TRecord, TEntry>(
+        ProfileSpan span,
+        long toMs,
+        Dictionary<string, TRecord[]> versions,
+        Func<TRecord, List<TEntry>> storedEntries,
+        Func<ProfileActivationSnapshot, List<TEntry>?> snapshotEntries)
+        where TRecord : class, IV4Record =>
+        [.. ActiveSchedule.EntriesOver(span, toMs, versions.GetValueOrDefault(span.ProfileName) ?? [], storedEntries, snapshotEntries)];
+
+    private static List<TEntry>? At<TEntry>(List<EntrySlice<TEntry>> slices, long mills) =>
+        slices.LastOrDefault(s => s.StartMills <= mills).Entries;
+
     private static CircadianAdjustment? Meaningful(CircadianAdjustment? adjustment) =>
         adjustment is null or { Percentage: 100, TimeshiftMs: 0 } ? null : adjustment;
-
-    /// <summary>The stored versions a window ending at <paramref name="toMs"/> may read, newest first.</summary>
-    private async Task<TRecord[]> StoredAsync<TRecord>(
-        IProfileScopedRepository<TRecord> repo, string profileName, long toMs, CancellationToken ct)
-        where TRecord : class, IV4Record, IProfileScoped =>
-        [.. (await _versions.GetVersionsAsync(repo, profileName, ct)).Where(v => v.Timestamp.ToMills() < toMs)];
-
-    private static IEnumerable<long> Cuts<TRecord>(TRecord[] newestFirst, long fromMs, long toMs)
-        where TRecord : class, IV4Record =>
-        ProfileVersionCache.Slice(newestFirst, fromMs, toMs, BeforeFirstVersion.Oldest).Skip(1).Select(s => s.StartMills);
-
-    private static TRecord? InForce<TRecord>(TRecord[] newestFirst, long atMs)
-        where TRecord : class, IV4Record =>
-        newestFirst.FirstOrDefault(v => v.Timestamp.ToMills() <= atMs) ?? newestFirst.LastOrDefault();
 
     private static List<Timed> Values(List<ScheduleEntry>? entries) =>
         Ordered(entries?.Select(e => new Timed(ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time), e.Value, null)));
@@ -307,7 +295,6 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     private static ProfileVersion ToVersion(Piece piece)
     {
         var percentage = piece.Pending?.Percentage ?? 100;
-        var timeshiftMs = piece.Pending?.TimeshiftMs ?? 0;
         return new ProfileVersion
         {
             StartMills = piece.StartMills,
@@ -316,10 +303,10 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
             Percentage = piece.Reported?.Percentage,
             TimeshiftHours = piece.Reported?.TimeshiftMs / (double)TimeSpan.MillisecondsPerHour,
             Timezone = piece.Timezone,
-            Basal = AsInForce(piece.Basal, v => ScheduleShift.Basal(v, percentage), percentage, timeshiftMs),
-            Sensitivity = AsInForce(piece.Sensitivity, v => ScheduleShift.Inverse(v, percentage), percentage, timeshiftMs),
-            CarbRatio = AsInForce(piece.CarbRatio, v => ScheduleShift.Inverse(v, percentage), percentage, timeshiftMs),
-            Targets = AsInForce(piece.Targets, v => v, 100, timeshiftMs),
+            Basal = AsInForce(piece.Basal, v => ScheduleShift.Basal(v, percentage), percentage, piece.Pending),
+            Sensitivity = AsInForce(piece.Sensitivity, v => ScheduleShift.Inverse(v, percentage), percentage, piece.Pending),
+            CarbRatio = AsInForce(piece.CarbRatio, v => ScheduleShift.Inverse(v, percentage), percentage, piece.Pending),
+            Targets = AsInForce(piece.Targets, v => v, 100, piece.Pending),
         };
     }
 
@@ -328,21 +315,16 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     /// entry at the local time it takes effect.
     /// </summary>
     /// <param name="entries">The schedule's entries as <see cref="Ordered"/> gives them.</param>
-    /// <param name="timeshiftMs">The activation's timeshift, read by <see cref="ScheduleShift"/>.</param>
     /// <param name="scale">Scales a value by the activation's percentage.</param>
     /// <param name="percentage">The activation's percentage; at 100 the values are kept as stored.</param>
+    /// <param name="adjustment">The adjustment whose timeshift moves them.</param>
     private static List<ProfileHistoryEntry> AsInForce(
-        List<Timed> entries, Func<double, double> scale, double percentage, long timeshiftMs)
+        List<Timed> entries, Func<double, double> scale, double percentage, CircadianAdjustment? adjustment)
     {
         if (entries.Count == 0)
             return [];
 
-        var shifted = entries
-            .Select(e => e with { Seconds = ScheduleShift.TakesEffectAtSecond(e.Seconds, timeshiftMs) })
-            .OrderBy(e => e.Seconds)
-            .ToList();
-        if (shifted[0].Seconds != 0)
-            shifted.Insert(0, shifted[^1] with { Seconds = 0 });
+        var shifted = ActiveSchedule.Shifted(entries, adjustment, e => e.Seconds, (e, start) => e with { Seconds = start });
 
         return
         [
@@ -448,14 +430,11 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
         .. BasalCalculator.BuildSegments(
             new BasalWindow(piece.StartMills, piece.EndMills),
             [
-                new ScheduleAssignment(
-                    piece.StartMills,
-                    piece.EndMills,
+                ActiveSchedule.AssignmentOf(
                     piece.ProfileName,
+                    new ZoneSlice(piece.StartMills, piece.EndMills, piece.Timezone),
                     [.. entries.Select(e => new ScheduleEntry { TimeAsSeconds = e.Seconds, Value = e.Value })],
-                    percentage,
-                    piece.Pending?.TimeshiftMs ?? 0,
-                    piece.Timezone),
+                    new CircadianAdjustment(percentage, piece.Pending?.TimeshiftMs ?? 0)),
             ]),
     ];
 }

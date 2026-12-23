@@ -88,71 +88,20 @@ internal sealed class BasalSegmentService : IBasalSegmentService
 
         // Sequential: see INocturneDbContextFactory.
         var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct);
-        var byProfile = new Dictionary<string, ProfileResources>(StringComparer.Ordinal);
-        foreach (var name in spans.Select(s => s.ProfileName).Distinct(StringComparer.Ordinal))
-        {
-            byProfile[name] = new ProfileResources(
-                await _versions.GetVersionsAsync(_scheduleRepo, name, ct),
-                await _versions.GetVersionsAsync(_therapyRepo, name, ct),
-                patientTimezone);
-        }
-
+        var schedules = await _versions.GetVersionsByProfileAsync(_scheduleRepo, spans, ct);
+        var settings = await _versions.GetVersionsByProfileAsync(_therapyRepo, spans, ct);
         var result = new List<ScheduleAssignment>();
         foreach (var span in spans)
         {
-            var (percentage, timeshiftMs) = span.Adjustment is { } adjustment
-                ? (adjustment.Percentage, adjustment.TimeshiftMs)
-                : (100, 0L);
-            var resources = byProfile[span.ProfileName];
-            var spanEnd = span.EndMills ?? window.EndMills;
-            if (span.Schedules is { } snapshot)
+            foreach (var slice in ActiveSchedule.EntriesOver(
+                span, window.EndMills, schedules[span.ProfileName], s => s.Entries, s => s.Basal))
             {
-                foreach (var zone in resources.ZonesOver(span.StartMills, spanEnd, snapshot.Timezone))
-                    result.Add(new ScheduleAssignment(
-                        zone.StartMills, zone.EndMills, span.ProfileName, snapshot.Basal ?? [], percentage, timeshiftMs,
-                        zone.TimeZoneId));
-                continue;
-            }
-
-            foreach (var slice in ProfileVersionCache.Slice(resources.Schedules, span.StartMills, spanEnd, BeforeFirstVersion.Newest))
-            {
-                foreach (var zone in resources.ZonesOver(slice.StartMills, slice.EndMills))
-                    result.Add(new ScheduleAssignment(
-                        zone.StartMills, zone.EndMills, span.ProfileName, slice.Version.Entries, percentage, timeshiftMs,
-                        zone.TimeZoneId));
+                foreach (var zone in ActiveSchedule.TimezonesOver(
+                    patientTimezone, span.Schedules?.Timezone, settings[span.ProfileName], slice.StartMills, slice.EndMills))
+                    result.Add(ActiveSchedule.AssignmentOf(span.ProfileName, zone, slice.Entries, span.Adjustment));
             }
         }
 
         return result;
-    }
-
-    /// <param name="Schedules">The profile's schedule versions, newest first.</param>
-    /// <param name="Settings">The profile's settings versions, newest first.</param>
-    /// <param name="PatientTimezone">The patient's own timezone, which takes precedence over a switch's and the settings'.</param>
-    private sealed record ProfileResources(BasalSchedule[] Schedules, TherapySettings[] Settings, string? PatientTimezone)
-    {
-        /// <summary>
-        /// <c>[fromMills, toMills)</c> cut wherever a settings version changes the timezone the schedule is
-        /// read in, each stretch with that timezone.
-        /// </summary>
-        public IEnumerable<(long StartMills, long EndMills, string? TimeZoneId)> ZonesOver(
-            long fromMills, long toMills, string? switchTimezone = null)
-        {
-            var start = fromMills;
-            var zone = TimeZoneAt(fromMills, switchTimezone);
-            foreach (var slice in ProfileVersionCache.Slice(Settings, fromMills, toMills).Skip(1))
-            {
-                var next = TimeZoneAt(slice.StartMills, switchTimezone);
-                if (string.Equals(next, zone, StringComparison.Ordinal))
-                    continue;
-                yield return (start, slice.StartMills, zone);
-                (start, zone) = (slice.StartMills, next);
-            }
-
-            yield return (start, toMills, zone);
-        }
-
-        private string? TimeZoneAt(long mills, string? switchTimezone) =>
-            ActiveSchedule.TimezoneAt(PatientTimezone, switchTimezone, Settings, mills);
     }
 }

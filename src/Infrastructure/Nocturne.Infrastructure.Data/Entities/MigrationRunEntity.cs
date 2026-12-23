@@ -144,11 +144,20 @@ public class MigrationRunEntity
     public Guid? StartedBySubjectId { get; set; }
 
     /// <summary>
-    /// When the starter's access ends, read once at start and the expiry of every token the run
-    /// adopts. A later end only lowers it (<see cref="Repositories.MemberCreations.CapAsync"/>).
+    /// When the starter's access ends, read once at start. A later end only lowers it
+    /// (<see cref="Repositories.MemberCreations.CapAsync"/>). A token the run adopts expires then, or when the starter's
+    /// membership ends if that is sooner (<see cref="Repositories.MemberCreations.LockImportStarterAsync"/>).
     /// </summary>
     [Column("starter_access_ends_at")]
     public DateTime? StarterAccessEndsAt { get; set; }
+
+    /// <summary>
+    /// Whether the starter was read as a member at start (<see cref="Core.Models.Authorization.CredentialMaker.ReadAsMember"/>).
+    /// A run that was live when the column was added recorded whether its starter was a member then. False for one an
+    /// older version starts after that, which goes on adopting tokens when its starter is removed.
+    /// </summary>
+    [Column("starter_read_as_member")]
+    public bool StarterReadAsMember { get; set; }
 
     /// <summary>
     /// Navigation property for the migration source

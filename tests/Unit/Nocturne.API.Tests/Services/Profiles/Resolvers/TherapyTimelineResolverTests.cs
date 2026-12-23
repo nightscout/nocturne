@@ -21,6 +21,7 @@ public sealed class TherapyTimelineResolverTests : IDisposable
     private readonly Mock<ISensitivityScheduleRepository> _sensitivity = new();
     private readonly Mock<ICarbRatioScheduleRepository> _carbRatio = new();
     private readonly Mock<ITherapySettingsRepository> _settingsRepo = new();
+    private readonly Mock<IPatientRecordRepository> _patientRecords = new();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
     private readonly TherapyTimelineResolver _sut;
 
@@ -30,6 +31,7 @@ public sealed class TherapyTimelineResolverTests : IDisposable
             _therapySettings.Object,
             _activeProfile.Object,
             _settingsRepo.Object,
+            _patientRecords.Object,
             _sensitivity.Object,
             _carbRatio.Object,
             new ProfileVersionCache(TestTenantCache.Create(_cache)),
@@ -100,8 +102,7 @@ public sealed class TherapyTimelineResolverTests : IDisposable
     public async Task ANamedProfileIsReadWithoutTheActivationsAdjustment_TheActiveOneWithIt()
     {
         _therapySettings.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        _activeProfile.Setup(a => a.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CircadianAdjustment(150, 7_200_000));
+        _activeProfile.SetupActive(adjustment: new CircadianAdjustment(150, 7_200_000));
 
         (await _sut.BuildAsync(From, To, "Rhys")).SnapshotAt(Middle).CcpPercentage.Should().BeNull();
         (await _sut.GetSnapshotAtAsync(Middle, "Rhys")).CcpPercentage.Should().BeNull();
@@ -162,16 +163,29 @@ public sealed class TherapyTimelineResolverTests : IDisposable
         }));
         _settingsRepo.Setup(r => r.GetByProfileNameAsync("Rhys", It.IsAny<CancellationToken>())).ReturnsAsync(
         [
-            new TherapySettings { ProfileName = "Rhys", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Middle).UtcDateTime },
-            new TherapySettings { ProfileName = "Rhys", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From - 86_400_000).UtcDateTime },
+            new TherapySettings { ProfileName = "Rhys", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Middle).UtcDateTime, Timezone = "Etc/GMT-3" },
+            new TherapySettings { ProfileName = "Rhys", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From - 86_400_000).UtcDateTime, Timezone = "UTC" },
         ]);
-        _therapySettings.Setup(t => t.GetTimezoneAtAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((long at, string? _, CancellationToken _) => at < Middle ? "UTC" : "Etc/GMT-3");
 
         var timeline = await _sut.BuildAsync(From, To);
 
         timeline.Segments.Select(s => (s.StartMills, s.EndMills, s.Snapshot.Timezone?.BaseUtcOffset))
             .Should().Equal((From, Middle, TimeSpan.Zero), (Middle, To, TimeSpan.FromHours(3)));
+    }
+
+    [Theory]
+    [InlineData(null, "Etc/GMT-3", 3)]
+    [InlineData("Etc/GMT-5", "Etc/GMT-3", 5)]
+    [InlineData(null, null, 1)]
+    public async Task BuildAsync_ReadsThePatientsTimezone_ThenTheActivations_ThenItsOwnProfiles(
+        string? patient, string? activation, int offsetHours)
+    {
+        _patientRecords.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord { Timezone = patient });
+        _settingsRepo.Setup(r => r.GetByProfileNameAsync("Rhys", It.IsAny<CancellationToken>())).ReturnsAsync(
+            [new TherapySettings { ProfileName = "Rhys", Timezone = "Etc/GMT-1" }]);
+        SetupSpans(new ProfileSpan("Rhys", From, To, null, new ProfileActivationSnapshot { Timezone = activation }));
+
+        (await _sut.BuildAsync(From, To)).SnapshotAt(From).Timezone!.BaseUtcOffset.Should().Be(TimeSpan.FromHours(offsetHours));
     }
 
     [Theory]
@@ -305,7 +319,7 @@ public sealed class TherapyTimelineResolverTests : IDisposable
             _activeProfile.Object,
             new ProfileVersionCache(TestTenantCache.Create(_cache)),
             NullLogger<CarbRatioResolver>.Instance);
-        _activeProfile.Setup(a => a.GetProfileNameAsync(From, It.IsAny<CancellationToken>())).ReturnsAsync("Rhys");
+        _activeProfile.SetupActive("Rhys");
 
         var timeline = await _sut.BuildAsync(From, To);
 

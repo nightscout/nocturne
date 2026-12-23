@@ -31,7 +31,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     private readonly Mock<ICarbRatioScheduleRepository> _carbRatio = new();
     private readonly Mock<ITargetRangeScheduleRepository> _targets = new();
     private readonly Mock<ITherapySettingsRepository> _therapySettings = new();
-    private readonly Mock<ITherapySettingsResolver> _settings = new();
+    private readonly Mock<IPatientRecordRepository> _patientRecords = new();
     private readonly Mock<IApsSnapshotRepository> _aps = new();
     private readonly Mock<IStateSpanRepository> _stateSpans = new();
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
@@ -56,7 +56,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         _sensitivity.Object,
         _targets.Object,
         _therapySettings.Object,
-        _settings.Object,
+        _patientRecords.Object,
         new ProfileVersionCache(TestTenantCache.Create(_cache)),
         _aps.Object,
         _stateSpans.Object);
@@ -345,11 +345,9 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         _therapySettings.Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
             .ReturnsAsync(
             [
-                new TherapySettings { ProfileName = "Default", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From + 12 * Hour).UtcDateTime },
-                new TherapySettings { ProfileName = "Default", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From - 24 * Hour).UtcDateTime },
+                new TherapySettings { ProfileName = "Default", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From + 12 * Hour).UtcDateTime, Timezone = "Etc/GMT-3" },
+                new TherapySettings { ProfileName = "Default", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(From - 24 * Hour).UtcDateTime, Timezone = "UTC" },
             ]);
-        _settings.Setup(s => s.GetTimezoneAtAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((long at, string? _, CancellationToken _) => at < From + 12 * Hour ? "UTC" : "Etc/GMT-3");
 
         var history = await Service().GetHistoryAsync(From, To);
 

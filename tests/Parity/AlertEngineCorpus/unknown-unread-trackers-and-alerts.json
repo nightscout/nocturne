@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "name": "unknown-unread-trackers-and-alerts",
+  "description": "a tracker or another alert the host could not read is unknown, plain and under a not, by its fact as absent (12:05); sent with nothing it is false (12:00), an entry beside its unread mark is read (12:10), and one mark says nothing of the other fact (12:15, 12:20); on_unknown decides a low while another alert is not firing",
+  "rules": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "name": "rule-1",
+      "condition_type": "tracker_age",
+      "condition_params": {
+        "schema_version": 2,
+        "tracker_definition_id": "00000000-0000-0000-0000-0000000000a1",
+        "operator": ">=",
+        "minutes": 30
+      },
+      "auto_resolve_enabled": false
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "name": "rule-2",
+      "condition_type": "not",
+      "condition_params": {
+        "schema_version": 2,
+        "child": {
+          "type": "tracker_age",
+          "tracker_age": {
+            "tracker_definition_id": "00000000-0000-0000-0000-0000000000a1",
+            "operator": ">=",
+            "minutes": 30
+          }
+        }
+      },
+      "auto_resolve_enabled": false
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000003",
+      "name": "rule-3",
+      "condition_type": "alert_state",
+      "condition_params": {
+        "schema_version": 2,
+        "alert_id": "00000000-0000-0000-0000-0000000000b1",
+        "state": "firing"
+      },
+      "auto_resolve_enabled": false
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000004",
+      "name": "rule-4",
+      "condition_type": "not",
+      "condition_params": {
+        "schema_version": 2,
+        "child": {
+          "type": "alert_state",
+          "alert_state": {
+            "alert_id": "00000000-0000-0000-0000-0000000000b1",
+            "state": "firing"
+          }
+        }
+      },
+      "auto_resolve_enabled": false
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000005",
+      "name": "rule-5",
+      "condition_type": "alert_state",
+      "condition_params": {
+        "schema_version": 2,
+        "alert_id": "00000000-0000-0000-0000-0000000000b1",
+        "state": "acknowledged",
+        "for_minutes": 10
+      },
+      "auto_resolve_enabled": false
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000006",
+      "name": "rule-6",
+      "condition_type": "composite",
+      "condition_params": {
+        "schema_version": 2,
+        "operator": "and",
+        "conditions": [
+          {
+            "type": "threshold",
+            "threshold": {
+              "operator": "<",
+              "value": 70
+            }
+          },
+          {
+            "type": "not",
+            "not": {
+              "child": {
+                "type": "alert_state",
+                "alert_state": {
+                  "alert_id": "00000000-0000-0000-0000-0000000000b1",
+                  "state": "firing"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "auto_resolve_enabled": false,
+      "on_unknown": "met"
+    }
+  ],
+  "ticks": [
+    {
+      "at": "2026-01-05T12:00:00Z",
+      "context": {
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false,
+        "latest_value": 60,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z"
+      }
+    },
+    {
+      "at": "2026-01-05T12:05:00Z",
+      "context": {
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false,
+        "latest_value": 60,
+        "active_trackers_unknown": true,
+        "active_alerts_unknown": true,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z"
+      }
+    },
+    {
+      "at": "2026-01-05T12:10:00Z",
+      "context": {
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false,
+        "latest_value": 60,
+        "active_trackers_unknown": true,
+        "active_alerts_unknown": true,
+        "active_trackers": [
+          {
+            "tracker_definition_id": "00000000-0000-0000-0000-0000000000a1",
+            "reference_at": "2026-01-05T11:00:00Z",
+            "scheduled": false
+          }
+        ],
+        "active_alerts": [
+          {
+            "alert_id": "00000000-0000-0000-0000-0000000000b1",
+            "state": "firing",
+            "triggered_at": "2026-01-05T11:00:00Z"
+          }
+        ],
+        "latest_timestamp": "2026-01-05T12:10:00Z",
+        "last_reading_at": "2026-01-05T12:10:00Z"
+      }
+    },
+    {
+      "at": "2026-01-05T12:15:00Z",
+      "context": {
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false,
+        "latest_value": 60,
+        "active_trackers_unknown": true,
+        "latest_timestamp": "2026-01-05T12:15:00Z",
+        "last_reading_at": "2026-01-05T12:15:00Z"
+      }
+    },
+    {
+      "at": "2026-01-05T12:20:00Z",
+      "context": {
+        "has_ever_aps_cycled": false,
+        "has_ever_pump_snapshot": false,
+        "has_ever_uploader_snapshot": false,
+        "has_ever_aps_sensitivity": false,
+        "sleep_session_active": false,
+        "latest_value": 60,
+        "active_alerts_unknown": true,
+        "latest_timestamp": "2026-01-05T12:20:00Z",
+        "last_reading_at": "2026-01-05T12:20:00Z"
+      }
+    }
+  ]
+}

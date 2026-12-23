@@ -150,6 +150,11 @@ public enum ConnectorSyncReason
     /// <summary>CGM readings were left out, because neither the account nor the readings name one glucose unit.</summary>
     GlookoGlucoseUnitUnknown,
 
+    /// <summary>
+    /// The account signed in, but Glooko names another person as its current patient, so nothing is stored.
+    /// </summary>
+    GlookoOtherPatient,
+
     /// <summary>The account signed in, but follows nobody in Eversense NOW, so there is no one to read.</summary>
     EversenseFollowsNobody,
 

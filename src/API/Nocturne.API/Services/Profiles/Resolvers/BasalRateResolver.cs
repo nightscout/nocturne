@@ -81,13 +81,8 @@ internal sealed class BasalRateResolver : IBasalRateResolver
         var spans = await _activeProfileResolver.GetProfileSpansForRangeAsync(fromMs, toMs, ct);
 
         var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct);
-        var stores = new Dictionary<string, StoreVersions>(StringComparer.Ordinal);
-        foreach (var name in spans.Select(s => s.ProfileName).Distinct(StringComparer.Ordinal))
-        {
-            stores[name] = new StoreVersions(
-                await _versions.GetVersionsAsync(_repo, name, ct),
-                await _versions.GetVersionsAsync(_therapyRepo, name, ct));
-        }
+        var schedules = await _versions.GetVersionsByProfileAsync(_repo, spans, ct);
+        var settings = await _versions.GetVersionsByProfileAsync(_therapyRepo, spans, ct);
 
         var zones = new ZoneCache(_logger);
 
@@ -98,15 +93,14 @@ internal sealed class BasalRateResolver : IBasalRateResolver
                 return null;
 
             var at = timeMills.ToUtcDateTime();
-            var store = stores[span.ProfileName];
             var adjustment = span.Adjustment;
 
             // null when unset/unresolvable so the stamp is read as UTC.
-            var tzId = ActiveSchedule.TimezoneAt(patientTimezone, span.Schedules?.Timezone, store.Settings, timeMills);
+            var tzId = ActiveSchedule.TimezoneAt(patientTimezone, span.Schedules?.Timezone, settings[span.ProfileName], timeMills);
             var tz = zones.Of(tzId);
             var entries = ActiveSchedule.EntriesOf(
                 span.Schedules,
-                ProfileVersionCache.ActiveAt(store.Basal, at),
+                ProfileVersionCache.ActiveAt(schedules[span.ProfileName], at),
                 stored => stored.Entries,
                 snapshot => snapshot.Basal);
 
@@ -144,7 +138,4 @@ internal sealed class BasalRateResolver : IBasalRateResolver
 
         return spans[found];
     }
-
-    private sealed record StoreVersions(
-        Core.Models.V4.BasalSchedule[] Basal, Core.Models.V4.TherapySettings[] Settings);
 }

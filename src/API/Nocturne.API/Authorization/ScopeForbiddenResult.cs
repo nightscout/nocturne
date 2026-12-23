@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Extensions;
+using Nocturne.API.Middleware;
 
 namespace Nocturne.API.Authorization;
 
@@ -52,12 +53,13 @@ public sealed class ScopeForbiddenResult : ObjectResult
     /// <summary>
     /// The refusal a scope attribute answers for the request's action. A Nightscout action keeps the
     /// bare 403 it answered before the scope was named, which the clients that call it already
-    /// handle: one on a V1, V2 or V3 path, or one marked <see cref="NightscoutEndpointAttribute"/>
-    /// outside those paths (<c>/pebble</c>).
+    /// handle: one on a V1 or V2 path, or one marked <see cref="NightscoutEndpointAttribute"/>
+    /// outside those paths (<c>/pebble</c>). On a V3 path it names the permission as Nightscout does
+    /// (<see cref="NightscoutV3Errors.MissingPermission"/>).
     /// </summary>
     public static IActionResult For(HttpContext httpContext, IReadOnlyList<string> scopes, bool requiresAll = false) =>
-        IsNightscoutAction(httpContext)
-            ? new ForbidResult()
+        NightscoutV3Errors.IsV3(httpContext) ? NightscoutV3Errors.MissingPermission(httpContext.Request, scopes)
+            : IsNightscoutAction(httpContext) ? new ForbidResult()
             : new ScopeForbiddenResult(scopes, requiresAll);
 
     private static bool IsNightscoutAction(HttpContext httpContext) =>

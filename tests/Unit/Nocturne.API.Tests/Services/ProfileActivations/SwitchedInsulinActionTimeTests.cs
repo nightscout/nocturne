@@ -92,7 +92,7 @@ public sealed class SwitchedInsulinActionTimeTests : IDisposable
             therapy.Object, _insulins.Object, Mock.Of<IPatientRecordRepository>(), active, versions, _time,
             NullLogger<TherapySettingsResolver>.Instance);
         _timeline = new TherapyTimelineResolver(
-            _point, active, therapy.Object, sensitivity.Object, carbRatio.Object, versions,
+            _point, active, therapy.Object, Mock.Of<IPatientRecordRepository>(), sensitivity.Object, carbRatio.Object, versions,
             NullLogger<TherapyTimelineResolver>.Instance);
 
         PrimaryInsulin(new PatientInsulin { Name = "Rapid", Dia = PrimaryDia, Role = InsulinRole.Bolus, IsPrimary = true });

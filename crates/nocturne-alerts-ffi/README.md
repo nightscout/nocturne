@@ -1150,9 +1150,9 @@ Request:
   steps on past the last tick up to, not including, that instant. A rule due
   more than 1,000 times between two ticks is an error.
 - **Active alerts.** A tick context's `active_alerts` is replaced by the
-  replay's own: a rule is in it, `firing` from the instant an excursion
-  opened, until the excursion closes. An opening is visible to rules later in
-  the order at the same instant.
+  replay's own, and its `active_alerts_unknown` is not read: a rule is in it,
+  `firing` from the instant an excursion opened, until the excursion closes.
+  An opening is visible to rules later in the order at the same instant.
 - **No reading.** A context with neither `latest_timestamp` nor
   `last_reading_at` reads `last_reading_at` as the tick instant, so staleness
   and `signal_loss` see a fresh reading rather than none. Send the last
