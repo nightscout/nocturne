@@ -83,6 +83,8 @@ public class TandemMapperTests
         result.CarbIntakes.Should().ContainSingle();
         result.CarbIntakes[0].Carbs.Should().Be(30);
         result.CarbIntakes[0].CorrelationId.Should().Be(bolus.CorrelationId);
+        new TandemBolusMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], []), TandemTestPump.Bare).Map(events)
+            .Boluses[0].CorrelationId.Should().Be(bolus.CorrelationId).And.NotBeNull("every sync names the same group");
 
         result.BolusCalculations.Should().ContainSingle();
         var calc = result.BolusCalculations[0];
