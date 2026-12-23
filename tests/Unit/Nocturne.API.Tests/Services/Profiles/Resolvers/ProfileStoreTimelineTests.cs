@@ -205,9 +205,9 @@ public class ProfileStoreTimelineTests
 
         timeline.DependentsOf("first").Should().BeEquivalentTo(
             ["exercise", "day", "sick", "newest"], "it holds the default row the newest and the next document read");
-        timeline.DependentsOf("exercise").Should().BeEquivalentTo("day", "sick");
-        timeline.DependentsOf("day").Should().BeEquivalentTo(
-            ["sick"], "the next document replaces the store set, but reads its default off the one before it");
+        timeline.DependentsOf("exercise").Should().BeEquivalentTo("day");
+        timeline.DependentsOf("day").Should().BeEmpty(
+            "the next document replaces the store set, and it and the rows after it read the chosen default");
         timeline.DependentsOf("second").Should().BeEquivalentTo("sick", "newest");
         timeline.DependentsOf("newest").Should().BeEquivalentTo("sick");
         timeline.HasRowsWrittenThroughV4.Should().BeTrue();
