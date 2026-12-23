@@ -126,11 +126,17 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// write-back would look for the row's copy upstream under a key that copy never had. A row the
     /// history clamp hides also keeps its correlation id (<see cref="V4RepositoryBase{TModel,TEntity}.KeepCorrelationId"/>).
     /// </summary>
+    /// <remarks>
+    /// The caller never read the row, so a resend whose device has since become ambiguous, or could not be
+    /// looked up, would otherwise unattribute it (<see cref="V4RepositoryBase{TModel,TEntity}.SettleDeviceLink"/>).
+    /// </remarks>
     private void WriteSyncUpsert(TEntity existing, TModel model, bool hidden)
     {
         var storedLegacyId = existing.LegacyId;
         var storedCorrelationId = existing.CorrelationId;
+        var storedDeviceLink = DeviceLinkOf(existing);
         ApplySyncUpsert(existing, model);
+        SettleDeviceLink(existing, storedDeviceLink);
         if (!string.IsNullOrEmpty(storedLegacyId))
             existing.LegacyId = storedLegacyId;
         if (hidden)
@@ -208,7 +214,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             .GoverningRow();
 
     /// <summary>
-    /// SyncId-upsert split: intra-batch keep-last per (DataSource, SyncIdentifier), then match existing
+    /// SyncId-upsert split: intra-batch keep-last per (DataSource, SyncIdentifier), the last record taking
+    /// the device link of an earlier one when it has none of its own, then match existing
     /// rows in the DB by that key and apply the write to them. Persists the updates inside the
     /// transaction before returning so the base's insert loop (which clears the tracker) doesn't lose them.
     /// A key held by a row the user deleted drops the record from the batch, per
@@ -221,7 +228,13 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         // Records without both keys keep a unique grouping key so they're not collapsed.
         entities = entities
             .GroupBy(e => e.SyncKey() is { } key ? $"sync|{key}" : $"id|{e.Id}")
-            .Select(g => g.Last())
+            .Select(g =>
+            {
+                var last = g.Last();
+                if (last is IPatientDeviceLinkedEntity linked)
+                    linked.PatientDeviceId ??= g.Select(DeviceLinkOf).LastOrDefault(link => link is not null);
+                return last;
+            })
             .ToList();
 
         if (!entities.Any(e => e.SyncKey() is not null))
