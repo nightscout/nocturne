@@ -122,7 +122,7 @@ internal static class UnstorableText
         new("activity", refused.Reason, refused.Record.DataSource, refused.Record.EnteredBy, null);
 
     public static RefusedUpload Of(BulkWriteRejection<Profile> refused) =>
-        new("profile", refused.Reason, refused.Record.DataSource, refused.Record.EnteredBy, null, refused.Record.Id ?? refused.Record.StartDate);
+        new("profile", refused.Reason, refused.Record.DataSource, refused.Record.EnteredBy, null, refused.Record.Id is { Length: > 0 } id ? id : refused.Record.StartDate);
 
     public static RefusedUpload Of(BulkWriteRejection<Food> refused) =>
         new("food", refused.Reason, refused.Record.DataSource, null, null);

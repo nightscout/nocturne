@@ -2,8 +2,8 @@ namespace Nocturne.Core.Models;
 
 /// <summary>
 /// A submitted record Nocturne answered but did not store, because a value in it could never be
-/// stored as sent. Kept, once however often it is resent, so the owner can see what an uploader
-/// believes it saved.
+/// stored as sent. A treatment is kept once however often it is resent, and other records once for each
+/// cause, so the owner can see what an uploader believes it saved.
 /// </summary>
 public class RejectedUpload
 {
@@ -37,7 +37,7 @@ public class RejectedUpload
     /// <summary>The device that sent it, as the record names it.</summary>
     public string? Device { get; set; }
 
-    /// <summary>How many times it has been sent and refused.</summary>
+    /// <summary>How many times a treatment has been sent and refused, or how many other records had the cause.</summary>
     public int Occurrences { get; set; } = 1;
 
     public DateTime FirstSeenAt { get; set; }

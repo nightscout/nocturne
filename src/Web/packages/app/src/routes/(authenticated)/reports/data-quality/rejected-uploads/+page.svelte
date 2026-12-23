@@ -147,7 +147,7 @@
         <Table.Header>
           <Table.Row>
             <Table.Head>Last sent</Table.Head>
-            <Table.Head>Times sent</Table.Head>
+            <Table.Head>Count</Table.Head>
             <Table.Head>From</Table.Head>
             <Table.Head>Reason</Table.Head>
             <Table.Head>Record</Table.Head>
