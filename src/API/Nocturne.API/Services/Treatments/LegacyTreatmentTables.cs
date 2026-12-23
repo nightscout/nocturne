@@ -1770,8 +1770,6 @@ internal static class LegacyTreatmentTables
             InsulinType = bolus.InsulinType,
             UtcOffset = bolus.UtcOffset,
             Automatic = bolus.Automatic,
-            Programmed = bolus.Programmed,
-            Unabsorbed = bolus.Unabsorbed,
         };
         BolusUploadedFields.Restore(treatment, bolus);
         UploadedRest.RestoreCarbs(treatment, carb);
@@ -1802,8 +1800,6 @@ internal static class LegacyTreatmentTables
             // `automatic` field so v1/v3 clients (LoopFollow, Trio import) can tell an SMB from a
             // user-initiated bolus.
             Automatic = bolus.Automatic,
-            Programmed = bolus.Programmed,
-            Unabsorbed = bolus.Unabsorbed,
         };
         BolusUploadedFields.Restore(treatment, bolus);
         return treatment;
