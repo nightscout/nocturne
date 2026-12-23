@@ -26,14 +26,19 @@ public interface IAlertOrchestrator
     /// <param name="context">The base <see cref="SensorContext"/> to enrich and evaluate against.</param>
     /// <param name="readAt">
     /// When the pass began reading, in the host's read order, before it read the rules, the reading or
-    /// any other fact. A rule that a pass which began reading later has already decided is not evaluated
-    /// again with this one; every other rule is.
+    /// any other fact. A rule that a pass which began reading later has already decided on another reading is
+    /// not evaluated again with this one; every other rule is.
+    /// </param>
+    /// <param name="runsAgain">
+    /// Whether the caller evaluates the same rules again shortly whatever comes of this pass, as the
+    /// sweep does. Such a pass leaves a rule to a later pass on the same reading too.
     /// </param>
     Task<AlertPassOutcome> EvaluateRulesAsync(
         IReadOnlyList<AlertRuleSnapshot> rules,
         IReadOnlySet<Guid> enabledRuleIds,
         SensorContext context,
         long readAt,
+        bool runsAgain,
         CancellationToken ct);
 }
 
@@ -44,10 +49,10 @@ public interface IAlertOrchestrator
 /// </remarks>
 public enum AlertPassOutcome
 {
-    /// <summary>Every rule was decided on this pass's reading, by it or by a later pass.</summary>
+    /// <summary>Every rule was decided by this pass.</summary>
     Decided,
 
-    /// <summary>No rule failed, and a later pass had decided at least one, on another reading.</summary>
+    /// <summary>No rule failed, and a later pass had decided at least one.</summary>
     Superseded,
 
     /// <summary>At least one rule threw, so it is undecided.</summary>

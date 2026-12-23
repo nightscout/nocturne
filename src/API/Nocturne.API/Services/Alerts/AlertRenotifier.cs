@@ -91,7 +91,10 @@ internal sealed class AlertRenotifier(
 
         var inputs = await RuleSendInputs.ReadAsync(rule.Id, tenantId, repository, ruleRepository, ct);
         var payload = AlertPayloads.Build(
-            rule, baseContext, tenantId, excursionId, instanceId, inputs.Tenant, inputs.ActiveExcursionCount, now);
+            rule,
+            // A send with no value has no reading to give the time of, so it carries its own.
+            baseContext.LatestValue is null ? baseContext with { LatestTimestamp = null } : baseContext,
+            tenantId, excursionId, instanceId, inputs.Tenant, inputs.ActiveExcursionCount, now);
 
         var ended = await end(now);
         if (ended == QuietEnd.Lost)

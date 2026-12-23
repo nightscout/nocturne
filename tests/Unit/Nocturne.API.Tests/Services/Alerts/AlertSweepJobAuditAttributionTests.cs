@@ -59,6 +59,7 @@ public class AlertSweepJobAuditAttributionTests
                     It.IsAny<IReadOnlySet<Guid>>(),
                     It.IsAny<SensorContext>(),
                     It.IsAny<long>(),
+                    It.IsAny<bool>(),
                     It.IsAny<CancellationToken>()))
                 .Returns(() =>
                 {

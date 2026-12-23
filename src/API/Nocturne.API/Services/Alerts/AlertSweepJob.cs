@@ -679,6 +679,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             LastReadingAt = last.At,
         };
         var enriched = await enricher.EnrichAsync(baseContext, openExcursions.Select(x => x.Rule).ToList(), ct);
+        var stamp = AlertRuleDecisions.StampOf(enriched, sweep.ReadAt);
 
         foreach (var entry in openExcursions)
         {
@@ -693,9 +694,9 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             {
                 transition = await gate.RunExclusiveAsync(
                     entry.Rule.Id,
-                    async () => decisions.DecidedAfter(entry.Rule.Id, sweep.ReadAt) is null
-                        ? await engine.EvaluateAutoResolveAsync(entry.Rule, enriched, ct)
-                        : new ExcursionTransition(ExcursionTransitionType.None),
+                    async () => decisions.DecidedByLater(entry.Rule.Id, stamp, runsAgain: true)
+                        ? new ExcursionTransition(ExcursionTransitionType.None)
+                        : await engine.EvaluateAutoResolveAsync(entry.Rule, enriched, ct),
                     ct);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
@@ -903,7 +904,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
         var orchestrator = sweep.Services.GetRequiredService<IAlertOrchestrator>();
         await orchestrator.EvaluateRulesAsync(
-            wallClockRules, enabled.Select(r => r.Id).ToHashSet(), context, sweep.ReadAt, ct);
+            wallClockRules, enabled.Select(r => r.Id).ToHashSet(), context, sweep.ReadAt, runsAgain: true, ct);
     }
 
     /// <summary>

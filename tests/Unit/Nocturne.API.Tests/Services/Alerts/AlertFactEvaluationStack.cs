@@ -93,7 +93,7 @@ internal sealed class AlertFactEvaluationStack : IDisposable
     {
         public async Task<AlertPassOutcome> EvaluateRulesAsync(
             IReadOnlyList<AlertRuleSnapshot> rules, IReadOnlySet<Guid> enabledRuleIds, SensorContext context,
-            long readAt, CancellationToken ct)
+            long readAt, bool runsAgain, CancellationToken ct)
         {
             var siteChange = await deviceEvents.GetLatestOfAnyTypeAsync(
                 DeviceRenewals.Site, null, ct);

@@ -7,9 +7,9 @@ namespace Nocturne.API.Services.Alerts;
 /// Per rule, the context the engine last evaluated it with, so a pass still running on facts it read
 /// earlier does not drive a rule a pass that read later has already decided. Every pass, a write's and
 /// the sweep's, takes its place in the read order (<see cref="BeginRead"/>) before it reads anything, so
-/// the later one saw all the earlier one could. A stale evaluation is acceptable and a skipped one is
-/// not, so only a rule that a later pass has decided is skipped: a rule a later pass never reached,
-/// never selected, or failed on is still evaluated.
+/// every write an earlier pass was started for had committed before a later one read. A stale evaluation
+/// is acceptable and a skipped one is not, so only a rule that a later pass has decided is skipped: a
+/// rule a later pass never reached, never selected, or failed on is still evaluated.
 /// </summary>
 /// <remarks>
 /// <see cref="AlertOrchestrator"/> reads and writes it inside the rule's
@@ -53,12 +53,19 @@ internal sealed class AlertRuleDecisions(TimeProvider timeProvider)
         new(context.LatestTimestamp, context.LatestValue, context.TrendRate, readAt);
 
     /// <summary>
-    /// The context that decided <paramref name="ruleId"/> when a pass that began reading after
-    /// <paramref name="readAt"/> built it, or null. Its reading can be the same one, with another fact
-    /// changed since, or an older one, when the newer was deleted or edited back.
+    /// Whether a pass that began reading after <paramref name="stamp"/>'s has decided
+    /// <paramref name="ruleId"/>, on a different reading or, for a pass that <paramref name="runsAgain"/>,
+    /// on any. A different reading can be an older one, when the newer was deleted or edited back.
     /// </summary>
-    public ContextStamp? DecidedAfter(Guid ruleId, long readAt) =>
-        _decided.TryGetValue(ruleId, out var decided) && decided.ReadAt > readAt ? decided : null;
+    /// <remarks>
+    /// A write's pass on the same reading is not skipped: the later pass may have failed to read a fact
+    /// this one read, and held the rule on it, and nothing evaluates that reading again. The sweep's next
+    /// run does, so it yields rather than record a next change, or a close, from a fact changed since.
+    /// </remarks>
+    public bool DecidedByLater(Guid ruleId, ContextStamp stamp, bool runsAgain) =>
+        _decided.TryGetValue(ruleId, out var decided)
+        && decided.ReadAt > stamp.ReadAt
+        && (runsAgain || !decided.SameReading(stamp));
 
     /// <summary>
     /// Records that the engine evaluated <paramref name="ruleId"/> with <paramref name="stamp"/>,

@@ -1231,15 +1231,16 @@ the backend adds the facts the write moved to its tenant's pending set
   overlapping passes decide.
 - Per rule, the backend remembers the reading the engine last evaluated the rule with and when the
   pass that read it began reading. Every pass, a write's and the sweep's, takes its place in one read
-  order before it reads anything, so a pass saw everything an earlier one could. Before evaluating a
-  rule, under the rule's evaluation lock, a pass skips that rule alone when a pass that began reading
-  after it has already decided the rule: on a newer reading, on an older one (it saw the newer
-  deleted), or on the same one with another fact changed since. It then goes on to the next rule. A
-  rule a later pass never reached, never selected or failed on is still evaluated, so a stale
-  evaluation can happen and a skipped one cannot. So a delivery that holds an older pass cannot let it
-  drive a rule after a newer reading decided it, and a sweep that read a fact before a write changed it
-  cannot record its next change (§5.3) over the write's, close what the write opened, or auto-resolve
-  the rule: it leaves the rule to its next run.
+  order before it reads anything. Before evaluating a rule, under the rule's evaluation lock, a pass
+  skips that rule alone when a pass that began reading after it has already decided the rule on a
+  different reading (a later read that found an older reading saw the newer one deleted; a correction
+  at the same timestamp is ordered by its read). It then goes on to the next rule. A rule a later pass
+  never reached, never selected or failed on is still evaluated. So a delivery that holds an older pass
+  cannot let it drive a rule after a newer reading decided it. A write's pass is not skipped for a later
+  pass on the same reading, which may have failed to read a fact this one read: it can decide the rule
+  from a fact changed since, which the next pass or sweep corrects. The sweep, whose next run evaluates
+  the rule again, is: a sweep that read a fact before a write changed it cannot record its next change
+  (§5.3) over the write's, close what the write opened, or auto-resolve the rule.
 - Any other fact starts one evaluation 1 s after the tenant's last unhandled change, and no
   later than 5 s after its first, once the tenant's previous such evaluation has ended. A write of
   200 treatments is one evaluation. A change during an evaluation is taken by the next.
@@ -1271,7 +1272,7 @@ The sweep makes good a reading whose evaluation never completed:
 - A pass on a reading it claimed records, per tenant and in one statement of its own, that reading
   (its timestamp, value and trend rate, the claim's key) once it has decided every enabled rule
   (`alert_evaluated_readings`). A pass in which a rule threw records nothing and releases its claim;
-  a pass that skipped a rule a later pass decided on another reading records nothing and keeps its claim; a pass
+  a pass that skipped a rule a later pass decided records nothing and keeps its claim; a pass
   that did not claim the reading records nothing. A record that fails to write is logged and the
   evaluation stands.
 - Each run, the sweep compares the newest reading the alert contexts select (a reading with no value
@@ -1902,7 +1903,7 @@ the newest canonical reading's glucose facts (`LatestValue`, `TrendRate`) only w
 default glucose freshness (§3, 12 minutes) old. A newest reading with no value is `no_value` from its
 start, however fresh the value before it. In both cases `threshold`, `trend` and `glucose_bucket`
 leaves read unknown and the snooze ends. A late dispatch (§7) and a re-notification are built from the
-same context. Assembling that context is the host's
+same context, and a re-notification with no value carries the time it is sent. Assembling that context is the host's
 (§9).
 
 **Trend gate.** It applies to `threshold` rules only, and reads the side of the limit the rule

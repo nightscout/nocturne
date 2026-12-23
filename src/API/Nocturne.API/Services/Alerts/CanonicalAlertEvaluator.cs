@@ -115,10 +115,14 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     };
 
     /// <summary>
-    /// The base context every alert path starts from: <see cref="ContextFor"/> a reading with a value,
+    /// The base context of every evaluation, smart snooze and send: <see cref="ContextFor"/> a reading with a value,
     /// <see cref="ContextForValueless"/> one without, and otherwise no glucose value with the time of the
     /// last signal, so a stale value is never presented as a current one.
     /// </summary>
+    /// <remarks>
+    /// The sweep's auto-resolve pass carries no glucose facts on purpose and builds its own, and replay
+    /// fills one per tick from the readings it walks.
+    /// </remarks>
     /// <param name="trendOf">Reads a reading's trend; asked only for a reading whose value the context carries.</param>
     /// <param name="freshAt">
     /// The instant at which the value must be <see cref="AlertReadings.Fresh"/>, for a context that says
@@ -198,7 +202,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
                         await AlertReadings.UsableAsync(_canonicalGlucose, latest, lastSignalAt: null, ct),
                         reading => ReadingTrend.ForAsync(reading, _canonicalGlucose, ct));
                     outcome = await _alertOrchestrator.EvaluateRulesAsync(
-                        selected, enabled.Select(r => r.Id).ToHashSet(), context, readAt, ct);
+                        selected, enabled.Select(r => r.Id).ToHashSet(), context, readAt, runsAgain: false, ct);
                 }
             }
             // The claim stands even when the orchestrator skipped rules: it skips only a rule a

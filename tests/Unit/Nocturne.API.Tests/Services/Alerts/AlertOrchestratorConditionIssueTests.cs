@@ -351,6 +351,6 @@ public class AlertOrchestratorConditionIssueTests
         public Task EvaluateAsync(params AlertRuleSnapshot[] rules) => EvaluateAsync(CancellationToken.None, rules);
 
         public Task EvaluateAsync(CancellationToken ct, params AlertRuleSnapshot[] rules) =>
-            _orchestrator.EvaluateRulesAsync(rules, rules.Select(r => r.Id).ToHashSet(), Reading(40), readAt: 1, ct);
+            _orchestrator.EvaluateRulesAsync(rules, rules.Select(r => r.Id).ToHashSet(), Reading(40), readAt: 1, runsAgain: false, ct);
     }
 }

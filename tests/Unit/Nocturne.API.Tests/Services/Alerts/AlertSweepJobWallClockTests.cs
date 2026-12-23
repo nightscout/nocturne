@@ -738,6 +738,27 @@ public class AlertSweepJobWallClockTests
         fixture.InstancesCreated.Should().Be(1, "a later run evaluates the rule as usual");
     }
 
+    /// <summary>The run's place in the read order is before its rules and its reading, not only its facts.</summary>
+    [NativeFact]
+    public async Task A_sweep_yields_to_a_write_that_landed_after_it_selected_its_reading()
+    {
+        var fixture = new Fixture(AlertConditionType.SignalLoss, SignalLoss15) { LastReadingAt = T0 };
+        var written = false;
+        fixture.ClockNotice
+            .Setup(n => n.ReportReadingAsync(It.IsAny<AlertReadingSelection>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                if (written) return;
+                written = true;
+                await fixture.WriteAt(T0.AddMinutes(1), ContextFactWrites.Glucose);
+            });
+
+        await fixture.SweepAt(T0.AddMinutes(1));
+
+        written.Should().BeTrue();
+        fixture.Evaluations.Should().Be(1, "only the write's evaluation decided the rule");
+    }
+
     /// <summary>
     /// The sweep's auto-resolve pass read the site change a write then removed: closing on it would end
     /// an alert the write's evaluation just kept open.
@@ -1206,7 +1227,7 @@ public class AlertSweepJobWallClockTests
                 .GetEnabledRulesAsync(CancellationToken.None);
             await scope.ServiceProvider.GetRequiredService<IAlertOrchestrator>().EvaluateRulesAsync(
                 rules, rules.Select(r => r.Id).ToHashSet(), CanonicalAlertEvaluator.ContextFor(reading, trend),
-                readAt, CancellationToken.None);
+                readAt, runsAgain: false, CancellationToken.None);
         }
 
         /// <summary>A committed write at <paramref name="at"/> that moved <paramref name="facts"/>, evaluated as its record-changed event is.</summary>
