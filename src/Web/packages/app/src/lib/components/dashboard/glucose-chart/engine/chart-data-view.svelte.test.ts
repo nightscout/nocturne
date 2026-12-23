@@ -19,7 +19,11 @@ const date = (minutes: number) => new Date(at(minutes));
 
 const roots: Array<() => void> = [];
 
-function engineFor(dto: Partial<DashboardChartData>, onSettled?: () => void): ChartDataView {
+function engineFor(
+  dto: Partial<DashboardChartData>,
+  onSettled?: () => void,
+  now?: number
+): ChartDataView {
   let engine!: ChartDataView;
   roots.push(
     $effect.root(() => {
@@ -33,6 +37,7 @@ function engineFor(dto: Partial<DashboardChartData>, onSettled?: () => void): Ch
         }),
         range: { from: new Date(FROM), to: new Date(TO) },
         onSettled,
+        now,
       });
     })
   );
@@ -273,7 +278,41 @@ describe("createStaticChartView", () => {
 
     expect(engine.currentPumpMode).toBe("Manual");
     expect(engine.uniquePumpModes).toEqual(["Manual", "Suspended"]);
-    expect(engineFor({}).currentPumpMode).toBe("Automatic");
+  });
+
+  it("has no pump mode when there is no mode data", () => {
+    expect(engineFor({}).currentPumpMode).toBeUndefined();
+    expect(engineFor({ lastPumpSyncMills: at(0) }).pumpModeLastKnownMills).toBeNull();
+  });
+
+  const OPEN_MODE = [{ startMills: at(-600), state: "Automatic" }];
+
+  it.each([
+    ["ten minutes after the last sync", { lastPumpSyncMills: TO - PUMP_SYNC_STALE_MS }, null],
+    [
+      "longer after the last sync",
+      { lastPumpSyncMills: TO - PUMP_SYNC_STALE_MS - MINUTE },
+      TO - PUMP_SYNC_STALE_MS - MINUTE,
+    ],
+    ["with a last sync before the window", { lastPumpSyncMills: at(-300) }, at(-300)],
+    ["with no known sync", {}, at(-600)],
+    [
+      "when the mode is newer than the last sync",
+      {
+        lastPumpSyncMills: at(-600),
+        pumpModeSpans: [{ startMills: TO - MINUTE, state: "Manual" }],
+      },
+      null,
+    ],
+  ])("dates an old pump mode %s", (_, dto, expected) => {
+    const engine = engineFor({ pumpModeSpans: OPEN_MODE, ...dto });
+    expect(engine.pumpModeLastKnownMills).toBe(expected);
+  });
+
+  it("gives a past window's mode no age", () => {
+    const dto = { pumpModeSpans: OPEN_MODE, lastPumpSyncMills: at(0) };
+    expect(engineFor(dto).pumpModeLastKnownMills).not.toBeNull();
+    expect(engineFor(dto, undefined, TO + 24 * 60 * MINUTE).pumpModeLastKnownMills).toBeNull();
   });
 
   it("keeps tracker markers inside the window, in time order", () => {

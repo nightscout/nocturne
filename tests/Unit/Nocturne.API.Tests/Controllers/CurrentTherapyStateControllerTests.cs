@@ -191,7 +191,7 @@ public class CurrentTherapyStateControllerTests
             .Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PumpSnapshot { Reservoir = 60, Timestamp = typed, DataSource = DataSources.ManualEntry });
         _pumpSnapshotRepository
-            .Setup(r => r.GetLatestFromPumpAsync(It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestFromPumpAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PumpSnapshot { Reservoir = 12, Timestamp = reported });
 
         var response = await ReadAsync();

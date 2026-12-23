@@ -142,7 +142,8 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     /// The latest <see cref="PumpSnapshot"/> that is not a reservoir level a person typed in, or
     /// <c>null</c> if none exists.
     /// </summary>
-    Task<PumpSnapshot?> GetLatestFromPumpAsync(CancellationToken ct = default);
+    /// <param name="asOf"><inheritdoc cref="GetLatestAsync" path="/param[@name='asOf']"/></param>
+    Task<PumpSnapshot?> GetLatestFromPumpAsync(DateTime? asOf, CancellationToken ct = default);
 
     /// <summary>
     /// Returns the timestamp of the most recent <see cref="PumpSnapshot"/> for the current tenant,

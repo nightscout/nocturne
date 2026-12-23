@@ -81,6 +81,7 @@ public class PumpSnapshotRepositoryBulkUpsertTests : IDisposable
         await _repository.BulkCreateAsync([older, unsourced, typed], WriteOrigin.Live);
 
         (await _repository.GetLatestAsync(null))!.Reservoir.Should().Be(60);
-        (await _repository.GetLatestFromPumpAsync())!.Reservoir.Should().Be(12);
+        (await _repository.GetLatestFromPumpAsync(null))!.Reservoir.Should().Be(12);
+        (await _repository.GetLatestFromPumpAsync(older.Timestamp))!.Reservoir.Should().Be(30);
     }
 }

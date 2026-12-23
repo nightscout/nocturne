@@ -110,7 +110,7 @@ public class CurrentTherapyStateController : ControllerBase
         Nocturne.Core.Models.V4.PumpSnapshot? latest, long? modeStart, CancellationToken cancellationToken)
     {
         var reported = latest?.DataSource == DataSources.ManualEntry
-            ? await _pumpSnapshotRepository.GetLatestFromPumpAsync(cancellationToken)
+            ? await _pumpSnapshotRepository.GetLatestFromPumpAsync(asOf: null, cancellationToken)
             : latest;
         long? contact = reported is null ? null : ChartDataService.PumpContactMills(reported);
 

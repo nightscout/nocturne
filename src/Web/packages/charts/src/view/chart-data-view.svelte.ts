@@ -1,5 +1,4 @@
 import {
-  PumpModeState,
   type BasalDeliveryOrigin,
   type MissingTherapySetting,
   type DeviceEventType,
@@ -311,7 +310,10 @@ export interface ChartDataView {
   readonly staleBasalData: StaleBasalRange | null;
 
   // Pump mode
-  readonly currentPumpMode: string;
+  /** Undefined when there is no mode data. */
+  readonly currentPumpMode: string | undefined;
+  /** When `currentPumpMode` was last known to be true, once that is too long ago to be current. */
+  readonly pumpModeLastKnownMills: number | null;
   readonly uniquePumpModes: string[];
 
   // Series finders
@@ -570,18 +572,27 @@ export function createChartDataView(
   });
 
   // ---- Pump mode ----
-  const currentPumpMode = $derived.by(() => {
-    if (displayPumpModeSpans.length === 0) return PumpModeState.Automatic;
+  const currentPumpModeSpan = $derived.by(() => {
     const now = Date.now();
     const activeSpan = displayPumpModeSpans.find((span) => {
       const spanEnd = span.endTime?.getTime() ?? now + 1;
       return span.startTime.getTime() <= now && spanEnd >= now;
     });
-    if (activeSpan) return activeSpan.state ?? PumpModeState.Automatic;
-    const sorted = [...displayPumpModeSpans].sort(
+    if (activeSpan) return activeSpan;
+    return [...displayPumpModeSpans].sort(
       (a, b) => (b.endTime?.getTime() ?? now) - (a.endTime?.getTime() ?? now)
-    );
-    return sorted[0]?.state ?? PumpModeState.Automatic;
+    )[0];
+  });
+  const currentPumpMode = $derived(currentPumpModeSpan?.state || undefined);
+
+  // A mode that started after the last sync is itself a report of the pump. A window that ended
+  // before now shows what was true then, so it has no age.
+  const pumpModeLastKnownMills = $derived.by(() => {
+    const now = source.nowMinute;
+    if (!currentPumpModeSpan || now - displayDateRange.to.getTime() > PUMP_SYNC_STALE_MS)
+      return null;
+    const lastKnown = Math.max(lastPumpSyncTime, currentPumpModeSpan.startTime.getTime());
+    return now - lastKnown > PUMP_SYNC_STALE_MS ? lastKnown : null;
   });
 
   const uniquePumpModes = $derived(
@@ -858,6 +869,9 @@ export function createChartDataView(
     },
     get currentPumpMode() {
       return currentPumpMode;
+    },
+    get pumpModeLastKnownMills() {
+      return pumpModeLastKnownMills;
     },
     get uniquePumpModes() {
       return uniquePumpModes;
