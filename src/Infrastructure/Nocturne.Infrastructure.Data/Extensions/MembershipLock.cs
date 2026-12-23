@@ -80,6 +80,11 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// member makes (a device token, a saved Nightscout secret, a guest link, a token an import adopts) takes
 /// its maker's row, then their membership lock, before it reads the end it stamps
 /// (<see cref="Repositories.MemberCreations.LockMakerAsync(DbUnitOfWork, Core.Models.Authorization.CredentialMaker, CancellationToken)"/>).
+/// A guest link's maker has the active links to their data counted under that lock too. A year-in-review link takes
+/// its maker's row, then their membership lock, then its site's own count lock, which comes after all of these. A
+/// recovery code made for a member takes the member's row, the owners lock and the team access lock, so the caller's
+/// access and the member's both hold still from the check to the commit; it changes no membership and takes no
+/// membership lock.
 /// A keep of a device credential takes its keeper's row, then their membership lock, before it reads their
 /// direct reason and updates the credential another member made (<see cref="Repositories.MemberCreations.LockKeeperAsync"/>).
 /// Each of these takes the locks of the memberships it changes last. Account deletion takes the subject's
@@ -105,10 +110,10 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// of each other's. Those two locks are enough. Every change to what a direct reason gives, and to a role, holds the
 /// site's owners lock, and every change to a team's reason holds its team access lock, so whoever holds both reads a
 /// caller no one can change before the commit. A lapse takes only the membership lock, but it stores what the
-/// reasons already give. A member's invite holds its maker's membership lock instead, which every change to their
-/// reasons takes; an edit of a role they hold can commit beside it, and then counts as made after the invite. The
-/// deactivation of a caller's account, or the deletion of an inactive one, takes none of these, and counts as made
-/// after the change unless the read sees it.
+/// reasons already give. A member's invite, a guest link and a year-in-review link hold their maker's membership lock
+/// instead, which every change to their reasons takes; an edit of a role they hold can commit beside it, and then
+/// counts as made after the invite or link. The deactivation of a caller's account, or the deletion of an inactive
+/// one, takes none of these, and counts as made after the change unless the read sees it.
 /// </para>
 /// </remarks>
 internal static class MembershipLock
