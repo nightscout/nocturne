@@ -39933,7 +39933,7 @@ msgstr "Glucemia en torno a este cambio"
 msgid "00–24 h"
 msgstr "00–24 h"
 
-#. 0: (rate.rate ?? 0).toFixed(2)
+#. 0: delivery.rate.toFixed(2)
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #, python-brace-format
 msgid "{0} U/h delivered"

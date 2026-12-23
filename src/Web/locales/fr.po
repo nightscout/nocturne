@@ -39033,7 +39033,7 @@ msgstr "Glycémie autour de cette modification"
 msgid "00–24 h"
 msgstr "00–24 h"
 
-#. 0: (rate.rate ?? 0).toFixed(2)
+#. 0: delivery.rate.toFixed(2)
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 msgid "{0} U/h delivered"
 msgstr "{0} U/h administrées"
