@@ -598,7 +598,7 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
     {
         var seeded = await SeedAsync(Before.Sounding);
         var repository = Repository(seeded.Tenant);
-        foreach (var rule in new[] { seeded.Subject.Rule, seeded.Twin.Rule })
+        foreach (var rule in new[] { seeded.Subject.Rule, seeded.Twin.Rule, seeded.Past.Rule })
             await new AlertTrackerRepository(Contexts(seeded.Tenant)).UpsertTrackerStateAsync(
                 new() { AlertRuleId = rule, UpdatedAt = Quieted, HeldSince = Quieted }, CancellationToken.None);
         await using (var db = Context(seeded.Tenant))
