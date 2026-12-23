@@ -74,6 +74,18 @@ public class StateSpanRepositoryBlockTests : IDisposable
     }
 
     [Fact]
+    public async Task TheIdOfAnErasedSpan_IsHeldAsUserDeleted_SoAPulledCopyIsNotTakenForNew()
+    {
+        await BlockAsync(_context.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!, "override-erased");
+        var keys = new StateSpanLegacyKeys(new TestNocturneDbContextFactory(_context), [nameof(StateSpanCategory.Override)]);
+
+        var held = await keys.GetHeldLegacyIdsAsync(["override-erased", "override-free"], CancellationToken.None);
+
+        held.Held.Should().Equal("override-erased");
+        held.DeletedByUser.Should().Equal("override-erased");
+    }
+
+    [Fact]
     public async Task BulkUpsertAsync_ABlockOfAnotherTable_WritesTheSpan()
     {
         await BlockAsync("notes", "override-free");

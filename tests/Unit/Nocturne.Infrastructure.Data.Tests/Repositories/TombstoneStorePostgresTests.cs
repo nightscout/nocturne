@@ -286,9 +286,10 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
     /// <summary>
     /// A deleted device status at <paramref name="at"/>, stored as an APS snapshot, its extras and its sensor state report.
     /// </summary>
-    private async Task<(StoredTombstone Aps, Guid Extras, Guid Report)> SeedDeletedStatusAsync(Guid tenant, string legacyId, DateTime at)
+    private async Task<(StoredTombstone Aps, Guid Extras, Guid Report)> SeedDeletedStatusAsync(
+        Guid tenant, string legacyId, DateTime at, Guid? correlationId = null)
     {
-        var correlation = Guid.CreateVersion7();
+        var correlation = correlationId ?? Guid.CreateVersion7();
         var aps = new ApsSnapshotEntity
         {
             Id = Guid.CreateVersion7(),
@@ -436,6 +437,20 @@ public class TombstoneStorePostgresTests(TombstoneStorePostgresTests.Database da
             .Should().ContainSingle().Which.Should().BeNull("the erasure is recorded without its data");
         (await db.GetBlockingLegacyIdsAsync<ApsSnapshotEntity>(["erased-status"])).DeletedByUser
             .Should().BeEquivalentTo(["erased-status"], "the status keeps its re-creation block");
+    }
+
+    [Fact]
+    public async Task DeleteAsync_PermanentOfADeviceStatusWithAnEmptyCorrelation_LeavesTheOthersThatHaveOne()
+    {
+        var tenant = await SeedTenantAsync();
+        var (aps, _, _) = await SeedDeletedStatusAsync(tenant, "erased-uncorrelated", LongAgo, Guid.Empty);
+        var (other, otherExtras, otherReport) = await SeedDeletedStatusAsync(tenant, "other-uncorrelated", LongAgo, Guid.Empty);
+
+        (await EraseStatusAsync(Store(tenant), aps)).Should().BeTrue();
+
+        await using (var db = Context(tenant))
+            (await db.ApsSnapshots.IncludingDeleted().AnyAsync(e => e.Id == aps.Id)).Should().BeFalse();
+        (await StoredAsync(tenant, other.Id, otherExtras, otherReport)).Should().Be((true, true, true), "an empty correlation links nothing");
     }
 
     [Fact]
