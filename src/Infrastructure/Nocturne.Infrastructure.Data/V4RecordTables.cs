@@ -626,6 +626,12 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     /// <summary>Whether any row the source owns is live, read as a source's rows are read.</summary>
     public abstract Task<bool> HoldsOwnedRowAsync(NocturneDbContext db, string source, CancellationToken ct);
 
+    /// <summary>
+    /// Whether the table holds a live row <paramref name="source"/> owns, as tests within a query that yields the
+    /// source: one for each handle, so that each is read off that handle's index.
+    /// </summary>
+    public abstract IEnumerable<Expression> HoldsOwnedRow(NocturneDbContext db, Expression source);
+
     /// <summary>Soft-deletes the rows <paramref name="selector"/> names, under its <see cref="RecordSelector.Scope"/>.</summary>
     public abstract Task<int> SoftDeleteAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct);
@@ -789,6 +795,40 @@ internal sealed class V4RecordTable<T> : V4RecordTable
 
     public override Task<bool> HoldsOwnedRowAsync(NocturneDbContext db, string by, CancellationToken ct) =>
         ReadOwned(db, by).AnyAsync(ct);
+
+    /// <remarks>
+    /// Each test asks for the first row of a range in the handle's order. For an <c>EXISTS</c> on an equality the
+    /// planner expects a match early in the table, by how common the source is across the instance, and reads all of
+    /// it when the tenant holds none.
+    /// </remarks>
+    public override IEnumerable<Expression> HoldsOwnedRow(NocturneDbContext db, Expression source)
+    {
+        yield return HoldsRowNamedBy(Source);
+        if (typeof(ISourcedEntity).IsAssignableFrom(typeof(T)))
+        {
+            var row = Expression.Parameter(typeof(T), "e");
+            yield return HoldsRowNamedBy(Expression.Lambda<Func<T, string?>>(
+                Expression.Property(row, nameof(ISourcedEntity.Device)), row));
+        }
+
+        Expression HoldsRowNamedBy(Expression<Func<T, string?>> handle)
+        {
+            var order = Expression.Call(typeof(string), nameof(string.Compare), null, handle.Body, source);
+            var named = Expression.Lambda<Func<T, bool>>(
+                Expression.AndAlso(
+                    Expression.GreaterThanOrEqual(order, Expression.Constant(0)),
+                    Expression.LessThanOrEqual(order, Expression.Constant(0))),
+                handle.Parameters);
+            var rows = Expression.Call(
+                typeof(Queryable), nameof(Queryable.Where), [typeof(T)], ((IQueryable<T>)Set(db)).Expression, Expression.Quote(named));
+            var ordered = Expression.Call(
+                typeof(Queryable), nameof(Queryable.OrderBy), [typeof(T), typeof(string)], rows, Expression.Quote(handle));
+            var names = Expression.Call(
+                typeof(Queryable), nameof(Queryable.Select), [typeof(T), typeof(string)], ordered, Expression.Quote(handle));
+            var first = Expression.Call(typeof(Queryable), nameof(Queryable.FirstOrDefault), [typeof(string)], names);
+            return Expression.NotEqual(first, Expression.Constant(null, typeof(string)));
+        }
+    }
 
     public override Task<int> SoftDeleteAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct) =>

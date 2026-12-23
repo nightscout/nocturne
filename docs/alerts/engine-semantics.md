@@ -1250,17 +1250,20 @@ the backend adds the facts the write moved to its tenant's pending set
   stops after its canonical read, and the rule lock and the evaluation gate serialise what
   overlapping passes decide.
 - Per rule, the backend remembers the reading the engine last evaluated the rule with and when the
-  pass that read it began reading. Before evaluating a rule, under the rule's evaluation lock, a
-  pass skips that rule alone when a newer context has already decided it: a different reading from
-  a read of the canonical stream that began after this pass's (a later read that found an older
-  reading saw the newer one deleted; a correction at the same timestamp is ordered by its read). It then
-  goes on to the next rule. A rule a newer pass never reached, never selected or failed on is still
-  evaluated, so a stale evaluation can happen and a skipped one cannot. The sweep's evaluations
-  are neither checked nor recorded: its read is not ordered with the writes' reads, and recorded
-  out of order it could stop a newer reading's evaluation of a rule. A write's older pass can then
-  re-decide a rule the sweep just decided with a newer reading, a stale evaluation the next pass or
-  sweep corrects. So a delivery that holds an older pass cannot let it drive a rule after a
-  newer reading decided it.
+  pass that read it began reading. Every pass, a write's and the sweep's, takes its place in one read
+  order before it reads anything. Before evaluating a rule, under the rule's evaluation lock, a pass
+  skips that rule alone when a pass that began reading after it has already decided the rule on a
+  different reading (a later read that found an older reading saw the newer one deleted; a correction
+  at the same timestamp is ordered by its read). It then goes on to the next rule. A rule a later pass
+  never reached, never selected or failed on is still evaluated. So a delivery that holds an older pass
+  cannot let it drive a rule after a newer reading decided it. A write's pass is not skipped for a later
+  pass on the same reading, which may have failed to read a fact this one read: it can decide the rule
+  from a fact changed since, which the next pass or sweep corrects. The sweep, whose next run evaluates
+  the rule again or waits for the next change the later pass recorded, is: a sweep that read a fact before a write changed it cannot record its next change
+  (§5.3) over the write's, close what the write opened, or auto-resolve the rule. The
+  sweep's own decisions stop no pass: a write's pass that took its place first and read last can have the
+  newer reading. That pass can then re-decide a rule the sweep just decided with a newer reading, which
+  the next pass or sweep corrects.
 - Any other fact starts one evaluation 1 s after the tenant's last unhandled change, and no
   later than 5 s after its first, once the tenant's previous such evaluation has ended. A write of
   200 treatments is one evaluation. A change during an evaluation is taken by the next.
@@ -1293,7 +1296,7 @@ The sweep makes good a reading whose evaluation never completed:
   (its timestamp, value and trend rate, the claim's key) once it has decided every enabled rule
   (`alert_evaluated_readings`). A pass in which a rule threw, or that could not read a span, a
   sleep session or Do Not Disturb (§4, unread facts), records nothing and releases its claim;
-  a pass that skipped a rule a newer reading decided records nothing and keeps its claim; a pass
+  a pass that skipped a rule a later pass decided records nothing and keeps its claim; a pass
   that did not claim the reading records nothing. A record that fails to write is logged and the
   evaluation stands.
 - Each run, the sweep compares the newest reading the alert contexts select (a reading with no value
@@ -1326,7 +1329,7 @@ The sweep makes good a reading whose evaluation never completed:
   reading evaluated before the restart is not evaluated again.
 - The claim keeps the sweep's pass and the write's pass on a reading from both running in one
   process. A write's pass still running in another process past the grace is evaluated a second
-  time; the transition lock re-reads the tracker and drops the stale decision, so the excursion
+  time; the transition lock re-reads the tracker and the timers and drops the stale decision, so the excursion
   opens once and its opening is dispatched once (§7).
 - A reading that makes some rule throw on every pass keeps its tenant evaluated, every enabled rule,
   on each sweep until the rule stops throwing, the next reading arrives, or the reading is more than
@@ -1919,10 +1922,12 @@ the excursion is active and unacknowledged, and `snooze_ended` with its reason a
 `hysteresis` or `acknowledged` otherwise, which sends nothing.
 
 The snooze conditions are evaluated as one `composite{and, conditions}` node through the normal
-node dispatch with `CurrentPath = "snooze"`, against a context whose glucose facts (`LatestValue`,
-`LatestTimestamp`, `TrendRate`) come from the newest canonical reading only when it is at most the
-default glucose freshness (§3, 12 minutes) old. Otherwise they are null, so `threshold`, `trend` and
-`glucose_bucket` leaves read unknown and the snooze ends. Assembling that context is the host's
+node dispatch with `CurrentPath = "snooze"`, against a context built as an evaluation's is (§4), with
+the newest canonical reading's glucose facts (`LatestValue`, `TrendRate`) only while it is at most the
+default glucose freshness (§3, 12 minutes) old. A newest reading with no value is `no_value` from its
+start, however fresh the value before it. In both cases `threshold`, `trend` and `glucose_bucket`
+leaves read unknown and the snooze ends. A late dispatch (§7) and a re-notification are built from the
+same context, and a re-notification with no value carries the time it is sent. Assembling that context is the host's
 (§9).
 
 **Trend gate.** It applies to `threshold` rules only, and reads the side of the limit the rule
@@ -2362,6 +2367,15 @@ Evaluation errors in one rule are caught and logged; remaining rules still evalu
 rule whose tree cannot be evaluated (§1.4) is skipped before step 2, so it writes no
 timers and reports no next change.
 
+**Two processes on one rule.** An evaluation decides from the timers and tracker state it read, and
+another process may write either before the decision is stored. The backend compares both under the
+rule's transition lock and stores nothing decided from a changed one. A changed tracker state drops
+the decision: the other process acted on the rule. Changed timers alone do not say so, as an
+evaluation that only records a run or a not-true instant acts on nothing, so the rule is evaluated
+again from what is stored. A rule whose timers change under five evaluations in a row is undecided, as
+one that threw is. The smart snooze's timers (`snooze`) are read only by its own evaluation, which the
+backend runs whole under that lock.
+
 **Stored not-true instants.** A host persists the `not_true` state (or the `clear` ops) each
 evaluation returns and sends it back, and it raises every stored not-true instant it reads to
 at least the instant it began recording them without interruption, before the engine sees it.
@@ -2688,9 +2702,7 @@ these, each by at most its 30 s sweep:
   acknowledged
 - Sweep scheduling (30 s cadence) — including the wall-clock evaluation of §5.1 and the hysteresis expiry of §6.1
 - Around the lapse decision of §6.5.4, which is the crate's: finding the lapsed snoozes, fetching
-  the readings for the trend gate, and assembling the snooze conditions' context, whose glucose
-  facts come from the newest canonical reading only when it is at most the default glucose
-  freshness old. `evaluate_node` flags an unknown value, and the host sends the result as
+  the readings for the trend gate, and assembling the snooze conditions' context (§6.5.4). `evaluate_node` flags an unknown value, and the host sends the result as
   `unknown`, which ends the snooze.
 - Gating a lapse's, a release's or a repeat's re-notification (§6.5.5, §6.5.6, §6.5.7): Do Not
   Disturb, the rule disabled or unreadable, and the payload; for a repeat also a mute of every channel

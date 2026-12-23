@@ -49,6 +49,12 @@ public interface IBolusRepository
     Task<IEnumerable<DateTime>> GetAlgorithmTimesAsync(
         DateTime from, DateTime to, IReadOnlyCollection<string>? dataSources, CancellationToken ct = default);
 
+    /// <summary>
+    /// Each <see cref="BolusType.Square"/> or <see cref="BolusType.Dual"/> bolus that started before
+    /// <paramref name="at"/> and still ran then, oldest first.
+    /// </summary>
+    Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default);
+
     // Explicit base-interface bridge — delegates to the extended overload
     Task<IEnumerable<Bolus>> IV4Repository<Bolus>.GetAsync(
         DateTime? from, DateTime? to, string? device, string? source,

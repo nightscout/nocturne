@@ -25,6 +25,12 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
     {
         var info = MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice);
 
+        // mylife counts from no delivery: 50 is half.
+        double? percentage =
+            MyLifeMapperHelpers.TryGetInfoDouble(info, MyLifeJsonKeys.Percentage, out var named) && named >= 0
+                ? named
+                : null;
+
         // A program can be set as a percentage with no absolute rate. What the percentage is relative to is not
         // known, so only 0 % gives a rate, and only when the event names no rate: one that cannot be read is unknown.
         double? rate = null;
@@ -38,11 +44,6 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
             rate = ReportedBasalRate.Known(absoluteRate);
         else if (
             !MyLifeMapperHelpers.HoldsText(info, MyLifeJsonKeys.ValueInUperH)
-            && MyLifeMapperHelpers.TryGetInfoDouble(
-                info,
-                MyLifeJsonKeys.Percentage,
-                out var percentage
-            )
             && percentage == 0
         )
             rate = 0;
@@ -53,6 +54,7 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
         var origin = TempBasalOrigin.Manual;
 
         var tempBasal = MyLifeStateSpanFactory.CreateTempBasal(ev, rate, origin);
+        tempBasal.ReportedPercent = percentage - 100;
 
         // For user-initiated temp basals, we can calculate the end time
         // since the duration is explicit in the event

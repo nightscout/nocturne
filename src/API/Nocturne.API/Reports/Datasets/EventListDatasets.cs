@@ -316,14 +316,14 @@ internal sealed class EventOutcomesDataset : EventListDataset<EventOutcomesParam
         if (x is not null)
         {
             var missing = rows.Count(r => r[x.Name] is null);
-            rows = [.. rows.Where(r => r[x.Name] is not null).OrderBy(r => Convert.ToDouble(r[x.Name], CultureInfo.InvariantCulture))];
+            rows = [.. rows.Where(r => r[x.Name] is not null).OrderBy(r => SourceNumber.Of(r[x.Name]))];
             if (missing > 0)
                 lines.Add(MissingNote(x, missing, run.Report.HistoryClamped));
             foreach (var outcome in x.Name == WrappingAxis ? [] : Outcomes)
             {
                 var line = Fit(rows, x.Name, outcome, out var pairs, out var r);
                 foreach (var row in rows)
-                    row[FitField(outcome)] = line is null ? null : ScaledRounding.Round(line.At(Convert.ToDouble(row[x.Name], CultureInfo.InvariantCulture)), 4);
+                    row[FitField(outcome)] = line is not null && SourceNumber.Of(row[x.Name]) is { } at ? ScaledRounding.Round(line.At(at), 4) : null;
                 if (outcome == bound)
                 {
                     fitSentence = FitSentence(outcome, x.ResolveUnit(useMmol), line, r, pairs, useMmol, facts);
@@ -365,13 +365,16 @@ internal sealed class EventOutcomesDataset : EventListDataset<EventOutcomesParam
         return row;
     }
 
-    private static DerivedMath.Line? Fit(
+    internal static DerivedMath.Line? Fit(
         IEnumerable<Dictionary<string, object?>> rows, string x, EventOutcomeInfo outcome, out int pairs, out double? r)
     {
         List<(double X, double Y)> points =
         [
-            .. rows.Where(row => row[x] is not null && row[outcome.Name] is not null)
-                .Select(row => (Convert.ToDouble(row[x], CultureInfo.InvariantCulture), Convert.ToDouble(row[outcome.Name], CultureInfo.InvariantCulture))),
+            .. from row in rows
+               let across = SourceNumber.Of(row[x])
+               let up = SourceNumber.Of(row[outcome.Name])
+               where across is not null && up is not null
+               select (across.Value, up.Value),
         ];
         pairs = points.Count;
         r = DerivedMath.Pearson(points);
