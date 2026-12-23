@@ -42,7 +42,7 @@ public class V4TreatmentWritesTests
                 ],
                 new HashSet<Guid>()));
         _sent.Setup(s => s.GetSentDeletedRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid>());
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.ToHashSet());
         _upstream.Setup(u => u.IsReadyAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _upstream.Setup(u => u.AbsorbAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .Callback((Treatment sent, IReadOnlyCollection<string> _, CancellationToken _) => _updates.Add(sent));
@@ -95,5 +95,26 @@ public class V4TreatmentWritesTests
             true => [(4d, (double?)null)],
             false => new (double?, double?)[] { (4, 25) },
         });
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public async Task ADeletedBolus_KeepsItsDocument_WhileUpstreamCannotSayOfTheCarbsLeft(bool? anothers)
+    {
+        var carbs = Carbs("phone");
+        var deleted = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 6, CorrelationId = _bolus.CorrelationId };
+        var changes = new V4TreatmentChanges { Collecting = true };
+        changes.Deleted[deleted.Id] = V4TreatmentChanges.RowOf(deleted)!;
+        _upstream.Setup(u => u.HoldsAnothersAsync(carbs.Id.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(anothers);
+
+        await SendAsync(carbs, changes);
+
+        _upstream.Verify(
+            u => u.AbsorbAsync(
+                It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Contains(deleted.Id.ToString())), It.IsAny<CancellationToken>()),
+            Times.Exactly(anothers is null ? 0 : 1));
+        _upstream.Verify(
+            u => u.DeleteUpstreamAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

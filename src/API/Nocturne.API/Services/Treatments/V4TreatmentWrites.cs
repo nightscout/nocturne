@@ -76,8 +76,9 @@ internal sealed class V4TreatmentWrites(
     {
         await ReadAgainAsync(changes, ct);
         var rows = await WithSiblingsAsync(changes, ct);
-        var outgoing = OnePerKey(await ApartAsync(to, Parts(rows, await ServedAsync(rows, ct)), changes, ct));
-        var absorbedByNone = await AbsorbDeletedAsync(outgoing, changes, ct);
+        var (parts, unsure) = await ApartAsync(to, Parts(rows, await ServedAsync(rows, ct)), changes, ct);
+        var outgoing = OnePerKey(parts);
+        var absorbedByNone = await AbsorbDeletedAsync(outgoing, unsure, changes, ct);
 
         var created = outgoing.Where(o => o.Absorbs.Count == 0 && o.Rows.All(r => changes.Created.ContainsKey(r.Id))).ToList();
         if (created.Count > 0)
@@ -183,11 +184,12 @@ internal sealed class V4TreatmentWrites(
     /// <paramref name="parts"/> with each meal whose carbs keep a document of their own as its bolus alone: one another
     /// client created, or one under a legacy id a record outside the meal holds too. Those carbs are a part of their
     /// own when that document has to be written. Any other meal absorbs the document its carbs had, and one that
-    /// upstream cannot say it of is not sent.
+    /// upstream cannot say it of is not sent: its groups are the second answer.
     /// </summary>
-    private static async Task<List<Part>> ApartAsync(ITreatmentUpstream to, List<Part> parts, V4TreatmentChanges changes, CancellationToken ct)
+    private static async Task<(List<Part> Parts, HashSet<Guid> Unsure)> ApartAsync(ITreatmentUpstream to, List<Part> parts, V4TreatmentChanges changes, CancellationToken ct)
     {
         var result = new List<Part>();
+        var unsure = new HashSet<Guid>();
         foreach (var part in parts)
         {
             if (part.Rows.FirstOrDefault(r => r.Model == typeof(CarbIntake) && r.Key != part.Key) is not { } carbs
@@ -202,7 +204,10 @@ internal sealed class V4TreatmentWrites(
                 || changes.Deleted.Values.Any(r => r.Key == carbs.Key && DataSources.IsNightscoutConnector(r.DataSource));
             var apart = shared || DataSources.IsNightscoutConnector(carbs.DataSource) ? true : await to.HoldsAnothersAsync(carbs.Key, ct);
             if (apart is null)
+            {
+                unsure.UnionWith(part.Rows.Select(r => r.CorrelationId).OfType<Guid>());
                 continue;
+            }
 
             if (apart is false)
             {
@@ -215,7 +220,7 @@ internal sealed class V4TreatmentWrites(
                 result.Add(new Part(HalfOf(part.Treatment, carbs), [carbs]));
         }
 
-        return result;
+        return (result, unsure);
 
         Treatment HalfOf(Treatment meal, Row half)
         {
@@ -236,10 +241,12 @@ internal sealed class V4TreatmentWrites(
 
     /// <summary>
     /// Has what is left of a meal absorb the document of its deleted half, and leaves out carbs the action did not
-    /// touch, whose own document says what they are.
+    /// touch, whose own document says what they are. A deleted half of a group in <paramref name="unsure"/> stays: its
+    /// document may hold the dose that is left.
     /// </summary>
     /// <returns>The deleted rows whose documents nothing takes the place of.</returns>
-    private async Task<IReadOnlyList<Row>> AbsorbDeletedAsync(List<Outgoing> outgoing, V4TreatmentChanges changes, CancellationToken ct)
+    private async Task<IReadOnlyList<Row>> AbsorbDeletedAsync(
+        List<Outgoing> outgoing, HashSet<Guid> unsure, V4TreatmentChanges changes, CancellationToken ct)
     {
         outgoing.RemoveAll(o =>
             o.Rows is [{ } only] && only.Model == typeof(CarbIntake) && DataSources.IsNightscoutConnector(only.DataSource)
@@ -247,6 +254,7 @@ internal sealed class V4TreatmentWrites(
 
         var gone = changes.Deleted.Values
             .Where(r => !DataSources.IsNightscoutConnector(r.DataSource) && outgoing.All(o => o.Key != r.Key))
+            .Where(r => r.CorrelationId is not { } group || !unsure.Contains(group))
             .ToList();
         var sent = await sentRecords.GetSentDeletedRowsAsync([.. gone.Select(r => r.Id)], ct);
         var absorbedByNone = new List<Row>();
@@ -262,32 +270,38 @@ internal sealed class V4TreatmentWrites(
     }
 
     /// <summary>
-    /// The rows written, and the live rows that shared a treatment with one written or deleted: the bolus and carbs of
-    /// its group, and what is stored under its legacy id.
+    /// The rows written, and the live rows that share a treatment or a document with one written or deleted: the bolus
+    /// and carbs of its group, what is stored under its legacy id, and in turn those of each row found.
     /// </summary>
     private async Task<IReadOnlyList<Row>> WithSiblingsAsync(V4TreatmentChanges changes, CancellationToken ct)
     {
         var rows = new Dictionary<Guid, Row>(changes.Written);
-        List<Row> touched = [.. changes.Written.Values, .. changes.Deleted.Values];
-        List<Guid> groups =
-        [
-            .. touched.Where(r => r.Model == typeof(Bolus) || r.Model == typeof(CarbIntake)).Select(r => r.CorrelationId).OfType<Guid>()
-                .Concat(changes.LeftGroups.Keys).Distinct(),
-        ];
-        if (groups.Count > 0)
+        var groupsRead = new HashSet<Guid>();
+        var legacyIdsRead = new HashSet<string>(StringComparer.Ordinal);
+        while (true)
         {
-            Add(await repositories.Boluses.GetByCorrelationIdsAsync(groups, ct));
-            Add(await repositories.CarbIntakes.GetByCorrelationIdsAsync(groups, ct));
-        }
+            List<Row> touched = [.. rows.Values, .. changes.Deleted.Values];
+            List<Guid> groups =
+            [
+                .. touched.Where(r => r.Model == typeof(Bolus) || r.Model == typeof(CarbIntake)).Select(r => r.CorrelationId).OfType<Guid>()
+                    .Concat(changes.LeftGroups.Keys).Where(groupsRead.Add),
+            ];
+            List<string> legacyIds = [.. touched.Select(r => r.LegacyId).OfType<string>().Where(id => id.Length > 0).Where(legacyIdsRead.Add)];
+            if (groups.Count == 0 && legacyIds.Count == 0)
+                return [.. rows.Values];
 
-        List<string> legacyIds = [.. rows.Values.Concat(touched).Select(r => r.LegacyId).OfType<string>().Distinct(StringComparer.Ordinal)];
-        if (legacyIds.Count > 0)
-        {
-            foreach (var table in LegacyTreatmentTables.ByServedPrecedence)
-                Add(await table.Records.GetByLegacyIdsAsync(repositories, legacyIds, ct));
-        }
+            if (groups.Count > 0)
+            {
+                Add(await repositories.Boluses.GetByCorrelationIdsAsync(groups, ct));
+                Add(await repositories.CarbIntakes.GetByCorrelationIdsAsync(groups, ct));
+            }
 
-        return [.. rows.Values];
+            if (legacyIds.Count > 0)
+            {
+                foreach (var table in LegacyTreatmentTables.ByServedPrecedence)
+                    Add(await table.Records.GetByLegacyIdsAsync(repositories, legacyIds, ct));
+            }
+        }
 
         void Add(IEnumerable<IV4Record> found)
         {

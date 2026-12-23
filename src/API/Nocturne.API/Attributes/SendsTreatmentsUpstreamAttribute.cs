@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc.Filters;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Attributes;
@@ -10,9 +11,10 @@ namespace Nocturne.API.Attributes;
 /// once it ends, also when it failed after a write committed (<see cref="V4TreatmentWrites"/>).
 /// </summary>
 /// <remarks>
-/// The send has a scope of its own, reading as the caller, so an upstream that is slow or gone holds the answer for
-/// <see cref="AnswerWithin"/> at most and the send goes on after it. One still going when the API stops is lost, as is
-/// any the upstream refused: the next edit of the treatment sends it.
+/// The send has a scope of its own, so an upstream that is slow or gone holds the answer for <see cref="AnswerWithin"/>
+/// at most and the send goes on after it. The scope reads as no one, since the caller is told nothing of what it reads
+/// and a member limited to the last day may write a dose dated before it. A send still going when the API stops is
+/// lost, as is any the upstream refused: the next edit of the treatment sends it, and a deleted one keeps its copy.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Class)]
 public sealed class SendsTreatmentsUpstreamAttribute : ActionFilterAttribute
@@ -39,16 +41,16 @@ public sealed class SendsTreatmentsUpstreamAttribute : ActionFilterAttribute
             return;
 
         var scopes = http.RequestServices.GetRequiredService<IServiceScopeFactory>();
-        var reader = TenantReader.Of(http.RequestServices);
+        var tenant = http.RequestServices.GetRequiredService<ITenantAccessor>().Context;
         Task sending;
         using (ExecutionContext.SuppressFlow())
-            sending = Task.Run(() => SendAsync(scopes, reader, changes));
+            sending = Task.Run(() => SendAsync(scopes, tenant, changes));
         await Task.WhenAny(sending, Task.Delay(AnswerWithin));
     }
 
-    private static async Task SendAsync(IServiceScopeFactory scopes, TenantReader reader, V4TreatmentChanges changes)
+    private static async Task SendAsync(IServiceScopeFactory scopes, TenantContext? tenant, V4TreatmentChanges changes)
     {
-        await using var scope = TenantJobScope.OpenFor(scopes, reader, AuditEndpoint);
+        await using var scope = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
         try
         {
             await scope.ServiceProvider.GetRequiredService<V4TreatmentWrites>().SendAsync(changes);

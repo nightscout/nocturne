@@ -103,6 +103,18 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await StoredAsync(Treatments)).Should().BeEmpty();
     }
 
+    /// <summary>The caller cannot read back the dose it logged, which is sent all the same.</summary>
+    [Fact]
+    public async Task ADoseALimitedCredentialDatesBeforeItsDay_IsSent()
+    {
+        using var limited = await CreateHistoryClampedClientAsync();
+
+        using var response = await limited.PostAsJsonAsync($"/api/v4/{Boluses}", And(BolusOf(2.5), d => d["timestamp"] = Iso(_at.AddHours(-30))));
+
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        Number(await TreatmentUpstreamAsync(), "insulin").Should().Be(2.5);
+    }
+
     [Fact]
     public async Task ADeleteThroughV1_OfARecordWrittenThroughV4_RemovesItsCopy()
     {
@@ -328,6 +340,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
             await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(meal));
         }
 
+        var original = await OneV4Async(Boluses);
         var carbs = (string)(await OneV4Async(Carbs))["id"]!;
         var group = Guid.CreateVersion7();
         var other = await CreateV4Async(Boluses, And(BolusOf(4, group), d => d["timestamp"] = Iso(_at.AddMinutes(30))));
@@ -336,13 +349,20 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await AssertHoldsBothAsync(4);
         await V4Async(HttpMethod.Put, $"{Boluses}/{other}", And(BolusOf(5, group), d => d["timestamp"] = Iso(_at.AddMinutes(30))));
         await AssertHoldsBothAsync(5);
+        await V4Async(HttpMethod.Put, $"{Boluses}/{original["id"]}", BolusOf(3, Guid.Parse((string)original["correlationId"]!)));
+        await AssertHoldsBothAsync(5, 3);
         _upstream.Writes.Should().NotContain(w => w.Method == "DELETE");
 
-        async Task AssertHoldsBothAsync(double units)
+        await DeleteAsync($"/api/v4/{Boluses}/{original["id"]}");
+        var left = await TreatmentsUpstreamAsync();
+        left.Sum(d => Number(d, "insulin") ?? 0).Should().Be(5);
+        left.Sum(d => Number(d, "carbs") ?? 0).Should().Be(25);
+
+        async Task AssertHoldsBothAsync(double units, double originalUnits = 2)
         {
             var held = await TreatmentsUpstreamAsync();
             held.Should().HaveCount(2);
-            held.Should().ContainSingle(d => Number(d, "insulin") == 2).Which["carbs"]!.GetValue<double>().Should().Be(25);
+            held.Should().ContainSingle(d => Number(d, "insulin") == originalUnits).Which["carbs"]!.GetValue<double>().Should().Be(25);
             held.Should().ContainSingle(d => Number(d, "insulin") == units && (Number(d, "carbs") ?? 0) == 0);
         }
     }
