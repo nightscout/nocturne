@@ -348,6 +348,32 @@ public class OwnIdAdoptionTests : IDisposable
         written!.Select(r => r.LegacyId).Should().Equal("66f0a1b2c3d4e0f6a7b8c9d1");
     }
 
+    /// <summary>Another writer can key the reading an identifier names between the plan and the adoption.</summary>
+    [Fact]
+    public async Task EntryBatch_ACopyWhoseIdentifiersReadingCanNoLongerTakeIt_IsTheEchoOfTheReadingItsIdNames()
+    {
+        using var pull = NightscoutPull.Begin();
+        const string sentId = "66f0a1b2c3d4e0f6a7b8c9d0";
+        var sg = LegacyKeyed<ISensorGlucoseRepository, SensorGlucose>("sg", Uuid);
+        sg.Setup(r => r.AdoptOwnIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        sg.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { sentId }, new HashSet<string>()));
+        sg.Setup(r => r.GetLegacyIdsWriteBackMaySendAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), DataSources.NightscoutConnector, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new WriteBackSendable(sentId, null, null)]);
+        List<SensorGlucose> written = [];
+        sg.Setup(r => r.BulkUpsertAsync(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<SensorGlucose> records, WriteOrigin _, CancellationToken _) => written.AddRange(records))
+            .ReturnsAsync((IEnumerable<SensorGlucose> records, WriteOrigin _, CancellationToken _) => [.. records]);
+        var copy = Pulled(new Entry { Id = sentId, UpstreamIdentifier = Uuid, Type = "sgv", Mills = 1_700_000_000_000, Sgv = 120 });
+
+        await DecomposeEntriesAsync(
+            sg, LegacyKeyed<IMeterGlucoseRepository, MeterGlucose>("mg"), LegacyKeyed<ICalibrationRepository, Calibration>("cal"), [copy]);
+
+        copy.Id.Should().Be(sentId);
+        written.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task EntryBatch_UpdatesARecordAnotherSourceStoresWhenTheCopyIsNotFromTheNightscoutConnector()
     {
