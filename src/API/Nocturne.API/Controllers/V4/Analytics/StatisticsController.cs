@@ -931,8 +931,13 @@ public class StatisticsController : ControllerBase
         if (clock.Zone is not { } tz)
             return Ok(new PunchCardResponse { TimeZoneUnavailableReason = clock.Reason });
 
-        var treatmentsAllowed = StatisticsReadScopeGuard.AllowsTreatmentAggregates(HttpContext.GetGrantedScopes());
-        return Ok((await _punchCard.ReadAsync(startDate, endDate, tz, treatmentsAllowed, schedule: true, cancellationToken)).Card);
+        var granted = HttpContext.GetGrantedScopes();
+        return Ok((await _punchCard.ReadAsync(
+            startDate, endDate, tz,
+            StatisticsReadScopeGuard.AllowsTreatmentAggregates(granted),
+            schedule: true,
+            excludedDays: AnalyticsReadScopes.Allows(granted, Scope.GlucoseRead),
+            cancellationToken)).Card);
     }
 
     /// <summary>
