@@ -81,8 +81,15 @@ public static class AuthAuditEventType
     public const string MemberRemoved = "member_removed";
 
     /// <summary>
-    /// Event type when removing a member revokes a member invite they made. The target is the member;
-    /// the details name the invite under <c>invite</c>.
+    /// Event type when a member makes a member invite. The target is that member; the details name the
+    /// invite under <c>invite</c>. Its acceptance is a <see cref="MemberJoined"/> row that names it too.
+    /// </summary>
+    public const string MemberInviteCreated = "member_invite_created";
+
+    /// <summary>
+    /// Event type when a member invite is revoked: by whoever may manage invites, or because the member
+    /// who made it was removed. The target is the member who made it; the details name the invite under
+    /// <c>invite</c>.
     /// </summary>
     public const string MemberInviteRevoked = "member_invite_revoked";
 
