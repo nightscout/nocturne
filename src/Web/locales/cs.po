@@ -14215,6 +14215,7 @@ msgstr "Nastavení režimu Nerušit se nepodařilo uložit"
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
 #: src/routes/(authenticated)/alerts/history/+page.svelte
 #: src/routes/(authenticated)/alerts/in-app-alarm/+page.svelte
+#: src/routes/(authenticated)/alerts/new/+layout.svelte
 #: src/routes/(authenticated)/alerts/simulator/+page.svelte
 #: src/routes/(authenticated)/alerts/sounds/+page.svelte
 msgid "Back to alerts"
@@ -22994,9 +22995,8 @@ msgstr "Použít časové pásmo profilu"
 msgid "Every group needs at least one condition."
 msgstr "Každá skupina musí obsahovat alespoň jednu podmínku."
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "A condition has no comparison chosen. Pick one and save again."
-msgstr "U podmínky není zvoleno porovnání. Vyberte jej a znovu uložte."
+#~ msgid "A condition has no comparison chosen. Pick one and save again."
+#~ msgstr "U podmínky není zvoleno porovnání. Vyberte jej a znovu uložte."
 
 #~ msgid "A condition has a comparison that isn't recognised. Pick one from the list and save again."
 #~ msgstr "Podmínka obsahuje nerozpoznané porovnání. Vyberte některé ze seznamu a znovu uložte."
@@ -23034,17 +23034,15 @@ msgstr "Podmínka ztráty signálu vyžaduje dobu bez měření alespoň 1 minut
 msgid "A predicted glucose condition needs to look ahead 1 minute or more."
 msgstr "Podmínka predikované glykémie musí předpovídat alespoň 1 minutu dopředu."
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "A condition compares a time since something against a negative number of minutes, so it would be the same every time it is checked. Use 0 or more."
-msgstr "Podmínka porovnává čas od události se záporným počtem minut, takže by při každé kontrole měla stejný výsledek. Použijte hodnotu 0 nebo vyšší."
+#~ msgid "A condition compares a time since something against a negative number of minutes, so it would be the same every time it is checked. Use 0 or more."
+#~ msgstr "Podmínka porovnává čas od události se záporným počtem minut, takže by při každé kontrole měla stejný výsledek. Použijte hodnotu 0 nebo vyšší."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "A NOT or “for at least” wrapper has nothing inside it."
 msgstr "Negace (NOT) ani podmínka „alespoň po dobu“ neobsahuje žádnou vnitřní podmínku."
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "A condition is missing a setting it needs. Fill it in and save again."
-msgstr "Podmínce chybí povinné nastavení. Doplňte jej a znovu uložte."
+#~ msgid "A condition is missing a setting it needs. Fill it in and save again."
+#~ msgstr "Podmínce chybí povinné nastavení. Doplňte jej a znovu uložte."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 #: src/lib/components/alerts/conditionIssues.svelte.ts
@@ -23058,9 +23056,8 @@ msgstr "Podmínka podle denní doby vyžaduje čas začátku i konce."
 msgid "A time-of-day condition needs its times as hours and minutes, like 09:00."
 msgstr "Podmínka podle denní doby vyžaduje čas ve formátu hodin a minut, například 09:00."
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "A time-of-day condition starts and ends at the same time, so it would never be true. Choose different times."
-msgstr "Podmínka podle denní doby začíná a končí ve stejný čas, takže by nikdy nebyla splněna. Zvolte odlišné časy."
+#~ msgid "A time-of-day condition starts and ends at the same time, so it would never be true. Choose different times."
+#~ msgstr "Podmínka podle denní doby začíná a končí ve stejný čas, takže by nikdy nebyla splněna. Zvolte odlišné časy."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "A glucose bucket condition needs at least one bucket chosen."
@@ -29179,25 +29176,20 @@ msgstr "Zatím žádné události. Ukazatel přehrávání je na začátku časo
 msgid "Part of this rule's conditions is malformed, so it cannot be saved."
 msgstr "Část podmínek tohoto pravidla má nesprávný formát, proto jej nelze uložit."
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "Part of this rule's conditions is malformed, so the rule cannot run as set. Edit its conditions and save it."
-msgstr "Část podmínek tohoto pravidla má nesprávný formát, takže pravidlo nemůže fungovat podle nastavení. Upravte podmínky a pravidlo uložte."
+#~ msgid "Part of this rule's conditions is malformed, so the rule cannot run as set. Edit its conditions and save it."
+#~ msgstr "Část podmínek tohoto pravidla má nesprávný formát, takže pravidlo nemůže fungovat podle nastavení. Upravte podmínky a pravidlo uložte."
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "A condition has a comparison that is not recognized. Pick one from the list and save again."
-msgstr "Jedna z podmínek obsahuje nerozpoznaný způsob porovnání. Vyberte některý ze seznamu a uložte znovu."
+#~ msgid "A condition has a comparison that is not recognized. Pick one from the list and save again."
+#~ msgstr "Jedna z podmínek obsahuje nerozpoznaný způsob porovnání. Vyberte některý ze seznamu a uložte znovu."
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "A time-of-day condition has a time zone that is not recognized. Pick one from its time zone list, or clear it to use the profile's, and save again."
-msgstr "Podmínka denní doby obsahuje nerozpoznané časové pásmo. Vyberte je ze seznamu časových pásem, nebo pole vymažte pro použití pásma z profilu, a uložte znovu."
+#~ msgid "A time-of-day condition has a time zone that is not recognized. Pick one from its time zone list, or clear it to use the profile's, and save again."
+#~ msgstr "Podmínka denní doby obsahuje nerozpoznané časové pásmo. Vyberte je ze seznamu časových pásem, nebo pole vymažte pro použití pásma z profilu, a uložte znovu."
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "A condition has a choice that is not recognized. Pick one from its list and save again."
-msgstr "Jedna z podmínek obsahuje nerozpoznanou možnost. Vyberte některou ze seznamu a uložte znovu."
+#~ msgid "A condition has a choice that is not recognized. Pick one from its list and save again."
+#~ msgstr "Jedna z podmínek obsahuje nerozpoznanou možnost. Vyberte některou ze seznamu a uložte znovu."
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "Pump modes cannot be checked with a “State active” condition. Use a “Pump mode” condition instead."
-msgstr "Režimy pumpy nelze kontrolovat podmínkou „Stav je aktivní“. Použijte místo ní podmínku „Režim pumpy“."
+#~ msgid "Pump modes cannot be checked with a “State active” condition. Use a “Pump mode” condition instead."
+#~ msgstr "Režimy pumpy nelze kontrolovat podmínkou „Stav je aktivní“. Použijte místo ní podmínku „Režim pumpy“."
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "Part of this rule's conditions has a setting its kind of condition does not have, so it cannot be saved."
@@ -34348,6 +34340,7 @@ msgstr "Testovací výstrahu se nepodařilo odeslat. Zkuste to znovu."
 #~ msgstr ""
 
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
+#: src/routes/(authenticated)/alerts/new/+layout.svelte
 #: src/routes/(authenticated)/settings/members/+page.svelte
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
 #: src/routes/(unauthenticated)/auth/error/+page.svelte
@@ -40607,6 +40600,7 @@ msgstr "Zkontrolovat výstrahu"
 msgid "What is the alert for?"
 msgstr "Čeho se výstraha týká?"
 
+#: src/routes/(authenticated)/alerts/new/+layout.svelte
 #: src/routes/(authenticated)/alerts/new/+page.svelte
 msgid "New alert · Nocturne"
 msgstr "Nová výstraha · Nocturne"
@@ -40754,9 +40748,8 @@ msgstr "Kam se odesílá"
 msgid "The alert goes to each place in this list at the same time."
 msgstr "Výstraha se odešle současně na všechna místa v tomto seznamu."
 
-#: src/lib/components/alerts/OpenOnlyWarning.svelte
-msgid "Nocturne cannot wake you with this. These alerts only show while Nocturne is open and the device is awake. To get alerts at night, or when Nocturne is closed, add a place such as Telegram, WhatsApp or email."
-msgstr "Nocturne vás takto nedokáže probudit. Tyto výstrahy se zobrazují pouze při otevřeném Nocturne a aktivním zařízení. Chcete-li dostávat výstrahy v noci nebo při zavřeném Nocturne, přidejte další způsob doručení, například Telegram, WhatsApp nebo e-mail."
+#~ msgid "Nocturne cannot wake you with this. These alerts only show while Nocturne is open and the device is awake. To get alerts at night, or when Nocturne is closed, add a place such as Telegram, WhatsApp or email."
+#~ msgstr "Nocturne vás takto nedokáže probudit. Tyto výstrahy se zobrazují pouze při otevřeném Nocturne a aktivním zařízení. Chcete-li dostávat výstrahy v noci nebo při zavřeném Nocturne, přidejte další způsob doručení, například Telegram, WhatsApp nebo e-mail."
 
 #: src/lib/components/alerts/wizard/SettingsStep.svelte
 msgid "At once"
@@ -41586,16 +41579,15 @@ msgstr "Adresu můžete změnit jednou za hodinu. Znovu ji můžete změnit v {0
 
 #: src/lib/components/alerts/ReplayView.svelte
 #: src/lib/components/alerts/RuleSidebar.svelte
+#: src/lib/components/alerts/RuleSidebar.svelte
 msgid "This alert"
 msgstr "Tato výstraha"
 
-#: src/lib/components/alerts/RuleSidebar.svelte
-msgid "The alert you are editing"
-msgstr "Výstraha, kterou upravujete"
+#~ msgid "The alert you are editing"
+#~ msgstr "Výstraha, kterou upravujete"
 
-#: src/lib/components/alerts/RuleSidebar.svelte
-msgid "Your other alerts"
-msgstr "Vaše ostatní výstrahy"
+#~ msgid "Your other alerts"
+#~ msgstr "Vaše ostatní výstrahy"
 
 #: src/routes/(authenticated)/alerts/new/+page.svelte
 msgid "The alert is on."
@@ -46600,10 +46592,8 @@ msgstr ""
 msgid "These choices apply only when missing data stops the rule from knowing whether its full condition is true. If the other parts of the condition give a result, the rule uses that result."
 msgstr ""
 
-#. 0: defaultBound
-#: src/lib/components/alerts/AdvancedSection.svelte
-msgid "The default is {0} minutes. Leave the field empty to use the default."
-msgstr ""
+#~ msgid "The default is {0} minutes. Leave the field empty to use the default."
+#~ msgstr ""
 
 #: src/lib/components/alerts/AdvancedSection.svelte
 msgid "Minutes until a glucose reading counts as missing"
@@ -47182,9 +47172,8 @@ msgstr ""
 msgid "A clear margin must be 0 or more."
 msgstr ""
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "A condition that checks for an exact value cannot have a clear margin. Remove the margin or choose another comparison."
-msgstr ""
+#~ msgid "A condition that checks for an exact value cannot have a clear margin. Remove the margin or choose another comparison."
+#~ msgstr ""
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "A clear margin must be a number, 0 or more."
@@ -47193,9 +47182,8 @@ msgstr ""
 #~ msgid "A clear margin on a rate of change cannot be more than the rate."
 #~ msgstr ""
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "A condition inside “for at least” cannot have a clear margin. Remove the margin or the “for at least”."
-msgstr ""
+#~ msgid "A condition inside “for at least” cannot have a clear margin. Remove the margin or the “for at least”."
+#~ msgstr ""
 
 #. 0: chip; 1: amount(margin)
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
@@ -48089,9 +48077,8 @@ msgstr ""
 msgid "A glucose condition can compare with a number or with a value such as your target, not both."
 msgstr ""
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "A glucose threshold cannot compare the latest glucose with itself. Choose a number or a target."
-msgstr ""
+#~ msgid "A glucose threshold cannot compare the latest glucose with itself. Choose a number or a target."
+#~ msgstr ""
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "The amount added to a target or to the latest glucose is too large."
@@ -48101,13 +48088,11 @@ msgstr ""
 msgid "The amount added to a target or to the latest glucose must be a number."
 msgstr ""
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "A glucose condition compares with a value that Nocturne does not know. Choose one from the list and save again."
-msgstr ""
+#~ msgid "A glucose condition compares with a value that Nocturne does not know. Choose one from the list and save again."
+#~ msgstr ""
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "A glucose condition compares with a value, but no value is chosen. Choose one from the list and save again."
-msgstr ""
+#~ msgid "A glucose condition compares with a value, but no value is chosen. Choose one from the list and save again."
+#~ msgstr ""
 
 #. 0: limit
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
@@ -52278,9 +52263,8 @@ msgstr ""
 msgid "A time in a condition must be a whole number of minutes, 0 or more."
 msgstr ""
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "This rule's conditions were saved in an old format. Check the conditions and save the rule again."
-msgstr ""
+#~ msgid "This rule's conditions were saved in an old format. Check the conditions and save the rule again."
+#~ msgstr ""
 
 #: src/lib/components/alerts/factText.svelte.ts
 msgid "The time since the last infusion site change"
@@ -52685,9 +52669,8 @@ msgstr ""
 msgid "The auto-resolve conditions of this rule cannot run as set."
 msgstr ""
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "The auto-resolve conditions of this rule were saved in an old format. Check them and save the rule again."
-msgstr ""
+#~ msgid "The auto-resolve conditions of this rule were saved in an old format. Check them and save the rule again."
+#~ msgstr ""
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "Edit the auto-resolve conditions and save the rule."
@@ -52697,9 +52680,8 @@ msgstr ""
 msgid "The smart snooze conditions of this rule cannot run as set."
 msgstr ""
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "The smart snooze conditions of this rule were saved in an old format. Check them and save the rule again."
-msgstr ""
+#~ msgid "The smart snooze conditions of this rule were saved in an old format. Check them and save the rule again."
+#~ msgstr ""
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "Edit the smart snooze conditions and save the rule."
@@ -52790,9 +52772,8 @@ msgstr ""
 msgid "There are no other alerts."
 msgstr ""
 
-#: src/lib/components/alerts/SupersedesSection.svelte
-msgid "This alert already replaces the alert you are editing, directly or through other alerts."
-msgstr ""
+#~ msgid "This alert already replaces the alert you are editing, directly or through other alerts."
+#~ msgstr ""
 
 #. 0: rule.name; 1: rule.channels.join(", ")
 #: src/lib/components/alerts/SupersedesSection.svelte
@@ -52908,7 +52889,6 @@ msgstr ""
 msgid "<0/> Add a step"
 msgstr ""
 
-#: src/lib/components/alerts/RepeatSection.svelte
 #: src/lib/components/alerts/renotifyText.svelte.ts
 msgid "The first alert goes to no channel. Set one channel to level 0."
 msgstr ""
@@ -59421,29 +59401,23 @@ msgstr ""
 msgid "This is the only rule that alerts for low glucose. No alert for low glucose will remain."
 msgstr ""
 
-#: src/lib/components/alerts/reviewReason.svelte.ts
-msgid "This rule is from before the alerts redesign, and Nocturne converted it. Nocturne could not carry over its confirmation readings and hysteresis, so it alerts on the first reading that meets its condition. Check its conditions and save it."
-msgstr ""
+#~ msgid "This rule is from before the alerts redesign, and Nocturne converted it. Nocturne could not carry over its confirmation readings and hysteresis, so it alerts on the first reading that meets its condition. Check its conditions and save it."
+#~ msgstr ""
 
-#: src/lib/components/alerts/reviewReason.svelte.ts
-msgid "This rule is from before the alerts redesign, and Nocturne converted it. Its glucose threshold is missing, is not a number, or is below 40 mg/dL. The value is possibly in mmol/L. Nocturne could not carry over its confirmation readings and hysteresis either. Check its threshold and save it."
-msgstr ""
+#~ msgid "This rule is from before the alerts redesign, and Nocturne converted it. Its glucose threshold is missing, is not a number, or is below 40 mg/dL. The value is possibly in mmol/L. Nocturne could not carry over its confirmation readings and hysteresis either. Check its threshold and save it."
+#~ msgstr ""
 
-#: src/lib/components/alerts/reviewReason.svelte.ts
-msgid "Nocturne does not know the condition type of this rule, so the rule does not run. Edit its conditions and save it."
-msgstr ""
+#~ msgid "Nocturne does not know the condition type of this rule, so the rule does not run. Edit its conditions and save it."
+#~ msgstr ""
 
-#: src/lib/components/alerts/reviewReason.svelte.ts
-msgid "An update rounded the site age or sensor age of this rule to a whole minute. Check the age and save the rule."
-msgstr ""
+#~ msgid "An update rounded the site age or sensor age of this rule to a whole minute. Check the age and save the rule."
+#~ msgstr ""
 
-#: src/lib/components/alerts/reviewReason.svelte.ts
-msgid "Nocturne does not know the severity of this rule, so the rule shows it as critical. Check its severity and save it."
-msgstr ""
+#~ msgid "Nocturne does not know the severity of this rule, so the rule shows it as critical. Check its severity and save it."
+#~ msgstr ""
 
-#: src/lib/components/alerts/reviewReason.svelte.ts
-msgid "This rule was changed by an update. Check it and save it."
-msgstr ""
+#~ msgid "This rule was changed by an update. Check it and save it."
+#~ msgstr ""
 
 #: src/lib/components/alerts/ruleIssueText.svelte.ts
 msgid "Enter a whole number of minutes."
@@ -63584,17 +63558,15 @@ msgstr ""
 msgid "{0} got this alert because Nocturne Relay did not send it."
 msgstr ""
 
-#: src/lib/components/alerts/AlertRuleRow.svelte
-msgid "This urgent low alert first goes only to channels that use Nocturne Relay. Add a channel that does not use Nocturne Relay."
-msgstr ""
+#~ msgid "This urgent low alert first goes only to channels that use Nocturne Relay. Add a channel that does not use Nocturne Relay."
+#~ msgstr ""
 
 #: src/lib/components/alerts/ChannelsSection.svelte
 msgid "<0/> Via Nocturne Relay"
 msgstr ""
 
-#: src/lib/components/alerts/ChannelsSection.svelte
-msgid "An urgent low alert needs a channel that does not use Nocturne Relay. Add a channel that does not use Nocturne Relay first."
-msgstr ""
+#~ msgid "An urgent low alert needs a channel that does not use Nocturne Relay. Add a channel that does not use Nocturne Relay first."
+#~ msgstr ""
 
 #: src/lib/components/alerts/ChannelsSection.svelte
 msgid "All channels of this rule use Nocturne Relay. If the relay stops, this alert goes only to the fallback channels."
@@ -63604,6 +63576,7 @@ msgstr ""
 msgid "Via Nocturne Relay"
 msgstr ""
 
+#: src/lib/components/alerts/ChannelsSection.svelte
 #: src/lib/components/alerts/ChannelsSection.svelte
 msgid "Add a channel that does not use Nocturne Relay first."
 msgstr ""
@@ -66476,4 +66449,256 @@ msgstr ""
 
 #: src/routes/(unauthenticated)/auth/bot/authorize/+page.svelte
 msgid "For example, myfamily"
+msgstr ""
+
+#: src/lib/components/alerts/AdvancedSection.svelte
+msgid "If the data source sends readings less often than every 5 minutes, this choice can give a wrong result. With “Count the condition as true”, the rule can open an alert between two readings that arrive on time. With “Count the condition as false”, it can close an open alert between them."
+msgstr ""
+
+#: src/lib/components/alerts/AdvancedSection.svelte
+msgid "Leave the field empty to use the default."
+msgstr ""
+
+#. 0: defaultBound
+#: src/lib/components/alerts/AdvancedSection.svelte
+msgid "The default is {0} minutes. <0/>"
+msgstr ""
+
+#: src/lib/components/alerts/AlertRuleRow.svelte
+msgid "Add a channel that does not use Nocturne Relay."
+msgstr ""
+
+#: src/lib/components/alerts/AlertRuleRow.svelte
+msgid "This urgent low alert first goes only to channels that use Nocturne Relay. <0/>"
+msgstr ""
+
+#: src/lib/components/alerts/AutoResolveSection.svelte
+msgid "Auto-resolve is on, but it has no condition."
+msgstr ""
+
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "Email is not set up on this server. Nothing is delivered."
+msgstr ""
+
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "An urgent low alert needs a channel that does not use Nocturne Relay. <0/>"
+msgstr ""
+
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "Not set up"
+msgstr ""
+
+#: src/lib/components/alerts/OpenOnlyWarning.svelte
+msgid "To get alerts at night, or when Nocturne is closed, add a place such as Telegram, WhatsApp or email."
+msgstr ""
+
+#: src/lib/components/alerts/OpenOnlyWarning.svelte
+msgid "Nocturne cannot wake you with this. These alerts only show while Nocturne is open and the device is awake. <0/>"
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Set one channel to level 0."
+msgstr ""
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "The first alert goes to no channel. <0/>"
+msgstr ""
+
+#: src/lib/components/alerts/RuleSidebar.svelte
+msgid "Other alerts"
+msgstr ""
+
+#: src/lib/components/alerts/SupersedesSection.svelte
+msgid "That alert already replaces this alert, directly or through other alerts."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Part of this rule's conditions is malformed, so the rule cannot run as set."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "Edit its conditions and save it."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "The auto-resolve conditions of this rule were saved in an old format."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Check them and save the rule again."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "The smart snooze conditions of this rule were saved in an old format."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "A condition has no comparison chosen."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Pick one and save again."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "A condition has a comparison that is not recognized."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Pick one from the list and save again."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "A time-of-day condition has a time zone that is not recognized."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Pick one from its time zone list, or clear it to use the profile's, and save again."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "A condition compares a time since something against a negative number of minutes, so it would be the same every time it is checked."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Use 0 or more."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "This rule's conditions were saved in an old format."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Check the conditions and save the rule again."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "A condition is missing a setting it needs."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Fill it in and save again."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "A condition has a choice that is not recognized."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Pick one from its list and save again."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "A time-of-day condition starts and ends at the same time, so it would never be true."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Choose different times."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "A condition that checks for an exact value cannot have a clear margin."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Remove the margin or choose another comparison."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "A condition inside “for at least” cannot have a clear margin."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Remove the margin or the “for at least”."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "A glucose threshold cannot compare the latest glucose with itself."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Choose a number or a target."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "A glucose condition compares with a value that Nocturne does not know."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Choose one from the list and save again."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "A glucose condition compares with a value, but no value is chosen."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Pump modes cannot be checked with a “State active” condition."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Use a “Pump mode” condition instead."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "This rule is from before the alerts redesign, and Nocturne converted it. Nocturne could not carry over its confirmation readings and hysteresis, so it alerts on the first reading that meets its condition."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "Check its conditions and save it."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "This rule is from before the alerts redesign, and Nocturne converted it. Its glucose threshold is missing, is not a number, or is below 40 mg/dL. The value is possibly in mmol/L. Nocturne could not carry over its confirmation readings and hysteresis either."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "Check its threshold and save it."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "Nocturne does not know the condition type of this rule, so the rule does not run."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "An update rounded the site age or sensor age of this rule to a whole minute."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "Check the age and save the rule."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "Nocturne does not know the severity of this rule, so the rule shows it as critical."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "Check its severity and save it."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "This rule was changed by an update."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "Check it and save it."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/+page.svelte
+msgid "There are no alert rules, so Nocturne does not notify you when glucose goes out of range."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/new/+layout.svelte
+msgid "You cannot add an alert. Adding an alert needs the alerts.readwrite permission."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "View alert"
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "You can see this alert but you cannot change it. Changing it needs the alerts.readwrite permission."
 msgstr ""
