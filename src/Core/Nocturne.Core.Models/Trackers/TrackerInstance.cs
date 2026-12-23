@@ -57,8 +57,8 @@ public sealed record TrackerInstance
         : definition.Mode != Definition.Mode ? "A run can only move to a tracker of the same mode"
         : null;
 
-    /// <summary>Hours from the start to <paramref name="now"/>.</summary>
-    public double AgeHoursAt(DateTime now) => (now - StartedAt).TotalHours;
+    /// <summary>Hours from the start to <paramref name="now"/>, or to the completion of a completed run.</summary>
+    public double AgeHoursAt(DateTime now) => ((CompletedAt ?? now) - StartedAt).TotalHours;
 }
 
 /// <summary>A saved way to start a run of a definition, with notes to start it with.</summary>
