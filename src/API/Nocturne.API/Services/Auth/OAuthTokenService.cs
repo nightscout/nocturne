@@ -268,7 +268,7 @@ public class OAuthTokenService : IOAuthTokenService
         }
 
         var newRefreshToken = _jwtService.GenerateRefreshToken();
-        var redeemedAs = await _tokens.RotateRefreshTokenAsync(
+        var redeemedAs = await _tokens.RedeemRefreshTokenAsync(
             oauthToken.Id,
             new NewOAuthRefreshToken(
                 oauthToken.Grant.TenantId,

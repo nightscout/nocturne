@@ -44,7 +44,7 @@ public interface IOAuthTokenRepository
 
     /// <summary>
     /// What presenting the refresh token <paramref name="tokenId"/> at <paramref name="now"/> means.
-    /// A read: a refresh may change it before <see cref="RotateRefreshTokenAsync"/>, which judges again.
+    /// A read: a refresh may change it before <see cref="RedeemRefreshTokenAsync"/>, which judges again.
     /// </summary>
     Task<RefreshTokenStanding> JudgeRefreshTokenAsync(
         Guid tokenId, RefreshReuseGrace grace, DateTime now, CancellationToken ct);
@@ -61,7 +61,7 @@ public interface IOAuthTokenRepository
     /// again: its unused replacements are retired in favor of the successor and its grace starts over,
     /// so at most one replacement and its <see cref="RefreshReuseGrace.Redemptions"/> are ever live.
     /// </remarks>
-    Task<RefreshTokenStanding> RotateRefreshTokenAsync(
+    Task<RefreshTokenStanding> RedeemRefreshTokenAsync(
         Guid tokenId, NewOAuthRefreshToken successor, RefreshReuseGrace grace, DateTime now, CancellationToken ct);
 
     /// <summary>

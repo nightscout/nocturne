@@ -83,7 +83,7 @@ public class OAuthTokenRepositoryTests : IDisposable
     private static readonly RefreshReuseGrace Grace = new(TimeSpan.FromSeconds(10), Redemptions: 1);
 
     private Task<RefreshTokenStanding> RotateAsync(Guid token, string successor, DateTime now) =>
-        Repository().RotateRefreshTokenAsync(token, Token(successor), Grace, now, CancellationToken.None);
+        Repository().RedeemRefreshTokenAsync(token, Token(successor), Grace, now, CancellationToken.None);
 
     private async Task<OAuthRefreshTokenEntity> StoredAsync(string hash)
     {
@@ -209,6 +209,25 @@ public class OAuthTokenRepositoryTests : IDisposable
         (await RotateAsync(token, "t5", Now.AddMinutes(5))).Should().Be(RefreshTokenStanding.Reused);
     }
 
+    [Theory]
+    [InlineData(0, RefreshTokenStanding.SignedOut)]
+    [InlineData(300, RefreshTokenStanding.Reused)]
+    public async Task ASignedOutReplacementAnOlderVersionStoredIsRefusedInTheWindowAndReuseAfterIt(
+        int secondsLater, RefreshTokenStanding expected)
+    {
+        var token = await Repository().StoreRefreshTokenAsync(Token("t1"), CancellationToken.None);
+        var unrecorded = await Repository().StoreRefreshTokenAsync(Token("t2"), CancellationToken.None);
+        await using (var db = _db.CreateContext())
+        {
+            await db.OAuthRefreshTokens.Where(t => t.Id == token).ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.RevokedAt, Now)
+                .SetProperty(t => t.ReplacedById, unrecorded));
+        }
+        await Repository().RevokeRefreshTokenAsync(unrecorded, Now, CancellationToken.None);
+
+        (await RotateAsync(token, "t3", Now.AddSeconds(secondsLater))).Should().Be(expected);
+    }
+
     [Fact]
     public async Task ARetiredReplacementStaysRetiredWhenWhatReplacedItIsSignedOut()
     {
@@ -228,7 +247,7 @@ public class OAuthTokenRepositoryTests : IDisposable
         var retrying = new OAuthTokenRepository(TestDbContextFactory.ForOptions(
             TransactionFaultOptions.RetryingSqlite(_db.Connection, fault), _tenant));
 
-        (await retrying.RotateRefreshTokenAsync(token, Token("t2"), Grace, Now, CancellationToken.None))
+        (await retrying.RedeemRefreshTokenAsync(token, Token("t2"), Grace, Now, CancellationToken.None))
             .Should().Be(RefreshTokenStanding.Live);
 
         fault.Fired.Should().BeTrue();

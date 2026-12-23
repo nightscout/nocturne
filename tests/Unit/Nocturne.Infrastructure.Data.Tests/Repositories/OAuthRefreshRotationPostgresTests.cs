@@ -12,7 +12,7 @@ using Xunit;
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
 /// <summary>
-/// <see cref="OAuthTokenRepository.RotateRefreshTokenAsync"/> on PostgreSQL as the runtime role: the
+/// <see cref="OAuthTokenRepository.RedeemRefreshTokenAsync"/> on PostgreSQL as the runtime role: the
 /// judgement of a token and the write that follows from it hold against another request that
 /// refreshes or signs out the same chain.
 /// </summary>
@@ -59,7 +59,7 @@ public class OAuthRefreshRotationPostgresTests(OAuthRefreshRotationPostgresTests
     }
 
     private Task<RefreshTokenStanding> RotateAsync(Guid token, DateTime now, params IInterceptor[] interceptors) =>
-        Tokens(interceptors).RotateRefreshTokenAsync(token, Token(), Grace, now, CancellationToken.None);
+        Tokens(interceptors).RedeemRefreshTokenAsync(token, Token(), Grace, now, CancellationToken.None);
 
     private async Task<List<OAuthRefreshTokenEntity>> RowsAsync()
     {
@@ -141,6 +141,7 @@ public class OAuthRefreshRotationPostgresTests(OAuthRefreshRotationPostgresTests
     {
         var token = await SignInAsync();
         await RotateAsync(token, Now);
+        await RotateAsync(token, Now);
 
         var (standing, revoked) = await OverlapAsync(gate => RotateAsync(token, Later, gate), async () =>
         {
@@ -158,6 +159,22 @@ public class OAuthRefreshRotationPostgresTests(OAuthRefreshRotationPostgresTests
         revoked.Should().BeTrue();
         await using var db = Context();
         (await db.OAuthGrants.SingleAsync(g => g.Id == _grant)).RevokedAt.Should().Be(Later);
+    }
+
+    [Fact]
+    public async Task A_sign_out_of_a_replacement_that_a_retry_is_retiring_ends_nothing_and_finds_it_retired()
+    {
+        var token = await SignInAsync();
+        await RotateAsync(token, Now);
+        var held = await ReplacementOfAsync(token);
+
+        var (_, signedOut) = await OverlapAsync(
+            gate => RotateAsync(token, Later, gate),
+            () => Tokens().RevokeRefreshTokenAsync(held, Later, CancellationToken.None));
+
+        signedOut.Should().BeFalse();
+        (await Tokens().JudgeRefreshTokenAsync(held, Grace, Later, CancellationToken.None))
+            .Should().Be(RefreshTokenStanding.Retired);
     }
 
     [Fact]

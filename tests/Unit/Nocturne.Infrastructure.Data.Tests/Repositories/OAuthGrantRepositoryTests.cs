@@ -197,7 +197,7 @@ public class OAuthGrantRepositoryTests : IDisposable
         var tokens = Tokens();
         var rotated = await tokens.StoreRefreshTokenAsync(new NewOAuthRefreshToken(_tenant, target, "t0", Now.AddDays(90)), CancellationToken.None);
         await tokens.StoreRefreshTokenAsync(new NewOAuthRefreshToken(_tenant, spared, "t2", Now.AddDays(90)), CancellationToken.None);
-        (await tokens.RotateRefreshTokenAsync(
+        (await tokens.RedeemRefreshTokenAsync(
                 rotated, new NewOAuthRefreshToken(_tenant, target, "t1", Now.AddDays(90)),
                 new RefreshReuseGrace(TimeSpan.Zero, 0), Now.AddMinutes(-1), CancellationToken.None))
             .Should().Be(RefreshTokenStanding.Live);

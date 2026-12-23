@@ -131,7 +131,7 @@ public class OAuthTokenRepository : IOAuthTokenRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<RefreshTokenStanding> RotateRefreshTokenAsync(
+    public virtual async Task<RefreshTokenStanding> RedeemRefreshTokenAsync(
         Guid tokenId, NewOAuthRefreshToken successor, RefreshReuseGrace grace, DateTime now, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);

@@ -215,6 +215,8 @@ const { access_token, refresh_token } = await refreshResponse.json();
   It works until one of its replacements is used. Keep only the tokens from the last
   refresh that you sent: Nocturne retires the replacements that it gave before.
 
+  Do not revoke the old token after a refresh. That can sign your app out.
+
 </Callout>
 
 ## 7. Revoking access
