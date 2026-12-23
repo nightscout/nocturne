@@ -679,6 +679,119 @@ fn a_hold_ahead_of_the_clock_is_reported() {
     );
 }
 
+/// Suspended since 11:45, first told at 12:20 after a held evaluation at
+/// 12:00: nothing said that it was not suspended, so the run is 35 minutes old.
+#[test]
+fn a_run_that_only_a_hold_preceded_starts_where_its_fact_did() {
+    let suspended_for = |minutes: i64| {
+        json!({ "type": "sustained", "sustained": { "minutes": minutes,
+            "child": { "type": "pump_suspended", "pump_suspended": { "is_active": true } } } })
+    };
+    let ctx = |iob: i64, since: Option<i64>| -> SensorContext {
+        serde_json::from_value(json!({
+            "iob_units": iob,
+            "has_ever_pump_snapshot": since.is_some(),
+            "active_pump_suspension":
+                since.map(|m| json!({ "started_at": base() + TimeDelta::minutes(m) })),
+        }))
+        .unwrap()
+    };
+    let opened = |rule: &Rule, held: &SensorContext, told: &SensorContext| {
+        let mut state = EngineState::new();
+        let first = evaluate_rule(rule, held, base(), &mut state, false)
+            .evaluation
+            .unwrap();
+        assert!(first.root.is_unknown());
+        let now = base() + TimeDelta::minutes(20);
+        let e = evaluate_rule(rule, told, now, &mut state, false)
+            .evaluation
+            .unwrap();
+        e.transition.kind == TransitionType::ExcursionOpened
+    };
+    let mut body = suspended_for(30);
+    let enabled = |mut rule: Rule| {
+        rule.enabled_at = Some(base() - TimeDelta::hours(1));
+        rule
+    };
+    let alone = enabled(rule("sustained", body["sustained"].take()));
+    assert!(opened(&alone, &ctx(1, None), &ctx(1, Some(-15))));
+
+    // A sibling run was seen not true at 12:00, so the rule had been judged:
+    // the suspension counts from no earlier than that.
+    let beside = enabled(rule(
+        "composite",
+        json!({ "operator": "or", "conditions": [
+            { "type": "sustained", "sustained": { "minutes": 30,
+                "child": { "type": "iob", "iob": { "operator": ">", "value": 5 } } } },
+            suspended_for(30),
+        ] }),
+    ));
+    assert!(!opened(&beside, &ctx(1, None), &ctx(1, Some(-15))));
+}
+
+/// The rule is reported blind 24 hours after it went blind, whatever closed its
+/// excursion in between.
+#[test]
+fn a_close_during_a_hold_does_not_restart_it() {
+    let t0 = base();
+    let rule = low_rule();
+    let mut state = restored(TrackerState {
+        state: TrackerStateKind::Active,
+        active_excursion: Some(1),
+        last_excursion: 1,
+        updated_at: t0,
+        hysteresis_started_at: None,
+        awaiting_rearm: false,
+        held_since: Some(t0),
+        lifecycle: Default::default(),
+    });
+    let _ = state
+        .tracker
+        .force_close(RULE_ID, CloseReason::Manual, t0 + TimeDelta::hours(6));
+    let mut held = |after: TimeDelta| {
+        evaluate_rule(
+            &rule,
+            &SensorContext::default(),
+            t0 + after,
+            &mut state,
+            false,
+        )
+        .evaluation
+        .unwrap()
+        .held_too_long
+    };
+    assert!(!held(TimeDelta::hours(7)));
+    assert!(held(HOLD_BOUND));
+}
+
+/// An auto-resolved rule waits for its re-arm through a hold of any length,
+/// so the same standing condition is not a new alert after it.
+#[test]
+fn a_hold_past_its_bound_keeps_a_rule_waiting_for_its_rearm() {
+    let t0 = base();
+    let mut state = restored(TrackerState {
+        state: TrackerStateKind::Idle,
+        active_excursion: None,
+        last_excursion: 1,
+        updated_at: t0,
+        hysteresis_started_at: None,
+        awaiting_rearm: true,
+        held_since: Some(t0),
+        lifecycle: Default::default(),
+    });
+    let e = evaluate_rule(
+        &low_rule(),
+        &SensorContext::default(),
+        t0 + HOLD_BOUND,
+        &mut state,
+        false,
+    )
+    .evaluation
+    .unwrap();
+    assert!(e.held_too_long);
+    assert!(e.tracker.unwrap().awaiting_rearm);
+}
+
 /// A stored state an older engine wrote after a hold began: `updated_at`
 /// later than `held_since`, in any state that engine can leave (an active or
 /// idle rule, or a hysteresis it began before the stale bound).

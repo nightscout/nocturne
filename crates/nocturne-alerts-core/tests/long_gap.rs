@@ -338,3 +338,22 @@ fn an_opening_starts_the_repeat_clock() {
     assert_eq!(repeat(&mut state, at(14)), ActOutcome::None);
     assert!(matches!(repeat(&mut state, at(15)), ActOutcome::Renotify(r) if r.count == 1));
 }
+
+/// How late a reading came is measured to its arrival, not to the evaluation.
+#[test]
+fn a_reading_that_came_in_time_counts_however_late_it_is_judged() {
+    let rule = low_or_empty_reservoir();
+    let received = |taken: i64, after: i64| {
+        let mut ctx = reading(taken, Some(60));
+        ctx["reservoir_units"] = json!(1);
+        ctx["latest_received_at"] = json!(at(taken + after));
+        ctx
+    };
+    let mut state = acknowledged(&rule, received(-25, 25));
+    let _ = evaluate(&rule, &mut state, at(6), received(-25, 25));
+    let back = evaluate(&rule, &mut state, at(32), received(25, 5));
+    assert!(
+        back.acknowledgement_ended,
+        "the gap runs from the reading 25 minutes before noon"
+    );
+}

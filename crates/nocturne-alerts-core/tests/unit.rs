@@ -771,6 +771,45 @@ fn temp_basal_percent_with_zero_scheduled_rate_is_unknown() {
     );
 }
 
+/// Curves that agree at the point that met the rule are told apart by their
+/// order in the rule: the first listed is named.
+#[test]
+fn an_even_forecast_names_the_first_listed_curve() {
+    let point = json!([{ "offset_minutes": 5, "mgdl": 60 }]);
+    let ctx: SensorContext = serde_json::from_value(json!({
+        "prediction_curves": { "iob": point, "cob": point }
+    }))
+    .unwrap();
+    for selector in ["min_of", "max_of"] {
+        for (first, second) in [("iob", "cob"), ("cob", "iob")] {
+            let params = json!({
+                "schema_version": 2, "operator": "<", "value": 70, "within_minutes": 30,
+                selector: [first, second],
+            });
+            let rule = held_rule(ConditionKind::Predicted, params);
+            let outcome = evaluate_rule(&rule, &ctx, base(), &mut EngineState::new(), false);
+            assert_eq!(outcome.to_json()["met_by"][0]["curve"], first, "{selector}");
+        }
+    }
+}
+
+/// A run that starts under an `or` starts with the earliest child that is
+/// true; one that is false has no start to give.
+#[test]
+fn a_run_over_an_or_starts_with_its_true_child_only() {
+    let start = start_over(
+        json!({ "type": "composite", "composite": { "operator": "or", "conditions": [
+            leaf("temp_basal", json!({ "metric": "rate", "operator": ">", "value": 3 })),
+            leaf("override_active", json!({ "is_active": true })),
+        ] } }),
+        json!({
+            "active_temp_basal": { "rate": 1, "started_at": ago(60) },
+            "active_override": { "started_at": ago(20) },
+        }),
+    );
+    assert_eq!(start, base() - TimeDelta::minutes(20));
+}
+
 /// `[from, to)` in the resolved zone, midnight inside the window or not.
 #[test]
 fn time_of_day_opens_at_its_first_instant_and_is_closed_at_its_last() {
