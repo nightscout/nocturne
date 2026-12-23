@@ -253,7 +253,8 @@ public static class ActivityStateSpanMapper
     /// <summary>
     /// The start plus the duration. An exercise sent with no duration ends at its start, as an exercise
     /// treatment does: the record says when it was, not that it goes on. An illness, a trip or a motion state
-    /// sent with none goes on until it is ended.
+    /// sent with none goes on until it is ended. The store decides when one is written over a running exercise
+    /// (<see cref="Nocturne.Infrastructure.Data.Repositories.StateSpanRepository"/>).
     /// </summary>
     private static DateTime? CalculateEndTimestamp(Activity activity, StateSpanCategory category)
     {

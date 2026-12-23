@@ -426,7 +426,8 @@ public interface IStateSpanRepository
     /// [<paramref name="from"/>, <paramref name="to"/>], either bound optional.
     /// Open spans that started before <paramref name="from"/> are limited per category. An exclusive
     /// category returns its newest span from before <paramref name="from"/> only if that span is open,
-    /// per state for PumpMode. Other categories return at most 10.
+    /// per state for PumpMode. Other categories return at most 10. A temporary target that a later target or
+    /// cancel ended before <paramref name="from"/> is left out, whatever its planned end.
     /// </summary>
     /// <returns>A dictionary mapping each category to its matching <see cref="StateSpan"/> records.</returns>
     Task<Dictionary<StateSpanCategory, List<StateSpan>>> GetByCategories(

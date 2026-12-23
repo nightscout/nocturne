@@ -381,10 +381,10 @@ ends it, however long ago it started. By category:
 
 | Category | With no end stored |
 |---|---|
-| `TemporaryTarget` | A cancel is stored as a span with no end, and is never active. A target is active until its own end or the start of the next target or cancel, whichever is first, whoever uploaded that one (`TemporaryTargetRuns`). `state: "Cancelled"` therefore never matches: `is_active:true` is always false and `is_active:false` always true. |
+| `TemporaryTarget` | A cancel is stored as a span with no end, and is never active. A target is active until its own end or the start of the next target or cancel, whichever is first, whoever uploaded that one (`TemporaryTargetRuns`). A cancel at the target's own start does not end it, as in Nightscout. `state: "Cancelled"` therefore never matches: `is_active:true` is always false and `is_active:false` always true. |
 | `Override` | Active until its end, a person or the uploader ends it, or the next override starts. An indefinite override may last weeks. |
 | `Illness`, `Travel` | Active until a person or the uploader ends it. An illness may last weeks. |
-| `Exercise` | An activity or a treatment sent with no duration is stored as ended at its start, so it is never active. A span another source leaves open, such as a pump's exercise mode, is active until it is ended. |
+| `Exercise` | A new activity or treatment sent with no duration is stored as ended at its start, so it is never active. An activity edit with no duration leaves a running exercise running, and so does an activity upload over a row that is not known to be the uploader's own. A span another source leaves open, such as a pump's exercise mode, is active until it is ended. |
 | `PumpConnectivity` | Active until the source sends its end. Glooko's length of 0 is an end at the start; no length is no end. |
 | `DataExclusion`, `Motion` | Active until its end; a motion state also ends where the next one starts. |
 | `Profile` | Not read from state spans: the profile activation in force at `now`. |

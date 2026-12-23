@@ -1,8 +1,9 @@
 namespace Nocturne.Core.Models;
 
 /// <summary>
-/// When each stored <see cref="StateSpanCategory.TemporaryTarget"/> ran. Every reader that asks whether a
-/// target was in effect asks here.
+/// When each stored <see cref="StateSpanCategory.TemporaryTarget"/> ran, for the alert rules, the charts and the
+/// reports. The treatment reads, the v2 summary and the v4 span lists serve each target with its planned end, and
+/// ddata cuts its treatments itself by the same rule.
 /// </summary>
 /// <remarks>
 /// A target is stored with the end it was planned to have, and a cancel is a span of its own, stored with no
@@ -13,8 +14,8 @@ public static class TemporaryTargetRuns
 {
     /// <summary>
     /// The targets of <paramref name="spans"/>, oldest start first, each with the end it ran to: its own, or
-    /// the start of the next target or cancel when that is earlier. Null while nothing has ended it. Cancels
-    /// and spans of another category are left out.
+    /// the start of the next target or cancel when that is earlier. A cancel at a target's own start does not end
+    /// it. Null while nothing has ended it. Cancels and spans of another category are left out.
     /// </summary>
     public static IReadOnlyList<(StateSpan Span, long? EndMills)> Of(IEnumerable<StateSpan> spans)
     {

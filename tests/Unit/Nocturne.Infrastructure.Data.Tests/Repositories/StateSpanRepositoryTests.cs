@@ -808,6 +808,77 @@ public class StateSpanRepositoryTests : IDisposable
         (await _repository.GetActiveAtAsync(category, null, start.AddDays(21))).Should().NotBeNull();
     }
 
+    [Theory]
+    [InlineData("Cancelled", true)]
+    [InlineData("Active", false)]
+    public async Task GetActiveAtAsync_AHiddenCopyDoesNotDecideWhetherATargetRuns(string hiddenState, bool running)
+    {
+        var start = new DateTime(2026, 4, 30, 9, 0, 0, DateTimeKind.Utc);
+        var target = SpanEntity(TestTenantId, StateSpanCategory.TemporaryTarget, "Active", start, start.AddHours(1));
+        var cancel = SpanEntity(TestTenantId, StateSpanCategory.TemporaryTarget, "Cancelled", start.AddMinutes(10), end: null);
+        var copy = SpanEntity(
+            TestTenantId, StateSpanCategory.TemporaryTarget, hiddenState, start.AddMinutes(10).AddSeconds(20), start.AddHours(1));
+        var shown = running ? target : cancel;
+        _context.StateSpans.AddRange(target, copy);
+        if (!running)
+            _context.StateSpans.Add(cancel);
+        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, shown.Id, copy.Id);
+
+        var active = await _repository.GetActiveAtAsync(StateSpanCategory.TemporaryTarget, null, start.AddMinutes(30));
+
+        (active is not null).Should().Be(running);
+    }
+
+    private static StateSpan ExerciseWithNoDuration(string id, DateTime start, string? source, string notes = "edited") =>
+        Nocturne.Infrastructure.Data.Mappers.ActivityStateSpanMapper.ToStateSpan(new Activity
+        {
+            Id = id, Type = "exercise", Mills = start.ToMills(), DataSource = source, Notes = notes,
+        });
+
+    private async Task<DateTime> RunningExerciseAsync(string id, string? source)
+    {
+        var start = new DateTime(2026, 4, 30, 9, 0, 0, DateTimeKind.Utc);
+        var span = SpanEntity(TestTenantId, StateSpanCategory.Exercise, "Exercise", start, end: null);
+        span.LegacyId = id;
+        span.Source = source;
+        _context.StateSpans.Add(span);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        return start;
+    }
+
+    [Theory]
+    [InlineData("tandem-connector", null)]
+    [InlineData("uploader", "uploader")]
+    [InlineData(null, null)]
+    public async Task UpdateActivityStateSpanAsync_WithNoDuration_LeavesARunningExerciseRunning(string? stored, string? sent)
+    {
+        var start = await RunningExerciseAsync("exercise-1", stored);
+
+        await _repository.UpdateActivityStateSpanAsync(
+            "exercise-1", ExerciseWithNoDuration("exercise-1", start, sent), WriteOrigin.Live);
+
+        var row = (await RowsForAsync("exercise-1")).Single();
+        row.EndTimestamp.Should().BeNull();
+        row.MetadataJson.Should().Contain("edited");
+    }
+
+    [Theory]
+    [InlineData("uploader", "uploader", true)]
+    [InlineData("tandem-connector", "uploader", false)]
+    [InlineData("tandem-connector", null, false)]
+    [InlineData(null, null, false)]
+    public async Task CreateActivitiesAsStateSpansAsync_WithNoDuration_ClosesOnlyTheWritersOwnRunningExercise(
+        string? stored, string? sent, bool closes)
+    {
+        var start = await RunningExerciseAsync("exercise-1", stored);
+
+        await _repository.CreateActivitiesAsStateSpansAsync(
+            [ExerciseWithNoDuration("exercise-1", start, sent)], WriteOrigin.Live);
+
+        (await RowsForAsync("exercise-1")).Single().EndTimestamp.Should().Be(closes ? start : (DateTime?)null);
+    }
+
     [Fact]
     public async Task CreateActivitiesAsStateSpansAsync_AnExerciseSentAgainWithADuration_TakesItsEnd()
     {

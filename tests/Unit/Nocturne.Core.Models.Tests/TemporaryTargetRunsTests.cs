@@ -58,6 +58,20 @@ public class TemporaryTargetRunsTests
     }
 
     [Fact]
+    public void TargetsAtOneStartKeepTheirOwnEndsUntilTheNextStartCutsThem()
+    {
+        Runs(Span("short", 0, 10), Span("long", 0, 60)).Should().Equal(("short", 10d), ("long", 60d));
+        Runs(Span("short", 0, 10), Span("long", 0, 60), Span("cancel", 20, null, "Cancelled"))
+            .Should().Equal(("short", 10d), ("long", 20d));
+    }
+
+    [Fact]
+    public void AnOpenTargetIsEndedByTheNext()
+    {
+        Runs(Span("open", 0, null), Span("next", 30, 60)).Should().Equal(("open", 30d), ("next", 60d));
+    }
+
+    [Fact]
     public void AnOpenTargetNothingEndedHasNoEnd()
     {
         Runs(Span("target", 0, null)).Should().Equal(("target", (double?)null));
