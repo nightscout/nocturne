@@ -66,6 +66,11 @@ public static class DecomposedTreatmentTables
             TreatmentClientId.AllOf(incoming().AdditionalPropertiesJson),
             TreatmentClientId.AllOf(stored.AdditionalPropertiesJson));
 
+    /// <summary>As <see cref="DecomposedTreatmentTable.CopiesTakenWithAsync"/>, for a delete of the treatment spans <paramref name="matched"/>.</summary>
+    public static Task<IReadOnlyList<LinkedCopy>> SpanCopiesTakenWithAsync(
+        NocturneDbContext db, IQueryable<StateSpanEntity> matched, IReadOnlyCollection<Guid> kept, CancellationToken ct) =>
+        db.CopiesTakenWithAsync(matched, SourcedLegacyRows.Spans, kept, ct);
+
     /// <summary>The table whose rows <paramref name="record"/> is stored as.</summary>
     internal static DecomposedTreatmentTable Of(IV4Record record) =>
         All.FirstOrDefault(t => t.Model.IsInstanceOfType(record))
@@ -82,6 +87,12 @@ public static class DecomposedTreatmentTables
 
 /// <summary>A legacy id one of <see cref="DecomposedTreatmentTables"/> stores, and its row's event time.</summary>
 public sealed record StoredLegacyId(string LegacyId, DateTime At);
+
+/// <summary>
+/// A copy a delete takes with the row it matches (<see cref="DecomposedTreatmentTable.CopiesTakenWithAsync"/>), with
+/// the duplicate group it is in and its event time.
+/// </summary>
+public sealed record LinkedCopy(Guid Group, Guid Id, string? LegacyId, DateTime At);
 
 /// <summary>One of <see cref="DecomposedTreatmentTables"/>.</summary>
 public abstract class DecomposedTreatmentTable(Type model)
@@ -109,6 +120,13 @@ public abstract class DecomposedTreatmentTable(Type model)
     public abstract Task<AuditedSoftDeleteResult<Guid>> SoftDeleteAsync(
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
         DuplicateDelete duplicates, IReadOnlyCollection<Guid> kept, CancellationToken ct);
+
+    /// <summary>
+    /// The copies a soft delete of the rows under <paramref name="legacyIds"/>, and of <paramref name="rowIds"/>, takes
+    /// with them when it takes every copy and leaves <paramref name="kept"/>.
+    /// </summary>
+    public abstract Task<IReadOnlyList<LinkedCopy>> CopiesTakenWithAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] rowIds, IReadOnlyCollection<Guid> kept, CancellationToken ct);
 
     /// <summary>The live rows under <paramref name="legacyIds"/>, as the clamp the context reads under shows them.</summary>
     internal abstract Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
@@ -221,6 +239,15 @@ internal sealed class DecomposedTreatmentTable<T>(
         => duplicates == DuplicateDelete.EveryCopy && personsDelete is not null
             ? await personsDelete(db, rows, ct)
             : duplicates;
+
+    public override Task<IReadOnlyList<LinkedCopy>> CopiesTakenWithAsync(
+        NocturneDbContext db, string[] legacyIds, Guid[] rowIds, IReadOnlyCollection<Guid> kept, CancellationToken ct)
+    {
+        var forms = LegacyIdCase.LookupForms(legacyIds);
+        return db.CopiesTakenWithAsync(
+            rowsOf(db).Where(e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id)),
+            SourcedLegacyRows.Legacy<T>(), kept, ct);
+    }
 
     private IQueryable<T> Under(NocturneDbContext db, string[] legacyIds)
     {

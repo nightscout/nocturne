@@ -6,17 +6,16 @@ using Xunit;
 namespace Nocturne.Connectors.Core.Tests.Services;
 
 /// <summary>
-/// The question a pull asks its source about the carbs of a meal: one for each stored record in a scope, whatever the
-/// answer, and none outside the scope, for a flow that outlives it too.
+/// The questions a pull asks its source about a stored record: each once for a record in a scope, whatever the answer, and none outside the scope, for a flow that outlives it too.
 /// </summary>
-public class ServedMealCarbsTests
+public class ServedRecordsTests
 {
     private static StoredMealCarbs Carbs() =>
         new("carbs-1", Guid.CreateVersion7(), new DateTime(2026, 1, 2, 8, 0, 0, DateTimeKind.Utc), true, new Treatment { Id = "meal-1" });
 
     [Fact]
     public async Task With_no_scope_open_no_carbs_are_served() =>
-        (await ServedMealCarbs.StillServedAsync(Carbs(), CancellationToken.None)).Should().BeFalse();
+        (await ServedRecords.StillServedAsync(Carbs(), CancellationToken.None)).Should().BeFalse();
 
     [Theory]
     [InlineData(true)]
@@ -25,16 +24,37 @@ public class ServedMealCarbsTests
     {
         var asked = new List<Guid>();
         var (first, second) = (Carbs(), Carbs());
-        using var scope = ServedMealCarbs.Open((carbs, _) =>
+        using var scope = ServedRecords.Open((carbs, _) =>
         {
             asked.Add(carbs.RecordId);
             return Task.FromResult(served);
         });
 
         foreach (var carbs in new[] { first, second, first })
-            (await ServedMealCarbs.StillServedAsync(carbs, CancellationToken.None)).Should().Be(served);
+            (await ServedRecords.StillServedAsync(carbs, CancellationToken.None)).Should().Be(served);
 
         asked.Should().Equal(first.RecordId, second.RecordId);
+    }
+
+    /// <summary>What still holds the carbs of a meal is not what still holds a copy, so neither answer stands for the other.</summary>
+    [Fact]
+    public async Task One_record_asked_for_as_meal_carbs_and_as_a_copy_is_two_questions()
+    {
+        var carbs = Carbs();
+        var copy = new StoredCopy(carbs.LegacyId, carbs.RecordId, carbs.At, _ => true, carbs.Meal);
+        using var scope = ServedRecords.Open((record, _) => Task.FromResult(record is StoredCopy));
+
+        (await ServedRecords.StillServedAsync(carbs, CancellationToken.None)).Should().BeFalse();
+        (await ServedRecords.StillServedAsync(copy, CancellationToken.None)).Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_source_can_be_asked_only_while_the_scope_is_open()
+    {
+        ServedRecords.CanAsk.Should().BeFalse();
+        using (ServedRecords.Open((_, _) => Task.FromResult(true)))
+            ServedRecords.CanAsk.Should().BeTrue();
+        ServedRecords.CanAsk.Should().BeFalse();
     }
 
     [Fact]
@@ -42,15 +62,15 @@ public class ServedMealCarbsTests
     {
         var asked = 0;
         var carbs = Carbs();
-        using var scope = ServedMealCarbs.Open((_, _) =>
+        using var scope = ServedRecords.Open((_, _) =>
         {
             asked++;
-            throw new MealCarbsUnansweredException(new HttpRequestException("bad gateway"), sourceResponded: true);
+            throw new RecordUnansweredException(new HttpRequestException("bad gateway"), sourceResponded: true);
         });
-        var ask = () => ServedMealCarbs.StillServedAsync(carbs, CancellationToken.None);
+        var ask = () => ServedRecords.StillServedAsync(carbs, CancellationToken.None);
 
-        await ask.Should().ThrowAsync<MealCarbsUnansweredException>();
-        var again = await ask.Should().ThrowAsync<MealCarbsUnansweredException>();
+        await ask.Should().ThrowAsync<RecordUnansweredException>();
+        var again = await ask.Should().ThrowAsync<RecordUnansweredException>();
         again.Which.InnerException.Should().BeOfType<HttpRequestException>();
 
         asked.Should().Be(1);
@@ -64,23 +84,23 @@ public class ServedMealCarbsTests
     {
         var asked = 0;
         var answered = Carbs();
-        using var scope = ServedMealCarbs.Open((carbs, _) =>
+        using var scope = ServedRecords.Open((carbs, _) =>
         {
             asked++;
             return carbs == answered
                 ? Task.FromResult(true)
-                : throw new MealCarbsUnansweredException(new HttpRequestException("no answer"), responded);
+                : throw new RecordUnansweredException(new HttpRequestException("no answer"), responded);
         });
-        (await ServedMealCarbs.StillServedAsync(answered, CancellationToken.None)).Should().BeTrue();
+        (await ServedRecords.StillServedAsync(answered, CancellationToken.None)).Should().BeTrue();
 
         for (var i = 0; i < 2; i++)
         {
-            var other = () => ServedMealCarbs.StillServedAsync(Carbs(), CancellationToken.None);
-            (await other.Should().ThrowAsync<MealCarbsUnansweredException>()).Which.SourceResponded.Should().Be(responded);
+            var other = () => ServedRecords.StillServedAsync(Carbs(), CancellationToken.None);
+            (await other.Should().ThrowAsync<RecordUnansweredException>()).Which.SourceResponded.Should().Be(responded);
         }
 
         asked.Should().Be(expected);
-        (await ServedMealCarbs.StillServedAsync(answered, CancellationToken.None)).Should().BeTrue();
+        (await ServedRecords.StillServedAsync(answered, CancellationToken.None)).Should().BeTrue();
     }
 
     [Fact]
@@ -89,23 +109,23 @@ public class ServedMealCarbsTests
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
         var carbs = Carbs();
-        using var scope = ServedMealCarbs.Open((_, ct) =>
+        using var scope = ServedRecords.Open((_, ct) =>
         {
             ct.ThrowIfCancellationRequested();
             return Task.FromResult(true);
         });
-        var cancelled = () => ServedMealCarbs.StillServedAsync(carbs, cancellation.Token);
+        var cancelled = () => ServedRecords.StillServedAsync(carbs, cancellation.Token);
 
         await cancelled.Should().ThrowAsync<OperationCanceledException>();
 
-        (await ServedMealCarbs.StillServedAsync(carbs, CancellationToken.None)).Should().BeTrue();
+        (await ServedRecords.StillServedAsync(carbs, CancellationToken.None)).Should().BeTrue();
     }
 
     [Fact]
     public void A_scope_inside_another_is_refused_and_one_after_it_is_not()
     {
-        var openAndClose = () => ServedMealCarbs.Open((_, _) => Task.FromResult(true)).Dispose();
-        using (ServedMealCarbs.Open((_, _) => Task.FromResult(true)))
+        var openAndClose = () => ServedRecords.Open((_, _) => Task.FromResult(true)).Dispose();
+        using (ServedRecords.Open((_, _) => Task.FromResult(true)))
             openAndClose.Should().Throw<InvalidOperationException>();
 
         openAndClose.Should().NotThrow();
@@ -116,12 +136,12 @@ public class ServedMealCarbsTests
     {
         var closed = new TaskCompletionSource();
         Task<bool> outliving;
-        using (ServedMealCarbs.Open((_, _) => Task.FromResult(true)))
+        using (ServedRecords.Open((_, _) => Task.FromResult(true)))
         {
             outliving = Task.Run(async () =>
             {
                 await closed.Task;
-                return await ServedMealCarbs.StillServedAsync(Carbs(), CancellationToken.None);
+                return await ServedRecords.StillServedAsync(Carbs(), CancellationToken.None);
             });
         }
 

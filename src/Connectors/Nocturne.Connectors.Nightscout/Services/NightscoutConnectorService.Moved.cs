@@ -13,7 +13,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
     /// <summary>
     ///     The time the searches of every date of this sync have, for all its collections. The finds of
-    ///     <see cref="FindMovedCarbsAsync"/> have their own: one of those not sent decides that a meal has no carbs.
+    ///     <see cref="FindMovedRecordAsync"/> have their own: one of those not sent decides that a record is gone.
     /// </summary>
     private FindAllowance _movedFinds = new();
 

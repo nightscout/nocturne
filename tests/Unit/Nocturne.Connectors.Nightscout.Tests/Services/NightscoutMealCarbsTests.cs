@@ -161,7 +161,7 @@ public class NightscoutMealCarbsTests
         harness.Answers.Should().Equal(new bool?[] { false, false, false, false, false });
         harness.Upstream.IdReads.Should().HaveCount(finds);
         harness.Log.Warnings.Where(w => w.Contains("not searched for", StringComparison.Ordinal))
-            .Should().ContainSingle().Which.Should().Contain($"carbs of {mealsNotSearchedFor} meals");
+            .Should().ContainSingle().Which.Should().Contain($"{mealsNotSearchedFor} stored records");
     }
 
     [Fact]
@@ -378,10 +378,10 @@ public class NightscoutMealCarbsTests
                 var before = Upstream.Reads.Count;
                 try
                 {
-                    Answers.Add(await ServedMealCarbs.StillServedAsync(
+                    Answers.Add(await ServedRecords.StillServedAsync(
                         new StoredMealCarbs(CarbsKey, record, CarbsAt, HasCarbs, meal), ct));
                 }
-                catch (MealCarbsUnansweredException)
+                catch (RecordUnansweredException)
                 {
                     Answers.Add(null);
                     answered = false;

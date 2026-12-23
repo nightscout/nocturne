@@ -456,6 +456,187 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         await LinkAsync(RecordType.Bolus, await BolusIdAsync(first), await BolusIdAsync(second), await BolusIdAsync(third));
     }
 
+    /// <summary>A source that answers each question by <paramref name="holds"/>, and keeps the ids it was asked for.</summary>
+    private static (IDisposable Scope, List<StoredCopy> Asked) Source(Func<StoredCopy, bool> holds)
+    {
+        var asked = new List<StoredCopy>();
+        return (ServedRecords.Open((record, _) =>
+        {
+            var copy = record.Should().BeOfType<StoredCopy>().Subject;
+            asked.Add(copy);
+            return Task.FromResult(holds(copy));
+        }), asked);
+    }
+
+    private async Task<List<string?>> LiveBolusesAsync()
+    {
+        _context.ChangeTracker.Clear();
+        return await _context.Boluses.AsNoTracking().Select(b => b.LegacyId).ToListAsync();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_copy_no_batch_document_names_outlives_a_retype_only_when_the_source_still_holds_it(bool held)
+    {
+        await DecomposeAsync(Dose("retyped", "aaps"));
+        await DecomposeAsync(Dose("other", "loop"));
+        var other = await BolusIdAsync("other");
+        await LinkAsync(RecordType.Bolus, primary: await BolusIdAsync("retyped"), other);
+
+        var (scope, asked) = Source(_ => held);
+        using (scope)
+            await Decomposer().DecomposeBatchAsync([RetypedNote("retyped")], WriteOrigin.Live);
+
+        var question = asked.Should().ContainSingle().Subject;
+        (question.LegacyId, question.RecordId, question.Retyped.Id).Should().Be(("other", other, "retyped"));
+        new DateTimeOffset(DateTime.SpecifyKind(question.At, DateTimeKind.Utc)).ToUnixTimeMilliseconds().Should().Be(At);
+        question.IsHeldBy(Dose("other", "loop", insulin: 9)).Should().BeTrue();
+        question.IsHeldBy(Carbs("other", "loop")).Should().BeFalse();
+        question.IsHeldBy(RetypedNote("other")).Should().BeFalse();
+        string[] kept = held ? ["other"] : [];
+        (await LiveBolusesAsync()).Should().Equal(kept);
+        if (held)
+            (await _context.LinkedRecords.AsNoTracking().Where(l => l.RecordId == other).Select(l => l.IsPrimary).SingleAsync())
+                .Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_copy_with_no_legacy_id_is_asked_for_by_its_own_id()
+    {
+        await DecomposeAsync(Dose("retyped", "aaps"));
+        await DecomposeAsync(Dose("other", "loop"));
+        var other = await BolusIdAsync("other");
+        await _context.Boluses.Where(b => b.Id == other).ExecuteUpdateAsync(u => u.SetProperty(b => b.LegacyId, (string?)null));
+        await LinkAsync(RecordType.Bolus, primary: await BolusIdAsync("retyped"), other);
+
+        var (scope, asked) = Source(_ => true);
+        using (scope)
+            await Decomposer().DecomposeBatchAsync([RetypedNote("retyped")], WriteOrigin.Live);
+
+        asked.Should().ContainSingle().Which.LegacyId.Should().Be(other.ToString());
+        _context.ChangeTracker.Clear();
+        (await _context.Boluses.AsNoTracking().SingleAsync()).Id.Should().Be(other);
+    }
+
+    [Fact]
+    public async Task One_copy_the_source_holds_spares_the_rest_of_its_group_without_another_question()
+    {
+        await StoreLinkedDosesAsync("retyped", "second", "third");
+
+        var (scope, asked) = Source(_ => true);
+        using (scope)
+            await Decomposer().DecomposeBatchAsync([RetypedNote("retyped")], WriteOrigin.Live);
+
+        asked.Should().ContainSingle();
+        (await LiveBolusesAsync()).Should().BeEquivalentTo("second", "third");
+    }
+
+    [Fact]
+    public async Task Every_copy_of_a_group_is_asked_for_until_the_source_holds_one()
+    {
+        await StoreLinkedDosesAsync("retyped", "second", "third");
+
+        var (scope, asked) = Source(_ => false);
+        using (scope)
+            await Decomposer().DecomposeBatchAsync([RetypedNote("retyped")], WriteOrigin.Live);
+
+        asked.Select(c => c.LegacyId).Should().BeEquivalentTo("second", "third");
+        (await LiveBolusesAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_copy_the_batch_deletes_as_invalid_is_not_asked_for_and_spares_no_other()
+    {
+        await StoreLinkedDosesAsync("retyped", "invalid", "third");
+        var invalid = Dose("invalid", "loop");
+        invalid.IsValid = false;
+
+        var (scope, asked) = Source(_ => true);
+        using (scope)
+            await Decomposer().DecomposeBatchAsync([RetypedNote("retyped"), invalid], WriteOrigin.Live);
+
+        asked.Select(c => c.LegacyId).Should().Equal("third");
+        (await LiveBolusesAsync()).Should().Equal("third");
+    }
+
+    [Fact]
+    public async Task A_source_is_asked_nothing_for_a_copy_the_batch_sends_a_retype_without_copies_or_an_edit_in_place()
+    {
+        await StoreLinkedDosesAsync("retyped", "second", "third");
+        await DecomposeAsync(Dose("alone", "aaps"));
+        await DecomposeAsync(Dose("edited", "aaps"));
+        await DecomposeAsync(Dose("its-copy", "loop"));
+        await LinkAsync(RecordType.Bolus, primary: await BolusIdAsync("edited"), await BolusIdAsync("its-copy"));
+
+        var (scope, asked) = Source(_ => true);
+        using (scope)
+            await Decomposer().DecomposeBatchAsync(
+                [RetypedNote("retyped"), Dose("second", "loop"), RetypedNote("alone"), Dose("edited", "aaps", insulin: 2)],
+                WriteOrigin.Live);
+
+        asked.Should().BeEmpty();
+        (await LiveBolusesAsync()).Should().BeEquivalentTo("second", "third", "edited", "its-copy");
+    }
+
+    [Fact]
+    public async Task A_batch_whose_source_does_not_answer_for_a_copy_writes_and_deletes_nothing()
+    {
+        await StoreLinkedDosesAsync("retyped", "second", "third");
+        await DecomposeAsync(Dose("invalid", "aaps"));
+        var invalid = Dose("invalid", "aaps");
+        invalid.IsValid = false;
+
+        using (ServedRecords.Open((_, _) => throw new RecordUnansweredException(new HttpRequestException("bad gateway"), sourceResponded: false)))
+        {
+            var write = () => Decomposer().DecomposeBatchAsync(
+                [invalid, RetypedNote("retyped"), Dose("new", "aaps")], WriteOrigin.Live);
+            await write.Should().ThrowAsync<RecordUnansweredException>();
+        }
+
+        (await LiveBolusesAsync()).Should().BeEquivalentTo("retyped", "second", "third", "invalid");
+        (await _context.Notes.CountAsync()).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_copy_of_a_retyped_span_outlives_it_only_when_the_source_still_holds_it(bool held)
+    {
+        var (retyped, copy) = (SeedSpan("retyped"), SeedSpan("other", source: "loop"));
+        await LinkAsync(RecordType.StateSpan, retyped.Id, copy.Id);
+
+        var (scope, asked) = Source(_ => held);
+        using (scope)
+            await Decomposer().DecomposeBatchAsync([RetypedNote("retyped")], WriteOrigin.Live);
+
+        var question = asked.Should().ContainSingle().Subject;
+        question.LegacyId.Should().Be("other");
+        question.IsHeldBy(new Treatment { EventType = "Temporary Override", Mills = At, Duration = 60 }).Should().BeTrue();
+        question.IsHeldBy(RetypedNote("other")).Should().BeFalse();
+        _context.ChangeTracker.Clear();
+        string[] kept = held ? ["other"] : [];
+        (await _context.StateSpans.AsNoTracking().Select(s => s.LegacyId).ToListAsync()).Should().Equal(kept);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_copy_of_the_carbs_a_meal_lost_outlives_them_only_when_the_source_still_holds_it(bool held)
+    {
+        var carbs = await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
+        await DecomposeAsync(Carbs("other", "aaps"));
+        var copy = await _context.CarbIntakes.AsNoTracking().Where(c => c.LegacyId == "other").Select(c => c.Id).SingleAsync();
+        await LinkAsync(RecordType.CarbIntake, carbs, copy);
+
+        using (ServedRecords.Open((record, _) => Task.FromResult(held && record is StoredCopy)))
+            await Decomposer().DecomposeBatchAsync([InsulinAlone("meal-keyed")], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        string[] kept = held ? ["other"] : [];
+        (await _context.CarbIntakes.AsNoTracking().Select(c => c.LegacyId).ToListAsync()).Should().Equal(kept);
+    }
+
     /// <summary>The note is dropped before the temp basal is written, and the temp basal's dose after it.</summary>
     [Fact]
     public async Task Linked_doses_retyped_across_both_drops_leave_no_copy_of_the_dose()
@@ -528,9 +709,9 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         var carbsId = await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
         var asked = new List<StoredMealCarbs>();
 
-        using (ServedMealCarbs.Open((carbs, _) =>
+        using (ServedRecords.Open((carbs, _) =>
         {
-            asked.Add(carbs);
+            asked.Add((StoredMealCarbs)carbs);
             return Task.FromResult(served);
         }))
             await Decomposer().DecomposeBatchAsync([Dose("other", "loop"), InsulinAlone("meal-keyed")], WriteOrigin.Live);
@@ -551,9 +732,9 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs", onlyFat: onlyFat);
         var asked = new List<StoredMealCarbs>();
 
-        using (ServedMealCarbs.Open((carbs, _) =>
+        using (ServedRecords.Open((carbs, _) =>
         {
-            asked.Add(carbs);
+            asked.Add((StoredMealCarbs)carbs);
             return Task.FromResult(true);
         }))
             await Decomposer().DecomposeBatchAsync([InsulinAlone("meal-keyed")], WriteOrigin.Live);
@@ -566,7 +747,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     {
         await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
 
-        using (ServedMealCarbs.Open((_, _) => throw new InvalidOperationException("The batch holds the answer.")))
+        using (ServedRecords.Open((_, _) => throw new InvalidOperationException("The batch holds the answer.")))
             await Decomposer().DecomposeBatchAsync(
                 [InsulinAlone("meal-keyed"), Carbs("meal-keyed-carbs", "loop")], WriteOrigin.Live);
 
@@ -581,10 +762,10 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         var edited = InsulinAlone("meal-keyed");
         edited.Insulin = 4;
 
-        using (ServedMealCarbs.Open((_, _) => throw new MealCarbsUnansweredException(new HttpRequestException("bad gateway"), sourceResponded: false)))
+        using (ServedRecords.Open((_, _) => throw new RecordUnansweredException(new HttpRequestException("bad gateway"), sourceResponded: false)))
         {
             var write = () => Decomposer().DecomposeBatchAsync([Dose("other", "loop"), edited], WriteOrigin.Live);
-            await write.Should().ThrowAsync<MealCarbsUnansweredException>();
+            await write.Should().ThrowAsync<RecordUnansweredException>();
         }
 
         _context.ChangeTracker.Clear();
