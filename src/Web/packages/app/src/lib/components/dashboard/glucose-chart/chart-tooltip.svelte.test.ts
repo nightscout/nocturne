@@ -387,3 +387,63 @@ describe("the chart tooltip in a basal gap", () => {
     expect(text).not.toContain("No basal schedule");
   });
 });
+
+describe("the time label under the plot", () => {
+  const label = () =>
+    [...document.querySelectorAll<HTMLElement>(".lc-tooltip-root")].find((tooltip) =>
+      /^\s*\d+:\d\d [AP]M\s*$/.test(tooltip.textContent)
+    );
+  /** Draws the chart and puts the pointer at the middle of its plot. */
+  const hovered = async (timeHref?: (time: Date | undefined) => string) => {
+    let view!: ChartDataView;
+    $effect.root(() => {
+      view = createChartDataView({
+        serverChartData: chartData(),
+        glucoseData: chartData().glucoseData,
+        predictionData: null,
+        predictionError: null,
+        chartDataError: null,
+        predictionAvailability: "unavailable",
+        effectiveShowPredictions: false,
+        nowMinute: start,
+        lookbackHours: 1,
+        fullDataRange: range,
+        displayDateRange: range,
+        displayDateRangeWithPredictions: range,
+        fullXDomain: range,
+      });
+    });
+    await render(GlucoseChartView, { ...shared(), view, timeHref });
+    const plot = page.getByTestId("glucose-plot");
+    await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
+    const box = plot.element().getBoundingClientRect();
+    await vi.waitFor(async () => {
+      await userEvent.hover(plot, { position: { x: box.width / 2, y: box.height / 2 } });
+      expect(label()).toBeDefined();
+    });
+    return { plot, box };
+  };
+
+  it("is a link the pointer reaches from the plot, one pixel at a time", async () => {
+    const { plot, box } = await hovered((time) => `#${time?.getTime()}`);
+    const link = label()!.querySelector("a")!;
+    expect(link.getAttribute("href")).toBe(`#${middle}`);
+
+    const edge = Math.floor(box.height - shared().padding.bottom);
+    for (let y = edge - 3; y <= edge + 8; y++) {
+      await userEvent.hover(plot, { position: { x: box.width / 2, y } });
+      await new Promise((settled) => setTimeout(settled, 20));
+    }
+    // Longer than the fade of a tooltip that closes.
+    await new Promise((settled) => setTimeout(settled, 300));
+
+    expect(document.elementFromPoint(box.x + box.width / 2, box.y + edge + 8)).toBe(link);
+  });
+
+  it("is plain text without an address, and lets the pointer through", async () => {
+    await hovered();
+
+    expect(label()!.querySelector("a")).toBeNull();
+    expect(getComputedStyle(label()!).pointerEvents).toBe("none");
+  });
+});

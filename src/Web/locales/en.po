@@ -16576,7 +16576,6 @@ msgstr "Enter the units shown on your pump, or the amount you just filled into a
 #~ msgid "Observed At"
 #~ msgstr "Observed At"
 
-#: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/trackers/ReservoirReportDialog.svelte
 msgid "<0/> Record"
 msgstr "<0/> Record"
@@ -24733,6 +24732,7 @@ msgid "Update data"
 msgstr "Update data"
 
 #: ../cms/src/editor/ContentSidebar.svelte
+#: src/lib/components/ui/disclosure/Harness.test.svelte
 msgid "Content"
 msgstr "Content"
 
@@ -25308,6 +25308,7 @@ msgstr "Last sent"
 msgid "Times sent"
 msgstr "Times sent"
 
+#: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/goals/GoalsPage.svelte
 #: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
 msgid "Record"
@@ -68282,3 +68283,11 @@ msgstr "Nocturne Relay does not send alerts now. To finish, send another test wh
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "An alert-state condition uses a rule that does not exist, so this rule cannot alert."
 msgstr "An alert-state condition uses a rule that does not exist, so this rule cannot alert."
+
+#: src/lib/components/ui/disclosure/Harness.test.svelte
+msgid "Inner"
+msgstr "Inner"
+
+#: src/lib/components/ui/disclosure/Harness.test.svelte
+msgid "Outer"
+msgstr "Outer"

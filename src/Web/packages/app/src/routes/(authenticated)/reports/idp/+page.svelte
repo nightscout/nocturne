@@ -305,7 +305,7 @@
       <Card>
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
-            <Droplets class="w-5 h-5 text-glucose-in-range" />
+            <Droplets class="w-5 h-5 text-glucose-in-range-text" />
             Glucose metrics
           </CardTitle>
           <CardDescription>Key glucose indicators for this period</CardDescription>
