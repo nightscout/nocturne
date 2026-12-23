@@ -237,9 +237,6 @@ internal static class GlucoseCadence
         if (count == 0)
             return DefaultCadenceMinutes;
 
-        var median = count % 2 == 0
-            ? (around[count / 2 - 1] + around[count / 2]) / 2.0
-            : around[count / 2];
-        return Math.Min(median, MaxCadenceMinutes);
+        return Math.Min(GlucoseStatistics.Median(around[..count]), MaxCadenceMinutes);
     }
 }
