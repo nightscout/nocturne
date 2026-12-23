@@ -96,10 +96,10 @@ public interface ITreatmentService
     Task<string?> FindSameEventIdAsync(Treatment treatment, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The stored treatment <see cref="FindSameEventIdAsync"/> names for each of
-    /// <paramref name="treatments"/>, read together. A treatment that matches none has no entry.
+    /// <see cref="FindSameEventIdAsync"/> for each of <paramref name="treatments"/>, read together. A
+    /// treatment that matches none has no entry.
     /// </summary>
-    Task<IReadOnlyDictionary<Treatment, Treatment>> FindSameEventsAsync(
+    Task<IReadOnlyDictionary<Treatment, string>> FindSameEventIdsAsync(
         IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -151,9 +151,10 @@ internal class TreatmentService : ITreatmentService
         (await FindSameEventAsync(treatment, _store, cancellationToken))?.Id;
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<Treatment, Treatment>> FindSameEventsAsync(
+    public async Task<IReadOnlyDictionary<Treatment, string>> FindSameEventIdsAsync(
         IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default) =>
-        await FindSameEventsAsync(treatments, _store, cancellationToken);
+        (await FindSameEventsAsync(treatments, _store, cancellationToken))
+        .ToDictionary(match => match.Key, match => match.Value.Id!, ReferenceEqualityComparer.Instance);
 
     /// <inheritdoc />
     /// <remarks>

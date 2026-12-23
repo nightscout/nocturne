@@ -232,8 +232,8 @@ public class TreatmentsSaveTests
     public async Task Post_OfDocumentsWithoutAnIdAtTimesOfTheirOwn_IsOneWrite()
     {
         _service
-            .Setup(s => s.FindSameEventsAsync(It.IsAny<IReadOnlyCollection<Treatment>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<Treatment, Treatment>());
+            .Setup(s => s.FindSameEventIdsAsync(It.IsAny<IReadOnlyCollection<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Treatment, string>());
 
         await _controller.CreateTreatments(Body(Enumerable.Range(10, 5).Select(minute =>
             new { eventType = "Note", notes = $"{minute}", created_at = $"2026-09-30T01:{minute}:00.000Z" }).ToArray()));
@@ -246,9 +246,12 @@ public class TreatmentsSaveTests
     public async Task Post_WithAReplaceTheStoreRefuses_HasStoredTheNewDocumentBeforeIt()
     {
         _service
-            .Setup(s => s.FindSameEventsAsync(It.IsAny<IReadOnlyCollection<Treatment>>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.FindSameEventIdsAsync(It.IsAny<IReadOnlyCollection<Treatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Treatment> sent, CancellationToken _) =>
-                new Dictionary<Treatment, Treatment> { [sent.Last()] = new() { Id = "stored" } });
+                new Dictionary<Treatment, string> { [sent.Last()] = "stored" });
+        _service
+            .Setup(s => s.FindSameEventIdAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("stored");
         _service
             .Setup(s => s.ReplaceV1TreatmentAsync("stored", It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TreatmentRefusedException("refused", new InvalidOperationException()));

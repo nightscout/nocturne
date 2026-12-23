@@ -179,6 +179,37 @@ public class TreatmentsPostUpsertTests : IDisposable
                 At("10:15", "Meal Bolus", carbs: 30),
             ]);
 
+    [Fact]
+    public async Task PostArray_WithNoIdentity_LooksAgainForCarbsANewDocumentMoved()
+    {
+        await StoresAndAnswersAsOneByOneAsync(
+            async test =>
+            {
+                await test.PostAsync(At("10:00", "Meal Bolus", carbs: 30, insulin: 2, preBolus: 15));
+                await test._context.Boluses.ExecuteUpdateAsync(set => set.SetProperty(b => b.Insulin, 3));
+            },
+            [
+                At("10:00", "Meal Bolus", carbs: 30, insulin: 2, preBolus: 30),
+                At("10:15", "Meal Bolus", carbs: 30),
+            ]);
+
+        (await StoredAsync()).Sum(t => t.Carbs ?? 0).Should().Be(60);
+    }
+
+    [Fact]
+    public async Task PostArray_WithNoIdentity_KeepsBothDosesWhenTheFirstMovesTheOneTheSecondMatched()
+    {
+        await StoresAndAnswersAsOneByOneAsync(
+            async test =>
+            {
+                await test.PostAsync(At("10:00", "Correction Bolus", insulin: 2));
+                await test._context.Boluses.ExecuteUpdateAsync(set => set.SetProperty(b => b.Timestamp, b => b.Timestamp.AddMinutes(10)));
+            },
+            [At("10:00", "Correction Bolus", insulin: 2), At("10:10", "Correction Bolus", insulin: 2)]);
+
+        (await StoredAsync()).Sum(t => t.Insulin ?? 0).Should().Be(4);
+    }
+
     private static object At(
         string time, string eventType, double? carbs = null, double? insulin = null, string? notes = null, double? preBolus = null) =>
         new { eventType, created_at = $"2026-09-30T{time}:00.000Z", carbs, insulin, notes, preBolus };
