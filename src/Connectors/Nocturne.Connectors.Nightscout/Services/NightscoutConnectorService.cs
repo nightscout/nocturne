@@ -1205,7 +1205,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 return copies.Count > 0 || mayHold;
             },
             (ids, held, ct) => FindTreatmentsAtAnyDateAsync(ids, found, held, ct),
-            (missing, served, ct) => HidesAnyOfAsync<Treatment>("treatments", missing, served, ct))
+            (missing, served, ct) => HidesAnyOfAsync<Treatment>("treatments", [.. missing.Select(CutOff)], served, ct))
         {
             Found = found,
         };
@@ -1226,7 +1226,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             (ids, ct) => publisher.Glucose.DeleteEntriesAsync(ConnectorSource, ids, ct),
             (id, at, ct) => EntryFoundAroundAsync(id, at, found, ct),
             (ids, held, ct) => FindEntriesAtAnyDateAsync(ids, found, held, ct),
-            (missing, served, ct) => HidesAnyOfAsync<Entry>("entries", missing, served, ct))
+            (missing, served, ct) => HidesAnyOfAsync<Entry>("entries", [.. missing.Select(CutOff)], served, ct))
         {
             Found = found,
         };
@@ -1244,7 +1244,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             (ids, ct) => publisher.Metadata.DeleteActivityAsync(ConnectorSource, ids, ct),
             (id, at, ct) => ActivityFoundAroundAsync(id, at, found, ct),
             (ids, held, ct) => FindActivitiesAtAnyDateAsync(ids, found, held, ct),
-            (missing, served, ct) => HidesAnyOfAsync<Activity>("activity", missing, served, ct))
+            (missing, served, ct) => HidesAnyOfAsync<Activity>("activity", [.. missing.Select(CutOff)], served, ct))
         {
             Found = found,
         };
@@ -1534,10 +1534,13 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     private NightscoutLookupSource LookupSource => new(_tenant.TenantId, ServiceName, _address?.Base ?? string.Empty);
 
     /// <summary>
-    ///     What an id is remembered as when only the search of every date for it was cut off. It is a key of its own, so
-    ///     that <see cref="RecheckOpenSpansAsync"/>, which sends no such search, still reads an open span again.
+    ///     What an id is remembered as when only the finds of the delete pass for it were cut off. It is a key of its own,
+    ///     so that <see cref="RecheckOpenSpansAsync"/> still reads an open span again.
     /// </summary>
     private static string CutOff(string id) => "cut off:" + id;
+
+    /// <summary>As <see cref="CutOff"/>, for an open span whose <see cref="HidesAnyOfAsync{T}"/> was cut off in the recheck.</summary>
+    private static string NotCompared(string id) => "not compared:" + id;
 
     private bool LookedUpRecently(string id, DateTime now) => _lookups.LookedUpRecently(LookupSource, id, now);
 

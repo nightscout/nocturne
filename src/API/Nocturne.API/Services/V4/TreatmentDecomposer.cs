@@ -2355,8 +2355,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// that reads it, since it has no row of its own.
     /// </summary>
     /// <remarks>
-    /// Notes that different calls of a pull read are not told apart, and the last one written stands. Doses are left to
-    /// the upsert: which of two documents of one dose counts is not for the order of a batch to say.
+    /// Notes that different calls of a pull read are not told apart, and the last one written stands. Which of two
+    /// documents of one dose counts is not decided here: the upsert writes the later one onto the row.
     /// </remarks>
     private async Task LeaveNotesToServedAsync(
         List<V4Models.Note> notes, StoredRows stored, TreatmentDecomposition result, CancellationToken ct)
@@ -2381,8 +2381,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// Reports the records left out for another that holds their sync key, each once: none is stored under its id, so
-    /// every sync that reads it leaves it out again (<see cref="SkippedTreatmentMemo"/>).
+    /// Reports the records a batch left out for another that holds their sync key, each once: none is stored under its
+    /// id, so a later sync can leave it out again (<see cref="SkippedTreatmentMemo"/>).
     /// </summary>
     private void LogHeldByAnother(IEnumerable<object> records)
     {
@@ -2391,7 +2391,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             .GroupBy(r => r.GetType().Name))
         {
             Logger.LogInformation(
-                "Did not store {Count} {RecordType} records: another record holds their sync identifier, which names one record",
+                "Left {Count} {RecordType} records out of a write: another record holds their sync identifier, which names one record",
                 byType.Count(), byType.Key);
         }
     }
@@ -3368,7 +3368,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var meals = carbs.Length == 0
             ? []
-            : await db.CarbIntakes.AsNoTracking().Where(c => carbs.Contains(c.Id) && c.CorrelationId != null)
+            : await db.CarbIntakes.AsNoTracking().Where(c => carbs.Contains(c.Id) && c.CorrelationId != null && c.CorrelationId != Guid.Empty)
                 .Join(
                     db.Boluses.AsNoTracking().Where(b => b.LegacyId != null),
                     c => c.CorrelationId, b => b.CorrelationId, (c, b) => new { c.Id, Meal = b.LegacyId! })

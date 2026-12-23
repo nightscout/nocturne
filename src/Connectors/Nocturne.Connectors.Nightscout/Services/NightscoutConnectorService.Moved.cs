@@ -103,7 +103,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         }
         catch (FindsCutOffException)
         {
-            RememberCutOff(ids.Where(id => !held.Contains(id)));
+            RememberCutOff(ids.Where(id => !held.Contains(id)).Select(CutOff));
             throw;
         }
     }
@@ -149,12 +149,12 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     <paramref name="served"/> is not told from a deleted ObjectId.
     /// </remarks>
     /// <param name="collection">The collection.</param>
-    /// <param name="missing">The ids about to be taken as gone, not looked up again for a while when the finds are cut off.</param>
+    /// <param name="cutOffKeys">What is remembered for a while when the finds are cut off, of the ids about to be taken as gone.</param>
     /// <param name="served">The ids to compare (<see cref="Nearest"/>).</param>
     /// <param name="cancellationToken">Cancels the finds.</param>
     /// <exception cref="TimeoutException">The finds were cut off, or an earlier search used all the time.</exception>
     private async Task<bool> HidesAnyOfAsync<T>(
-        string collection, IReadOnlyCollection<string> missing, string[] served, CancellationToken cancellationToken)
+        string collection, IReadOnlyCollection<string> cutOffKeys, string[] served, CancellationToken cancellationToken)
         where T : ProcessableDocumentBase
     {
         if (served.Length == 0)
@@ -176,7 +176,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         }
         catch (FindsCutOffException)
         {
-            RememberCutOff(missing);
+            RememberCutOff(cutOffKeys);
             throw;
         }
 
@@ -195,11 +195,11 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             ? throw new TimeoutException("Finds by id used all the time they have in a sync.")
             : FindWithinAsync(_movedFinds, finds, cancellationToken);
 
-    private void RememberCutOff(IEnumerable<string> ids)
+    private void RememberCutOff(IEnumerable<string> keys)
     {
         var until = Clock.GetUtcNow().UtcDateTime + LookUpAgainAfter;
-        foreach (var id in ids)
-            _lookups.Remember(LookupSource, CutOff(id), until);
+        foreach (var key in keys)
+            _lookups.Remember(LookupSource, key, until);
     }
 
     /// <summary>

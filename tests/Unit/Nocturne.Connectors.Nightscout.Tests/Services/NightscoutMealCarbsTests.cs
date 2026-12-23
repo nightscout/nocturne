@@ -78,6 +78,22 @@ public class NightscoutMealCarbsTests
         harness.Upstream.IdReads.Should().BeEmpty("the read by time has them");
     }
 
+    [Fact]
+    public async Task Carbs_sent_in_another_document_that_moved_are_found_by_its_identifier()
+    {
+        const string sentAs = "0198c2a4-9999-7c2d-9e55-6a1b2c3d4e5f";
+        var harness = new Harness { OtherIds = [sentAs] };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt.AddDays(-5), d =>
+        {
+            Carbs(d);
+            d["identifier"] = sentAs;
+        });
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(true);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

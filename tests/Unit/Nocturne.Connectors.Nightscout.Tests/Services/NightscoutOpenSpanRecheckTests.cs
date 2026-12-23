@@ -695,6 +695,26 @@ public class NightscoutOpenSpanRecheckTests
         harness.Deleted.Any(ids => ids.Contains(Override1)).Should().Be(goes);
     }
 
+    [Fact]
+    public async Task An_ended_override_is_published_when_the_ids_beside_a_missing_one_cannot_be_compared()
+    {
+        const string missing = "aaaaaaaaaaaaaaaaaaaaaab1";
+        const string served = "bbbbbbbbbbbbbbbbbbbbbbb1";
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add(served, Now.AddMinutes(-5), Carbs);
+        harness.Upstream.Add(Override1, DaysAgo, t => { Indefinite(t); Ended(t); });
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
+        harness.Open.Add(new StoredTreatmentKey(missing, DaysAgo.UtcDateTime));
+        Func<string, bool> compares = q => q.Contains($"find[_id][$in][0]={served}", StringComparison.Ordinal);
+        harness.Upstream.TimesOut = compares;
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Upstream.IdReads.Should().Contain(q => compares(q));
+        harness.Published.SelectMany(b => b).Should().Contain(t => t.Id == Override1 && t.Duration > 0);
+        harness.Deleted.Should().BeEmpty();
+    }
+
     /// <summary>An ObjectId stored in upper case is still an ObjectId, so the lookup asks for it and finds the source's copy.</summary>
     [Fact]
     public async Task A_stored_treatment_under_an_upper_case_object_id_is_looked_up_by_id_and_kept()
