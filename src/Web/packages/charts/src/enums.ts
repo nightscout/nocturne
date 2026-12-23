@@ -110,6 +110,7 @@ export const StateSpanCategory = {
   DataExclusion: "DataExclusion",
   TemporaryTarget: "TemporaryTarget",
   Motion: "Motion",
+  LoopSuspension: "LoopSuspension",
 } as const;
 export type StateSpanCategory = (typeof StateSpanCategory)[keyof typeof StateSpanCategory];
 

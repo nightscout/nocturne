@@ -311,6 +311,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         bool IsOverride,
         bool IsTemporaryTarget,
         bool IsExercise,
+        bool IsLoopSuspension,
         bool IsAnnouncement,
         DeviceEventType ParsedDeviceEventType,
         bool KeepsUploadedEventType,
@@ -326,7 +327,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         public bool ProducesNothing => Tables.Count == 0 && !WritesSpan;
 
         /// <summary>True when the treatment is stored as a state span rather than in a table.</summary>
-        public bool WritesSpan => IsOverride || IsTemporaryTarget || IsExercise;
+        public bool WritesSpan => IsOverride || IsTemporaryTarget || IsExercise || IsLoopSuspension;
     }
 
     /// <summary>
@@ -362,6 +363,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var isOverride = false;
         var isTemporaryTarget = false;
         var isExercise = false;
+        var isLoopSuspension = false;
         var isAnnouncement = false;
         var isEmptyDose = false;
         DeviceEventType parsedDeviceEventType = default;
@@ -438,6 +440,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             isExercise = true;
             delegateToStateSpan = true;
         }
+        else if (OfflineMarkers.Is(treatment) && !hasInsulin && !hasNutrition)
+        {
+            isLoopSuspension = true;
+            delegateToStateSpan = true;
+        }
         else if (string.Equals(eventType, TreatmentTypes.Note, StringComparison.OrdinalIgnoreCase))
         {
             Write<V4Models.Note>();
@@ -479,7 +486,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         // producing a Note (avoids duplicate). The served state spans and device events keep their
         // notes themselves.
         if (!Writes<V4Models.Note>() && !isProfileSwitch && !isOverride && !isTemporaryTarget && !isExercise
-            && !Writes<V4Models.DeviceEvent>() && !string.IsNullOrWhiteSpace(treatment.Notes))
+            && !isLoopSuspension && !Writes<V4Models.DeviceEvent>() && !string.IsNullOrWhiteSpace(treatment.Notes))
         {
             Write<V4Models.Note>();
         }
@@ -494,7 +501,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         writes.ExceptWith(keeps);
 
         return new TreatmentClassification(
-            writes, keeps, isOverride, isTemporaryTarget, isExercise, isAnnouncement, parsedDeviceEventType,
+            writes, keeps, isOverride, isTemporaryTarget, isExercise, isLoopSuspension, isAnnouncement, parsedDeviceEventType,
             keepsUploadedEventType, isEmptyDose);
 
         bool Writes<TRecord>() where TRecord : V4Models.IV4Record => writes.Contains(typeof(TRecord));
@@ -681,6 +688,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     };
 
     private const string ExerciseState = "exercise";
+
+    private static StateSpan BuildLoopSuspensionSpan(Treatment treatment) => new()
+    {
+        Category = StateSpanCategory.LoopSuspension,
+        State = OfflineMarkers.StateOf(treatment).ToString(),
+        StartTimestamp = treatment.Mills.ToUtcDateTime(),
+        EndTimestamp = OfflineMarkers.EndOf(treatment),
+        Source = treatment.DataSource,
+        OriginalId = treatment.Id,
+        Metadata = BuildLoopSuspensionMetadata(treatment)
+    };
 
     private static StateSpan BuildTemporaryTargetSpan(Treatment treatment)
     {
@@ -2009,15 +2027,22 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 metadata["name"] = treatment.Notes;
         }
 
-        var uploaded = LegacyTreatmentTables.UploadedOverrideFields
-            .Select(key => (Key: key, Value: treatment.AdditionalProperties?.GetValueOrDefault(key)))
-            .Where(field => field.Value is not (null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined }));
-        foreach (var (key, value) in uploaded)
-            metadata[key] = value is JsonElement element ? element.Clone() : value!;
+        KeepUploadedFields(metadata, treatment, LegacyTreatmentTables.UploadedOverrideFields);
 
         AddServedTreatmentFields(metadata, treatment);
 
         return metadata.Count > 0 ? metadata : null;
+    }
+
+    /// <summary>Copies each of <paramref name="keys"/> the treatment was uploaded with, with its JSON type.</summary>
+    private static void KeepUploadedFields(
+        Dictionary<string, object> metadata, Treatment treatment, IEnumerable<string> keys)
+    {
+        var uploaded = keys
+            .Select(key => (Key: key, Value: treatment.AdditionalProperties?.GetValueOrDefault(key)))
+            .Where(field => field.Value is not (null or JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined }));
+        foreach (var (key, value) in uploaded)
+            metadata[key] = value is JsonElement element ? element.Clone() : value!;
     }
 
     private static Dictionary<string, object> BuildExerciseMetadata(Treatment treatment)
@@ -2028,6 +2053,36 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         };
 
         metadata.KeepUploadedDuration(treatment);
+
+        AddServedTreatmentFields(metadata, treatment);
+
+        return metadata;
+    }
+
+    /// <remarks>
+    /// The length is kept whoever sent it: an open-ended suspension has no end to serve one from, and a running mode
+    /// can end it.
+    /// </remarks>
+    private static Dictionary<string, object> BuildLoopSuspensionMetadata(Treatment treatment)
+    {
+        var metadata = new Dictionary<string, object>
+        {
+            [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
+        };
+
+        if (treatment is { HasSetDuration: true, Duration: { } duration })
+            metadata[StateSpanMetadataExtensions.UploadedDurationKey] = duration;
+
+        if (treatment.DurationInMilliseconds is { } milliseconds)
+            metadata[ProfileSpanMetadata.DurationInMillisecondsKey] = milliseconds;
+
+        if (treatment.OriginalDuration is { } originalDuration)
+            metadata[ProfileSpanMetadata.OriginalDurationKey] = originalDuration;
+
+        if (!string.IsNullOrEmpty(treatment.Reason))
+            metadata["reason"] = treatment.Reason;
+
+        KeepUploadedFields(metadata, treatment, OfflineMarkers.UploadedFields);
 
         AddServedTreatmentFields(metadata, treatment);
 
@@ -3785,6 +3840,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var span = c.IsOverride ? Mapped(() => BuildOverrideSpan(treatment))
             : c.IsTemporaryTarget ? Mapped(() => BuildTemporaryTargetSpan(treatment))
             : c.IsExercise ? Mapped(() => BuildExerciseSpan(treatment))
+            : c.IsLoopSuspension ? Mapped(() => BuildLoopSuspensionSpan(treatment))
             : null;
         if (span is not null)
         {

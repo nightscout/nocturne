@@ -186,6 +186,7 @@ wire_enum! {
         DataExclusion = "DataExclusion",
         TemporaryTarget = "TemporaryTarget",
         Motion = "Motion",
+        LoopSuspension = "LoopSuspension",
     }
 }
 

@@ -1029,6 +1029,18 @@ internal static class LegacyTreatmentTables
                 Reason = metadata.TryReadString("reason"),
                 Units = metadata.TryReadString("units"),
             }),
+        new(StateSpanCategory.LoopSuspension,
+            StateSpanOrigin.WrittenFromTreatment,
+            (_, metadata) => new Treatment
+            {
+                EventType = TreatmentTypes.OpenApsOffline,
+                Duration = UploadedDuration(metadata),
+                DurationIsUploaded = UploadedDuration(metadata) is not null,
+                DurationInMilliseconds = (long?)metadata.TryReadDecimal(ProfileSpanMetadata.DurationInMillisecondsKey),
+                OriginalDuration = (int?)metadata.TryReadDecimal(ProfileSpanMetadata.OriginalDurationKey),
+                Reason = metadata.TryReadString("reason"),
+                AdditionalProperties = UploadedFields(metadata, OfflineMarkers.UploadedFields),
+            }),
     ];
 
     /// <summary>
