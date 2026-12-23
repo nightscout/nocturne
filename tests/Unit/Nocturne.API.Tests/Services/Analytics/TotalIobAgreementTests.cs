@@ -250,7 +250,7 @@ public class TotalIobAgreementTests
             activeProfile.Object, schedules.Object, Mock.Of<ITherapySettingsRepository>(),
             Mock.Of<IPatientRecordRepository>(), new ProfileVersionCache(cache));
         _timeline = new TherapyTimelineResolver(
-            _therapy.Object, activeProfile.Object, Mock.Of<ITherapySettingsRepository>(),
+            _therapy.Object, activeProfile.Object, Mock.Of<ITherapySettingsRepository>(), Mock.Of<IPatientRecordRepository>(),
             Mock.Of<ISensitivityScheduleRepository>(), Mock.Of<ICarbRatioScheduleRepository>(),
             new ProfileVersionCache(cache), NullLogger<TherapyTimelineResolver>.Instance);
         _calculator = new IobCalculator(
@@ -575,7 +575,7 @@ public class TotalIobAgreementTests
         var service = new SummaryService(
             ddata.Object, properties.Object, Reader(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
             ActiveProfileResolverMock.WithDefault().Object, therapySettings.Object,
-            Mock.Of<IProfileProjectionService>(), TimeProvider.System, NullLogger<SummaryService>.Instance);
+            new ProfileVersionCache(TestTenantCache.Create()), Mock.Of<IProfileProjectionService>(), TimeProvider.System, NullLogger<SummaryService>.Instance);
 
         return (await service.GetSummaryAsync()).State.Iob;
     }

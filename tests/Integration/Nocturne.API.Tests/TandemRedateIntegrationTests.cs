@@ -1586,6 +1586,14 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             IEnumerable<PatientDevice> devices, string source, WriteOrigin origin, CancellationToken cancellationToken = default) =>
             inner.PublishPatientDevicesAsync(devices, source, origin, cancellationToken);
 
+        public Task<IReadOnlyDictionary<string, DateTime>> GetStoredDeviceStatusIdsAsync(
+            string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
+            inner.GetStoredDeviceStatusIdsAsync(source, from, to, cancellationToken);
+
+        public Task<int> DeleteDeviceStatusesAsync(
+            string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) =>
+            inner.DeleteDeviceStatusesAsync(source, ids, cancellationToken);
+
         public Task<DateTime?> GetLatestDeviceStatusTimestampAsync(
             string source, DateTime notAfter, CancellationToken cancellationToken = default) =>
             inner.GetLatestDeviceStatusTimestampAsync(source, notAfter, cancellationToken);

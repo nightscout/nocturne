@@ -3,6 +3,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import * as Table from "#lib/components/ui/table/index.js";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import {
     getRejectedUploads,
     clearRejectedUploads,
@@ -164,9 +165,7 @@
               <Table.Cell>{row.reason}</Table.Cell>
               <Table.Cell>
                 <details>
-                  <summary class="cursor-pointer text-sm text-muted-foreground">
-                    {row.recordType}
-                  </summary>
+                  <DisclosureSummary>{row.recordType}</DisclosureSummary>
                   {#if shortened(row)}
                     <p class="mt-2 text-xs text-muted-foreground">
                       Shortened from {formatNumber(row.payloadBytes ?? 0)} bytes.

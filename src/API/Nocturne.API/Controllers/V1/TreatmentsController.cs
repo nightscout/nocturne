@@ -6,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Authorization;
@@ -166,6 +167,7 @@ public class TreatmentsController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Created treatments with assigned IDs</returns>
     [HttpPost]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
     [NightscoutEndpoint("/api/v1/treatments")]
@@ -180,7 +182,7 @@ public class TreatmentsController : ControllerBase
         List<Treatment>? treatmentsToCreate;
         try
         {
-            treatmentsToCreate = ReadTreatments(treatments);
+            treatmentsToCreate = NightscoutUploadBody.ReadObjects(treatments, ByIdentifier);
         }
         catch (JsonException ex)
         {
@@ -232,6 +234,7 @@ public class TreatmentsController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The saved treatment</returns>
     [HttpPut]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
     [NightscoutEndpoint("/api/v1/treatments")]
@@ -248,7 +251,7 @@ public class TreatmentsController : ControllerBase
 
         try
         {
-            return await SaveAsync(ReadTreatment(treatment)!, cancellationToken);
+            return await SaveAsync(NightscoutUploadBody.ReadObject(treatment, ByIdentifier)!, cancellationToken);
         }
         catch (JsonException ex)
         {
@@ -265,6 +268,7 @@ public class TreatmentsController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Saved treatment</returns>
     [HttpPut("{id}")]
+    [AcceptsFormBody]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
     [NightscoutEndpoint("/api/v1/treatments/:id")]
@@ -522,37 +526,20 @@ public class TreatmentsController : ControllerBase
             : await _treatmentService.ReplaceHiddenSameEventAsync(treatment, upload, cancellationToken);
     }
 
-    private static Treatment? ReadTreatment(JsonElement document) =>
-        NightscoutJsonBody.ReadObject<Treatment>(document, (treatment, identifier) => treatment.Id = identifier);
-
     private OkObjectResult NothingSaved(string? id)
     {
         _logger.LogDebug("Refused save of treatment {Id}: the user deleted it", id);
         return Ok(Array.Empty<Treatment>());
     }
 
-    /// <summary>
-    /// The documents of an object or array body, each keyed on its <c>identifier</c> when it has one;
-    /// null for any other body. A string escaping an unpaired surrogate, which Nightscout's JSON.parse
-    /// accepts and System.Text.Json cannot read, is read with the escape replaced by U+FFFD rather
-    /// than answered as invalid JSON, which an uploader would resend forever.
-    /// </summary>
-    private static List<Treatment>? ReadTreatments(JsonElement body)
-    {
-        try
-        {
-            return NightscoutJsonBody.ReadObjects(body, ReadTreatment);
-        }
-        catch (JsonException ex) when (ex.InnerException is InvalidOperationException)
-        {
-            using var repaired = JsonDocument.Parse(StorableText.RepairJsonEscapes(body.GetRawText()));
-            return NightscoutJsonBody.ReadObjects(repaired.RootElement.Clone(), ReadTreatment);
-        }
-    }
+    /// <summary>Keys a treatment on its <c>identifier</c> when it has one.</summary>
+    private static readonly Action<Treatment, string> ByIdentifier = (treatment, identifier) => treatment.Id = identifier;
 
     private List<Treatment> PrepareTreatments(List<Treatment> treatments)
     {
         var processed = _documentProcessingService.ProcessDocuments(treatments).ToList();
+        foreach (var treatment in processed)
+            TakeEventTime(treatment);
 
         foreach (var treatment in processed.Where(t => string.IsNullOrWhiteSpace(t.EventType)))
         {
@@ -566,5 +553,23 @@ public class TreatmentsController : ControllerBase
         }
 
         return processed;
+    }
+
+    /// <summary>
+    /// Dates a treatment at its <c>eventTime</c>, which the Care Portal sends beside the time it saves at, and drops the
+    /// field. Nightscout does so in its v1 writes only, so a stored document that holds both keeps its <c>created_at</c>.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout 15.0.9 answers 500 for one that does not parse. The treatment keeps its own time here.
+    /// </remarks>
+    private static void TakeEventTime(Treatment treatment)
+    {
+        if (UploaderTimestamp.TryParse(treatment.EventTime, out var at))
+        {
+            treatment.Mills = at.ToUnixTimeMilliseconds();
+            treatment.Created_at = IsoTimestamp.Format(at);
+        }
+
+        treatment.EventTime = null;
     }
 }
