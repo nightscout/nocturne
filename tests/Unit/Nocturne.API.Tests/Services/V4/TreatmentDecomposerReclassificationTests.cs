@@ -937,6 +937,24 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
 
     [Theory]
     [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task Carbs_taken_back_beside_their_meal_are_counted_as_sent_in_turn(bool carbsFirst, int left)
+    {
+        await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
+        var meal = InsulinAlone("meal-keyed");
+        meal.Carbs = 40;
+        var carbs = Carbs("meal-keyed-carbs", "loop");
+        carbs.IsValid = false;
+
+        await Decomposer().DecomposeBatchAsync(carbsFirst ? [carbs, meal] : [meal, carbs], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.CountAsync()).Should().Be(left);
+        (await _context.Boluses.CountAsync()).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
     [InlineData(false, 2)]
     public async Task An_edit_that_leaves_out_unkeyed_carbs_beside_others_removes_the_served_ones(bool edit, int left)
     {
