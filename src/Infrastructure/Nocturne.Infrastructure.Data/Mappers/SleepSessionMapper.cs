@@ -45,6 +45,7 @@ public static class SleepSessionMapper
             SourceDevice = session.SourceDevice,
             SourceApp = session.SourceApp,
             OriginalId = session.OriginalId,
+            DataSource = session.DataSource,
             MetadataJson = session.Metadata != null
                 ? JsonSerializer.Serialize(session.Metadata)
                 : null,
@@ -124,6 +125,7 @@ public static class SleepSessionMapper
             SourceDevice = entity.SourceDevice,
             SourceApp = entity.SourceApp,
             OriginalId = entity.OriginalId,
+            DataSource = entity.DataSource,
             Metadata = MapperHelpers.DeserializeJson<Dictionary<string, object>>(entity.MetadataJson),
             CreatedAt = entity.CreatedAt,
             UpdatedAt = entity.UpdatedAt,
