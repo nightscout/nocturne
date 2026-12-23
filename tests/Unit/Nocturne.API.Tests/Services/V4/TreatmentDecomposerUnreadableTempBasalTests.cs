@@ -174,6 +174,67 @@ public class TreatmentDecomposerUnreadableTempBasalTests
         (written.Origin, written.Rate, Minutes(written)).Should().Be((V4Models.TempBasalOrigin.Manual, null, minutes));
     }
 
+    /// <summary>The row is served with <c>absolute</c> 0 and <c>rate</c> 0, which come back with the edit.</summary>
+    [Theory]
+    [InlineData(1.2, null, 1.2, null, null)]
+    [InlineData(null, -50d, null, -50d, null)]
+    [InlineData(0.6, -50d, 0.6, -50d, 1.2)]
+    [InlineData(null, null, 0d, null, null)]
+    public void An_edit_that_makes_a_suspend_a_temp_stores_the_rate_or_percent_it_states(
+        double? sentRate, double? sentPercent, double? rate, double? percent, double? scheduled)
+    {
+        var stored = Suspend(30);
+        var edit = TempBasalToTreatmentMapper.ToTreatment(stored);
+        edit.Automatic = false;
+        edit.Rate = sentRate ?? edit.Rate;
+        edit.Percent = sentPercent;
+
+        var written = Written(edit, stored);
+
+        (written.Origin, written.Rate, written.Percent, written.ScheduledRate, Minutes(written))
+            .Should().Be((V4Models.TempBasalOrigin.Manual, rate, percent, scheduled, 30d));
+    }
+
+    [Theory]
+    [InlineData(1.2, null)]
+    [InlineData(null, -50d)]
+    public void An_edit_that_makes_an_open_suspend_a_temp_leaves_a_stated_rate_unknown(double? sentRate, double? percent)
+    {
+        var stored = Suspend(null);
+        var edit = TempBasalToTreatmentMapper.ToTreatment(stored);
+        edit.Automatic = false;
+        edit.Rate = sentRate ?? edit.Rate;
+        edit.Percent = percent;
+
+        var written = Written(edit, stored);
+
+        (written.Rate, written.Percent, written.EndTimestamp).Should().Be((null, null, (DateTime?)null));
+    }
+
+    [Theory]
+    [InlineData(1.2, null, null)]
+    [InlineData(null, 1.2, null)]
+    [InlineData(null, null, -50d)]
+    public void An_edit_that_leaves_a_suspend_one_stores_no_rate(double? absolute, double? sentRate, double? percent)
+    {
+        var stored = Suspend(30);
+        var edit = TempBasalToTreatmentMapper.ToTreatment(stored);
+        edit.Absolute = absolute ?? edit.Absolute;
+        edit.Rate = sentRate ?? edit.Rate;
+        edit.Percent = percent;
+
+        var written = Written(edit, stored);
+
+        (written.Origin, written.Rate, written.Percent, Minutes(written))
+            .Should().Be((V4Models.TempBasalOrigin.Suspended, 0d, null, 30d));
+    }
+
+    [Fact]
+    public void A_new_suspend_sent_with_a_rate_stores_none()
+    {
+        Written(Sent("\"reason\":\"suspend\",\"absolute\":1.2,\"duration\":30")).Rate.Should().Be(0);
+    }
+
     [Fact]
     public void A_percent_beside_an_unreadable_rate_decides()
     {

@@ -432,7 +432,7 @@ public class RetrospectiveController : ControllerBase
         foreach (var tb in tempBasals.Where(tb => tb.EndMills is not null))
         {
             if (targetTime >= tb.StartMills && targetTime < tb.EndMills)
-                return tb.Rate is { } rate ? new BasalData { Rate = rate, IsTemp = true } : null;
+                return tb.DeliveredRate() is { } rate ? new BasalData { Rate = rate, IsTemp = true } : null;
         }
         return scheduledRateAt(targetTime) is { } scheduled
             ? new BasalData { Rate = scheduled, IsTemp = false }

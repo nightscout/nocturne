@@ -788,17 +788,19 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// </remarks>
     private static TempBasalDelivery SentDelivery(Treatment treatment, V4Models.TempBasalOrigin origin, bool isCancel)
     {
+        if (origin == V4Models.TempBasalOrigin.Suspended)
+            return new(0, null, null);
         if (treatment.Absolute is null && treatment.Percent is { } percent)
-        {
-            // An uploaded rate is the scheduled rate the uploader saw, changed by the percent
-            var scheduled = treatment.Rate is { } rate && percent > -100 ? rate * 100 / (100 + percent) : (double?)null;
-            return new(treatment.Rate, scheduled, percent);
-        }
+            return Relative(treatment.Rate, percent);
 
         return treatment.Absolute is { } absolute ? new(absolute, null, null)
-            : origin == V4Models.TempBasalOrigin.Suspended || (isCancel && !treatment.RateIsUnread) ? new(0, null, null)
+            : isCancel && !treatment.RateIsUnread ? new(0, null, null)
             : default;
     }
+
+    /// <summary>A temp set by a percent; the uploaded rate is the scheduled rate the uploader saw, changed by it.</summary>
+    private static TempBasalDelivery Relative(double? rate, double percent) =>
+        new(rate, rate is { } sent && percent > -100 ? sent * 100 / (100 + percent) : null, percent);
 
     private static (V4Models.TempBasalOrigin, V4Models.TempBasalOriginEvidence) MapTempBasalOrigin(
         Treatment treatment, V4Models.TempBasal? stored)
@@ -874,8 +876,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         // As in MapToTempBasal: the open end kept from the stored row says how long the temp ran, not the suspend
         if (stored is { EndTimestamp: null, Origin: not V4Models.TempBasalOrigin.Suspended }
             && model is { EndTimestamp: null, Origin: V4Models.TempBasalOrigin.Suspended })
-            (model.EndTimestamp, model.Rate, model.Percent) = (model.StartTimestamp, 0, null);
-        if (stored is { Origin: V4Models.TempBasalOrigin.Suspended })
+            model.EndTimestamp = model.StartTimestamp;
+        if (model.Origin == V4Models.TempBasalOrigin.Suspended)
+            (model.Rate, model.Percent) = (0, null);
+        else if (stored is { Origin: V4Models.TempBasalOrigin.Suspended })
             KeepSuspendApartFromTemp(model, treatment);
         if (stored is not null
             && model.OriginEvidence is V4Models.TempBasalOriginEvidence.Reported
@@ -885,18 +889,21 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// The open end and the zero of a stored suspend are the suspend's. An edit that makes it a temp basal gives
-    /// neither a length nor a rate by echoing them, so an open temp is known only at 0 U/h, and a zero beside a
-    /// rate that cannot be read is unknown. A suspend that stays one delivers nothing, whatever rate the edit sends.
+    /// neither a length nor a rate by echoing them: the <c>rate</c> or <c>percent</c> it states goes before the echoed
+    /// zero, an open temp is known only at 0 U/h, and a zero beside a rate that cannot be read is unknown.
     /// </summary>
     private static void KeepSuspendApartFromTemp(V4Models.TempBasal model, Treatment treatment)
     {
-        var isOpen = model.EndTimestamp is null;
-        if (model.Origin == V4Models.TempBasalOrigin.Suspended)
+        if (treatment.Absolute is null or 0)
         {
-            if (isOpen)
-                (model.Rate, model.Percent) = (0, null);
+            var rate = treatment.Rate is 0d ? null : treatment.Rate;
+            if (treatment.Percent is { } percent)
+                (model.Rate, model.ScheduledRate, model.Percent) = Relative(rate, percent);
+            else if (rate is not null)
+                model.Rate = rate;
         }
-        else if (model.Rate is 0d ? treatment.RateIsUnread : isOpen)
+
+        if (model.Rate is 0d ? treatment.RateIsUnread : model.EndTimestamp is null)
             (model.Rate, model.Percent) = (null, null);
     }
 

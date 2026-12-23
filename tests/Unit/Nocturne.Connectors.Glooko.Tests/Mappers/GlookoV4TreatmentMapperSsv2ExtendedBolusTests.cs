@@ -41,6 +41,7 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
         boluses[0].BolusType.Should().Be(BolusType.Square);
         boluses[0].Insulin.Should().Be(3.0);
         boluses[0].Duration.Should().Be(120);
+        boluses[0].ImmediateInsulin.Should().BeNull();
         boluses[0].LegacyId.Should().Be("glooko_extended_bolus_e-1");
         boluses[0].SyncIdentifier.Should().Be(boluses[0].LegacyId);
     }
@@ -60,6 +61,22 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
         boluses[0].BolusType.Should().Be(BolusType.Dual);
         boluses[0].Insulin.Should().Be(5.0);
         boluses[0].Duration.Should().Be(90);
+        boluses[0].ImmediateInsulin.Should().Be(2.0);
+    }
+
+    [Fact]
+    public void MapSsv2ExtendedBoluses_InitialWithNoExtended_IsDual_AllOfItGivenAtOnce()
+    {
+        var bolus = _mapper.MapSsv2ExtendedBoluses([
+            new GlookoExtendedBolus
+            {
+                PumpTimestamp = "2026-06-20T18:00:00.000Z",
+                InsulinDelivered = 2.0, InitialDelivery = 2.0, ExtendedDelivery = 0,
+                ExtendedBolusDuration = 90, Guid = "e-5",
+            }
+        ]).Single();
+
+        (bolus.BolusType, bolus.ImmediateInsulin, bolus.Insulin).Should().Be((BolusType.Dual, 2.0, 2.0));
     }
 
     [Fact]

@@ -2710,7 +2710,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// Null when the rate is unknown.
     /// </summary>
     public static double? GetTempBasalInsulin(TempBasal delivered) =>
-        delivered.Rate * ((delivered.EndMills!.Value - delivered.StartMills) / (1000.0 * 60 * 60));
+        delivered.DeliveredRate() * ((delivered.EndMills!.Value - delivered.StartMills) / (1000.0 * 60 * 60));
 
     /// <summary>
     /// Calculate comprehensive insulin delivery statistics. Algorithm boluses are bolus insulin;
@@ -3020,14 +3020,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         foreach (var tb in recordedTempBasals)
         {
-            if (tb.Rate is not { } rate)
+            if (tb.DeliveredRate() is not { } rate)
                 continue;
 
             if (tb.Origin is not (TempBasalOrigin.Scheduled or TempBasalOrigin.Inferred or TempBasalOrigin.ExtendedBolus))
             {
                 tempBasalCount++;
 
-                if (rate == 0 || tb.Origin == TempBasalOrigin.Suspended)
+                if (rate == 0)
                 {
                     zeroTempCount++;
                 }
@@ -3101,7 +3101,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     private static List<RateSegment> ConcurrentRates(List<TempBasal> pumpPieces, List<TempBasal> injectionPieces)
     {
         static List<RateSegment> Known(List<TempBasal> pieces) =>
-            [.. pieces.Where(p => p.Rate.HasValue).Select(p => new RateSegment(p.StartMills, p.EndMills!.Value, p.Rate!.Value))];
+            [.. pieces.Where(p => p.DeliveredRate().HasValue)
+                .Select(p => new RateSegment(p.StartMills, p.EndMills!.Value, p.DeliveredRate()!.Value))];
 
         var pump = Known(pumpPieces);
         var injections = Known(injectionPieces);
@@ -3162,7 +3163,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             .Concat(BasalInjectionsDeliveredWithin(basalInjections ?? [], startDate, untilMills));
         foreach (var tb in basal)
         {
-            if (tb.Rate is null)
+            if (tb.DeliveredRate() is null)
                 continue;
 
             // Categorize whole segments by origin: what was delivered while a

@@ -231,7 +231,7 @@ internal sealed class IobCobComputeStage(
             {
                 sb.Append(tb.StartMills)
                     .Append(':')
-                    .Append(tb.Rate?.ToString() ?? "~")
+                    .Append(tb.DeliveredRate()?.ToString() ?? "~")
                     .Append(':')
                     .Append(tb.EndMills?.ToString() ?? "~")
                     .Append(':')

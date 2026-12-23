@@ -8,7 +8,12 @@ let reportedDirection: string | undefined;
 let reportedError: unknown;
 let reportedDelta = 4;
 let reportedIob:
-  | { total?: number | null; bolus?: number | null; basal?: number | null }
+  | {
+      total?: number | null;
+      bolus?: number | null;
+      basal?: number | null;
+      extendedBolusCountedWhole?: boolean;
+    }
   | undefined;
 let reportedNoInsulinActionTime: boolean | undefined;
 let reportedCob: { total?: number | null } | undefined = { total: 12 };
@@ -95,6 +100,20 @@ describe("RetrospectiveStats", () => {
     expect(iobTile?.textContent).not.toContain("No data");
     expect(iobTile?.textContent).not.toMatch(/\d/);
   });
+
+  it.each([true, false])(
+    "says that the IOB counts an extended bolus whole only when it does: %s",
+    async (countedWhole) => {
+      reportedIob = { total: 5.53, bolus: 5.53, extendedBolusCountedWhole: countedWhole };
+      reportedDirection = Direction.Flat;
+      reportedError = undefined;
+      const { container } = await render(RetrospectiveStats, { props: { time: 0 } });
+      reportedIob = undefined;
+
+      await expect.element(page.getByText("5.53")).toBeVisible();
+      expect(container.textContent?.includes("Counted as given all at once")).toBe(countedWhole);
+    }
+  );
 
   async function cobTileOfUnknownCob(missing: MissingTherapySetting[] | undefined) {
     reportedCob = undefined;

@@ -187,6 +187,28 @@ public class ExtendedBolusIobTests
         total.BolusIob.Should().BeApproximately(0.669, 0.0005);
     }
 
+    /// <summary>
+    /// AAPS sends an extended bolus as a temp basal of <see cref="TempBasalOrigin.ExtendedBolus"/>, and the bolus
+    /// beside it, when it sends one, with no insulin.
+    /// </summary>
+    [Fact]
+    public async Task One_sent_as_a_temp_basal_counts_once_as_the_same_square_bolus_does()
+    {
+        var at = Start + 120 * Minute;
+        var temp = new TempBasal
+        {
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start).UtcDateTime,
+            EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start + 240 * Minute).UtcDateTime,
+            Rate = 2.5, // 1 U/h scheduled and 6 U over four hours
+            Origin = TempBasalOrigin.ExtendedBolus,
+        };
+
+        var asTemp = await _calculator.CalculateTotalAsync([Bolus(0, null, 240)], [temp], PumpSuspensions.None, at);
+        var asBolus = await _calculator.CalculateTotalAsync([Bolus(6, BolusType.Square, 240)], null, PumpSuspensions.None, at);
+
+        asTemp.Iob.Should().Be(asBolus.Iob).And.BeApproximately(1.927, 0.0005);
+    }
+
     [Fact]
     public void With_no_insulin_action_time_it_is_unknown()
     {

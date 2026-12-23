@@ -235,6 +235,7 @@ public static class TandemProcessorPortTests
             bolus.Programmed.Should().Be(8.33);
             bolus.BolusType.Should().Be(Nocturne.Core.Models.V4.BolusType.Dual);
             bolus.Duration.Should().Be(180);
+            bolus.ImmediateInsulin.Should().Be(2.08);
             bolus.PumpRecordId.Should().Be("502769,502747,502748,502749,503184");
             bolus.AdditionalProperties!["notes"].Should().Be("BLE Extended Bolus");
 
