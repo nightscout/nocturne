@@ -264,7 +264,11 @@
                   id="field-{category}-{name}"
                   type={field.plain ? "text" : "password"}
                   autocomplete="off"
-                  placeholder={fieldConfigured && !field.plain ? "Leave blank to keep current value" : "Not set"}
+                  placeholder={
+                    fieldConfigured && !field.plain
+                      ? "Leave blank to keep current value"
+                      : "Not set"
+                  }
                   bind:value={state.fieldValues[name]}
                   aria-describedby={
                     category === "google-health" && name === "redirectUri"

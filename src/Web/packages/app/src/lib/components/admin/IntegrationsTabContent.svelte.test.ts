@@ -125,9 +125,7 @@ describe("plain and secret fields", () => {
     const token = page.getByLabelText("Access Token");
     await expect.element(token).toHaveValue("");
     await expect.element(token).toHaveAttribute("type", "password");
-    await expect
-      .element(token)
-      .toHaveAttribute("placeholder", "Leave blank to keep current value");
+    await expect.element(token).toHaveAttribute("placeholder", "Leave blank to keep current value");
   });
 
   it("sends an emptied plain field blank, leaves the untouched ones out, and shows what is stored", async () => {
