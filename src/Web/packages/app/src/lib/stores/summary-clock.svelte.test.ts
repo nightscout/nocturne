@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
 import type { V4SummaryResponse } from "@nocturne/api-client";
 import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
@@ -318,4 +318,31 @@ it("dates a read that was open while the store was not kept from its own ask", a
   await requestAt(0).answer(at);
 
   inTime(errorMs());
+});
+
+describe("after a clock was set", () => {
+  const HOUR = 3_600_000;
+
+  beforeEach(async () => {
+    await start();
+    await requestAt(0).answer(served(Date.now()));
+  });
+
+  it("takes the new difference from its own read", async () => {
+    await (await read()).answer(served(Date.now()) + HOUR);
+
+    inTime(errorMs() - HOUR);
+  });
+
+  it("reads again for an answer to `refreshAll`, which does not show when it was asked", async () => {
+    await vi.advanceTimersByTimeAsync(10_000);
+    refreshEveryQuery();
+    await settle();
+    await requestAt(1).answer(served(Date.now()) + HOUR);
+    expect(opened).toHaveLength(3);
+
+    await requestAt(2).answer(served(Date.now()) + HOUR);
+
+    inTime(errorMs() - HOUR);
+  });
 });
