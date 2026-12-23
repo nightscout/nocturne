@@ -27,7 +27,7 @@ type Handler = (
 
 const issue = { user_code: (message: string) => ({ message }) };
 
-const FALLBACK = "The device code has expired or is no longer valid";
+const FALLBACK = "This device code is not valid, or it expired. Check the code and try again.";
 
 /** The sentence the device page shows beside the code field. */
 async function shownFor(handler: unknown, response?: Response | Error): Promise<string> {
@@ -118,7 +118,7 @@ describe("looking up a device code", () => {
       new TypeError("fetch failed"),
       "Nocturne could not check the code. Wait a minute and try again.",
     ],
-    [refusal, "Invalid or expired device code. Please check the code and try again."],
+    [refusal, FALLBACK],
   ])("shows on the form what a failure means", async (failure, copy) => {
     lookup.mockRejectedValue(failure);
 

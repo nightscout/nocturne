@@ -16,6 +16,7 @@ vi.mock("#lib/api/generated/oAuths.generated.remote.js", () => ({
 }));
 
 import { getOAuthScopeDescription } from "#lib/constants/oauth-scopes.js";
+import { deviceCodeInvalid } from "#lib/api/sign-in-messages.svelte.js";
 import DeviceCodeApproval from "./DeviceCodeApproval.svelte";
 import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 
@@ -86,14 +87,14 @@ describe("DeviceCodeApproval", () => {
   it("says the code is invalid and stays on the entry step when the lookup fails", async () => {
     mocks.lookup.mockRejectedValue({
       status: 400,
-      body: { message: "Invalid or expired device code" },
+      body: { message: deviceCodeInvalid() },
     });
     await renderApproval();
 
     await page.getByPlaceholder("XXXX-YYYY").fill("ZZZZ-ZZZZ");
     await page.getByRole("button", { name: "Continue" }).click();
 
-    await expect.element(page.getByText("Invalid or expired device code")).toBeVisible();
+    await expect.element(page.getByText(deviceCodeInvalid())).toBeVisible();
     await expect.element(page.getByPlaceholder("XXXX-YYYY")).toBeVisible();
   });
 

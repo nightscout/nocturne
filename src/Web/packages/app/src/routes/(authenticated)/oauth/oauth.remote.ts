@@ -8,6 +8,13 @@ import {
   deviceCodeRetryMessage,
 } from "#lib/components/auth/redeem-retry.svelte.js";
 import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
+import {
+  appNotLoaded,
+  authorizationInvalid,
+  authorizationUnexpected,
+  deviceCodeInvalid,
+  deviceCodeMissing,
+} from "#lib/api/sign-in-messages.svelte.js";
 import { getOriginalHost, getOriginalProto } from "#lib/server/request-host.js";
 
 async function fetchDeviceInfo(userCode: string) {
@@ -27,7 +34,7 @@ async function fetchDeviceInfo(userCode: string) {
 /** Get device code info for the device authorization page */
 export const getDeviceInfo = query(
   z.object({
-    userCode: z.string().min(1, "User code is required"),
+    userCode: z.string().min(1),
   }),
   async ({ userCode }) => {
     try {
@@ -35,7 +42,7 @@ export const getDeviceInfo = query(
     } catch (err) {
       const unchecked = deviceCodeRetryMessage(err);
       if (unchecked) throw error(errorStatus(err) ?? 503, unchecked);
-      throw error(400, "Invalid or expired device code");
+      throw error(400, deviceCodeInvalid());
     }
   }
 );
@@ -43,7 +50,7 @@ export const getDeviceInfo = query(
 /** Get client info for the consent page */
 export const getClientInfo = query(
   z.object({
-    clientId: z.string().min(1, "Client ID is required"),
+    clientId: z.string().min(1),
     scope: z.string(),
   }),
   async ({ clientId, scope }) => {
@@ -54,7 +61,7 @@ export const getClientInfo = query(
       return await apiClient.oAuth.getClientInfo(clientId, scope);
     } catch (err) {
       console.error("Error fetching client info:", err);
-      throw error(400, "Could not load the details of this app.");
+      throw error(400, appNotLoaded());
     }
   }
 );
@@ -64,7 +71,7 @@ export const getClientInfo = query(
 // ============================================================================
 
 const deviceLookupSchema = z.object({
-  user_code: z.string().min(1, "User code is required"),
+  user_code: z.string().min(1, { error: () => deviceCodeMissing() }),
 });
 
 /** Form handler to look up a device code */
@@ -72,24 +79,16 @@ export const lookupDeviceForm = form(deviceLookupSchema, async (data, issue) => 
   try {
     return { deviceInfo: await fetchDeviceInfo(data.user_code) };
   } catch (err) {
-    invalid(
-      issue.user_code(
-        deviceCodeRetryMessage(err) ??
-          "Invalid or expired device code. Please check the code and try again."
-      )
-    );
+    invalid(issue.user_code(deviceCodeRetryMessage(err) ?? deviceCodeInvalid()));
   }
 });
 
 const deviceApproveSchema = z.object({
-  user_code: z.string().min(1, "User code is required"),
+  user_code: z.string().min(1, { error: () => deviceCodeMissing() }),
 });
 
 function describeUndecided(err: unknown): string {
-  return (
-    deviceAnswerRetryMessage(err) ??
-    describeSubmitError(err, "The device code has expired or is no longer valid")
-  );
+  return deviceAnswerRetryMessage(err) ?? describeSubmitError(err, deviceCodeInvalid());
 }
 
 /** Form handler to approve a device authorization request */
@@ -184,14 +183,11 @@ export const consentForm = form(consentSchema, async (data, issue) => {
 
   if (response.status === 400) {
     const errorBody = await response.json().catch(() => null);
-    invalid(issue.client_id(errorBody?.errorDescription ?? "Invalid authorization request."));
+    invalid(issue.client_id(errorBody?.errorDescription ?? authorizationInvalid()));
     return;
   }
 
   if (response.status === 401) event.locals.answerUnauthorizedCommand();
 
-  throw error(
-    502,
-    `The authorization server sent an unexpected response (status ${response.status}).`
-  );
+  throw error(502, authorizationUnexpected(response.status));
 });

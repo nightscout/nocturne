@@ -86,7 +86,7 @@ internal static class StateSpanServiceMockExtensions
     /// Answers the treatment decomposer's span reads and bulk writes through the per-span forms, so a
     /// test sets up and verifies one span at a time: the open suspensions through
     /// <see cref="IStateSpanService.GetStateSpansAsync"/>, every write through
-    /// <see cref="IStateSpanService.UpsertStateSpanAsync"/>.
+    /// <see cref="IStateSpanService.UpsertStateSpanAsync(StateSpan, WriteOrigin, CancellationToken)"/>.
     /// </summary>
     public static Mock<IStateSpanService> AnswersBatchFormsPerSpan(this Mock<IStateSpanService> mock)
     {
