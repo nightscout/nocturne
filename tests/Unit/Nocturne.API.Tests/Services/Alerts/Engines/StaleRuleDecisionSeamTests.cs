@@ -417,7 +417,10 @@ public class StaleRuleDecisionSeamTests
         var excursion = await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-5), null, null);
         await store.UpsertTrackerStateAsync(new AlertTrackerState
         {
-            AlertRuleId = RuleId, State = "active", ActiveExcursionId = excursion.Id, UpdatedAt = T0.AddMinutes(-5),
+            AlertRuleId = RuleId,
+            State = "active",
+            ActiveExcursionId = excursion.Id,
+            UpdatedAt = T0.AddMinutes(-5),
         });
 
         var resolved = await engine.EvaluateAutoResolveAsync(Snapshot(rule), Glucose(60), CancellationToken.None);
