@@ -227,6 +227,38 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
     }
 
     [Fact]
+    public async Task Saving_a_stopped_channel_twice_in_one_list_does_not_start_it()
+    {
+        var setup = await CreateAsync();
+        var sitter = await MemberAsync(setup.Tenant, "Sitter");
+        await SaveStoppedAsync(setup, sitter);
+        var twice = Request(ChannelType.DiscordChannel, DiscordChannelId);
+        twice.Channels!.Add(new CreateAlertRuleChannelRequest { ChannelType = ChannelType.DiscordChannel, Destination = DiscordChannelId });
+
+        var saved = await setup.Service.SaveAsync(setup.Owner, null, twice, CancellationToken.None);
+
+        saved.Channels.Should().NotBeEmpty().And.OnlyContain(c => c.State == AlertChannelState.Stopped);
+        var stored = (await Rules(setup.Tenant).GetStarterRulesAsync(CancellationToken.None)).Values.SelectMany(r => r.Channels);
+        stored.Should().NotBeEmpty().And.OnlyContain(c => c.AddedBySubjectId == sitter && c.StopsAt < DateTime.UtcNow);
+    }
+
+    [Fact]
+    public async Task A_channel_that_stopped_only_on_a_rule_that_is_off_is_shown_as_stopped_until_it_is_kept()
+    {
+        var setup = await CreateAsync();
+        var request = Request(ChannelType.DiscordChannel, DiscordChannelId);
+        request = request with { Rules = request.Rules.ConvertAll(r => r.Kind == StarterAlertKind.High ? r with { IsEnabled = false } : r) };
+        await setup.Service.SaveAsync(setup.Owner, null, request, CancellationToken.None);
+        await StopAsync(setup, StarterAlertKind.High);
+
+        var shown = await ShownAsync(setup);
+        shown.State.Should().Be(AlertChannelState.Stopped);
+
+        var kept = await setup.Service.KeepChannelAsync(setup.Owner, null, shown.Id, CancellationToken.None);
+        kept.Channels.Should().ContainSingle().Which.State.Should().Be(AlertChannelState.Active);
+    }
+
+    [Fact]
     public async Task Keeping_a_channel_starts_it_on_every_rule_where_it_stopped_and_leaves_the_others()
     {
         var setup = await CreateAsync();

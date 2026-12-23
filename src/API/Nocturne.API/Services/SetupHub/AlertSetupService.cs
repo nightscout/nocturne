@@ -121,7 +121,9 @@ public class AlertSetupService(
     /// Each rule holds its own copy of a channel, and only a copy whose destination was typed in can
     /// differ, by when it stops: keeping one on a rule's own page leaves the others stopped. The copy
     /// that does not deliver, or stops first, speaks for all, so the item never shows a channel as
-    /// working while one of the rules sends nothing there.
+    /// working while one of the rules sends nothing there. A rule that is off counts too: it sends
+    /// nothing there once it is on again, and <see cref="KeepChannelAsync"/> repairs its copy with the
+    /// others.
     /// </remarks>
     private async Task<IReadOnlyList<JudgedChannel>> DescribedAsync(
         IReadOnlyList<AlertRuleChannelSnapshot> shown,

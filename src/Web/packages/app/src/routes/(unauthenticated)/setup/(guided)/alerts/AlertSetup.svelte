@@ -25,6 +25,7 @@
   } from "#lib/api/generated/setupAlerts.generated.remote.js";
   import { getSetupHub } from "#lib/api/generated/setupHubs.generated.remote.js";
   import {
+    AlertChannelState,
     AlertRouting,
     AlertThresholdSource,
     ChannelType,
@@ -82,6 +83,9 @@
   );
   const savedChannelNotSending = $derived(
     (status.channels ?? []).map(channelStateOf).some(isNotSending)
+  );
+  const savedChannelToKeep = $derived(
+    (status.channels ?? []).some((c) => c.state === AlertChannelState.Stopped && c.typedIn === true)
   );
   const needsAcknowledgement = $derived(
     !status.deliversWhileClosed && !status.needsDeliveryWhileClosed && !savedChannelNotSending
@@ -143,13 +147,21 @@
       channels: elsewhere ? channels.map(toChannelRequest) : undefined,
     });
     rules = copyRules(status);
-    // A save gives every channel a new id, which keeping a channel needs.
-    if (!status.toThisDevice) channels = (status.channels ?? []).map(toChannelDef);
+    // A save gives every channel a new id, which keeping a channel needs, and one to this device
+    // stores none.
+    channels = (status.channels ?? []).map(toChannelDef);
   }
 
   async function keepChannel(channelId: string) {
-    status = await keepSetupChannel(channelId);
-    return status.channels;
+    busy = true;
+    try {
+      status = await keepSetupChannel(channelId);
+      // A test sent before did not reach the channel, so its arrival is not asked about.
+      answer = null;
+      return status.channels;
+    } finally {
+      busy = false;
+    }
   }
 
   const saveOnly = () => run(save, "We could not save your alerts.");
@@ -297,6 +309,7 @@
           kinds={status.channelTypesOffered ?? []}
           requirement={status.relayRequirement}
           onKeep={keepChannel}
+          {busy}
         />
         <Button
           variant="link-underlined"
@@ -343,8 +356,13 @@
         <p class="text-base font-medium">Did it arrive?</p>
         {#if needsClosedChannel}
           <p class="text-sm text-muted-foreground" data-testid="alerts-needs-closed-channel">
-            To finish, send alerts somewhere that works while Nocturne is closed, then send another
-            test.
+            {#if savedChannelToKeep}
+              To finish, keep the channel that stopped or replace it with one that works while
+              Nocturne is closed, then send another test.
+            {:else}
+              To finish, send alerts somewhere that works while Nocturne is closed, then send
+              another test.
+            {/if}
           </p>
         {:else if needsAcknowledgement}
           <div class="flex items-start gap-2">
