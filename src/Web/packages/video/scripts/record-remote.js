@@ -102,12 +102,12 @@ export async function recordRemote(page, { label, transform = (encoded) => encod
 
 /** Scrolls the app's own scroll container, as some cards load their data only once in view. */
 export async function scrollThrough(page, steps) {
+  const calls = watchRemoteCalls(page);
   await page.mouse.move(900, 500);
   for (let step = 0; step < steps; step++) {
     await page.mouse.wheel(0, 700);
     await page.waitForTimeout(150);
   }
-  const calls = watchRemoteCalls(page);
   await calls.quiet();
   calls.stop();
 }
