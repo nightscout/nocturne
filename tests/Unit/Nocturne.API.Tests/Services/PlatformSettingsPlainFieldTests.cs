@@ -20,7 +20,7 @@ public sealed class PlatformSettingsPlainFieldTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private PlatformSettingsService Service(string? instanceKey = "test-instance-key", string? baseDomain = "nocturne.example") => new(
+    private PlatformSettingsService Service(string? instanceKey = "test-instance-key", string baseDomain = "nocturne.example") => new(
         new TestNocturneDbContextFactory(_db),
         new SecretEncryptionService(
             new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -135,7 +135,7 @@ public sealed class PlatformSettingsPlainFieldTests : IDisposable
         await service.UpsertAsync("google-health", true, google);
         ValueOf(await service.GetAsync("google-health"), "redirectUri").Should().Be(google["redirectUri"]);
 
-        (await Service(baseDomain: null).UpsertAsync("google-health", true, new() { ["redirectUri"] = "" }))
+        (await Service(baseDomain: "").UpsertAsync("google-health", true, new() { ["redirectUri"] = "" }))
             .Errors.Should().ContainKey("redirectUri");
         (await service.UpsertAsync("google-health", true, new() { ["redirectUri"] = "" })).Success.Should().BeTrue();
 
