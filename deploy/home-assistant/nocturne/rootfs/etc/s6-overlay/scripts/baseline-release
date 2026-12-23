@@ -23,8 +23,17 @@ query() {
 # As the API decides it (EnsureReachesBaselineAsync): a new database has no history, and one from a
 # newer release is not for this version to change.
 predates_baseline() {
+  newest_migration_is '<'
+}
+
+# True only on an answer, so a Postgres that is gone says neither this nor that it predates.
+reached_baseline() {
+  newest_migration_is '>='
+}
+
+newest_migration_is() {
   [[ "$(query "SELECT to_regclass('\"__EFMigrationsHistory\"') IS NOT NULL")" == t ]] || return 1
-  [[ "$(query "SELECT max(\"MigrationId\" COLLATE \"C\") < '$BASELINE' FROM \"__EFMigrationsHistory\"")" == t ]]
+  [[ "$(query "SELECT max(\"MigrationId\" COLLATE \"C\") $1 '$BASELINE' FROM \"__EFMigrationsHistory\"")" == t ]]
 }
 
 needed() {
@@ -54,7 +63,7 @@ migrate() {
 
   # A run that ended by itself at the baseline left only passes it could not finish. The API serves
   # with those left, and would never start here if they were waited for.
-  if (( status != 0 && status < 128 )) && ! predates_baseline; then
+  if (( status != 0 && status < 128 )) && reached_baseline; then
     rm -f "$UNFINISHED"
     echo "The migrations of $RELEASE are applied, but some of its work did not finish. The lines above name it. This version starts."
     exit 0
