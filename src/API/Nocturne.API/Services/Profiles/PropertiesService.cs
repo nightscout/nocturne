@@ -100,7 +100,7 @@ public class PropertiesService : IPropertiesService
         try
         {
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
-            var ddata = await _ddataService.GetDDataAsync(now, DDataCollections.All, cancellationToken);
+            var ddata = await _ddataService.GetDDataAsync(now, PropertyDDataSources.EveryProperty, cancellationToken);
             return await GetAllPropertiesAsync(ddata, await ReadIobCobAsync(now), cancellationToken);
         }
         catch (Exception ex)

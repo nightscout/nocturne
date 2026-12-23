@@ -84,7 +84,7 @@ public class PropertiesDDataLoadingTests
     }
 
     [Fact]
-    public async Task Summary_LoadsEachCollectionOnce()
+    public async Task Summary_LoadsEachCollectionItReadsOnce()
     {
         var ddata = DDataService();
         var summary = new SummaryService(
@@ -99,10 +99,24 @@ public class PropertiesDDataLoadingTests
 
         await summary.GetSummaryAsync(6);
 
-        VerifyLoads(sgvs: 1, treatments: 1, mbgs: 1, cals: 1, profiles: 1, deviceStatus: 1, food: 1, activity: 1, dbStats: 1);
+        VerifyLoads(sgvs: 1, treatments: 1, mbgs: 0, cals: 0, profiles: 1, deviceStatus: 1, food: 0, activity: 0, dbStats: 0);
         _iobCob.Verify(
             r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task AllProperties_LoadOnlyTheCollectionsAPropertyReads()
+    {
+        await Properties(DDataService()).GetAllPropertiesAsync();
+
+        VerifyLoads(sgvs: 1, treatments: 1, mbgs: 0, cals: 0, profiles: 1, deviceStatus: 1, food: 0, activity: 0, dbStats: 1);
+    }
+
+    [Fact]
+    public async Task AllProperties_AreTheSameAsFromEveryCollection()
+    {
+        Json(await Properties(DDataService()).GetAllPropertiesAsync()).Should().Be(Json(await FromEveryCollectionAsync()));
     }
 
     [Fact]
@@ -124,7 +138,7 @@ public class PropertiesDDataLoadingTests
     [Fact]
     public async Task EveryPropertyBuilt_HasASourceEntry()
     {
-        var built = await Properties(DDataService()).GetAllPropertiesAsync();
+        var built = await FromEveryCollectionAsync();
 
         built.Keys.Should().NotBeEmpty();
         built.Keys
@@ -156,10 +170,8 @@ public class PropertiesDDataLoadingTests
     [InlineData("runtimestate")]
     public async Task AProperty_IsTheSameFromItsOwnCollectionsAsFromAllOfThem(string name)
     {
-        var properties = Properties(DDataService());
-
-        var full = await properties.GetAllPropertiesAsync();
-        var restricted = await properties.GetPropertiesAsync([name]);
+        var full = await FromEveryCollectionAsync();
+        var restricted = await Properties(DDataService()).GetPropertiesAsync([name]);
 
         full.Should().ContainKey(name);
         Json(restricted).Should().Be(Json(new Dictionary<string, object> { [name] = full[name] }));
@@ -214,6 +226,13 @@ public class PropertiesDDataLoadingTests
         var properties = await Properties(DDataService()).GetPropertiesAsync(["bgnow"]);
 
         ((Dictionary<string, object>)properties["bgnow"])["mgdl"].Should().Be(150d);
+    }
+
+    private async Task<Dictionary<string, object>> FromEveryCollectionAsync()
+    {
+        var ddata = DDataService();
+        return await Properties(ddata).GetAllPropertiesAsync(
+            await ddata.GetDDataAsync(Now.ToUnixTimeMilliseconds(), DDataCollections.All), Reading());
     }
 
     private void VerifyLoads(
