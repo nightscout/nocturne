@@ -268,6 +268,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> RedateBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, CancellationToken cancellationToken = default) => Redate(records);
     public Task<DateTime?> GetLatestTreatmentTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);
     public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);
+    public Task<DateTime?> GetMovedTreatmentPointAsync(SyncDataType? type, string source, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
 
     private Task<DateTime?> WatermarkBy(DateTime notAfter) => Task.FromResult(Watermark <= notAfter ? Watermark : null);
     public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(string source, StoredTreatmentKey? after, int limit, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);

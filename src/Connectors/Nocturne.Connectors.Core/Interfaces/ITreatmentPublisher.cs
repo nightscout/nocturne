@@ -192,6 +192,19 @@ public interface ITreatmentPublisher
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// An estimate of the newest time <paramref name="source"/> gave, for a source with no record left whose time no
+    /// person changed, or null when none of its records was moved. The source's own time is not stored, so the
+    /// estimate can be after it.
+    /// </summary>
+    /// <param name="type">The sync data type to read, or null for every treatment type together.</param>
+    /// <param name="source">The connector data source the records were written under.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    Task<DateTime?> GetMovedTreatmentPointAsync(
+        SyncDataType? type,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The legacy ids of the treatment records <paramref name="source"/> has stored with an event
     /// time in [<paramref name="from"/>, <paramref name="to"/>], each with that event time.
     /// </summary>
