@@ -269,7 +269,6 @@ msgstr "Alto"
 #~ msgid "IsAuthenticated="
 #~ msgstr "Autenticado="
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
 #: src/lib/stores/auth-store.svelte.ts
 msgid "User"
 msgstr "Usuario"
@@ -448,7 +447,6 @@ msgstr "Última actualización: 21 de febrero de 2026"
 #: src/lib/components/members/TeamStaffList.svelte
 #: src/lib/components/patient/PatientDeviceManager.svelte
 #: src/lib/components/patient/labels.svelte.ts
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/status-pills/PumpValuePill.svelte
@@ -551,11 +549,11 @@ msgstr "Código de verificación"
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
-#: src/lib/components/profile/ProfileEditDialog.svelte
+#: src/lib/components/profile/CopyProfileDialog.svelte
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
-#: src/lib/components/schedule/GlucoseScheduleEditor.svelte
+#: src/lib/components/schedule/ScheduleEditor.svelte
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
@@ -762,7 +760,7 @@ msgstr "Activar"
 #: src/lib/components/reports/ReportPageSwitcher.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
 #: src/routes/(authenticated)/clock/+page.svelte
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "Edit"
 msgstr "Editar"
 
@@ -909,7 +907,7 @@ msgstr "Crear"
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
-#: src/lib/components/schedule/GlucoseScheduleEditor.svelte
+#: src/lib/components/schedule/ScheduleEditor.svelte
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
 #: src/lib/components/treatments/TreatmentFoodEntryEditDialog.svelte
@@ -976,7 +974,6 @@ msgstr "Roles separados por comas asignados a los nuevos usuarios de este provee
 
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/admin/OidcProviderDialog.svelte
-#: src/lib/components/profile/ProfileEditDialog.svelte
 msgid "Icon"
 msgstr "Icono"
 
@@ -1244,7 +1241,7 @@ msgstr "{0} minutos"
 
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
@@ -1252,9 +1249,8 @@ msgstr "{0} minutos"
 msgid "Default"
 msgstr "Predeterminado"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Sun"
-msgstr "Dom"
+#~ msgid "Sun"
+#~ msgstr "Dom"
 
 #~ msgid "Mon"
 #~ msgstr "Lun"
@@ -1314,10 +1310,11 @@ msgstr "Personalizado"
 #~ msgstr "Volumen ascendente"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "Telegram"
 msgstr "Telegram"
 
-#: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "WhatsApp"
 msgstr "WhatsApp"
 
@@ -1369,20 +1366,18 @@ msgstr "Gravedad"
 #: src/routes/(authenticated)/settings/account/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/[connector]/MyFitnessPalMatchingCard.svelte
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "<0/> Save"
 msgstr "<0/> Guardar"
 
 #: ../portal/src/routes/faq/+page.svelte
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "General"
 msgstr "General"
 
 #: src/lib/components/patient/PatientClinicalForm.svelte
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #: src/routes/(unauthenticated)/setup/steps/UnitsAndTimezone.svelte
@@ -1453,8 +1448,6 @@ msgstr "Restaurar"
 #: src/lib/components/audit/AuditMutationsTable.svelte
 #: src/lib/components/audit/AuditReadsTable.svelte
 #: src/lib/components/meals/MealsTable.svelte
-#: src/lib/components/profile/ProfileEditDialog.svelte
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/lib/components/schedule/ScheduleView.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
@@ -1674,7 +1667,7 @@ msgstr "<0/> Verificar"
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 #: src/routes/(unauthenticated)/setup/steps/AccountCreation.svelte
 msgid "Display name"
 msgstr "Nombre visible"
@@ -1808,7 +1801,6 @@ msgstr "Basal:"
 
 #: src/lib/components/calendar/CalendarHeader.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/constants/profile-icon-labels.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
 msgid "Calendar"
 msgstr "Calendario"
@@ -3541,9 +3533,8 @@ msgstr "Error al cargar las entradas recientes."
 #: src/lib/components/meal-matching/MealMatchReviewDialog.svelte
 #: src/lib/components/meals/MealBolusDialog.svelte
 #: src/lib/components/patient/CarbAbsorptionRateCard.svelte
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/profile/RawMmolSchedulesAlert.svelte
-#: src/lib/components/schedule/GlucoseScheduleEditor.svelte
+#: src/lib/components/schedule/ScheduleEditor.svelte
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
 #: src/lib/components/treatments/TreatmentEditDialog.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
@@ -4123,7 +4114,6 @@ msgstr "Tentempié"
 #: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
 #: src/lib/components/dashboard/widgets/TddWidget.svelte
 #: src/lib/components/patient/labels.svelte.ts
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/InsulinDeliveryChart.svelte
 #: src/lib/components/reports/InsulinDonutChart.svelte
 #: src/lib/components/reports/InsulinDonutChart.svelte
@@ -4276,7 +4266,6 @@ msgstr "Informes"
 
 #: src/lib/components/alerts/receipts.svelte.ts
 #: src/lib/components/dashboard/widgets/ClockWidget.svelte
-#: src/lib/constants/profile-icon-labels.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
 msgid "Clock"
 msgstr "Reloj"
@@ -5211,9 +5200,8 @@ msgstr "Eliminando..."
 #~ msgid "Delete Profile"
 #~ msgstr ""
 
-#: src/lib/components/profile/ProfileIconPicker.svelte
-msgid "Select an icon"
-msgstr "Seleccionar un icono"
+#~ msgid "Select an icon"
+#~ msgstr "Seleccionar un icono"
 
 #~ msgid "<0/> Edit Profile: {0}"
 #~ msgstr "<0/> Editar perfil: {0}"
@@ -5221,15 +5209,13 @@ msgstr "Seleccionar un icono"
 #~ msgid "I:C Ratio"
 #~ msgstr "Relación I:C"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
 msgid "ISF"
 msgstr "ISF"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "Targets"
-msgstr "Objetivos"
+#~ msgid "Targets"
+#~ msgstr "Objetivos"
 
 #~ msgid "Profile Name"
 #~ msgstr "Nombre del perfil"
@@ -5246,13 +5232,11 @@ msgstr "Objetivos"
 #~ msgid "Basal Rates"
 #~ msgstr "Tasas basales"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "Background insulin delivery rates throughout the day"
-msgstr "Tasas de administración basal de insulina a lo largo del día"
+#~ msgid "Background insulin delivery rates throughout the day"
+#~ msgstr "Tasas de administración basal de insulina a lo largo del día"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/RetrospectiveStats.svelte
-#: src/lib/components/schedule/ProfileSchedules.svelte
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
 #: src/routes/(authenticated)/reports/basal-analysis/BasalAnalysisContent.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
 msgid "U/hr"
@@ -5267,23 +5251,19 @@ msgstr "U/h"
 #~ msgid "Insulin Sensitivity Factor (ISF)"
 #~ msgstr "Factor de sensibilidad a la insulina (ISF)"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "How much your blood glucose drops per unit of insulin"
-msgstr "Cuánto disminuye la glucemia por cada unidad de insulina"
+#~ msgid "How much your blood glucose drops per unit of insulin"
+#~ msgstr "Cuánto disminuye la glucemia por cada unidad de insulina"
 
 #~ msgid "Target Blood Glucose Range"
 #~ msgstr "Intervalo objetivo de glucemia"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "Set your desired low and high targets throughout the day"
-msgstr "Establece los objetivos mínimo y máximo deseados a lo largo del día"
+#~ msgid "Set your desired low and high targets throughout the day"
+#~ msgstr "Establece los objetivos mínimo y máximo deseados a lo largo del día"
 
 #~ msgid "Target Low"
 #~ msgstr "Objetivo mínimo"
 
 #: src/lib/components/auth/IdentityOfferDialog.svelte
-#: src/lib/components/profile/ProfileEditDialog.svelte
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/setup/ScheduleEditor.svelte
 #: src/lib/components/trackers/tracker-notification-editor.svelte
 #: src/routes/(authenticated)/tools/packing/list/+page.svelte
@@ -5299,8 +5279,6 @@ msgstr "<0/> Añadir"
 #: src/lib/components/alerts/RuleBuilderLeafEditor.svelte
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/people/FlagRuleForm.svelte
-#: src/lib/components/profile/ProfileEditDialog.svelte
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/treatments/TreatmentsDataTable.svelte
 #: src/lib/components/ui/tooltip-background/TooltipHarness.test.svelte
 msgid "Value"
@@ -5309,13 +5287,11 @@ msgstr "Valor"
 #~ msgid "Target High"
 #~ msgstr "Objetivo máximo"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "Unsaved changes"
-msgstr "Cambios sin guardar"
+#~ msgid "Unsaved changes"
+#~ msgstr "Cambios sin guardar"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "No profile selected for editing."
-msgstr "No hay ningún perfil seleccionado para editar."
+#~ msgid "No profile selected for editing."
+#~ msgstr "No hay ningún perfil seleccionado para editar."
 
 #~ msgid "Externally Managed Profile"
 #~ msgstr "Perfil gestionado externamente"
@@ -5438,7 +5414,6 @@ msgstr "<0/> Glucosa prevista"
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/VersionList.svelte
-#: src/lib/constants/profile-icon-labels.svelte.ts
 #: src/routes/(authenticated)/reports/agp/+page.svelte
 msgid "Target"
 msgstr "Objetivo"
@@ -5968,6 +5943,8 @@ msgstr "<0/> Intentar de nuevo"
 #: src/routes/(authenticated)/settings/members/history/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #: src/routes/(authenticated)/wrapped/+page.svelte
+#: src/routes/(unauthenticated)/auth/confirm-email/+page.svelte
+#: src/routes/(unauthenticated)/auth/handoff/+page.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/steps/Finish.svelte
 msgid "Try again"
@@ -6055,7 +6032,6 @@ msgstr "No se pudieron cargar los datos retrospectivos"
 #~ msgstr "Flecha derecha"
 
 #: src/lib/components/wrapped/slides/Odd.svelte
-#: src/lib/constants/profile-icon-labels.svelte.ts
 msgid "Home"
 msgstr "Inicio"
 
@@ -6344,7 +6320,7 @@ msgstr "Revocar token de API"
 
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 #: src/lib/components/settings/ClientDevices.svelte
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "Revoke"
 msgstr "Revocar"
 
@@ -6907,7 +6883,6 @@ msgstr "IOB basal"
 
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
-#: src/lib/constants/profile-icon-labels.svelte.ts
 #: src/lib/utils/data-type-labels.svelte.ts
 #: src/routes/(authenticated)/reports/year-overview/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
@@ -12250,7 +12225,6 @@ msgstr "Mostrar indicadores de seguimiento"
 #~ msgid "Configure measurement units and display formats"
 #~ msgstr ""
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Blood glucose units"
 msgstr "Unidades de glucemia"
@@ -12455,15 +12429,12 @@ msgstr "<0/> Integraciones"
 #: ../portal/src/lib/components/SiteFooter.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/navigation/settings-navigation.svelte.ts
-#: src/routes/(authenticated)/alerts/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Discord"
 msgstr "Discord"
 
-#: src/routes/(authenticated)/alerts/+page.svelte
-msgid "Link a Discord account to receive alerts and use the Nocturne bot"
-msgstr "Vincula una cuenta de Discord para recibir alertas y utilizar el bot de Nocturne"
+#~ msgid "Link a Discord account to receive alerts and use the Nocturne bot"
+#~ msgstr "Vincula una cuenta de Discord para recibir alertas y utilizar el bot de Nocturne"
 
 #: src/routes/(authenticated)/settings/members/+page.svelte
 msgid "Member updated successfully."
@@ -12769,7 +12740,7 @@ msgstr "Rol eliminado correctamente."
 #: src/lib/components/dashboard/glucose-chart/dialogs/InspectionFooter.svelte
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/reports/custom/workspace/ReportWorkspace.svelte
-#: src/lib/components/schedule/TargetRangeCard.svelte
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(unauthenticated)/clock/[id]/+page@.svelte
@@ -13056,15 +13027,14 @@ msgstr "Selecciona un perfil para ver sus ajustes."
 msgid "External"
 msgstr "Externo"
 
-#. 0: relayedBy
+#. 0: origin.sourceName
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #, python-brace-format
 msgid "Managed by {0}"
 msgstr "Gestionado por {0}"
 
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "This profile is read-only because it is synced from an external device or service. Changes to therapy settings must be made on the source device."
-msgstr "Este perfil es de solo lectura porque se sincroniza desde un dispositivo o servicio externo. Los cambios en los ajustes de terapia deben hacerse en el dispositivo de origen."
+#~ msgid "This profile is read-only because it is synced from an external device or service. Changes to therapy settings must be made on the source device."
+#~ msgstr "Este perfil es de solo lectura porque se sincroniza desde un dispositivo o servicio externo. Los cambios en los ajustes de terapia deben hacerse en el dispositivo de origen."
 
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "<0/> Read-only"
@@ -13095,11 +13065,11 @@ msgstr "Hidratos/h"
 msgid "{0} g/hr"
 msgstr "{0} g/h"
 
-#: src/lib/components/schedule/ProfileSchedules.svelte
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
 msgid "Background insulin delivery rates"
 msgstr "Tasas de administración de insulina basal"
 
-#: src/lib/components/schedule/ProfileSchedules.svelte
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
 msgid "Grams of carbs per unit of insulin"
 msgstr "Gramos de hidratos por unidad de insulina"
 
@@ -13107,7 +13077,7 @@ msgstr "Gramos de hidratos por unidad de insulina"
 #~ msgstr "Sensibilidad a la insulina (ISF)"
 
 #: src/lib/components/profile/RawMmolScheduleEditDialog.svelte
-#: src/lib/components/schedule/ProfileSchedules.svelte
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
 msgid "BG drop per unit of insulin"
 msgstr "Descenso de glucosa por unidad de insulina"
 
@@ -13115,9 +13085,7 @@ msgstr "Descenso de glucosa por unidad de insulina"
 #~ msgstr "Rango objetivo"
 
 #: src/lib/components/profile/RawMmolScheduleEditDialog.svelte
-#: src/lib/components/schedule/TargetRangeCard.svelte
-#: src/lib/components/schedule/TargetRangeCard.svelte
-#: src/lib/components/schedule/TargetRangeCard.svelte
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
 msgid "Desired blood glucose range"
 msgstr "Rango de glucemia deseado"
 
@@ -14093,71 +14061,69 @@ msgstr "Conectar con tu instancia de Nocturne"
 msgid "Enter your Nocturne instance URL and complete the OAuth authorization flow. Sensors will be created automatically based on your available data."
 msgstr "Introduce la URL de tu instancia de Nocturne y completa el flujo de autorización OAuth. Los sensores se crearán automáticamente según los datos disponibles."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "Failed to set default link."
 msgstr "No se pudo establecer el enlace predeterminado."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "Failed to update link."
 msgstr "No se pudo actualizar el enlace."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "Failed to revoke link."
 msgstr "No se pudo revocar el enlace."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Failed to start Discord link flow."
 msgstr "No se pudo iniciar el proceso de vinculación con Discord."
 
 #~ msgid "Discord Integration"
 #~ msgstr "Integración con Discord"
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
-msgid "Link your Discord account to query glucose and receive alerts through the Nocturne bot."
-msgstr "Vincula tu cuenta de Discord para consultar la glucosa y recibir alertas mediante el bot de Nocturne."
+#~ msgid "Link your Discord account to query glucose and receive alerts through the Nocturne bot."
+#~ msgstr "Vincula tu cuenta de Discord para consultar la glucosa y recibir alertas mediante el bot de Nocturne."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "Linked accounts"
 msgstr "Cuentas vinculadas"
 
 #~ msgid "No Discord accounts linked yet. Use the button below to connect one."
 #~ msgstr "Aún no hay cuentas de Discord vinculadas. Usa el botón de abajo para conectar una."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "Label (used in <0/>)"
 msgstr "Etiqueta (utilizada en <0/>)"
 
 #: src/lib/components/settings/ClientDevices.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/edit/+page.svelte
 #: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "<0/> Cancel"
 msgstr "<0/> Cancelar"
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
-msgid "· Discord <0/>"
-msgstr "· Discord <0/>"
+#~ msgid "· Discord <0/>"
+#~ msgstr "· Discord <0/>"
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "Set as default"
 msgstr "Establecer como predeterminada"
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "<0/> Link my Discord account"
 msgstr "<0/> Vincular mi cuenta de Discord"
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Add the bot to a Discord server"
 msgstr "Añadir el bot a un servidor de Discord"
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Invite the Nocturne bot to a Discord server you manage so you can use <0/> there."
 msgstr "Invita al bot de Nocturne a un servidor de Discord que administres para poder utilizar <0/> allí."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Open Discord invite"
 msgstr "Abrir invitación de Discord"
 
@@ -14323,6 +14289,8 @@ msgstr "Gravedad: {0}"
 #: src/lib/components/people/PeopleFilters.svelte
 #: src/lib/components/people/PeoplePage.svelte
 #: src/lib/components/people/PersonPanel.svelte
+#: src/lib/components/status-pills/COBPill.svelte
+#: src/lib/components/status-pills/IOBPill.svelte
 #: src/lib/components/teams/PersonStaffPanel.svelte
 #: src/lib/components/therapy-timeline/ChangeDetail.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/+page.svelte
@@ -15222,6 +15190,7 @@ msgstr "Visitar GitHub"
 #. 0: value.toFixed(2)
 #. 0: m
 #. 0: (point.profileBasalRate ?? 0).toFixed(2)
+#. 0: d.extendedBolusRate.toFixed(2)
 #. 0: d.basalRate.toFixed(2)
 #. 0: d.scheduledBasalRate.toFixed(2)
 #. 0: data.injection.estimatedRate
@@ -15231,6 +15200,7 @@ msgstr "Visitar GitHub"
 #: src/lib/components/alerts/leafValueText.svelte.ts
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/reports/InsulinDeliveryChart.svelte
+#: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/status-pills/BasalPill.svelte
@@ -15817,8 +15787,10 @@ msgstr "Capacidades"
 #~ msgstr "{0} no está vinculado; conéctalo en Conectores y aplicaciones para habilitar la entrega."
 
 #: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/command-palette/CommandPaletteVitals.svelte
 #: src/lib/components/dashboard/widgets/WidgetPlaceholder.svelte
 #: src/lib/components/reports/loop-analysis/PageBodyLoading.svelte
+#: src/lib/components/shared/ReadPending.svelte
 msgid "Loading"
 msgstr "Cargando"
 
@@ -15854,8 +15826,9 @@ msgstr "Selecciona un seguimiento"
 #~ msgid "h (negative = before a scheduled event)"
 #~ msgstr "h (negativo = antes de un evento programado)"
 
-#~ msgid "Slack"
-#~ msgstr "Slack"
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "Slack"
+msgstr "Slack"
 
 #~ msgid "Resend (Email)"
 #~ msgstr "Resend (correo electrónico)"
@@ -17420,9 +17393,8 @@ msgstr "Tus pesos registrados a lo largo del tiempo."
 #~ msgid "{0} years ago"
 #~ msgstr "Hace {0} años"
 
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "Profiles are typically uploaded from your diabetes management app (like AAPS, Loop, or xDrip+). They contain your basal rates, insulin sensitivity factors, and carb ratios."
-msgstr "Los perfiles suelen cargarse desde tu aplicación de gestión de diabetes (como AAPS, Loop o xDrip+). Contienen tus tasas basales, factores de sensibilidad a la insulina y ratios de carbohidratos."
+#~ msgid "Profiles are typically uploaded from your diabetes management app (like AAPS, Loop, or xDrip+). They contain your basal rates, insulin sensitivity factors, and carb ratios."
+#~ msgstr "Los perfiles suelen cargarse desde tu aplicación de gestión de diabetes (como AAPS, Loop o xDrip+). Contienen tus tasas basales, factores de sensibilidad a la insulina y ratios de carbohidratos."
 
 #~ msgid "Switching..."
 #~ msgstr "Cambiando..."
@@ -20461,24 +20433,22 @@ msgstr "Prefiero no decirlo"
 msgid "Sleep sessions, stages, and overnight biometrics"
 msgstr "Sesiones de sueño, fases y biometría nocturna"
 
-#: src/lib/components/schedule/GlucoseScheduleEditor.svelte
+#: src/lib/components/schedule/ScheduleEditor.svelte
 msgid "Every time block needs a start time."
 msgstr "Cada bloque horario necesita una hora de inicio."
 
-#: src/lib/components/schedule/GlucoseScheduleEditor.svelte
+#: src/lib/components/schedule/ScheduleEditor.svelte
 msgid "Low and high targets must be greater than zero."
 msgstr "Los objetivos bajo y alto deben ser mayores que cero."
 
-#: src/lib/components/schedule/GlucoseScheduleEditor.svelte
-msgid "Each low target must be below its high target."
-msgstr "Cada objetivo bajo debe ser inferior a su objetivo alto."
+#~ msgid "Each low target must be below its high target."
+#~ msgstr "Cada objetivo bajo debe ser inferior a su objetivo alto."
 
-#: src/lib/components/schedule/GlucoseScheduleEditor.svelte
+#: src/lib/components/schedule/ScheduleEditor.svelte
 msgid "Time blocks must have unique start times."
 msgstr "Los bloques horarios deben tener horas de inicio únicas."
 
 #: src/lib/components/profile/RawMmolScheduleEditDialog.svelte
-#: src/lib/components/schedule/TargetRangeCard.svelte
 msgid "Failed to save target range"
 msgstr "No se pudo guardar el rango objetivo"
 
@@ -20974,6 +20944,8 @@ msgid "You can still sign in the usual way."
 msgstr "Aún puedes iniciar sesión de la forma habitual."
 
 #: src/routes/(unauthenticated)/auth/handoff/+page.svelte
+#: src/routes/(unauthenticated)/auth/handoff/+page.svelte
+#: src/routes/(unauthenticated)/auth/handoff/+page.svelte
 msgid "Sign in normally"
 msgstr "Iniciar sesión normalmente"
 
@@ -21284,7 +21256,7 @@ msgstr "No hay datos de CGM que coincidan con esta sesión"
 #~ msgid "Discord accounts linked to <0>this Nocturne account</0>. Each one can be queried from Discord with <1/>."
 #~ msgstr "Cuentas de Discord vinculadas a <0>esta cuenta de Nocturne</0>. Cada una se puede consultar desde Discord con <1/>."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "<0/> without a label goes to <1/> on another Nocturne account."
 msgstr "<0/> sin etiqueta va a <1/> en otra cuenta de Nocturne."
 
@@ -24135,10 +24107,12 @@ msgid "Bolus insulin: {0}U"
 msgstr "Insulina en bolo: {0} U"
 
 #. 0: contact.name
+#. 0: look.title
 #. 0: member.displayName
 #. 0: def.name
 #. 0: row.displayName
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
@@ -26166,9 +26140,8 @@ msgstr "Establecer como predeterminado"
 msgid "Switch…"
 msgstr "Cambiar…"
 
-#: src/routes/(unauthenticated)/auth/recovery/+page.svelte
-msgid "Too many attempts. Wait a minute, then try again."
-msgstr "Demasiados intentos. Espera un minuto y vuelve a intentarlo."
+#~ msgid "Too many attempts. Wait a minute, then try again."
+#~ msgstr "Demasiados intentos. Espera un minuto y vuelve a intentarlo."
 
 #~ msgid "That recovery code has expired or was already used. Ask an administrator for a new one."
 #~ msgstr "Ese código de recuperación ha caducado o ya se ha utilizado. Solicita uno nuevo a un administrador."
@@ -28538,7 +28511,7 @@ msgstr "Una tasa basal más alta significa más insulina cada hora."
 #: src/lib/components/profile/RawMmolScheduleEditDialog.svelte
 #: src/lib/components/profile/RawMmolSchedulesAlert.svelte
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
-#: src/lib/components/schedule/ProfileSchedules.svelte
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
 msgid "Insulin sensitivity (ISF)"
 msgstr "Sensibilidad a la insulina (ISF)"
 
@@ -29733,7 +29706,7 @@ msgstr "He anotado mis códigos de recuperación"
 msgid "Add a condition that signals when the alert resolves."
 msgstr "Añade una condición que indique cuándo se resuelve la alerta."
 
-#. 0: platformLabel(opt.platform)
+#. 0: platformName(opt.platform)
 #: src/lib/components/alerts/ChannelsSection.svelte
 #, python-brace-format
 msgid "{0} not linked. Nothing is delivered until it is connected."
@@ -29990,13 +29963,11 @@ msgstr "Flujos detectados en lecturas recientes que todavía no están vinculado
 msgid "We could not save your patient record. Your changes are still here. Try again."
 msgstr "No se ha podido guardar tu ficha de paciente. Tus cambios siguen aquí. Inténtalo de nuevo."
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "Grams of carbs covered by one unit of insulin"
-msgstr "Gramos de hidratos de carbono cubiertos por una unidad de insulina"
+#~ msgid "Grams of carbs covered by one unit of insulin"
+#~ msgstr "Gramos de hidratos de carbono cubiertos por una unidad de insulina"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "This profile is managed by an external source (for example, Glooko). <0/> Any changes made here will <1>NOT</1> be reflected on your device (pump/CGM). They will only affect how data is viewed in Nocturne."
-msgstr "Este perfil está gestionado por una fuente externa (por ejemplo, Glooko). <0/> Los cambios que hagas aquí <1>NO</1> se reflejarán en tu dispositivo (bomba/MCG). Solo afectarán a cómo se muestran los datos en Nocturne."
+#~ msgid "This profile is managed by an external source (for example, Glooko). <0/> Any changes made here will <1>NOT</1> be reflected on your device (pump/CGM). They will only affect how data is viewed in Nocturne."
+#~ msgstr "Este perfil está gestionado por una fuente externa (por ejemplo, Glooko). <0/> Los cambios que hagas aquí <1>NO</1> se reflejarán en tu dispositivo (bomba/MCG). Solo afectarán a cómo se muestran los datos en Nocturne."
 
 #: src/lib/components/reports/ClinicalInsights.svelte
 msgid "Not enough data yet to generate insights. Keep tracking."
@@ -30440,9 +30411,8 @@ msgstr "Una <0>cuenta de Oracle Cloud</0>. Para registrarte necesitas una tarjet
 msgid "Which option to choose"
 msgstr "Qué opción elegir"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "Points your DuckDNS name at that address when you give it the token. For any other domain, it prints the two records to create by hand"
-msgstr "Apunta tu nombre de DuckDNS a esa dirección cuando proporcionas el token. Para cualquier otro dominio, muestra los dos registros que debes crear manualmente"
+#~ msgid "Points your DuckDNS name at that address when you give it the token. For any other domain, it prints the two records to create by hand"
+#~ msgstr "Apunta tu nombre de DuckDNS a esa dirección cuando proporcionas el token. Para cualquier otro dominio, muestra los dos registros que debes crear manualmente"
 
 #~ msgid "Installs Folding@home on a nightly schedule if you chose it above"
 #~ msgstr "Instala Folding@home con una programación nocturna si lo has elegido anteriormente"
@@ -32260,7 +32230,6 @@ msgstr "Enviar una alerta de prueba"
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 #: src/lib/components/people/PeopleFilters.svelte
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/treatments/TreatmentEditDialog.svelte
 #: src/routes/(authenticated)/settings/patient/+page.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
@@ -32649,7 +32618,7 @@ msgid "They can also change settings, therapy settings included, edit or delete 
 msgstr "También puede modificar los ajustes, incluidos los del tratamiento, editar o eliminar glucemias y datos de dispositivos, gestionar roles y decidir quién más tiene acceso."
 
 #. 0: otherUnitLabel; 1: unitLabel
-#: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
+#: src/lib/utils/wrong-unit.svelte.ts
 #, python-brace-format
 msgid "This looks like a value in {0}, but these fields are in {1}. Check which unit the number from the care team is in."
 msgstr "Este parece ser un valor expresado en {0}, pero estos campos utilizan {1}. Comprueba en qué unidad te facilitó la cifra el equipo médico."
@@ -32706,8 +32675,7 @@ msgstr "Esto es opcional. Aquí los valores de glucemia se expresan en {0}, la u
 msgid "<0>Open Devices in a new tab</0> to set the insulins in use."
 msgstr "<0>Abre Dispositivos en una pestaña nueva</0> para configurar las insulinas utilizadas."
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-#: src/lib/components/schedule/ProfileSchedules.svelte
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
 msgid "Basal rates"
 msgstr "Tasas basales"
@@ -32736,9 +32704,7 @@ msgstr "Cuánto disminuye la glucemia una unidad de insulina."
 #: src/lib/components/profile/RawMmolScheduleEditDialog.svelte
 #: src/lib/components/profile/RawMmolSchedulesAlert.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/lib/components/schedule/TargetRangeCard.svelte
-#: src/lib/components/schedule/TargetRangeCard.svelte
-#: src/lib/components/schedule/TargetRangeCard.svelte
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
 msgid "Target range"
 msgstr "Intervalo objetivo"
@@ -32799,15 +32765,12 @@ msgstr "Esto es lo que Nocturne importó de tu sitio Nightscout."
 msgid "These are the settings you entered."
 msgstr "Estos son los ajustes que introdujiste."
 
-#. 0: app; 1: app
-#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
 #, python-brace-format
-msgid "If something here does not match, change it in {0}. If {1} sends its settings again, they replace these, so a change made here would not last."
-msgstr "Si algún valor no coincide, modifícalo en {0}. Si {1} vuelve a enviar sus ajustes, sustituirán a estos, por lo que cualquier cambio realizado aquí no se conservará."
+#~ msgid "If something here does not match, change it in {0}. If {1} sends its settings again, they replace these, so a change made here would not last."
+#~ msgstr "Si algún valor no coincide, modifícalo en {0}. Si {1} vuelve a enviar sus ajustes, sustituirán a estos, por lo que cualquier cambio realizado aquí no se conservará."
 
-#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
-msgid "If something here does not match, change it in the app that sent these settings. If that app sends its settings again, they replace these."
-msgstr "Si algún valor no coincide, modifícalo en la aplicación que envió estos ajustes. Si esa aplicación vuelve a enviarlos, sustituirán a estos."
+#~ msgid "If something here does not match, change it in the app that sent these settings. If that app sends its settings again, they replace these."
+#~ msgstr "Si algún valor no coincide, modifícalo en la aplicación que envió estos ajustes. Si esa aplicación vuelve a enviarlos, sustituirán a estos."
 
 #. 0: voice.name
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
@@ -32823,19 +32786,15 @@ msgstr "Si algún valor no coincide, modifícalo en la aplicación que utilizas 
 msgid "If something here does not match, change it in the app in use now. If that app sends its settings to Nocturne, they replace these."
 msgstr "Si algún valor no coincide, modifícalo en la aplicación utilizada actualmente. Si esa aplicación envía sus ajustes a Nocturne, sustituirán a estos."
 
-#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
-msgid "If no app sends your settings to Nocturne, you can find them on the <0>profile page</0> and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
-msgstr "Si ninguna aplicación envía tus ajustes a Nocturne, puedes encontrarlos en la <0>página del perfil</0> y cambiar allí el intervalo objetivo. Las tasas basales, los ratios de hidratos de carbono y la sensibilidad a la insulina todavía no se pueden cambiar en Nocturne."
+#~ msgid "If no app sends your settings to Nocturne, you can find them on the <0>profile page</0> and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
+#~ msgstr "Si ninguna aplicación envía tus ajustes a Nocturne, puedes encontrarlos en la <0>página del perfil</0> y cambiar allí el intervalo objetivo. Las tasas basales, los ratios de hidratos de carbono y la sensibilidad a la insulina todavía no se pueden cambiar en Nocturne."
 
-#. 0: voice.name
-#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
 #, python-brace-format
-msgid "If no app sends {0}'s settings to Nocturne, you can find them on the <0>profile page</0> and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
-msgstr "Si ninguna aplicación envía los ajustes de {0} a Nocturne, puedes encontrarlos en la <0>página del perfil</0> y cambiar allí el intervalo objetivo. Las tasas basales, los ratios de hidratos de carbono y la sensibilidad a la insulina todavía no se pueden cambiar en Nocturne."
+#~ msgid "If no app sends {0}'s settings to Nocturne, you can find them on the <0>profile page</0> and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
+#~ msgstr "Si ninguna aplicación envía los ajustes de {0} a Nocturne, puedes encontrarlos en la <0>página del perfil</0> y cambiar allí el intervalo objetivo. Las tasas basales, los ratios de hidratos de carbono y la sensibilidad a la insulina todavía no se pueden cambiar en Nocturne."
 
-#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
-msgid "If no app sends these settings to Nocturne, you can find them on the <0>profile page</0> and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
-msgstr "Si ninguna aplicación envía estos ajustes a Nocturne, puedes encontrarlos en la <0>página del perfil</0> y cambiar allí el intervalo objetivo. Las tasas basales, los ratios de hidratos de carbono y la sensibilidad a la insulina todavía no se pueden cambiar en Nocturne."
+#~ msgid "If no app sends these settings to Nocturne, you can find them on the <0>profile page</0> and change the target range there. Basal rates, carb ratios and insulin sensitivity cannot be changed in Nocturne yet."
+#~ msgstr "Si ninguna aplicación envía estos ajustes a Nocturne, puedes encontrarlos en la <0>página del perfil</0> y cambiar allí el intervalo objetivo. Las tasas basales, los ratios de hidratos de carbono y la sensibilidad a la insulina todavía no se pueden cambiar en Nocturne."
 
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
 msgid "Where to fix it"
@@ -34325,76 +34284,59 @@ msgstr "Ver rol"
 #~ msgid "Create profile"
 #~ msgstr "Crear perfil"
 
-#. 0: editedStoreName ?? "Unknown"
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #, python-brace-format
-msgid "<0/> Edit profile: {0}"
-msgstr "<0/> Editar perfil: {0}"
+#~ msgid "<0/> Edit profile: {0}"
+#~ msgstr "<0/> Editar perfil: {0}"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "Modify your therapy settings. Changes are not saved until you select Save."
-msgstr "Modifica los ajustes de tu tratamiento. Los cambios no se guardarán hasta que selecciones Guardar."
+#~ msgid "Modify your therapy settings. Changes are not saved until you select Save."
+#~ msgstr "Modifica los ajustes de tu tratamiento. Los cambios no se guardarán hasta que selecciones Guardar."
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "I:C ratio"
-msgstr "Relación insulina/hidratos de carbono (I:C)"
+#~ msgid "I:C ratio"
+#~ msgstr "Relación insulina/hidratos de carbono (I:C)"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/reports/custom/workspace/ChartOptions.svelte
 msgid "Profile name"
 msgstr "Nombre del perfil"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "Duration of insulin action (hours)"
-msgstr "Duración de la acción de la insulina (horas)"
+#~ msgid "Duration of insulin action (hours)"
+#~ msgstr "Duración de la acción de la insulina (horas)"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "Carbs absorption rate (g/hr)"
-msgstr "Velocidad de absorción de hidratos de carbono (g/h)"
+#~ msgid "Carbs absorption rate (g/hr)"
+#~ msgstr "Velocidad de absorción de hidratos de carbono (g/h)"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-#: src/lib/components/schedule/ProfileSchedules.svelte
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
 msgid "Carb ratios (I:C)"
 msgstr "Relaciones insulina/hidratos de carbono (I:C)"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "Insulin sensitivity factor (ISF)"
-msgstr "Factor de sensibilidad a la insulina (FSI)"
+#~ msgid "Insulin sensitivity factor (ISF)"
+#~ msgstr "Factor de sensibilidad a la insulina (FSI)"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "Target blood glucose range"
-msgstr "Intervalo objetivo de glucemia"
+#~ msgid "Target blood glucose range"
+#~ msgstr "Intervalo objetivo de glucemia"
 
 #: src/lib/components/alerts/alert-labels.svelte.ts
-#: src/lib/components/profile/ProfileEditDialog.svelte
 msgid "Target low"
 msgstr "Objetivo inferior"
 
 #: src/lib/components/alerts/alert-labels.svelte.ts
-#: src/lib/components/profile/ProfileEditDialog.svelte
 msgid "Target high"
 msgstr "Objetivo superior"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "Externally managed profile"
-msgstr "Perfil gestionado externamente"
+#~ msgid "Externally managed profile"
+#~ msgstr "Perfil gestionado externamente"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
-msgid "I understand"
-msgstr "Lo entiendo"
+#~ msgid "I understand"
+#~ msgstr "Lo entiendo"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/schedule/ScheduleView.svelte
 msgid "<0/> Add time block"
 msgstr "<0/> Añadir tramo horario"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/schedule/ScheduleView.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 msgid "Start time"
 msgstr "Hora de inicio"
 
-#: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/schedule/ScheduleView.svelte
 msgid "No time blocks configured. Select \"Add time block\" to get started."
 msgstr "No hay tramos horarios configurados. Selecciona «Añadir tramo horario» para empezar."
@@ -34404,9 +34346,8 @@ msgstr "No hay tramos horarios configurados. Selecciona «Añadir tramo horario�
 msgid "Read & write"
 msgstr "Lectura y escritura"
 
-#: src/lib/components/schedule/TargetRangeCard.svelte
-msgid "Set target range"
-msgstr "Establecer intervalo objetivo"
+#~ msgid "Set target range"
+#~ msgstr "Establecer intervalo objetivo"
 
 #: src/lib/components/setup/ScheduleEditor.svelte
 msgid "No entries yet. Select Add to create one."
@@ -34789,9 +34730,11 @@ msgstr "Valor del perfil basal"
 
 #: src/lib/components/status-pills/COBPill.svelte
 #: src/lib/components/status-pills/COBPill.svelte
+#: src/lib/components/status-pills/COBPill.svelte
 msgid "Last carbs"
 msgstr "Últimos hidratos de carbono"
 
+#: src/lib/components/status-pills/IOBPill.svelte
 #: src/lib/components/status-pills/IOBPill.svelte
 #: src/lib/components/status-pills/IOBPill.svelte
 msgid "Last bolus"
@@ -36822,9 +36765,8 @@ msgstr "Guía de configuración"
 msgid "Google Health is disconnected. Nocturne kept your imported data."
 msgstr "Google Health está desconectado. Nocturne ha conservado los datos importados."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
-msgid "Discord integration"
-msgstr "Integración con Discord"
+#~ msgid "Discord integration"
+#~ msgstr "Integración con Discord"
 
 #~ msgid "Discord OAuth2 is not configured on this instance. Ask the administrator to add the Application ID and Client Secret under Settings > Admin > Integrations. The administrator can also set <0/> and <1/>. Or run <2/> directly from Discord."
 #~ msgstr ""
@@ -38017,9 +37959,8 @@ msgstr "Todavía no se ha añadido ninguna insulina"
 msgid "Add your first insulin to get started."
 msgstr "Añade tu primera insulina para empezar."
 
-#: src/lib/components/schedule/TargetRangeCard.svelte
-msgid "No target range configured"
-msgstr "No hay ningún intervalo objetivo configurado"
+#~ msgid "No target range configured"
+#~ msgstr "No hay ningún intervalo objetivo configurado"
 
 #: src/lib/components/settings/ActiveSessions.svelte
 msgid "No active sessions found"
@@ -38198,13 +38139,11 @@ msgstr "Primer panel"
 msgid "Second panel"
 msgstr "Segundo panel"
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
-msgid "No Discord accounts linked yet"
-msgstr "Todavía no hay cuentas de Discord vinculadas"
+#~ msgid "No Discord accounts linked yet"
+#~ msgstr "Todavía no hay cuentas de Discord vinculadas"
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
-msgid "Use the button below to connect one."
-msgstr "Utiliza el botón de abajo para conectar una."
+#~ msgid "Use the button below to connect one."
+#~ msgstr "Utiliza el botón de abajo para conectar una."
 
 #: src/routes/(authenticated)/tools/packing/list/+page.svelte
 msgid "All packed"
@@ -38579,9 +38518,8 @@ msgstr "<0/>Volver"
 msgid "<0/>Back to setup"
 msgstr "<0/>Volver a la configuración"
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
-msgid "Discord accounts linked to <0>this Nocturne account</0> . Each one can be queried from Discord with <1/> ."
-msgstr "Cuentas de Discord vinculadas a <0>esta cuenta de Nocturne</0>. Puedes consultar cada una desde Discord mediante <1/>."
+#~ msgid "Discord accounts linked to <0>this Nocturne account</0> . Each one can be queried from Discord with <1/> ."
+#~ msgstr "Cuentas de Discord vinculadas a <0>esta cuenta de Nocturne</0>. Puedes consultar cada una desde Discord mediante <1/>."
 
 #~ msgid "Discord OAuth2 is not configured on this instance. Ask the administrator to add the Application ID and Client Secret under Settings > Admin > Integrations. The administrator can also set <0/> and <1/> . Or run <2/> directly from Discord."
 #~ msgstr ""
@@ -38617,9 +38555,8 @@ msgstr "Perfil, claves de acceso, aplicaciones de autenticación, códigos de re
 msgid "Theme, units, language, and display preferences."
 msgstr "Tema, unidades, idioma y preferencias de visualización."
 
-#: src/lib/navigation/settings-navigation.svelte.ts
-msgid "Link your Discord account to get alerts and data in chat."
-msgstr "Vincula tu cuenta de Discord para recibir alertas y consultar datos en el chat."
+#~ msgid "Link your Discord account to get alerts and data in chat."
+#~ msgstr "Vincula tu cuenta de Discord para recibir alertas y consultar datos en el chat."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Settings for this site and the person it monitors."
@@ -38878,7 +38815,7 @@ msgstr "Este espacio de usuario no tiene miembros."
 msgid "Change the display name and the status of <0/>."
 msgstr "Cambia el nombre para mostrar y el estado de <0/>."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Discord OAuth2 is not configured on this instance. Ask the administrator to add the Application ID and Client Secret under Platform > Administration > Integrations. The administrator can also set <0/> and <1/>. Or run <2/> directly from Discord."
 msgstr "Discord OAuth2 no está configurado en esta instancia. Pide al administrador que añada el ID de aplicación y el secreto de cliente en Plataforma > Administración > Integraciones. El administrador también puede configurar <0/> y <1/>. O ejecuta <2/> directamente desde Discord."
 
@@ -41414,6 +41351,7 @@ msgid "Add at least one place for the alert to go."
 msgstr "Añade al menos un destino para la alerta."
 
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
+#: src/lib/components/profile/CopyProfileDialog.svelte
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
 #: src/routes/(authenticated)/alerts/new/+page.svelte
 #: src/routes/(authenticated)/trackers/new/+page.svelte
@@ -43796,6 +43734,7 @@ msgstr "No se ha podido guardar el informe. Inténtalo de nuevo."
 msgid "<0/> Save as"
 msgstr "<0/> Guardar como"
 
+#: src/lib/components/profile/CopyProfileDialog.svelte
 #: src/lib/components/reports/custom/workspace/SaveControl.svelte
 msgid "Name of the copy"
 msgstr "Nombre de la copia"
@@ -44949,7 +44888,6 @@ msgid "Phone and uploader"
 msgstr "Teléfono y envío de datos"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/lib/constants/profile-icon-labels.svelte.ts
 msgid "Heart"
 msgstr "Corazón"
 
@@ -46169,9 +46107,8 @@ msgstr "Tardará un momento."
 msgid "You can close this page or carry on below."
 msgstr "Puedes cerrar esta página o continuar más abajo."
 
-#: src/routes/(unauthenticated)/auth/confirm-email/+page.svelte
-msgid "The link has expired or was already used."
-msgstr "El enlace ha caducado o ya se ha utilizado."
+#~ msgid "The link has expired or was already used."
+#~ msgstr "El enlace ha caducado o ya se ha utilizado."
 
 #: src/routes/(unauthenticated)/auth/confirm-email/+page.svelte
 msgid "Open Nocturne"
@@ -49493,6 +49430,7 @@ msgid "Hours:"
 msgstr "Horas:"
 
 #: src/lib/clock-builder/labels.svelte.ts
+#: src/lib/components/alerts/metByText.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Forecast"
@@ -49539,7 +49477,7 @@ msgstr "Estos valores parecen estar en mmol/L, pero se han guardado como mg/dL. 
 msgid "Some profile values look like mmol/L"
 msgstr "Algunos valores del perfil parecen estar en mmol/L"
 
-#: src/lib/components/schedule/GlucoseScheduleEditor.svelte
+#: src/lib/components/schedule/ScheduleEditor.svelte
 msgid "Each value must be greater than zero."
 msgstr "Cada valor debe ser mayor que cero."
 
@@ -51058,11 +50996,10 @@ msgstr[1] "# sitios a los que tendrías acceso a través de este equipo han reti
 msgid "Send /connect to the Nocturne WhatsApp number to enable delivery."
 msgstr "Envía /connect al número de WhatsApp de Nocturne para activar el envío."
 
-#: src/lib/components/alerts/ChannelsSection.svelte
-msgid "Connect it in Connectors & apps to enable delivery."
-msgstr "Conéctalo en «Conectores y aplicaciones» para activar el envío."
+#~ msgid "Connect it in Connectors & apps to enable delivery."
+#~ msgstr "Conéctalo en «Conectores y aplicaciones» para activar el envío."
 
-#. 0: platformLabel(o.platform!); 1: linkInstruction(o.platform!)
+#. 0: platformName(o.platform!); 1: linkInstruction(o.platform!)
 #: src/lib/components/alerts/ChannelsSection.svelte
 msgid "{0} not linked. {1}"
 msgstr "{0} sin vincular. {1}"
@@ -56202,7 +56139,6 @@ msgid "Your crew"
 msgstr "Quienes te acompañan"
 
 #: src/lib/components/wrapped/engine/chapter-titles.svelte.ts
-#: src/lib/constants/profile-icon-labels.svelte.ts
 msgid "Sunrise"
 msgstr "Amanecer"
 
@@ -59601,6 +59537,7 @@ msgid "We could not save the target group."
 msgstr "No se pudo guardar el grupo de objetivos."
 
 #: src/lib/components/patient/TargetGroupCard.svelte
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
 msgid "We could not save the target range."
 msgstr "No se pudo guardar el rango objetivo."
 
@@ -61523,89 +61460,68 @@ msgstr "Cómo etiqueta el conector sus lecturas de glucemia (suavizadas o sin su
 msgid "Late Night"
 msgstr "Madrugada"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "User circle"
-msgstr "Usuario en un círculo"
+#~ msgid "User circle"
+#~ msgstr "Usuario en un círculo"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Heart pulse"
-msgstr "Pulso cardíaco"
+#~ msgid "Heart pulse"
+#~ msgstr "Pulso cardíaco"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Syringe"
-msgstr "Jeringa"
+#~ msgid "Syringe"
+#~ msgstr "Jeringa"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Pill"
-msgstr "Pastilla"
+#~ msgid "Pill"
+#~ msgstr "Pastilla"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Droplet"
-msgstr "Gota"
+#~ msgid "Droplet"
+#~ msgstr "Gota"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Moon"
-msgstr "Luna"
+#~ msgid "Moon"
+#~ msgstr "Luna"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Sunset"
-msgstr "Puesta de sol"
+#~ msgid "Sunset"
+#~ msgstr "Puesta de sol"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Dumbbell"
-msgstr "Mancuerna"
+#~ msgid "Dumbbell"
+#~ msgstr "Mancuerna"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Bike"
-msgstr "Bicicleta"
+#~ msgid "Bike"
+#~ msgstr "Bicicleta"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Footprints"
-msgstr "Huellas"
+#~ msgid "Footprints"
+#~ msgstr "Huellas"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Utensils"
-msgstr "Cubiertos"
+#~ msgid "Utensils"
+#~ msgstr "Cubiertos"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Coffee"
-msgstr "Café"
+#~ msgid "Coffee"
+#~ msgstr "Café"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Cake"
-msgstr "Tarta"
+#~ msgid "Cake"
+#~ msgstr "Tarta"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Baby"
-msgstr "Bebé"
+#~ msgid "Baby"
+#~ msgstr "Bebé"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Briefcase"
-msgstr "Maletín"
+#~ msgid "Briefcase"
+#~ msgstr "Maletín"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Plane"
-msgstr "Avión"
+#~ msgid "Plane"
+#~ msgstr "Avión"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Zap"
-msgstr "Rayo"
+#~ msgid "Zap"
+#~ msgstr "Rayo"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Shield"
-msgstr "Escudo"
+#~ msgid "Shield"
+#~ msgstr "Escudo"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Star"
-msgstr "Estrella"
+#~ msgid "Star"
+#~ msgstr "Estrella"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Sparkles"
-msgstr "Destellos"
+#~ msgid "Sparkles"
+#~ msgstr "Destellos"
 
-#: src/lib/constants/profile-icon-labels.svelte.ts
-msgid "Trending up"
-msgstr "Tendencia ascendente"
+#~ msgid "Trending up"
+#~ msgstr "Tendencia ascendente"
 
 #: src/lib/utils/compatibility-match.svelte.ts
 msgid "Perfect match"
@@ -61946,15 +61862,11 @@ msgstr "grupo de objetivos"
 msgid "consensus"
 msgstr "consenso"
 
-#. 0: profileName
-#: src/lib/components/patient/TargetGroupCard.svelte
-msgid "Another app manages your default profile, “{0}”, so its target range cannot change here."
-msgstr "Otra aplicación gestiona tu perfil predeterminado, «{0}», por lo que aquí no se puede cambiar su rango objetivo."
+#~ msgid "Another app manages your default profile, “{0}”, so its target range cannot change here."
+#~ msgstr "Otra aplicación gestiona tu perfil predeterminado, «{0}», por lo que aquí no se puede cambiar su rango objetivo."
 
-#. 0: profileName
-#: src/lib/components/patient/TargetGroupCard.svelte
-msgid "This range becomes the target range of your default profile, “{0}”."
-msgstr "Este rango pasará a ser el rango objetivo de tu perfil predeterminado, «{0}»."
+#~ msgid "This range becomes the target range of your default profile, “{0}”."
+#~ msgstr "Este rango pasará a ser el rango objetivo de tu perfil predeterminado, «{0}»."
 
 #: src/lib/components/patient/TargetGroupCard.svelte
 msgid "You have no profile, so there is no target range to change."
@@ -62828,9 +62740,8 @@ msgstr "guía de Docker Compose"
 msgid "On the new server, install Docker and Portainer."
 msgstr "En el servidor nuevo, instala Docker y Portainer."
 
-#: ../portal/src/routes/docs/installation/move-server/+page.svelte
-msgid "On the old server, stop the installer from starting Nocturne when the server restarts: <0/>"
-msgstr "En el servidor antiguo, impide que el instalador inicie Nocturne cuando el servidor se reinicie: <0/>"
+#~ msgid "On the old server, stop the installer from starting Nocturne when the server restarts: <0/>"
+#~ msgstr "En el servidor antiguo, impide que el instalador inicie Nocturne cuando el servidor se reinicie: <0/>"
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "On the new server, install Docker. Then download the release bundle: <0/> Do not make a new <1/> file. A new file holds passwords that the restored database does not accept. You copy the old file in Step 3."
@@ -62887,9 +62798,8 @@ msgstr "En el servidor nuevo, coloca los archivos en su sitio:"
 msgid "Then remove <0/> on the old server."
 msgstr "Después elimina <0/> en el servidor antiguo."
 
-#: ../portal/src/routes/docs/installation/move-server/+page.svelte
-msgid "For a domain under duckdns.org, do nothing here. The installer changes the record in Step 6 when you give it your DuckDNS token."
-msgstr "Para un dominio de duckdns.org, no hagas nada aquí. El instalador cambia el registro en el paso 6 cuando le das tu token de DuckDNS."
+#~ msgid "For a domain under duckdns.org, do nothing here. The installer changes the record in Step 6 when you give it your DuckDNS token."
+#~ msgstr "Para un dominio de duckdns.org, no hagas nada aquí. El instalador cambia el registro en el paso 6 cuando le das tu token de DuckDNS."
 
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 msgid "Change the <0>A</0> record for <1/>. If you have a wildcard record for <2/>, change it also. The bundled proxy uses the HTTP-01 challenge to get its certificates, so the records must point at the new server on the first start. The old certificates stay on the old server. <3/>"
@@ -64650,7 +64560,7 @@ msgstr "Cuando tu plan incluya el inicio de sesión, las personas podrán inicia
 
 #: src/lib/components/layout/NotificationItem.svelte
 #: src/lib/components/layout/NotificationItem.svelte
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "To link it again, run <0/> in Discord."
 msgstr "Para volver a vincularlo, ejecuta <0/> en Discord."
 
@@ -64745,55 +64655,55 @@ msgstr "Eres propietario de un sitio. Añade una clave de acceso a tu cuenta ant
 msgid "Nocturne Relay refused the sign-in. Sign in with a passkey, or try again later."
 msgstr "Nocturne Relay ha rechazado el inicio de sesión. Inicia sesión con una clave de acceso o inténtalo de nuevo más tarde."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Nocturne Relay does not offer Discord to this server."
 msgstr "Nocturne Relay no ofrece Discord a este servidor."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "The Nocturne Relay plan of this server has ended. You cannot link a new Discord account."
 msgstr "El plan de Nocturne Relay de este servidor ha caducado. No puedes vincular una nueva cuenta de Discord."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "This server has the maximum number of people with a Discord link through Nocturne Relay."
 msgstr "Este servidor ha alcanzado el número máximo de personas con una cuenta de Discord vinculada a través de Nocturne Relay."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "This server has the maximum number of Discord servers for Nocturne Relay."
 msgstr "Este servidor ha alcanzado el número máximo de servidores de Discord permitidos por Nocturne Relay."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Only a platform admin can add the bot to a Discord server."
 msgstr "Solo un administrador de la plataforma puede añadir el bot a un servidor de Discord."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Nocturne Relay is busy. Try again in a minute."
 msgstr "Nocturne Relay está ocupado. Inténtalo de nuevo dentro de un minuto."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Could not determine tenant slug from current host."
 msgstr "No se ha podido determinar el identificador del espacio de trabajo (tenant slug) a partir del host actual."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Nocturne Relay could not be reached. Try again later."
 msgstr "No se ha podido acceder a Nocturne Relay. Inténtalo de nuevo más tarde."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "Nocturne Relay has no link for this Discord account, so it sends no alerts to it. <0/>"
 msgstr "Nocturne Relay no tiene una vinculación con esta cuenta de Discord, por lo que no le envía alertas. <0/>"
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Nocturne Relay does not send Discord messages for this server now. Discord alerts go to the fallback channels until the relay sends them again or an admin sets up a Discord bot."
 msgstr "Nocturne Relay no está enviando mensajes de Discord para este servidor. Las alertas de Discord se dirigen a los canales alternativos hasta que el servicio de retransmisión vuelva a enviarlas o un administrador configure un bot de Discord."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Discord goes through Nocturne Relay on this server. You can also run <0/> in Discord."
 msgstr "En este servidor, Discord funciona a través de Nocturne Relay. También puedes ejecutar <0/> en Discord."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "Add the Nocturne bot to a Discord server you manage so you can use <0/> there. Nocturne Relay sends the commands from that server to this Nocturne server."
 msgstr "Añade el bot de Nocturne a un servidor de Discord que administres para poder utilizar <0/> allí. Nocturne Relay envía los comandos de ese servidor a este servidor de Nocturne."
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
 msgid "<0/> Add to a Discord server"
 msgstr "<0/> Añadir a un servidor de Discord"
 
@@ -66161,9 +66071,8 @@ msgstr "{0} gestiona este perfil y no ha enviado un rango objetivo."
 msgid "Another app manages this profile and did not send a target range."
 msgstr "Otra aplicación gestiona este perfil y no ha enviado un rango objetivo."
 
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "Managed by an external source"
-msgstr "Gestionado por una fuente externa"
+#~ msgid "Managed by an external source"
+#~ msgstr "Gestionado por una fuente externa"
 
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "The source device will send this profile again"
@@ -67292,11 +67201,11 @@ msgstr ""
 msgid "breaths/min"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "For example, lily"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
 msgid "For example, Lily"
 msgstr ""
 
@@ -67949,6 +67858,9 @@ msgstr ""
 msgid "Extended bolus: {0}"
 msgstr ""
 
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
+#: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/status-pills/IOBPill.svelte
 msgid "Extended bolus"
 msgstr ""
@@ -67979,4 +67891,387 @@ msgstr ""
 
 #: src/lib/utils/glucose-reading-text.svelte.ts
 msgid "Above the range of the sensor"
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/navigation/settings-navigation.svelte.ts
+#: src/routes/(authenticated)/alerts/+page.svelte
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
+msgid "Chat accounts"
+msgstr ""
+
+#: src/lib/navigation/settings-navigation.svelte.ts
+msgid "Link a chat account to get alerts and data in Discord and other chat apps."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Enter a therapy profile."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Copy the profile to set the value in Nocturne."
+msgstr ""
+
+#. 0: manager.app
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Set the value in {0}, or copy the profile to set it in Nocturne."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "Set the value in that app, or copy the profile to set it in Nocturne."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "This profile was imported without a carb ratio."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "This profile was imported without an insulin sensitivity."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "This profile was imported without basal rates."
+msgstr ""
+
+#: src/lib/utils/missing-therapy-setting.svelte.ts
+msgid "This profile was imported without a target range."
+msgstr ""
+
+#: src/routes/(authenticated)/alerts/+page.svelte
+msgid "Link a chat account to receive alerts and use the Nocturne bot"
+msgstr ""
+
+#: src/lib/components/auth/redeem-retry.svelte.ts
+msgid "Too many attempts. Wait a minute and try again."
+msgstr ""
+
+#: src/lib/components/alerts/AutoResolveOverlapWarning.svelte
+msgid "The closing condition can be true at the same time as the conditions of the alert. The alert can then close as soon as it starts."
+msgstr ""
+
+#: src/lib/components/alerts/AutoResolveOverlapWarning.svelte
+msgid "Use the suggested condition"
+msgstr ""
+
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "Link it in your settings, under Chat accounts, to enable delivery."
+msgstr ""
+
+#. 0: platformName(platform)
+#: src/lib/components/alerts/ChannelsSection.svelte
+msgid "Send /connect to the Nocturne bot in {0} to enable delivery."
+msgstr ""
+
+#. 0: value
+#: src/lib/components/alerts/metByText.svelte.ts
+msgid "Glucose: {0}"
+msgstr ""
+
+#. 0: curve; 1: value; 2: minutesText(point.offsetMinutes)
+#: src/lib/components/alerts/metByText.svelte.ts
+msgid "{0}: {1} in {2}"
+msgstr ""
+
+#. 0: value
+#: src/lib/components/alerts/metByText.svelte.ts
+msgid "Eventual glucose: {0}"
+msgstr ""
+
+#. 0: point.value
+#: src/lib/components/alerts/metByText.svelte.ts
+msgid "Carbs needed: {0} g"
+msgstr ""
+
+#. 0: met; 1: bgText(point.limit); 2: bgLabel(); 3: source
+#: src/lib/components/alerts/metByText.svelte.ts
+msgid "{0}, limit {1} {2} ({3})"
+msgstr ""
+
+#: src/lib/components/admin/IntegrationsTabContent.svelte
+msgid "The saved value cannot be read. Enter it again."
+msgstr ""
+
+#. 0: profileName
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "Your default profile, “{0}”, was not entered in Nocturne, so its target range cannot change here. Change it in the app that manages the profile, or <0>copy the profile</0>."
+msgstr ""
+
+#. 0: profileName
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "This range becomes the target range of your default profile, “{0}”, from now. An app that imports its settings from Nocturne can dose with it."
+msgstr ""
+
+#: src/lib/components/profile/CopyProfileDialog.svelte
+msgid "My profile"
+msgstr ""
+
+#: src/lib/components/profile/CopyProfileDialog.svelte
+msgid "Another profile has this name."
+msgstr ""
+
+#: src/lib/components/profile/CopyProfileDialog.svelte
+msgid "We could not copy the profile."
+msgstr ""
+
+#. 0: profileName
+#: src/lib/components/profile/CopyProfileDialog.svelte
+msgid "Copy {0} to your own profile"
+msgstr ""
+
+#. 0: profileName; 1: profileName
+#: src/lib/components/profile/CopyProfileDialog.svelte
+msgid "The copy starts with the current values of {0}. You can change them in Nocturne. {1} does not change."
+msgstr ""
+
+#. 0: blockedBy.profileName; 1: formatLongDate(blockedBy.lastUpdate)
+#: src/lib/components/profile/CopyProfileDialog.svelte
+msgid "{0} had an update on {1}."
+msgstr ""
+
+#: src/lib/components/profile/CopyProfileDialog.svelte
+msgid "The copy does not become the default profile"
+msgstr ""
+
+#: src/lib/components/profile/CopyProfileDialog.svelte
+msgid "<0/> An app that sent an update in the last 30 days can still dose with its own profile. Nocturne must calculate with the same values as the app."
+msgstr ""
+
+#: src/lib/components/profile/CopyProfileDialog.svelte
+msgid "Yes, calculate with the copy from now"
+msgstr ""
+
+#: src/lib/components/profile/CopyProfileDialog.svelte
+msgid "No, keep the current default profile"
+msgstr ""
+
+#: src/lib/components/profile/CopyProfileDialog.svelte
+msgid "Use the copy as the default profile?"
+msgstr ""
+
+#: src/lib/components/profile/CopyProfileDialog.svelte
+msgid "A profile switch that runs now keeps its own values until it ends."
+msgstr ""
+
+#: src/lib/components/profile/CopyProfileDialog.svelte
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "Other apps can read this profile. An app that imports its settings from Nocturne can dose with these values."
+msgstr ""
+
+#: src/lib/components/profile/CopyProfileDialog.svelte
+msgid "Copying..."
+msgstr ""
+
+#: src/lib/components/profile/CopyProfileDialog.svelte
+msgid "Copy profile"
+msgstr ""
+
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "No basal rates set"
+msgstr ""
+
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "Set the basal rates"
+msgstr ""
+
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "We could not save the basal rates."
+msgstr ""
+
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "No carb ratio set"
+msgstr ""
+
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "Set a carb ratio"
+msgstr ""
+
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "We could not save the carb ratios."
+msgstr ""
+
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "No insulin sensitivity set"
+msgstr ""
+
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "Set the insulin sensitivity"
+msgstr ""
+
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "We could not save the insulin sensitivity."
+msgstr ""
+
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "No target range set"
+msgstr ""
+
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "Set the target range"
+msgstr ""
+
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "The new values apply from now. Earlier dates keep the values they had."
+msgstr ""
+
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "The values apply from now, and also to earlier dates, because this profile had no values for them."
+msgstr ""
+
+#: src/lib/components/schedule/ProfileScheduleCard.svelte
+msgid "<0/> A profile switch that runs now keeps its own values until it ends."
+msgstr ""
+
+#: src/lib/components/schedule/ScheduleEditor.svelte
+msgid "One time block must start at 00:00."
+msgstr ""
+
+#: src/lib/components/schedule/ScheduleEditor.svelte
+msgid "Each low target must not be above its high target."
+msgstr ""
+
+#: src/lib/components/schedule/ScheduleEditor.svelte
+msgid "Each value must be zero or more."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "We could not change the default profile."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "A profile holds your basal rates, carb ratios, insulin sensitivity and target range. Your diabetes app can upload one, or you can enter one here."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "Enter a profile"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "Imported from Nightscout"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "Managed by another app"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "You cannot change an imported profile in Nocturne. If an app manages these settings, change them in the app. To change them here, copy the profile."
+msgstr ""
+
+#. 0: origin.sourceName
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "You cannot change this profile in Nocturne. Change these settings in {0}. To enter your own values here, copy the profile."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "You cannot change this profile in Nocturne. Change these settings in the app that sent them. To enter your own values here, copy the profile."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "The values below are not the values of the app. They were entered in Nocturne. Nocturne calculates with them because the app sent a version with an earlier date."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "<0/> Copy to my own profile"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/confirm-email/+page.svelte
+msgid "Nocturne could not check the link. Wait a minute and try again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/confirm-email/+page.svelte
+msgid "Could not confirm your email address"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/confirm-email/+page.svelte
+msgid "This page has no confirmation code"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/confirm-email/+page.svelte
+msgid "If you did not confirm your email address before, open the link in your email again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/confirm-email/+page.svelte
+msgid "If an earlier try worked, your email address is already confirmed."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/confirm-email/+page.svelte
+msgid "The link has expired or was already used. <0/>"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/handoff/+page.svelte
+msgid "Nocturne could not complete the sign-in. Wait a minute and try again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/handoff/+page.svelte
+msgid "This page has no sign-in code"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/handoff/+page.svelte
+msgid "Open your sign-in link again, or sign in the usual way."
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/handoff/+page.svelte
+msgid "Could not sign you in"
+msgstr ""
+
+#: src/routes/(unauthenticated)/auth/recovery/+page.svelte
+msgid "Nocturne could not check the recovery code or link. Wait a minute and try again."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "The server keeps the token in <0/>, which only root can read. Every five minutes, the server compares its public address with the last one it sent to DuckDNS. If the address changed, the server changes the record. The token controls every name on your DuckDNS account. If you do not want the server to keep it, press Enter at the token prompt and set the record yourself. To remove a token that the server keeps, delete the value after <1/> in that file. If you set <2/>, the server does not keep the token. On a server that already runs Nocturne, download the installer again and run it to give it the token."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+msgid "Points your DuckDNS name at that address when you give it the token, and keeps the record current. For any other domain, it prints the two records to create by hand"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "On the old server, stop the installer from starting Nocturne when the server restarts, and from changing your DuckDNS record: <0/>"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/move-server/+page.svelte
+msgid "For a domain under duckdns.org, do nothing here. The installer changes the record in Step 6 when you give it your DuckDNS token, and then keeps it current."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
+msgid "Link a chat account to query glucose and receive alerts through the Nocturne bot."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
+msgid "Chat accounts linked to <0>this Nocturne account</0>. In the chat app, run <1/> with the label of an account to see its glucose. Without a label, <2/> uses the default account."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
+msgid "No chat accounts linked yet"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
+msgid "To link Discord, use the Discord section below. In another chat app, send /connect to the Nocturne bot."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/integrations/chat/DiscordSection.svelte
+msgid "Link your Discord account to query glucose and receive alerts in Discord."
+msgstr ""
+
+#. 0: app
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
+msgid "If something here does not match, change it in {0}. You cannot change an uploaded profile in Nocturne."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
+msgid "If something here does not match, change it in the app that sent these settings. You cannot change an uploaded profile in Nocturne."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
+msgid "If no app sends your settings to Nocturne, copy the profile on the <0>profile page</0>. You can change all values of the copy there."
+msgstr ""
+
+#. 0: voice.name
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
+msgid "If no app sends {0}'s settings to Nocturne, copy the profile on the <0>profile page</0>. You can change all values of the copy there."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
+msgid "If no app sends these settings to Nocturne, copy the profile on the <0>profile page</0>. You can change all values of the copy there."
 msgstr ""
