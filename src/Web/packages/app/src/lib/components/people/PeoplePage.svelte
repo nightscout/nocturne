@@ -57,7 +57,7 @@
   import {
     EMPTY_QUERY,
     PLAIN,
-    hasFactFilter,
+    hasCheckedFilter,
     hasUnsaved,
     isEmptyQuery,
     hasDefaultOrder,
@@ -452,9 +452,9 @@
       : (keptRows ?? { rows: people, withGoals: overview.answeredWithGoals })
   );
   const listed = $derived(rowsForGoals(shownRows.rows, wantsGoals, shownRows.withGoals));
-  /** People still being checked for a data filter, whom the list leaves out until they are. */
+  /** People still being checked for a data or goal filter, whom the list leaves out until they are. */
   const stillChecking = $derived(
-    hasFactFilter(query) && !stale
+    hasCheckedFilter(query) && !stale
       ? ((lens === "review" ? freshReview : freshData)?.peopleWithRulesPending ?? 0)
       : 0
   );

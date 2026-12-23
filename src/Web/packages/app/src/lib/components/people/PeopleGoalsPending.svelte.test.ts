@@ -173,4 +173,37 @@ describe("the Goals column of the Review lens", () => {
         .map((cell) => cell.getAttribute("data-kind"))
     ).toEqual(SLUGS.map(() => "absent"));
   });
+
+  it("keeps the overview's order under a sort by goals, whatever order the review answers in", async () => {
+    const order = ["dan", "amy", "eve", "ben", "cat"];
+    reads.overviews[overviewAt(true)] = {
+      tenants: order.map((slug) => makePerson({ slug, goals: judged })),
+    };
+    pageState.url = new URL(
+      "http://localhost/?lens=review&cols=time-in-ranges.goals&sort=goals-not-met.desc"
+    );
+    nav.address = new URL(pageState.url.href);
+    await render(PeoplePage);
+
+    await expect.element(goalCells().first()).toHaveAttribute("data-kind", "counted");
+    expect(
+      page
+        .getByTestId("review-row")
+        .elements()
+        .map((each) => each.getAttribute("data-person"))
+    ).toEqual(order);
+  });
+
+  it("says how many people a filter by a goal not met is still being checked for", async () => {
+    const response = { tenants: [makePerson({ slug: "amy", goals: judged })] };
+    reads.overviews[overviewAt(false)] = { ...response, peopleWithRulesPending: 2 };
+    pageState.url = new URL("http://localhost/?filters=goal-not-met");
+    nav.address = new URL(pageState.url.href);
+    await render(PeoplePage);
+
+    await expect
+      .element(page.getByTestId("people-still-checking"))
+      .toMatchTextContent("Still checking 2 people. The list may grow.");
+    await expect.element(page.getByTestId("people-filter")).toMatchTextContent("A goal is not met");
+  });
 });

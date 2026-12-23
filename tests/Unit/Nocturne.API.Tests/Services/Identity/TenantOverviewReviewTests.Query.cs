@@ -89,6 +89,37 @@ public partial class TenantOverviewReviewTests
     }
 
     [Fact]
+    public async Task A_review_sorted_or_filtered_by_goals_is_in_the_overviews_order_and_counts_the_goals_still_being_read()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var fewer = SeedMembership(options, subjectId, "a-fewer", ReportReader);
+        var more = SeedMembership(options, subjectId, "b-more", ReportReader);
+        var pending = SeedMembership(options, subjectId, "c-pending", ReportReader);
+        var rules = new ScriptedRules
+        {
+            Goals =
+            {
+                [fewer] = new(TenantOverviewGoalsState.Judged, [], 2, 3, 0),
+                [more] = new(TenantOverviewGoalsState.Judged, [], 1, 3, 0),
+                [pending] = new(TenantOverviewGoalsState.Pending, [], 0, 0, 1),
+            },
+        };
+        var harness = new Harness(options, rules);
+        var sort = new PeopleSort(PeopleSortColumn.GoalsNotMet, PeopleSortDirection.Descending);
+
+        var sorted = await harness.Service.GetReviewAsync(
+            subjectId, 14, OverviewRuleSet.All, new PeopleQuery(null, null, sort));
+        var filtered = await harness.Service.GetReviewAsync(
+            subjectId, 14, OverviewRuleSet.All, new PeopleQuery(null, [QueryFilter(PeopleFilterKind.GoalNotMet)], sort));
+
+        sorted.People.Select(p => p.TenantId).Should().Equal(more, fewer, pending);
+        sorted.PeopleWithRulesPending.Should().Be(0);
+        filtered.People.Select(p => p.TenantId).Should().Equal(more, fewer);
+        filtered.PeopleWithRulesPending.Should().Be(1);
+    }
+
+    [Fact]
     public async Task A_review_sorted_by_a_review_column_or_by_name_reads_no_overview()
     {
         var subjectId = Guid.NewGuid();

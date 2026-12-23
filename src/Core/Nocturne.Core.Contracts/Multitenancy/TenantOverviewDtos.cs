@@ -11,8 +11,8 @@ namespace Nocturne.Core.Contracts.Multitenancy;
 /// <summary>Response envelope for the cross-tenant overview.</summary>
 /// <param name="Tenants">
 /// The people the query keeps. In its own order (<see cref="PeopleQuery.HasDefaultOrder"/>) people with a reason for
-/// attention come first, by their most severe reason, then everyone by name. A sort by name or a Now column orders
-/// everyone by it alone; a fact or flagged filter with no sort orders everyone by name.
+/// attention come first, by their most severe reason, then everyone by name. A sort by name, a Now column or a goal
+/// column orders everyone by it alone; a fact or flagged filter with no sort orders everyone by name.
 /// </param>
 /// <param name="HiddenCount">
 /// For one group's overview, how many people of the group, with access of the group's team that has not ended,
@@ -20,11 +20,11 @@ namespace Nocturne.Core.Contracts.Multitenancy;
 /// everyone the caller follows.
 /// </param>
 /// <param name="PeopleWithRulesPending">
-/// How many people the flag rules or the fact filters the read judges are still being checked for. A person whose goals
-/// are still being read is not counted here: that is the state of their goals (<see cref="TenantOverviewGoals.State"/>),
-/// and it changes neither their reasons nor whether a filter keeps them. Those people carry
-/// only the fixed reasons until a later read, and while the query has a fact filter they are left out of it, since a
-/// person still being checked matches none. A page re-reads sooner while this is above zero. Zero when the read judges
+/// How many people the flag rules or the filters the read judges are still being checked for. A person whose goals are
+/// still being read is counted only under a filter for a goal not met, which leaves them out until then; otherwise that is
+/// the state of their goals alone (<see cref="TenantOverviewGoals.State"/>), and changes neither their reasons nor whether
+/// a filter keeps them. People the rules are still being checked for carry only the fixed reasons until a later read, and
+/// while the query has a fact filter they are left out of it, since a person still being checked matches none. A page re-reads sooner while this is above zero. Zero when the read judges
 /// neither.
 /// </param>
 /// <param name="RuleTeams">
@@ -94,7 +94,8 @@ public record TenantOverviewItem(
     Guid? FirstGroupId)
 {
     /// <summary>
-    /// The person's goals in force, as the caller reads them there. Null when the read did not ask for goals, and when
+    /// The person's goals in force, as the caller reads them there. Null when neither the read asked for goals nor its
+    /// query needs them (<see cref="PeopleQuery.NeedsGoals"/>), and when
     /// the caller's scopes there do not satisfy reports read. A person whose reads failed has
     /// the failed state and no goals.
     /// </summary>

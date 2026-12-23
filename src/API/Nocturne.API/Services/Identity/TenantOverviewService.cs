@@ -174,11 +174,11 @@ public partial class TenantOverviewService : ITenantOverviewService
     }
 
     /// <summary>
-    /// Each item, and whether every fact filter of the run matched for it. The people are read
+    /// Each person's item, in order. The people are read
     /// <see cref="PeopleReadAtOnce"/> at a time, each in a scope of their own; once every read is done they are judged on
     /// the request's own flow, one at a time and in order, as <see cref="Nocturne.API.Reports.FlagFactEvaluator.FlagJudging"/> is written for.
     /// </summary>
-    private async Task<List<(TenantOverviewItem Item, bool MatchesFilters)>> BuildItemsAsync(
+    private async Task<List<BuiltItem>> BuildItemsAsync(
         IReadOnlyList<GlucoseReadTenant> glucoseReadTenants,
         IViewerFlagRuleRun? rules,
         bool hasFactFilters,
@@ -202,7 +202,7 @@ public partial class TenantOverviewService : ITenantOverviewService
                 },
                 ct);
 
-            var items = new List<(TenantOverviewItem, bool)>(people.Length);
+            var items = new List<BuiltItem>(people.Length);
             for (var i = 0; i < people.Length; i++)
             {
                 var readable = glucoseReadTenants[i];
@@ -281,13 +281,13 @@ public partial class TenantOverviewService : ITenantOverviewService
     }
 
     /// <summary>The item of a person whose reads failed: what the tenant row alone says.</summary>
-    private (TenantOverviewItem, bool) FallbackItem(TenantRecord tenant, ItemAccess access, bool hasFactFilters)
+    private BuiltItem FallbackItem(TenantRecord tenant, ItemAccess access, bool hasFactFilters)
     {
         var nowUtc = _time.GetUtcNow().UtcDateTime;
         var fallbackLastReadingAt = access.HistoryClamped ? null : tenant.LastReadingAt;
         var fallbackStatus = _classifier.Classify(
             null, null, fallbackLastReadingAt, _classifier.Defaults, nowUtc);
-        return (new TenantOverviewItem(
+        return new BuiltItem(new TenantOverviewItem(
             tenant.Id, tenant.Slug, tenant.DisplayName,
             fallbackLastReadingAt, Latest: null, fallbackStatus,
             _classifier.Defaults, ActiveAlertCount: null, HighestActiveSeverity: null,
@@ -299,7 +299,7 @@ public partial class TenantOverviewService : ITenantOverviewService
             FirstGroupId: null)
         {
             Goals = access.Goals ? new TenantOverviewGoals(TenantOverviewGoalsState.Failed, [], 0, 0, 0) : null,
-        }, !hasFactFilters);
+        }, !hasFactFilters, RulesPending: false);
     }
 
     public async Task<TenantReviewResponse> GetReviewAsync(
@@ -598,7 +598,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         await using var scope = OpenTenantScope(tenant, access.HistoryClamped);
         var services = scope.ServiceProvider;
 
-        var (person, _) = await BuildItemAsync(services, readable, access, run, ct);
+        var person = (await BuildItemAsync(services, readable, access, run, ct)).Item;
         run?.Finish();
         var readings = await services.GetRequiredService<ICanonicalGlucoseService>().GetWindowAsync(from, to, ct);
         var entries = access.Therapy ? await ReadEntriesAsync(services, from, to, ct) : null;
@@ -650,8 +650,12 @@ public partial class TenantOverviewService : ITenantOverviewService
                 credentialLimitTo24Hours, readable.MembershipLimitTo24Hours, readable.EffectivePermissions));
     }
 
-    /// <summary>The person's item, and whether every fact filter of <paramref name="rules"/> matched for them.</summary>
-    private async Task<(TenantOverviewItem Item, bool MatchesFilters)> BuildItemAsync(
+    /// <summary>A person's item as the run judged it.</summary>
+    /// <param name="MatchesFilters">Whether every fact filter of the run matched for them (<see cref="ViewerJudgement.MatchesFilters"/>).</param>
+    /// <param name="RulesPending">As <see cref="ViewerJudgement.RulesPending"/>.</param>
+    private readonly record struct BuiltItem(TenantOverviewItem Item, bool MatchesFilters, bool RulesPending);
+
+    private async Task<BuiltItem> BuildItemAsync(
         IServiceProvider services, GlucoseReadTenant readable, ItemAccess access, IViewerFlagRuleRun? rules, CancellationToken ct) =>
         await ItemOfAsync(services, readable, access, await ReadPersonAsync(services, access, ct), rules, ct);
 
@@ -800,7 +804,7 @@ public partial class TenantOverviewService : ITenantOverviewService
     /// The person's item from <paramref name="reads"/>, judged by <paramref name="rules"/> in <paramref name="services"/>,
     /// the scope the reads were read in.
     /// </summary>
-    private async Task<(TenantOverviewItem Item, bool MatchesFilters)> ItemOfAsync(
+    private async Task<BuiltItem> ItemOfAsync(
         IServiceProvider services, GlucoseReadTenant readable, ItemAccess access, PersonReads reads, IViewerFlagRuleRun? rules,
         CancellationToken ct)
     {
@@ -821,12 +825,14 @@ public partial class TenantOverviewService : ITenantOverviewService
             status, reading, lastReadingAt, reads.ActiveAlertCount, reads.HighestSeverity, reads.Trackers, reads.NowUtc,
             reads.ActiveAlertNames);
         var matchesFilters = true;
+        var rulesPending = false;
         TenantOverviewGoals? goals = null;
         if (rules is not null)
         {
             var judged = await rules.JudgeAsync(
                 readable, services, latest, reads.ActiveTrackers, reads.Pump, reads.OnBoard, ct, reads.Goals, reads.Today, reads.GlucoseRate);
             matchesFilters = judged.MatchesFilters;
+            rulesPending = judged.RulesPending;
             goals = judged.Goals;
             attention = attention
                 .Concat(judged.Reasons)
@@ -834,7 +840,7 @@ public partial class TenantOverviewService : ITenantOverviewService
                 .ToList();
         }
 
-        return (new TenantOverviewItem(
+        return new BuiltItem(new TenantOverviewItem(
             tenant.Id, tenant.Slug, tenant.DisplayName,
             latest?.Timestamp ?? lastReadingAt,
             reading, status, reads.Thresholds,
@@ -842,7 +848,7 @@ public partial class TenantOverviewService : ITenantOverviewService
             ThinToBuckets(reads.Recent),
             reads.Therapy, reads.Devices, reads.Trackers,
             attention,
-            FirstGroupId: null) { Goals = goals }, matchesFilters);
+            FirstGroupId: null) { Goals = goals }, matchesFilters, rulesPending);
     }
 
     /// <summary>Oldest first, the newest reading of each 5-minute bucket.</summary>

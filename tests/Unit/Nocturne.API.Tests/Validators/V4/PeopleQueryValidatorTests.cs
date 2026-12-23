@@ -33,6 +33,8 @@ public class PeopleQueryValidatorTests
         Filter(PeopleFilterKind.SourceDirect),
         Filter(PeopleFilterKind.SourceTeam) with { TeamId = Guid.NewGuid() },
         Filter(PeopleFilterKind.InGroup) with { GroupId = Guid.NewGuid() },
+        Filter(PeopleFilterKind.GoalNotMet),
+        Filter(PeopleFilterKind.NoGoals),
     };
 
     public static TheoryData<PeopleFilter, string> RefusedFilters => new()
@@ -60,6 +62,8 @@ public class PeopleQueryValidatorTests
         { Filter(PeopleFilterKind.SourceTeam) with { TeamId = Guid.Empty }, "TeamId" },
         { Filter(PeopleFilterKind.InGroup), "GroupId" },
         { Filter(PeopleFilterKind.InGroup) with { GroupId = Guid.NewGuid(), Dataset = "glucose_statistics" }, "Dataset" },
+        { Filter(PeopleFilterKind.GoalNotMet) with { Value = 1 }, "Value" },
+        { Filter(PeopleFilterKind.NoGoals) with { Days = 14 }, "Days" },
         { Filter((PeopleFilterKind)42), "Kind" },
     };
 
@@ -143,6 +147,10 @@ public class PeopleQueryValidatorTests
     [InlineData(PeopleLens.Review, PeopleSortColumn.Gmi, true)]
     [InlineData(PeopleLens.Review, PeopleSortColumn.Name, true)]
     [InlineData(PeopleLens.Review, PeopleSortColumn.ReadingAge, false)]
+    [InlineData(PeopleLens.Review, PeopleSortColumn.GoalsMet, true)]
+    [InlineData(PeopleLens.Review, PeopleSortColumn.GoalsNotMet, true)]
+    [InlineData(PeopleLens.Now, PeopleSortColumn.GoalsMet, false)]
+    [InlineData(PeopleLens.Now, PeopleSortColumn.GoalsNotMet, false)]
     public void A_view_sorts_by_name_or_a_column_of_its_lens(PeopleLens lens, PeopleSortColumn column, bool passes)
     {
         var result = _view.TestValidate(new PeopleViewRequest(
@@ -180,6 +188,13 @@ public class PeopleQueryValidatorTests
     {
         PeopleColumns.Now.Should().NotIntersectWith(PeopleColumns.Review);
         PeopleColumns.Now.Concat(PeopleColumns.Review).Should().BeEquivalentTo(Enum.GetValues<PeopleColumn>());
+    }
+
+    [Fact]
+    public void Every_sort_column_but_the_name_is_of_one_set()
+    {
+        PeopleSort.NowColumns.Concat(PeopleSort.ReviewColumns).Concat(PeopleSort.GoalColumns).Append(PeopleSortColumn.Name)
+            .Should().BeEquivalentTo(Enum.GetValues<PeopleSortColumn>());
     }
 
     [Fact]

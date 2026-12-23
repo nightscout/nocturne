@@ -22,8 +22,8 @@ public static class TenantReviewPeriods
 /// <param name="PreviousTo">End of the previous period, exclusive, UTC.</param>
 /// <param name="People">
 /// One entry per person the query keeps. Ordered by its sort when that is by name or a review column, with no
-/// flagged person first; in the overview's order when it sorts by a Now column, or filters by a fact or by flagged
-/// with no sort (<see cref="PeopleQuery.HasDefaultOrder"/>); and in no meaningful order otherwise: join on
+/// flagged person first; in the overview's order when it sorts by a Now or goal column, or filters by a fact, by flagged
+/// or by goals with no sort (<see cref="PeopleQuery.HasDefaultOrder"/>); and in no meaningful order otherwise: join on
 /// <see cref="TenantReviewPerson.TenantId"/>.
 /// </param>
 /// <param name="PeopleWithRulesPending">

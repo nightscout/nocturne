@@ -172,6 +172,9 @@ internal static class TenantOverviewTestKit
     {
         public Dictionary<Guid, IReadOnlyList<TenantOverviewAttention>> Reasons { get; } = [];
         public HashSet<Guid> FailingFilters { get; } = [];
+
+        /// <summary>The people the run says it is still checking the rules for.</summary>
+        public HashSet<Guid> StillChecking { get; } = [];
         public List<IReadOnlyList<PeopleFilter>> FactsBegunFor { get; } = [];
         public int Pending { get; init; }
         public bool None { get; init; }
@@ -237,6 +240,7 @@ internal static class TenantOverviewTestKit
                     !owner.FailingFilters.Contains(person.Tenant.Id))
                 {
                     Goals = goals is null ? null : owner.Goals.GetValueOrDefault(person.Tenant.Id),
+                    RulesPending = owner.StillChecking.Contains(person.Tenant.Id),
                 });
             }
 
