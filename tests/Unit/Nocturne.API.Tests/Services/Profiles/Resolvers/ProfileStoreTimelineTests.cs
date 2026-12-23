@@ -208,7 +208,7 @@ public class ProfileStoreTimelineTests
         timeline.DependentsOf("exercise").Should().BeEquivalentTo("day");
         timeline.DependentsOf("day").Should().BeEmpty(
             "the next document replaces the store set, and it and the rows after it read the chosen default");
-        timeline.DependentsOf("second").Should().BeEquivalentTo("sick", "newest");
+        timeline.DependentsOf("second").Should().BeEquivalentTo("exercise", "day", "sick", "newest");
         timeline.DependentsOf("newest").Should().BeEquivalentTo("sick");
         timeline.HasRowsWrittenThroughV4.Should().BeTrue();
         ProfileStoreTimeline.From([Document("a", -1, "Day")]).HasRowsWrittenThroughV4.Should().BeFalse();
@@ -257,14 +257,17 @@ public class ProfileStoreTimelineTests
         uploaded.DocumentDefaultOf("ex").Should().Be("Day");
         uploaded.DependentsOf("next").Should().Contain(["a", "ex"]);
 
-        ProfileStoreTimeline.From(
+        // The upload takes the default mark, so the rows it changed read the chosen default, whatever follows it.
+        ProfileStoreRow[] marked =
         [
             V4Row("night", -5 * Hour, "Night"),
             Document("legacy", -4 * Hour, "Day", documentDefault: "Day"),
             V4Row("ex", -3 * Hour, "Ex"),
             V4Row("a", -2 * Hour, "A"),
             Document("next", -1 * Hour, "Day", isDefault: true, documentDefault: "Day"),
-        ]).DependentsOf("next").Should().Contain(["a", "ex"], "the upload took the default mark with it");
+        ];
+        foreach (var later in new ProfileStoreRow[][] { [], [V4Row("b", 0, "B")], [Document("last", 0, "Day", documentDefault: "Day")] })
+            ProfileStoreTimeline.From([.. marked, .. later]).DependentsOf("next").Should().Contain(["a", "ex"]);
     }
 
     [Fact]

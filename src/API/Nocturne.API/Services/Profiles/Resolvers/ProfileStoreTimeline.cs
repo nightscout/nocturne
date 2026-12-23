@@ -242,7 +242,8 @@ internal sealed class ProfileStoreTimeline
     /// The rows written on their own through the V4 API whose served stores or default a write to a
     /// row of the document <paramref name="documentId"/> can change without writing them: those that
     /// join a store from it (<see cref="JoinersOf"/>); for a legacy document, every one after it up to
-    /// the next document, whose stores it replaces; the one before it, which may have been the newest
+    /// the next document, whose stores it replaces, and every one before it back to the document before, which kept
+    /// the chosen default until it came; for a row, the one before it, which may have been the newest
     /// until it came, when it is the newest or that one reads another default as an older document
     /// than as the newest; and every one whose default is read off its, through any number of
     /// documents: the one after it that keeps its default, or, for the document holding the
@@ -275,15 +276,15 @@ internal sealed class ProfileStoreTimeline
                 yield return _epochs[next].DocumentId;
         }
 
-        if (i > 0 && _epochs[i - 1].Sources is not null
-            && (i == _epochs.Length - 1 || _epochs[i - 1].DiffersAsNewest))
-            yield return _epochs[i - 1].DocumentId;
-
-        // An upload also ends the run of rows that kept the chosen default after the upload before it.
-        for (var before = i - 2; _epochs[i].Sources is null && before >= 0 && _epochs[before].Sources is not null; before--)
+        if (_epochs[i].Sources is null)
         {
-            if (i == _epochs.Length - 1 || _epochs[before].DiffersAsNewest)
+            for (var before = i - 1; before >= 0 && _epochs[before].Sources is not null; before--)
                 yield return _epochs[before].DocumentId;
+        }
+        else if (i > 0 && _epochs[i - 1].Sources is not null
+            && (i == _epochs.Length - 1 || _epochs[i - 1].DiffersAsNewest))
+        {
+            yield return _epochs[i - 1].DocumentId;
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal) { documentId };
