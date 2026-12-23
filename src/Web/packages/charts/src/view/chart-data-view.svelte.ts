@@ -30,6 +30,8 @@ export interface GlucosePoint {
    * it, so the line starts here.
    */
   startsRun?: boolean;
+  /** `Below` or `Above` when glucose was past what the sensor can measure, so `sgv` is a stand-in. */
+  outsideSensorRange?: string;
   color: string;
 }
 
@@ -215,7 +217,7 @@ export interface SeriesFinders {
   findNearbySystemEvent: (time: Date) => SystemEventMarkerData | undefined;
   /** Check whether a given time falls inside the stale basal range */
   isStaleBasalTime: (time: Date) => boolean;
-  /** Find the previous glucose reading before the given time */
+  /** The last glucose reading before `time`: given a reading's own time, the one before it */
   findPreviousGlucose: (time: Date) => GlucosePoint | undefined;
 }
 
@@ -738,8 +740,7 @@ export function createChartDataView(
   }
 
   function findPreviousGlucose(time: Date): GlucosePoint | undefined {
-    const idx = bisectDate(glucoseData, time, 1);
-    return idx >= 2 ? glucoseData[idx - 2] : undefined;
+    return glucoseData[bisectDate(glucoseData, time) - 1];
   }
 
   // ---- Return reactive object ----

@@ -75,6 +75,10 @@ export function glucoseChartLabels(shared = false): ChartLabels {
     fingerstickBg: "Fingerstick BG",
     fluid: "Fluid",
     sensorError: "Sensor error",
+    // @wc-include
+    belowSensorRange: "LOW",
+    // @wc-include
+    aboveSensorRange: "HIGH",
     excludedFromStatistics: "Not used in statistics",
     inRange: "In range",
     veryHigh: "Very high",

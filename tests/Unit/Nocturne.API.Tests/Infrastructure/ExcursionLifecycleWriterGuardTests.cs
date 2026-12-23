@@ -11,7 +11,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// evaluation returned: <c>ExcursionLifecycle.Store</c> for a tracked row, and the snooze, lapse, silence
 /// and repeat writes of <c>AlertRepository</c>, which persist a decision under a compare-and-set on the row
 /// the decision read. Each member that writes <c>acknowledged_at</c>, <c>acknowledged_by</c>,
-/// <c>snoozed_until</c>, <c>snooze_count</c>, <c>renotified_at</c>, <c>renotify_count</c>,
+/// <c>acknowledged_app</c>, <c>acknowledgement_given_at</c>, <c>snoozed_until</c>, <c>snooze_count</c>, <c>renotified_at</c>, <c>renotify_count</c>,
 /// <c>renotify_level</c>, <c>renotify_cause</c>, <c>silenced_at</c>, <c>renotify_from</c> or <c>watched_until</c> is listed
 /// here, by the kind of write it makes, with the reason it may.
 /// </summary>
@@ -68,7 +68,7 @@ public partial class ExcursionLifecycleWriterGuardTests
 
     private static readonly string[] Names =
     [
-        "AcknowledgedAt", "AcknowledgedBy", "SnoozedUntil", "SnoozeCount", "RenotifiedAt", "RenotifyCount", "RenotifyLevel",
+        "AcknowledgedAt", "AcknowledgedBy", "AcknowledgedApp", "AcknowledgementGivenAt", "SnoozedUntil", "SnoozeCount", "RenotifiedAt", "RenotifyCount", "RenotifyLevel",
         "RenotifyCause", "SilencedAt", "RenotifyFrom", "WatchedUntil",
     ];
 
@@ -200,9 +200,9 @@ public partial class ExcursionLifecycleWriterGuardTests
         return (writes, unbound);
     }
 
-    [GeneratedRegex(@"\bset\b[^;]*\b(acknowledged_at|acknowledged_by|snoozed_until|snooze_count|renotified_at|renotify_count|renotify_level|renotify_cause|silenced_at|renotify_from|watched_until)""?\s*=", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bset\b[^;]*\b(acknowledged_at|acknowledged_by|acknowledged_app|acknowledgement_given_at|snoozed_until|snooze_count|renotified_at|renotify_count|renotify_level|renotify_cause|silenced_at|renotify_from|watched_until)""?\s*=", RegexOptions.IgnoreCase)]
     private static partial Regex ColumnWrite();
 
-    [GeneratedRegex(@"\binsert\s+into\s+[^(;]*\([^);]*\b(acknowledged_at|acknowledged_by|snoozed_until|snooze_count|renotified_at|renotify_count|renotify_level|renotify_cause|silenced_at|renotify_from|watched_until)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\binsert\s+into\s+[^(;]*\([^);]*\b(acknowledged_at|acknowledged_by|acknowledged_app|acknowledgement_given_at|snoozed_until|snooze_count|renotified_at|renotify_count|renotify_level|renotify_cause|silenced_at|renotify_from|watched_until)\b", RegexOptions.IgnoreCase)]
     private static partial Regex ColumnInsert();
 }
