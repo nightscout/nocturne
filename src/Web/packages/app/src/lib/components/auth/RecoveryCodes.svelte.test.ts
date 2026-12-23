@@ -103,7 +103,8 @@ describe("RecoveryCodes when the person leaves", () => {
     return cancelled;
   }
 
-  const question = () => page.getByRole("alertdialog", { name: "Leave without saving your codes?" });
+  const question = () =>
+    page.getByRole("alertdialog", { name: "Leave without saving your codes?" });
 
   beforeEach(() => {
     copyToClipboard.mockReset().mockResolvedValue(true);

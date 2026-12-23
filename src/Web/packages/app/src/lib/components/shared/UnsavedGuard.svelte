@@ -22,8 +22,8 @@
     /** Says what is lost, in place of the sentences about unsaved changes. */
     message?: string;
     /**
-     * Whether what is unsaved stays on screen over a navigation in the app, so that only leaving the
-     * document loses it.
+     * Whether what is unsaved stays on screen over a navigation in the app, so that only leaving
+     * the document loses it.
      */
     survivesNavigation?: boolean;
     /** The member chose to leave. Runs before the navigation. */

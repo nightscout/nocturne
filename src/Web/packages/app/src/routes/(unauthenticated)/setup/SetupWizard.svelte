@@ -611,7 +611,10 @@
             {#if activeStep?.id === "tenant"}
               <TenantIdentity onComplete={handleTenantCreated} />
             {:else if activeStep?.id === "account"}
-              <AccountCreation onComplete={handleAccountCreated} onAttempt={() => (refusal = null)} />
+              <AccountCreation
+                onComplete={handleAccountCreated}
+                onAttempt={() => (refusal = null)}
+              />
             {:else if activeStep?.id === "who"}
               <WhoFor
                 bind:relationship={() => relationship, (value) => (chosenRelationship = value)}

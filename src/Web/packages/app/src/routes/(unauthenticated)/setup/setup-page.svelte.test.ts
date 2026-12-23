@@ -90,7 +90,7 @@ import SetupClosed from "./SetupClosed.svelte";
 
 const freshCard = () => page.getByRole("radio", { name: /Start with a blank slate/ });
 const migrationCard = () => page.getByRole("radio", { name: /Migrate .*Nightscout data/ });
-const continueButton = () => page.getByRole("button", { name: "Continue" });
+const continueButton = () => page.getByRole("button", { name: "Continue", exact: true });
 const skipButton = () => page.getByRole("button", { name: "Skip for now" });
 
 async function renderAtPath() {
@@ -698,14 +698,17 @@ describe("setup after a refused provider sign-in", () => {
     ["Call this number", tryAgain],
     ["not_a_member", "This account is not a member."],
     ["setup_already_complete", "Setup is already complete. Sign in instead."],
-  ])("says why on the account step, and never the text of the address (%s)", async (reason, says) => {
-    signedOut(`?reason=${encodeURIComponent(reason)}`);
-    await render(SetupPage);
+  ])(
+    "says why on the account step, and never the text of the address (%s)",
+    async (reason, says) => {
+      signedOut(`?reason=${encodeURIComponent(reason)}`);
+      await render(SetupPage);
 
-    await expect.element(page.getByText("Step 2 of 2")).toBeVisible();
-    await expect.element(page.getByRole("alert")).toMatchTextContent(says);
-    await expect.element(page.getByText(reason, { exact: false })).not.toBeInTheDocument();
-  });
+      await expect.element(page.getByText("Step 2 of 2")).toBeVisible();
+      await expect.element(page.getByRole("alert")).toMatchTextContent(says);
+      await expect.element(page.getByText(reason, { exact: false })).not.toBeInTheDocument();
+    }
+  );
 
   it("says nothing on an ordinary visit", async () => {
     signedOut("");
@@ -883,6 +886,20 @@ describe("setup after a reload", () => {
 
     await expect.element(page.getByText("Step 5 of 6")).toBeVisible();
     expect(startFromConnector).toHaveBeenCalledOnce();
+  });
+
+  it("still says how the import ended on the finish", async () => {
+    vi.mocked(startFromConnector).mockClear().mockResolvedValueOnce({ id: "job-1" });
+    const view = await toMigrationUnits();
+    await continueButton().click();
+    await page.getByRole("button", { name: "Stub: settle" }).click();
+    await continueButton().click();
+    await expect.element(page.getByText(/now has a copy of/)).toBeVisible();
+
+    await reload(view);
+
+    await expect.element(page.getByText("Step 6 of 6")).toBeVisible();
+    await expect.element(page.getByText(/now has a copy of/)).toBeVisible();
   });
 
   it("does not start a failed import again by itself", async () => {

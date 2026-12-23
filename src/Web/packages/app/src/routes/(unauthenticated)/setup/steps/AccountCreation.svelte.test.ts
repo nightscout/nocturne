@@ -124,31 +124,34 @@ describe("setup account step after a failure", () => {
   it.each([
     ["could not be checked", () => mocks.setAuthCookies.mockRejectedValue(new Error("network"))],
     ["do not hold a session", () => mocks.setAuthCookies.mockResolvedValue({ success: false })],
-  ])("still shows the recovery codes when the session cookies %s, then sends the owner to sign in", async (_, fail) => {
-    mocks.ownerComplete.mockResolvedValue({
-      success: true,
-      accessToken: "t",
-      recoveryCodes: ["AAAAA-BBBBB", "CCCCC-DDDDD"],
-    });
-    fail();
-    const onComplete = vi.fn();
-    await render(AccountCreation, { props: { onComplete } });
+  ])(
+    "still shows the recovery codes when the session cookies %s, then sends the owner to sign in",
+    async (_, fail) => {
+      mocks.ownerComplete.mockResolvedValue({
+        success: true,
+        accessToken: "t",
+        recoveryCodes: ["AAAAA-BBBBB", "CCCCC-DDDDD"],
+      });
+      fail();
+      const onComplete = vi.fn();
+      await render(AccountCreation, { props: { onComplete } });
 
-    await createAccount();
+      await createAccount();
 
-    await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
-    await expect.element(page.getByText("CCCCC-DDDDD")).toBeVisible();
-    expect(mocks.setAuthCookies).toHaveBeenCalled();
-    await expect.element(page.getByText(/Try again/)).not.toBeInTheDocument();
+      await expect.element(page.getByText("AAAAA-BBBBB")).toBeVisible();
+      await expect.element(page.getByText("CCCCC-DDDDD")).toBeVisible();
+      expect(mocks.setAuthCookies).toHaveBeenCalled();
+      await expect.element(page.getByText(/Try again/)).not.toBeInTheDocument();
 
-    await expect
-      .element(page.getByRole("button", { name: "Continue Setup" }))
-      .not.toBeInTheDocument();
-    await page.getByRole("checkbox").click();
-    await page.getByRole("button", { name: "Sign in to continue setup" }).click();
-    expect(mocks.hardNavigate).toHaveBeenCalledWith("/auth/login?returnUrl=%2Fsetup");
-    expect(onComplete).not.toHaveBeenCalled();
-  });
+      await expect
+        .element(page.getByRole("button", { name: "Continue Setup", exact: true }))
+        .not.toBeInTheDocument();
+      await page.getByRole("checkbox").click();
+      await page.getByRole("button", { name: "Sign in to continue setup" }).click();
+      expect(mocks.hardNavigate).toHaveBeenCalledWith("/auth/login?returnUrl=%2Fsetup");
+      expect(onComplete).not.toHaveBeenCalled();
+    }
+  );
 
   it("goes on to the next step once the codes of a signed-in owner are saved", async () => {
     mocks.ownerComplete.mockResolvedValue({

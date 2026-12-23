@@ -7,7 +7,9 @@ export const SETUP_REFUSAL_PARAM = "reason";
  * The sentence for the refusal in the address, or null when there is none. Anyone can write the
  * address, so a reason it does not know gets the general sentence and is never shown itself.
  */
-export function setupRefusalMessage(address: { searchParams: Pick<URLSearchParams, "get"> }): string | null {
+export function setupRefusalMessage(address: {
+  searchParams: Pick<URLSearchParams, "get">;
+}): string | null {
   const reason = address.searchParams.get(SETUP_REFUSAL_PARAM);
   switch (reason) {
     case null:

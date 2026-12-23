@@ -33,8 +33,8 @@ export type SessionCheck = "valid" | "codes-only" | "refused";
 /**
  * Checks the session a sign-in issued. "valid" when there is no token to validate or the session
  * validates. "codes-only" when recovery codes were issued and the session does not validate or
- * validating it fails: the API shows the codes nowhere else, so they are shown all the same. Without
- * codes, a session that does not validate is "refused" and a failed validation rethrows.
+ * validating it fails: the API shows the codes nowhere else, so they are shown all the same.
+ * Without codes, a session that does not validate is "refused" and a failed validation rethrows.
  */
 export async function validateSession(
   accessToken: string | null | undefined,
