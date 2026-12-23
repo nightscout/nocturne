@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
@@ -272,7 +273,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
                     SyncDataType.Glucose => CrawlV4Async<SensorGlucose>(type, NocturneRemoteConstants.SensorGlucose, await GlucoseFromAsync(request, type.ToString(), cancellationToken)),
                     SyncDataType.ManualBG => CrawlV4Async<BGCheck>(type, NocturneRemoteConstants.BGChecks, await ResumeBoundAsync(type)),
                     SyncDataType.Boluses => CrawlV4Async<Bolus>(type, NocturneRemoteConstants.Boluses, await ResumeBoundAsync(type)),
-                    SyncDataType.TempBasals => CrawlV4Async<TempBasal>(type, NocturneRemoteConstants.TempBasals, await ResumeBoundAsync(type)),
+                    SyncDataType.TempBasals => SyncTempBasalsAsync(await ResumeBoundAsync(type), request.To, config, result, cancellationToken),
                     SyncDataType.BasalInjections => CrawlV4Async<BasalInjection>(type, NocturneRemoteConstants.BasalInjections, await ResumeBoundAsync(type)),
                     SyncDataType.CarbIntake => CrawlV4Async<CarbIntake>(type, NocturneRemoteConstants.CarbIntake, await ResumeBoundAsync(type)),
                     SyncDataType.BolusCalculations => CrawlV4Async<BolusCalculation>(type, NocturneRemoteConstants.BolusCalculations, await ResumeBoundAsync(type)),
@@ -317,6 +318,49 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
 
         RecordPublishOutcome(result, type, outcome.Count, outcome.Success);
         return outcome;
+    }
+
+    /// <remarks>
+    ///     A temp basal publish deletes the stored spans its batch lacks, from the batch's first start to its
+    ///     last, so each batch must hold every span the remote has there. A page cuts the list anywhere among the
+    ///     spans of one start: what the page before it held is still at the remote, and the spans at the oldest
+    ///     start of a full page are written by a publish that deletes none, since the next page can hold more.
+    /// </remarks>
+    private Task SyncTempBasalsAsync(
+        DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
+        CancellationToken ct)
+    {
+        IReadOnlySet<string> pageBefore = new HashSet<string>();
+        return CrawlAsync(SyncDataType.TempBasals, from, to,
+            (pageFrom, pageTo) => FetchPagesAsync<TempBasal>(NocturneRemoteConstants.TempBasals, pageFrom, pageTo, config, ct),
+            span => span.StartTimestamp,
+            page => PublishByRouteAsync(
+                ImportHelper.PrepareForImport(page), config, ct, publish: Recorrecting ? null : PublishPageAsync),
+            config, result, ct);
+
+        async Task<bool> PublishPageAsync(
+            IConnectorPublisher publisher, IEnumerable<TempBasal> page, string source, WriteOrigin origin,
+            CancellationToken token)
+        {
+            var spans = page.ToList();
+            var oldest = spans.Min(Start);
+            var full = spans.Count >= config.MaxCount;
+            var whole = spans.Where(span => !full || Start(span) > oldest).ToList();
+            var cut = spans.Where(span => full && Start(span) == oldest).ToList();
+
+            var landed = (whole.Count == 0 || await publisher.Treatments.PublishTempBasalsAsync(
+                    whole, source, origin, token, kept: pageBefore))
+                && (cut.Count == 0 || await publisher.Treatments.PublishTempBasalsAsync(
+                    cut, source, origin, token, reconcile: false));
+
+            var ids = spans.Select(span => span.LegacyId!).ToHashSet();
+            if (whole.Count == 0)
+                ids.UnionWith(pageBefore);
+            pageBefore = ids;
+            return landed;
+        }
+
+        static DateTime Start(TempBasal span) => RecordTime.AtMillisecond(span.StartTimestamp);
     }
 
     private async Task SyncStateSpansAsync(

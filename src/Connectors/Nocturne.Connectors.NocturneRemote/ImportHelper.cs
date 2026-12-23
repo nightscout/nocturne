@@ -23,6 +23,11 @@ namespace Nocturne.Connectors.NocturneRemote;
 ///     and a context whose curve is its formulation's catalogue default takes the curve of that
 ///     insulin when it holds one the person set. A temp basal keeps the empty id.
 ///     <para>
+///     A temp basal whose origin the remote holds as a default, not yet judged or with no snapshot near
+///     enough to judge it by, comes with <see cref="TempBasalOriginEvidence.Uploader"/>, so this instance
+///     judges it against the snapshots it has.
+///     </para>
+///     <para>
 ///     A temp basal also loses the duration its uploader sent, so it is served whole as every
 ///     connector's is (<see cref="TempBasalUploadedFields.DisownDuration"/>).
 ///     </para>
@@ -43,6 +48,14 @@ public static class ImportHelper
         var list = records.ToList();
         foreach (var record in list)
         {
+            // Reads the remote's legacy id, so it comes before that is replaced.
+            if (record is TempBasal judged)
+                judged.OriginEvidence = TempBasalOriginProvenance.EvidenceOf(judged) switch
+                {
+                    TempBasalOriginEvidence.Uncorroborated => TempBasalOriginEvidence.Uploader,
+                    var evidence => evidence,
+                };
+
             record.LegacyId = record.Id.ToString();
             record.Id = Guid.Empty;
 

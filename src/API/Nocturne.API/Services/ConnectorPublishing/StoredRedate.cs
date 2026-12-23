@@ -29,7 +29,7 @@ internal static class StoredRedate
     }
 
     /// <summary>
-    /// <see cref="Record{T}"/> for a span, with its end. The origin follows the record's, to be settled
+    /// <see cref="Record{T}"/> for a span, with its end. The origin and its evidence follow the record's, to be settled
     /// again for the new start (<see cref="ReportedTempBasals.SettleAsync"/>). With <paramref name="keepLength"/>
     /// the span keeps its stored length, so its end moves by what its start moves, because what ends the
     /// span lies beyond the events read. A stored span with no end keeps none.
@@ -45,6 +45,7 @@ internal static class StoredRedate
         stored.EndTimestamp = end;
         stored.UtcOffset = span.UtcOffset;
         stored.Origin = span.Origin;
+        stored.OriginEvidence = span.OriginEvidence;
         return true;
     }
 
