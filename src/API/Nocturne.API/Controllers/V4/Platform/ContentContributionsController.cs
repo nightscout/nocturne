@@ -7,7 +7,6 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Services;
 using Nocturne.Core.Contracts.Content;
 using Nocturne.Core.Models.Content;
-using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Platform;
 
@@ -26,7 +25,6 @@ public class ContentContributionsController(
     internal const int MaxTitleLength = 200;
 
     [HttpPost("contributions")]
-    [RemoteCommand]
     [EnableRateLimiting(ServiceRegistrationExtensions.ContributionsRateLimitPolicy)]
     [ProducesResponseType(typeof(ContentContributionResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
