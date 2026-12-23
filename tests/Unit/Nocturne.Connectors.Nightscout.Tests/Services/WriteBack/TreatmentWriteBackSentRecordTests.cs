@@ -102,6 +102,24 @@ public class TreatmentWriteBackSentRecordTests
         FingerprintOf(bolus).Should().NotBe(FingerprintOf(carbs));
     }
 
+    /// <summary>One half of a meal is told apart from the other by its row, not by the id they share.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASend_IsKeptOnTheRowsItCarried(bool half)
+    {
+        var upstream = new PreBolusSplittingNightscout();
+        var sent = Meal(preBolus: null);
+        sent.CarriedRows = [RecordId];
+        sent.IsHalfOfItsId = half;
+
+        await Sink(upstream).OnCreatedAsync([sent]);
+
+        var held = FingerprintOf(upstream.Documents.Single());
+        _recorded.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new WriteBackSentRecord(half ? null : Key, RecordId, half ? [held, WriteBackFingerprint.UnsentHalf] : [held]) { Rows = [RecordId] });
+    }
+
     /// <summary>An edit of a record that keeps no fields takes those of the document it replaces, which its stamp cannot name.</summary>
     [Theory]
     [InlineData(false, false, true)]

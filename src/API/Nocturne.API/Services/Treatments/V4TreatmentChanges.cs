@@ -46,7 +46,7 @@ internal sealed class V4TreatmentChanges(
     /// The rows whose dose or time a v1 or v3 write gave, of which only those in one of its meals are sent; null for a V4
     /// action, whose <see cref="Written"/> holds them all.
     /// </summary>
-    public IReadOnlySet<Guid>? Touched { get; private init; }
+    public IReadOnlySet<Guid>? Touched { get; init; }
 
     /// <summary>Whether a connector stored the record, other than the Nightscout one, whose records upstream holds itself.</summary>
     public static bool IsOfAConnector(string? dataSource) =>

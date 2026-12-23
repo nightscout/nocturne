@@ -66,10 +66,13 @@ public class V4TreatmentWritesTests
             _upstream.Object).SendAsync(changes);
     }
 
-    private static V4TreatmentChanges Collecting()
+    private static V4TreatmentChanges Collecting(IReadOnlySet<Guid>? touched = null)
     {
         var changes = new V4TreatmentChanges(
-            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance);
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        {
+            Touched = touched,
+        };
         changes.Begin();
         return changes;
     }
@@ -126,6 +129,51 @@ public class V4TreatmentWritesTests
         await SendAsync(carbs, Edited(4));
 
         _updates.Select(t => (t.Insulin, t.Carbs, t.IsHalfOfItsId)).Should().Equal((4d, own ? null : 25d, false));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASentMeal_NamesTheRowsItCarries(bool own)
+    {
+        var carbs = Carbs("pump-connector");
+        if (own)
+            _connectors.Add(carbs.Id);
+        _upstream.Setup(u => u.HoldsAnothersAsync(carbs.Id.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        await SendAsync(carbs, Edited(4));
+
+        _updates.Should().ContainSingle().Which.CarriedRows
+            .Should().BeEquivalentTo(own ? new[] { _bolus.Id } : new[] { _bolus.Id, carbs.Id });
+    }
+
+    [Fact]
+    public async Task ABolusSentWithoutItsCarbs_HasTheEventTypeOfABolus()
+    {
+        var carbs = Carbs("pump-connector");
+        _connectors.Add(carbs.Id);
+        var uploaded = new Treatment { EventType = TreatmentTypes.CarbCorrection };
+        _bolus.AdditionalProperties = TreatmentUploadedEventType.AddTo(null, uploaded, TreatmentTypes.CorrectionBolus);
+
+        await SendAsync(carbs, Edited(4));
+
+        _updates.Should().ContainSingle().Which.EventType.Should().Be(TreatmentTypes.CorrectionBolus);
+    }
+
+    /// <summary>The write names the meal by its bolus, which the connector gave.</summary>
+    [Fact]
+    public async Task CarbsAWriteGaveAConnectorsBolus_AreSentAlone()
+    {
+        _bolus.DataSource = "pump-connector";
+        var carbs = Carbs("phone");
+        _connectors.Add(_bolus.Id);
+        _unsent.UnionWith([_bolus.Id, carbs.Id]);
+        var changes = Collecting(touched: new HashSet<Guid> { carbs.Id });
+        changes.Written[_bolus.Id] = V4TreatmentChanges.RowOf(_bolus)!;
+
+        await SendAsync(carbs, changes);
+
+        _updates.Select(t => (t.Insulin, t.Carbs)).Should().Equal(((double?)null, 25d));
     }
 
     [Fact]

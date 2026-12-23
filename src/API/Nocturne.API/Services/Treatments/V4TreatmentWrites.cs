@@ -86,7 +86,7 @@ internal sealed class V4TreatmentWrites(
             .Where(id => !changes.Written.ContainsKey(id)).ToHashSet();
         var whole = Parts(rows, await ServedAsync(rows, ct));
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
-        var outgoing = await ToWriteAsync(OnePerKey(parts), changes, connectors, ct);
+        var outgoing = await ToWriteAsync(OnePerKey(parts), changes, ct);
         foreach (var document in outgoing)
             document.Treatment.CarriedRows = [.. document.Rows.Select(r => r.Id)];
         var absorbedByNone = await AbsorbDeletedAsync(outgoing, unsure, changes, ct);
@@ -317,11 +317,9 @@ internal sealed class V4TreatmentWrites(
     /// <summary>
     /// <paramref name="outgoing"/> without the documents the action has no reason to write: those of rows that were only
     /// read with the ones it wrote. A connector's meal a person added a bolus to is such a one, also once that bolus is
-    /// deleted or moved: only a half left with no other to join is written for it, unless it is of
-    /// <paramref name="connectors"/>, which the document of that meal did not carry.
+    /// deleted or moved: only a half left with no other to join is written for it.
     /// </summary>
-    private async Task<List<Outgoing>> ToWriteAsync(
-        List<Outgoing> outgoing, V4TreatmentChanges changes, IReadOnlySet<Guid> connectors, CancellationToken ct)
+    private async Task<List<Outgoing>> ToWriteAsync(List<Outgoing> outgoing, V4TreatmentChanges changes, CancellationToken ct)
     {
         var sent = await sentRecords.GetSentRowsAsync([.. outgoing.SelectMany(o => o.Rows).Select(r => r.Id).Distinct()], ct);
         var sentDeleted = await sentRecords.GetSentDeletedRowsAsync([.. changes.Deleted.Keys], ct);
@@ -338,7 +336,7 @@ internal sealed class V4TreatmentWrites(
         [
             .. outgoing.Where(o => o.Rows.Any(r =>
                 changes.Written.ContainsKey(r.Id) || sent.Contains(r.Id)
-                || (!connectors.Contains(r.Id) && left.Any(l => r.CorrelationId == l.Group && o.Rows.All(half => half.Model != l.Model)))
+                || left.Any(l => r.CorrelationId == l.Group && o.Rows.All(half => half.Model != l.Model))
                 || (DataSources.IsNightscoutConnector(r.DataSource) && changes.Deleted.Values.Any(d => d.Key == r.Key)))),
         ];
 
