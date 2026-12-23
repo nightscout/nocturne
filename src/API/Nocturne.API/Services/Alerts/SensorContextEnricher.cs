@@ -702,7 +702,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
     /// <summary>
     /// The default series the prediction service returns and every named curve it returns, each
-    /// under its name with the offsets the default has always had (engine-semantics.md §4).
+    /// under its name with the same offsets as the default (engine-semantics.md §4).
     /// </summary>
     private async Task<(IReadOnlyList<PredictedGlucosePoint> Default, IReadOnlyDictionary<ForecastCurve, IReadOnlyList<PredictedGlucosePoint>> Curves)>
         FetchPredictionsAsync(DateTimeOffset? asOf, CancellationToken ct)
@@ -772,10 +772,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         var points = new List<PredictedGlucosePoint>(curve.Count);
         for (var i = 0; i < curve.Count; i++)
         {
-            // Curve index 0 is "now"; first forward step is index 1. Offset minutes are measured
-            // from the current reading; the engine filters by WithinMinutes.
-            var offsetMinutes = (i + 1) * interval;
-            points.Add(new PredictedGlucosePoint(offsetMinutes, curve[i].ToDecimal()));
+            // The first value of a curve is the glucose its forecast starts from, not a step ahead.
+            points.Add(new PredictedGlucosePoint(i * interval, curve[i].ToDecimal()));
         }
         return points;
     }

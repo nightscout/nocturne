@@ -447,9 +447,9 @@ public sealed record SpansRead(DateTime At, DateTime? NewestStart);
 public sealed record ActiveTrackerReference(DateTime ReferenceAt, DateTime? RecordedAt, bool IsScheduled = false);
 
 /// <summary>
-/// A single predicted glucose value at a future offset from "now".
+/// A single predicted glucose value.
 /// </summary>
-/// <param name="OffsetMinutes">Minutes ahead of the most recent reading.</param>
+/// <param name="OffsetMinutes">Minutes after the start of the forecast; 0 is the glucose it starts from.</param>
 /// <param name="Mgdl">Predicted glucose in mg/dL.</param>
 public record PredictedGlucosePoint(int OffsetMinutes, decimal Mgdl);
 
