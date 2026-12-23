@@ -3754,6 +3754,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("starter_access_ends_at");
 
+                    b.Property<bool>("StarterReadAsMember")
+                        .HasColumnType("boolean")
+                        .HasColumnName("starter_read_as_member");
+
                     b.Property<string>("State")
                         .IsRequired()
                         .HasMaxLength(20)
