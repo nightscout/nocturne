@@ -2128,7 +2128,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (treatments.Count == 0)
             return result;
 
-        using var untold = UntoldGroups.Watch(origin);
+        using var untold = UntoldGroups.Watch(origin, tellsLegacyClients: true);
 
         await SettleIdentitiesAsync(treatments, ct);
         var echoes = await PointAtStoredTreatmentsAsync(treatments, ct);
@@ -4323,7 +4323,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 return await DecomposedTreatmentTables.All.Single(table => table.Model == model).RecordsAsync(db, [.. ids], CancellationToken.None);
             return
             [
-                .. (await db.StateSpans.IncludingDeleted().AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(CancellationToken.None))
+                .. (await db.LookUpPlannedForAsync(
+                        ids.Count,
+                        token => db.StateSpans.IncludingDeleted().AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(token),
+                        CancellationToken.None))
                     .Select(StateSpanMapper.ToDomainModel),
             ];
         }

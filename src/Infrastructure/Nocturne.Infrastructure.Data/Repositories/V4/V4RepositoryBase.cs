@@ -149,8 +149,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <c>reannounced</c> says <c>created</c> and <c>updated</c> are rows reads show again or under another
     /// identity, whose values no one changed: the upstream a <see cref="NightscoutPull"/> took one from still
     /// holds it, so its entry is announced as that pull.
-    /// <c>hidden</c> holds <see cref="RecordTypeChange.Hidden"/>, and <c>joined</c> <see cref="RecordTypeChange.Joined"/>
-    /// and <c>deletedCopies</c> <see cref="RecordTypeChange.DeletedCopies"/>.
+    /// <c>hidden</c> holds <see cref="RecordTypeChange.Hidden"/>, <c>joined</c> <see cref="RecordTypeChange.Joined"/>,
+    /// <c>deletedCopies</c> <see cref="RecordTypeChange.DeletedCopies"/>.
     /// </summary>
     protected async Task RaiseBroadcastAsync(
         IReadOnlyList<TModel> created,
@@ -1707,19 +1707,35 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>
     /// Announces the rows <see cref="DeleteReplacedAsync"/> took, as the writer reads them, and those reads show in
-    /// their place. Nothing reacts to it: the records written over the rows are what the domain follows.
+    /// their place. Nothing reacts to it: the records written over the rows are what the domain follows. The write has
+    /// committed, so a cancelled request still announces it, and a read that fails announces nothing.
     /// </summary>
     private async Task AnnounceReplacedAsync(
-        NocturneDbContext ctx, IReadOnlyList<AuditedSoftDeleteResult<Guid>> dropped, WriteOrigin origin, CancellationToken ct)
+        NocturneDbContext ctx, IReadOnlyList<AuditedSoftDeleteResult<Guid>> dropped, WriteOrigin origin)
     {
         Guid[] ids = [.. dropped.SelectMany(d => d.Entities)];
         if (origin != WriteOrigin.Live || ids.Length == 0)
             return;
 
-        var deleted = await ctx.Set<TEntity>().IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(ct);
+        List<TEntity> deleted;
+        IReadOnlyList<TModel> shown;
+        try
+        {
+            deleted = await ctx.LookUpPlannedForAsync(
+                ids.Length, token => ctx.Set<TEntity>().IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(token),
+                CancellationToken.None);
+            shown = await LoadAsync(
+                ctx, [.. dropped.SelectMany(d => d.Promoted.Concat(d.Reidentified)).Except(ids).Distinct()], CancellationToken.None);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogWarning(ex, "The {Type} rows a write replaced could not be read", typeof(TModel).Name);
+            return;
+        }
+
         await PublishAsync(
-            [], await LoadAsync(ctx, [.. dropped.SelectMany(d => d.Promoted.Concat(d.Reidentified)).Except(ids).Distinct()], ct),
-            [.. deleted.Select(ToDomain)], hidden: [], joined: [], [.. dropped.SelectMany(d => d.Copies)], origin, ct);
+            [], shown, [.. deleted.Select(ToDomain)], hidden: [], joined: [], [.. dropped.SelectMany(d => d.Copies)], origin,
+            CancellationToken.None);
     }
 
     /// <summary>
@@ -1799,7 +1815,6 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         try
         {
-            await AnnounceReplacedAsync(ctx, dropped, origin, ct);
             if (inserted.Count > 0 || upserts.UpdatedInPlace.Count > 0)
             {
                 var moves = await DedupCommittedAsync(inserted, upserts.MateriallyChanged, ct);
@@ -1817,6 +1832,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     [.. inserted.Select(e => e.Id), .. upserts.MateriallyChanged.Select(e => e.Id)],
                     origin, ct);
             }
+
+            await AnnounceReplacedAsync(ctx, dropped, origin);
         }
         catch (Exception ex)
         {

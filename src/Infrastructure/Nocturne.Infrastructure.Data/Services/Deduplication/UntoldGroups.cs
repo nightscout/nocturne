@@ -12,6 +12,7 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// <remarks>
 /// Ambient because the origin of a write is a parameter of its repository, and the linker is not given it. Kept in
 /// memory: a live write in another process joins the group as one clients hold, and they get the dose at their next read.
+/// A v1 client that reads such a group between the backfill's commit and the live write's event is sent it a second time.
 /// </remarks>
 public static class UntoldGroups
 {
@@ -19,13 +20,15 @@ public static class UntoldGroups
     private static readonly ConcurrentDictionary<Write, bool> LiveUnderWay = new();
 
     /// <summary>Opens the scope of a write, before it stores a record. A live write inside a live one is a part of it.</summary>
-    public static IDisposable Watch(WriteOrigin origin)
+    /// <param name="origin">The origin of the write.</param>
+    /// <param name="tellsLegacyClients">Whether the write is announced to v1 and v3 clients: an upload of treatments.</param>
+    public static IDisposable Watch(WriteOrigin origin, bool tellsLegacyClients = false)
     {
         var prior = Current.Value;
         if (origin == WriteOrigin.Live && prior is { Live: true })
             return new Closer(null, prior);
 
-        var write = new Write(origin == WriteOrigin.Live);
+        var write = new Write(origin == WriteOrigin.Live, tellsLegacyClients);
         if (write.Live)
             LiveUnderWay.TryAdd(write, true);
         Current.Value = write;
@@ -46,21 +49,23 @@ public static class UntoldGroups
     }
 
     /// <summary>
-    /// Whether the live write under way is the one to tell of the group <paramref name="canonicalId"/>. No other write
-    /// is told so after it. Called under the tenant's link lock (<see cref="LinkedRecordTypes.UnderWriteLockAsync{T}"/>).
+    /// Whether the live write under way is the one to tell of the group <paramref name="canonicalId"/>. After one that
+    /// tells v1 and v3 clients no other write is; one that tells v4 clients alone leaves the group to the others. Called under the tenant's link lock (<see cref="LinkedRecordTypes.UnderWriteLockAsync{T}"/>).
     /// </summary>
     internal static bool Claim(Guid canonicalId)
     {
         if (Current.Value is not { Live: true } current || !current.Untold.ContainsKey(canonicalId))
             return false;
-        foreach (var write in LiveUnderWay.Keys.Where(write => write != current))
+        foreach (var write in LiveUnderWay.Keys.Where(write => current.TellsLegacyClients && write != current))
             write.Untold.TryRemove(canonicalId, out _);
         return true;
     }
 
-    private sealed class Write(bool live)
+    private sealed class Write(bool live, bool tellsLegacyClients)
     {
         public bool Live => live;
+
+        public bool TellsLegacyClients => tellsLegacyClients;
 
         public ConcurrentDictionary<Guid, bool> Untold { get; } = new();
     }

@@ -9,8 +9,11 @@ public sealed class UntoldGroupsTests
 {
     private readonly Guid _group = Guid.CreateVersion7();
 
-    [Fact]
-    public async Task A_group_a_backfill_starts_is_told_of_by_the_first_live_write_under_way()
+    /// <summary>A write that tells v4 clients alone leaves the group to an upload that tells v1 and v3 clients too.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_group_a_backfill_starts_is_told_of_by_the_first_upload_under_way(bool upload, bool secondTells)
     {
         var stored = new TaskCompletionSource();
         var opened = new[] { new TaskCompletionSource(), new TaskCompletionSource() };
@@ -21,11 +24,11 @@ public sealed class UntoldGroupsTests
             UntoldGroups.Started(_group);
         stored.SetResult();
 
-        (await Task.WhenAll(writes)).Should().Equal(true, false);
+        (await Task.WhenAll(writes)).Should().Equal(true, secondTells);
 
         async Task<bool> LiveAsync(int order)
         {
-            using var write = UntoldGroups.Watch(WriteOrigin.Live);
+            using var write = UntoldGroups.Watch(WriteOrigin.Live, upload);
             opened[order].SetResult();
             await stored.Task;
             if (order == 1)

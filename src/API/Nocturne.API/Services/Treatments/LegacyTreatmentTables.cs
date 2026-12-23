@@ -80,9 +80,11 @@ internal sealed record ShownCopies(FetchedRecord Shown, IReadOnlyList<FetchedRec
 
 /// <summary>
 /// What reads served before a delete took records: <paramref name="Shown"/> under the id it was served as, the
-/// record they show in its place, if any, and whether that is the same record, which a deleted copy filled.
+/// record they show in its place, if any, the deleted copies they hid, and whether <paramref name="Left"/> is the same
+/// record, which such a copy filled.
 /// </summary>
-internal readonly record struct RowBeforeDelete(FetchedRecord Shown, FetchedRecord? Left, bool Unfilled = false);
+internal readonly record struct RowBeforeDelete(
+    FetchedRecord Shown, FetchedRecord? Left, IReadOnlyList<FetchedRecord> Hidden, bool Unfilled = false);
 
 /// <summary>Food breakdown rows for the carb intakes of one projected page, keyed by carb intake.</summary>
 internal sealed class CarbFoodIndex
@@ -566,6 +568,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
                     ServedAs = before.Identity == before.Shown ? null : ServedId(before.Identity.Id, before.Identity.LegacyId),
                 },
                 before.Left.Where(row => !row.IsDuplicate).Select(row => (FetchedRecord?)Fetch(row)).FirstOrDefault(),
+                [.. before.Members.Where(row => row.DeletedAt is not null && row != before.Shown).Select(Fetch)],
                 before.Left.Contains(before.Shown)
                     && FilledFrom(before.Shown, before.Members) != FilledFrom(before.Shown, before.Left))),
     ];
@@ -844,7 +847,8 @@ internal sealed class LegacyStateSpanTable(
         [
             .. before.Select(b => new RowBeforeDelete(
                 Fetched(b.Shown) with { Deleted = false, ServedAs = b.Identity.Id == b.Shown.Id ? null : b.Identity.Id.ToString() },
-                b.Left.Count > 0 && left.TryGetValue(b.Left[0].Id, out var reached) ? Fetched(reached) : null)),
+                b.Left.Count > 0 && left.TryGetValue(b.Left[0].Id, out var reached) ? Fetched(reached) : null,
+                Hidden: [])),
         ];
     }
 }
@@ -869,7 +873,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
         var rows = await Served(context.ProfileActivations.IncludingDeleted().AsNoTracking())
             .Where(a => deleted.Contains(a.Id) && a.DeletedAt != null)
             .ToListAsync(ct);
-        return [.. rows.Select(row => new RowBeforeDelete(Fetched(row) with { Deleted = false }, Left: null))];
+        return [.. rows.Select(row => new RowBeforeDelete(Fetched(row) with { Deleted = false }, Left: null, Hidden: []))];
     }
 
     /// <inheritdoc />
@@ -1542,19 +1546,17 @@ internal static class LegacyTreatmentTables
     /// <see cref="NotesServedWithAnotherRecord"/>. A device event keeps the one copy of its notes,
     /// which its own V4 edits reach, so a Note written beside one before that is not served on it.
     /// <c>sites</c> holds the live <see cref="SitePlacement"/> of a device event, by event id, served
-    /// as its <c>location</c> and <c>arrow</c>; an event with none is served neither. <c>servedApart</c> holds the
-    /// deleted carb intakes that were not the half of their meal, which pair with no bolus.
+    /// as its <c>location</c> and <c>arrow</c>; an event with none is served neither.
     /// </remarks>
     internal static List<Treatment> Assemble(
         IReadOnlyList<FetchedRecord> rows,
         CarbFoodIndex foods,
         IReadOnlyDictionary<string, string>? notes = null,
         IReadOnlyDictionary<string, string>? deletedNotes = null,
-        IReadOnlyDictionary<Guid, SiteState>? sites = null,
-        IReadOnlySet<Guid>? servedApart = null)
+        IReadOnlyDictionary<Guid, SiteState>? sites = null)
     {
         var treatments = new List<Treatment>();
-        var paired = PairMeals(rows, foods, notes, deletedNotes, servedApart, treatments);
+        var paired = PairMeals(rows, foods, notes, deletedNotes, treatments);
 
         foreach (var row in rows)
         {
@@ -1640,12 +1642,11 @@ internal static class LegacyTreatmentTables
         CarbFoodIndex foods,
         IReadOnlyDictionary<string, string>? notes,
         IReadOnlyDictionary<string, string>? deletedNotes,
-        IReadOnlySet<Guid>? servedApart,
         List<Treatment> treatments
     )
     {
         var paired = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        foreach (var (bolus, carb, deleted) in MealsOf(records, servedApart))
+        foreach (var (bolus, carb, deleted) in MealsOf(records))
         {
             paired.Add(bolus.Record);
             paired.Add(carb.Record);
@@ -1670,10 +1671,10 @@ internal static class LegacyTreatmentTables
 
     /// <summary>The bolus and the carb intake of <paramref name="records"/> served as each Meal Bolus.</summary>
     internal static IEnumerable<((Bolus Record, DateTime Modified) Bolus, (CarbIntake Record, DateTime Modified) Carbs, bool Deleted)> MealsOf(
-        IReadOnlyList<FetchedRecord> records, IReadOnlySet<Guid>? servedApart = null)
+        IReadOnlyList<FetchedRecord> records)
     {
         var boluses = Correlated<Bolus>(records);
-        var carbs = Correlated<CarbIntake>([.. records.Where(r => servedApart?.Contains(r.Id) != true)]);
+        var carbs = Correlated<CarbIntake>(records);
         foreach (var key in boluses.Select(g => g.Key).Union(carbs.Select(g => g.Key)))
         {
             if (MealHalf(boluses[key].Select(b => b.Record)) is not { } mealBolus

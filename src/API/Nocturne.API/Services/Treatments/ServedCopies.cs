@@ -38,7 +38,7 @@ internal sealed record ServedCopies(
 /// <param name="Changes">
 /// The treatments served otherwise since: under an id nothing was served under before, or as other records. One led
 /// by a record that joined a stored duplicate group is left out, as clients may hold that group under another id
-/// (<see cref="ServedCopies"/>).
+/// (<see cref="ServedCopies"/>), unless the write also deleted a record of that group.
 /// </param>
 /// <param name="Removed">The treatments served before under an id nothing is served under now, marked deleted.</param>
 /// <param name="Served">The ids of the treatments served now that hold a record the write could change.</param>

@@ -225,7 +225,9 @@ internal sealed class DecomposedTreatmentTable<T>(
     }
 
     public override async Task<IReadOnlyList<IV4Record>> RecordsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct) =>
-        [.. (await rowsOf(db).IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(ct)).Select(toModel)];
+        [.. (await db.LookUpPlannedForAsync(
+            ids.Length, token => rowsOf(db).IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(token), ct))
+            .Select(toModel)];
 
     private async Task<DuplicateDelete> CopiesAsync(
         NocturneDbContext db, IQueryable<T> rows, DuplicateDelete duplicates, CancellationToken ct)

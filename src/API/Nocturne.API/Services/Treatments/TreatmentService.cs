@@ -433,7 +433,7 @@ internal class TreatmentService : ITreatmentService
     /// <summary>Forgets what earlier writes of the scope did, so <see cref="WrittenCopies"/> answers for the write that follows.</summary>
     private void BeginAnnouncedWrite() => _hiddenCopies?.Take();
 
-    /// <summary>What the writes since <see cref="BeginAnnouncedWrite"/> did; <c>null</c> in tests that link no copies.</summary>
+    /// <summary>What the writes since <see cref="BeginAnnouncedWrite"/> did, or <c>null</c> when nothing keeps it.</summary>
     private LinkedCopies? WrittenCopies() => _hiddenCopies?.Take();
 
     /// <summary>
