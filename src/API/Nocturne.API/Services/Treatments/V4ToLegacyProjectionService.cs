@@ -369,10 +369,15 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     public async Task<ServedRows> GetServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        return await db.LookUpPlannedForAsync(rows.Count, token => ReadServedRowsAsync(db, rows, token), ct);
+    }
+
+    private async Task<ServedRows> ReadServedRowsAsync(NocturneDbContext db, IReadOnlyCollection<Guid> rows, CancellationToken ct)
+    {
         var none = new HashSet<Guid>();
         var groups = new List<ShownCopies>();
         var shown = new List<FetchedRecord>();
-        var deleted = new HashSet<Guid>();
+        var gone = new HashSet<string>();
         foreach (var table in LegacyTreatmentTables.All)
         {
             var copies = await table.CopiesAsync(db, rows, inserted: none, ct);
@@ -382,7 +387,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 db, [.. rows.Except(copies.SelectMany(g => g.Members.Select(m => m.Id)))], ct));
             foreach (var before in await table.BeforeDeleteAsync(db, rows, copies: none, ct))
             {
-                deleted.UnionWith(before.Hidden.Append(before.Shown).Select(RecordId).Where(id => id != before.Left?.Id));
+                gone.UnionWith(before.Hidden.Append(before.Shown)
+                    .Select(row => row.ServedAs ?? table.Project(row.Record, CarbFoodIndex.Empty).Id!));
                 if (before.Left is { } left)
                     shown.Add(left);
             }
@@ -391,7 +397,9 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         shown.AddRange(await PartnersAsync(db, groups.SelectMany(g => g.Members).Concat(shown).ToList(), ct));
         var served = await ServedAsync(
             db, [.. shown.DistinctBy(RecordId).Select(row => new ChangedRow(row, Created: false))], started: none, ct);
-        return new ServedRows([.. served.Select(c => c.Served).DistinctBy(t => t.Id)], RowsOf(groups), deleted);
+        List<Treatment> treatments = [.. served.Select(c => c.Served).DistinctBy(t => t.Id)];
+        gone.ExceptWith(treatments.Select(t => t.Id!));
+        return new ServedRows(treatments, RowsOf(groups), gone);
     }
 
     /// <inheritdoc />

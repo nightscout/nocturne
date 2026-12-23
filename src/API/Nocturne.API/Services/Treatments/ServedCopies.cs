@@ -53,9 +53,12 @@ internal sealed record ServedCopies(
     public IReadOnlyList<IReadOnlyList<Guid>> Groups { get; init; } = [];
 }
 
-/// <summary>The treatments reads serve some rows as, the rows of each duplicate group they are in, and those of the rows that are deleted.</summary>
+/// <summary>The treatments reads serve some rows as, and the rows of each duplicate group they are in.</summary>
+/// <param name="Served">The treatments.</param>
+/// <param name="Groups">The groups.</param>
+/// <param name="Gone">The ids the deleted ones of the rows were served under, but for those of <paramref name="Served"/>.</param>
 internal sealed record ServedRows(
-    IReadOnlyList<Treatment> Served, IReadOnlyList<IReadOnlyList<Guid>> Groups, IReadOnlySet<Guid> Deleted);
+    IReadOnlyList<Treatment> Served, IReadOnlyList<IReadOnlyList<Guid>> Groups, IReadOnlySet<string> Gone);
 
 /// <summary>What a write changed of the treatments stored records are served as (<see cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>).</summary>
 /// <param name="Changes">

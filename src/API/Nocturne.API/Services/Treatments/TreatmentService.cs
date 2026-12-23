@@ -291,9 +291,9 @@ internal class TreatmentService : ITreatmentService
     public async Task<int> DeleteFromSourceAsync(
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
     {
-        BeginAnnouncedWrite();
+        var began = BeginAnnouncedWrite();
         var deleted = await _decomposer.DeleteFromSourceAsync(source, legacyIds, cancellationToken);
-        await AnnounceServedAsync([], [], WrittenCopies());
+        await AnnounceServedAsync(ToldChanges.None, [], WrittenCopies(), began);
         return deleted;
     }
 
@@ -525,15 +525,16 @@ internal class TreatmentService : ITreatmentService
         {
             var now = await _store.ReadServedRowsAsync(moved, CancellationToken.None);
             // The carbs of a meal bring its bolus back with them.
-            var served = now.Served.Where(t => t.RecordId is not { } record || !heldElsewhere.Contains(record)).ToList();
-            var ids = served.Select(t => t.Id).ToHashSet();
+            var served = now.Served.Where(t => t.RecordId is not { } record || !heldElsewhere.Contains(record));
             List<Treatment> gone =
-                [.. sent.Where(t => t.RecordId is { } row && now.Deleted.Contains(row) && !ids.Contains(t.Id)).DistinctBy(t => t.Id)];
+                [.. sent.Where(t => t.Id is { } id && now.Gone.Contains(id)).DistinctBy(t => t.Id).Select(t => t.ShallowCopy())];
+            foreach (var treatment in gone)
+                treatment.IsValid = false;
             var corrected = AsClientsHold(
                 new ToldChanges([.. served.Select(t => new ServedChange(t, Created: false))]) { Groups = now.Groups, Removed = gone },
                 _overlapping, began);
             await SendAsync(corrected, gone);
-            sent = [.. sent.Except(gone), .. corrected.Select(change => change.Served)];
+            sent = [.. sent.Where(t => !now.Gone.Contains(t.Id ?? "")), .. corrected.Select(change => change.Served)];
         }, began);
     }
 

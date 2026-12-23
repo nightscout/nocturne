@@ -4,6 +4,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -73,7 +74,10 @@ internal sealed class StoredRecordCorrections(OverlappingWrites writes, INocturn
         where TEntity : class, IDuplicateFlagged, ISoftDeletable =>
         async (db, rows) =>
         [
-            .. (await db.Set<TEntity>().IncludingDeleted().AsNoTracking().Where(e => rows.Contains(e.Id)).ToListAsync())
+            .. (await db.LookUpPlannedForAsync(
+                    rows.Count,
+                    ct => db.Set<TEntity>().IncludingDeleted().AsNoTracking().Where(e => rows.Contains(e.Id)).ToListAsync(ct),
+                    CancellationToken.None))
                 .Select(e => new StoredRecord(toRecord(e), e.DeletedAt is null && !e.IsDuplicate)),
         ];
 }
