@@ -348,6 +348,16 @@ export async function film(root) {
   tl.eventCallback("onUpdate", () => place(tl.time()));
   place(0);
   filmReady = true;
+  // For `scripts/play.js`: moves to `t` and names the notes on screen whose target is not on the page.
+  tl.data = {
+    async lostAt(t) {
+      tl.time(t);
+      while (replacing) await replacing;
+      const shown = plans.flatMap(({ beats }) => beats).filter((beat) => beat.arrive <= t && t <= beat.end);
+      const lost = (point) => (point.action ? !point.action.fallback : !local(point));
+      return shown.filter(({ points }) => points.some(lost)).map(({ note }) => note.textContent);
+    },
+  };
   return { timeline: tl };
 
   /**

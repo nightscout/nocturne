@@ -20,7 +20,7 @@ public static class NightscoutJsonBody
 
     internal static JsonSerializerOptions Options => Shared.JsonSerializerOptions;
 
-    private static JsonOptions Create()
+    internal static JsonOptions Create()
     {
         var options = new JsonOptions();
         options.JsonSerializerOptions.TypeInfoResolver =
@@ -44,9 +44,12 @@ public static class NightscoutJsonBody
     /// </summary>
     /// <param name="body">The document.</param>
     /// <param name="identify">Sets the identifier as the record's id.</param>
-    public static T? ReadObject<T>(JsonElement body, Action<T, string> identify)
+    public static T? ReadObject<T>(JsonElement body, Action<T, string> identify) =>
+        Identified(body, ReadObject<T>(body), identify);
+
+    /// <summary><paramref name="record"/>, read from <paramref name="body"/>, keyed on the <c>identifier</c> the body has.</summary>
+    internal static T? Identified<T>(JsonElement body, T? record, Action<T, string> identify)
     {
-        var record = ReadObject<T>(body);
         if (record is not null && IdentifierOf(body) is { } identifier)
             identify(record, identifier);
 

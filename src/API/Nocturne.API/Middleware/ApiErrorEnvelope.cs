@@ -15,7 +15,11 @@ internal static class ApiErrorEnvelope
     /// <summary>The content type every envelope is written with.</summary>
     public const string ContentType = "application/json; charset=utf-8";
 
-    private static readonly JsonSerializerOptions NightscoutOptions = NightscoutJsonOptions.Create();
+    /// <summary>The serializer options of a V1, V2 or V3 body.</summary>
+    public static readonly JsonSerializerOptions NightscoutOptions = NightscoutJsonOptions.Create();
+
+    /// <summary>The body every V3 error has.</summary>
+    public static V3ErrorResponse V3(int status, string message) => new() { Status = status, Message = message };
 
     /// <param name="httpContext">The request being answered; its path picks the version.</param>
     /// <param name="problemDetailsFactory">Builds the V2/V4 body.</param>
@@ -38,7 +42,7 @@ internal static class ApiErrorEnvelope
         return NightscoutApiPath.Version(httpContext.Request.Path) switch
         {
             1 => ((object)new { status, message, type, error }, NightscoutOptions),
-            3 => (new V3ErrorResponse { Status = status, Message = message }, NightscoutOptions),
+            3 => (V3(status, message), NightscoutOptions),
             2 => (Problem(), NightscoutOptions),
             _ => (Problem(), mvcOptions),
         };

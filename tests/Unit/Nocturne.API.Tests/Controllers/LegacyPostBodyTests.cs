@@ -31,7 +31,8 @@ namespace Nocturne.API.Tests.Controllers;
 
 /// <summary>
 /// A legacy POST reads its body the way the formatter binds a PUT: numbers may arrive as strings,
-/// property names in any case, and one document or an array.
+/// property names in any case, and one document or an array. v3, a profile and a food refuse a value that cannot be
+/// read; the other v1 collections leave it out, since an uploader sends a refused batch again for ever.
 /// </summary>
 [Trait("Category", "Unit")]
 public class LegacyPostBodyTests
@@ -58,6 +59,11 @@ public class LegacyPostBodyTests
         "v3 settings",
         "v3 devicestatus",
     ];
+
+    /// <summary>The handlers that refuse a document for one value that cannot be read.</summary>
+    public static TheoryData<string> Strict => ["v1 food", "v1 profile", "v3 food", "v3 profile", "v3 settings", "v3 devicestatus"];
+
+    public static TheoryData<string> Lenient => ["v1 treatments", "v1 devicestatus", "v1 activity", "v1 entries"];
 
     [Theory]
     [MemberData(nameof(Handlers))]
@@ -86,7 +92,7 @@ public class LegacyPostBodyTests
     }
 
     [Theory]
-    [MemberData(nameof(Handlers))]
+    [MemberData(nameof(Strict))]
     public async Task A_document_that_does_not_fit_its_model_is_a_bad_request(string name)
     {
         var handler = Build(name);
@@ -98,7 +104,7 @@ public class LegacyPostBodyTests
     }
 
     [Theory]
-    [MemberData(nameof(Handlers))]
+    [MemberData(nameof(Strict))]
     public async Task One_bad_document_refuses_the_whole_array(string name)
     {
         var handler = Build(name);
@@ -107,6 +113,77 @@ public class LegacyPostBodyTests
 
         StatusOf(result).Should().Be(400);
         handler.Count().Should().Be(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(Lenient))]
+    public async Task A_v1_upload_keeps_every_record_of_a_batch_with_one_value_that_cannot_be_read(string name)
+    {
+        var handler = Build(name);
+
+        var result = await handler.Post($"[{handler.Single},{handler.Malformed},{handler.Single}]");
+
+        StatusOf(result).Should().BeLessThan(300);
+        handler.Count().Should().Be(3);
+    }
+
+    [Theory]
+    [MemberData(nameof(Lenient))]
+    public async Task An_element_that_is_no_document_still_refuses_a_v1_upload(string name)
+    {
+        var handler = Build(name);
+
+        var result = await handler.Post($"[{handler.Single},5]");
+
+        StatusOf(result).Should().Be(400);
+        handler.Count().Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("v1 food", "\"bad\"")]
+    [InlineData("v1 profile", "\"bad\"")]
+    [InlineData("v1 devicestatus", "\"bad\"")]
+    [InlineData("v1 activity", "\"bad\"")]
+    [InlineData("v1 activity", "\"65a1b2c3d4e5f60718293a4\"")]
+    [InlineData("v1 activity", "\"65a1b2c3d4e5f60718293a4g\"")]
+    [InlineData("v1 activity", "\"\\ud800\"")]
+    [InlineData("v1 food", "\" \"")]
+    [InlineData("v1 activity", "5")]
+    [InlineData("v1 activity", "{\"a\":1}")]
+    public async Task An_id_that_is_none_refuses_the_upload(string name, string id)
+    {
+        var handler = Build(name);
+
+        var result = await handler.Post($"[{handler.Single},{handler.Single.Insert(1, $"\"_id\":{id},")}]");
+
+        var refusal = result.Should().BeOfType<BadRequestObjectResult>().Subject;
+        JsonSerializer.SerializeToElement(refusal.Value).GetProperty("message").GetString().Should().Be("Invalid _id format");
+        handler.Count().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_id_named_in_another_case_is_checked_too() =>
+        StatusOf(await Build("v1 food").Post("""{"_ID":"bad","name":"Apple"}""")).Should().Be(400);
+
+    [Theory]
+    [InlineData("v1 food", "\"65A1b2c3d4e5f60718293a4c\"")]
+    [InlineData("v1 food", "\"0191f3a2-7b1c-7def-8a90-123456789abc\"")]
+    [InlineData("v1 food", "null")]
+    [InlineData("v1 activity", "\"\"")]
+    [InlineData("v1 profile", "\"65a1b2c3d4e5f60718293a4c\"")]
+    [InlineData("v1 devicestatus", "\"65a1b2c3d4e5f60718293a4c\"")]
+    [InlineData("v1 activity", "\"0191f3a2-7b1c-7def-8a90-123456789abc\"")]
+    [InlineData("v1 treatments", "\"bad\"")]
+    [InlineData("v1 treatments", "5")]
+    [InlineData("v1 entries", "\"9F0E1D2C-3B4A-4958-8677-A6B5C4D3E2F1\"")]
+    public async Task An_id_the_collection_takes_is_stored(string name, string id)
+    {
+        var handler = Build(name);
+
+        var result = await handler.Post(handler.Single.Insert(1, $"\"_id\":{id},"));
+
+        StatusOf(result).Should().BeLessThan(300);
+        handler.Count().Should().Be(1);
     }
 
     [Fact]
@@ -298,7 +375,7 @@ public class LegacyPostBodyTests
             NullLogger<LegacyV1.EntriesController>.Instance));
         return new Handler(
             $$"""{"Type":"sgv","Sgv":"120","Mills":{{Millis}}}""",
-            """{"meta":[]}""",
+            $$"""{"Type":"sgv","Sgv":"120","Mills":{{Millis}},"meta":[]}""",
             async body => Unwrap(await controller.CreateEntries(Json(body))),
             () => entries.Count,
             () => entries.All(e => e.Sgv == 120));

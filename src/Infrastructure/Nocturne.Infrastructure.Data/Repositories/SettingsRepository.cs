@@ -86,26 +86,6 @@ public class SettingsRepository : ISettingsRepository
     }
 
     /// <summary>
-    /// Get a specific setting by key
-    /// </summary>
-    /// <param name="key">The setting key.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The setting, or null if not found.</returns>
-    public async Task<Settings?> GetSettingsByKeyAsync(
-        string key,
-        CancellationToken cancellationToken = default
-    )
-    {
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        var entity = await db.Settings.AsNoTracking().FirstOrDefaultAsync(
-            s => s.Key == key,
-            cancellationToken
-        );
-
-        return entity != null ? SettingsMapper.ToDomainModel(entity) : null;
-    }
-
-    /// <summary>
     /// Create multiple settings
     /// </summary>
     /// <param name="settings">The collection of settings to create.</param>

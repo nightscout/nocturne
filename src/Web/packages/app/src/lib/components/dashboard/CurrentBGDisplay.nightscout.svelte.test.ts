@@ -126,7 +126,7 @@ describe("CurrentBGDisplay layout=nightscout", () => {
 
     await expect.element(header()).toBeInTheDocument();
     await vi.waitFor(() =>
-      expect(document.querySelector(".ns-bg-button")?.classList).toContain("text-glucose-high")
+      expect(document.querySelector(".ns-bg-button")?.classList).toContain("text-glucose-high-text")
     );
     expect(page.getByText("High", { exact: true }).elements()).toHaveLength(0);
   });

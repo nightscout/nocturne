@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Attributes;
 using Nocturne.Core.Models.Queries;
@@ -218,4 +219,11 @@ public class QuickPickFood
     /// </summary>
     [JsonPropertyName("portions")]
     public double Portions { get; set; } = 1.0;
+
+    /// <summary>
+    /// The other fields of the food as sent: an editor copies the whole food into the quickpick, and writes back
+    /// what it reads.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalProperties { get; set; }
 }
