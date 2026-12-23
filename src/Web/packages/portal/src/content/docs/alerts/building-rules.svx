@@ -181,6 +181,8 @@ which tells why:
 - `interval`: no one acknowledged the alert in the time between alerts.
 - `snooze_lapse`: a snooze ended.
 - `release`: an alert that replaced it stopped.
+- `gap`: someone acknowledged the alert, then there was no data for more than 30
+  minutes, and the condition is still true.
 
 ## Repeat
 
@@ -230,6 +232,11 @@ happens if things get worse again, is on
 **Suggest** fills in a starting condition by turning your rule's condition
 around. Treat it as a draft. The exact opposite of your condition closes the
 alert at the same moment it would have closed anyway.
+
+If you change the glucose limit of a rule, look at its closing condition too. When
+both conditions can be true together, the alert can close as soon as it starts. The
+rule editor shows a warning when one glucose limit overlaps the other, and offers
+the suggested condition. You can still save the rule.
 
 ## Smart snooze
 
@@ -318,7 +325,7 @@ windows then cannot know if they are true.
   [While a rule waits](#while-a-rule-waits)).
 - When the sensor reports OK again, Nocturne checks the rules at once with the
   newest reading.
-- Nocturne uses a state only when the source sends it, and only for 11 minutes
+- Nocturne uses a state only when the source sends it, and only for 12 minutes
   after it arrives. Nocturne does not calculate a state from the time since a
   sensor start. For a source that sends no state, the rules work as before.
 - Readings that arrive with no glucose value do not stop **Signal loss**. Signal
@@ -436,9 +443,11 @@ forecast: missing". It does not count the condition as false.
 When a predicted glucose condition starts an alert, the alert tells you what made
 the condition true. It gives the curve, the time ahead and the value, for example
 "COB forecast: 65 mg/dL in 20 minutes". **Eventual glucose** and **Carbs needed** give
-their value. Chat bot messages show it, and a webhook message has it in `MetBy`.
-In-app notifications do not show it. When Nocturne sends an alert again after a
-restart, or after a snooze, the message does not show it.
+their value. Chat bot messages, in-app notifications, the **Alerts** page and
+**Alerts > History** show it, and a webhook message has it in `MetBy`. In-app
+notifications do not show the carbs needed or the limit that a target gives. When Nocturne
+sends an alert again, for example after a snooze, the message shows what started
+the alert, not the forecast at that time.
 
 A forecast is a guess, and it changes with each loop cycle. This section explains
 what each curve is. It does not say which curve is right for you.
@@ -471,7 +480,8 @@ Two examples:
   shows "Glucose below target low".
 
 When the target range in your profile changes at a time of day, Nocturne uses
-the new target from the next reading after that time. A "for at least" time on a
+the new target within 30 seconds, without a new reading. If the newest reading is too
+old, Nocturne uses it from the next reading. A "for at least" time on a
 condition that compares with a target starts when Nocturne checks the reading. It
 does not start at the time of the reading.
 

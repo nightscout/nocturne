@@ -23,7 +23,7 @@ internal static class SensorStateReports
     /// How long a report counts after it arrived: the engine's default glucose freshness bound, so a
     /// state does not outlive the reading it came with.
     /// </summary>
-    public static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(11);
+    public static readonly TimeSpan MaxAge = AlertRuleGlucoseFreshness.Default;
 
     /// <summary>
     /// The state <paramref name="newest"/> states, with the instant it stops counting; null when there

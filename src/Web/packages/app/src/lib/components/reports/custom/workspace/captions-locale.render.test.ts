@@ -27,9 +27,9 @@ function set(catalogue: Compiled[], at: number, message: Compiled) {
 const compiled = (text: string): Compiled =>
   text
     .split(/\{(\d+)\}/)
-    .flatMap<
-      string | number
-    >((part, i) => (i % 2 === 1 ? [Number(part)] : part === "" ? [] : [part]));
+    .flatMap<string | number>((part, i) =>
+      i % 2 === 1 ? [Number(part)] : part === "" ? [] : [part]
+    );
 
 /**
  * Gives the German catalogue a translation of a message it has none for yet. A message is found by

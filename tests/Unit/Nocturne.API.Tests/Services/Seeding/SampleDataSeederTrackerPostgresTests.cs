@@ -205,7 +205,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand(
-            $"SELECT count(*) FROM job_ledger WHERE job = '{ISensorGlucoseRepository.RecomputeStreamsJob}' AND tenant_id = '{tenant}' AND next_due_at IS NOT NULL", conn);
+            $"SELECT count(*) FROM job_ledger WHERE job = '{ISensorGlucoseRepository.RecomputeStreamsRequestedJob}' AND tenant_id = '{tenant}' AND next_due_at IS NOT NULL", conn);
         return (long)(await cmd.ExecuteScalarAsync())! > 0;
     }
 
@@ -214,7 +214,7 @@ public class SampleDataSeederTrackerPostgresTests(SampleDataSeederTrackerPostgre
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand(
-            $"DELETE FROM job_ledger WHERE job = '{ISensorGlucoseRepository.RecomputeStreamsJob}' AND tenant_id = '{tenant}'", conn);
+            $"DELETE FROM job_ledger WHERE job = '{ISensorGlucoseRepository.RecomputeStreamsRequestedJob}' AND tenant_id = '{tenant}'", conn);
         await cmd.ExecuteNonQueryAsync();
     }
 

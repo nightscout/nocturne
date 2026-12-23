@@ -104,10 +104,10 @@
     <span class="font-medium tabular-nums">{span}</span>
     <span class="tabular-nums">
       {#if figure.observed != null}
-        <span class={low ? "text-muted-foreground" : "font-semibold"} data-testid="observed-value"
-          >{format(figure.observed)}</span
-        >
-        <span class="text-muted-foreground"> {unit}, profile {value(figure.profile)}</span>
+        <span class={low ? "text-muted-foreground" : "font-semibold"} data-testid="observed-value">
+          {format(figure.observed)}
+        </span>
+        <span class="text-muted-foreground">{unit}, profile {value(figure.profile)}</span>
         {#if comparing}
           <span class="text-muted-foreground">
             · compared {value(compared?.observed)}{#if compared?.observed != null}
@@ -124,10 +124,10 @@
           </span>
         {/if}
       {:else}
-        <span class="text-muted-foreground"
-          >{unavailableText(figure.unavailableReason, section)}</span
-        >
-        <span class="text-muted-foreground"> · profile {value(figure.profile)}</span>
+        <span class="text-muted-foreground">
+          {unavailableText(figure.unavailableReason, section)}
+        </span>
+        <span class="text-muted-foreground">· profile {value(figure.profile)}</span>
       {/if}
     </span>
     <span class="col-start-3 flex flex-wrap items-center gap-2 @lg:col-start-auto">
@@ -201,9 +201,11 @@
           <h4 class="font-medium">{plural(episodes.length, ["# episode", "# episodes"])}</h4>
           <div class="overflow-x-auto rounded-md border">
             <table class="w-full text-xs tabular-nums">
-              <caption class="sr-only"
-                >Episodes for the {span} figure. Open an episode in Day in review.</caption
-              >
+              <caption class="sr-only">
+                Episodes for the
+                {span}
+                figure. Open an episode in Day in review.
+              </caption>
               <thead>
                 <tr class="border-b text-muted-foreground">
                   <th scope="col" class="px-2 py-1.5 text-left font-medium">When</th>
@@ -221,17 +223,18 @@
                             {column.label}
                             <Info class="size-3" aria-hidden="true" />
                           </Tooltip.Trigger>
-                          <Tooltip.Content class="max-w-64 text-left">{column.hint}</Tooltip.Content
-                          >
+                          <Tooltip.Content class="max-w-64 text-left">
+                            {column.hint}
+                          </Tooltip.Content>
                         </Tooltip.Root>
                       {:else}
                         {column.label}
                       {/if}
                     </th>
                   {/each}
-                  <th scope="col" class="px-2 py-1.5"
-                    ><span class="sr-only">Open in day in review</span></th
-                  >
+                  <th scope="col" class="px-2 py-1.5">
+                    <span class="sr-only">Open in day in review</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -245,8 +248,10 @@
                         class={[
                           "px-2 py-1 text-right whitespace-nowrap",
                           column.wide && "hidden @lg:table-cell",
-                        ]}>{column.value(episode)}</td
+                        ]}
                       >
+                        {column.value(episode)}
+                      </td>
                     {/each}
                     <td class="px-2 py-1 text-right">
                       <a

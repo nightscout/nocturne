@@ -100,7 +100,7 @@ public class PropertiesService : IPropertiesService
         try
         {
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
-            var ddata = await _ddataService.GetDDataAsync(now, DDataCollections.All, cancellationToken);
+            var ddata = await _ddataService.GetDDataAsync(now, PropertyDDataSources.EveryProperty, cancellationToken);
             return await GetAllPropertiesAsync(ddata, await ReadIobCobAsync(now), cancellationToken);
         }
         catch (Exception ex)
@@ -205,8 +205,9 @@ public class PropertiesService : IPropertiesService
     /// <remarks>
     /// When <paramref name="requested"/> is set, only those property names were asked for, and
     /// properties whose sources cost extra queries are skipped; null builds everything.
-    /// <paramref name="ddata"/> then holds only the collections <see cref="PropertyDDataSources"/> names
-    /// for them.
+    /// <paramref name="ddata"/> holds only the collections the caller needs: those
+    /// <see cref="PropertyDDataSources"/> names, or the ones the caller of
+    /// <see cref="GetAllPropertiesAsync(DData, IobCobReading?, CancellationToken)"/> loaded.
     /// </remarks>
     private async Task<Dictionary<string, object>> BuildSandboxPropertiesAsync(
         DData ddata,
@@ -358,12 +359,12 @@ public class PropertiesService : IPropertiesService
     /// display units; so are the <c>scaled</c> of <c>bgnow</c> and of each AR2 point
     /// (<see cref="SetAr2PropertiesAsync"/>).
     /// </remarks>
-    private static Dictionary<string, object> BucketProperties(BgNowBucket bucket)
+    private static Dictionary<string, object?> BucketProperties(BgNowBucket bucket)
     {
         foreach (var entry in bucket.Entries)
             entry.Scaled ??= entry.GlucoseMgdl();
 
-        var result = new Dictionary<string, object> { ["sgvs"] = bucket.Entries };
+        var result = new Dictionary<string, object?> { ["sgvs"] = bucket.Entries };
 
         if (bucket.Last != null)
         {

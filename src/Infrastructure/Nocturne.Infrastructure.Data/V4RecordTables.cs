@@ -31,6 +31,9 @@ internal enum V4RecordKind
     DeviceStatus,
     Profile,
     Activity,
+
+    /// <summary>Where on the body a record was placed, a part of the record that placed it.</summary>
+    Placement,
 }
 
 /// <summary>
@@ -82,9 +85,10 @@ internal static class V4RecordTables
         TimeSeries<TempBasalEntity>(SourceDataTypes.TempBasals, typeof(TempBasal), V4RecordKind.Treatment, db => db.TempBasals)
             .LinkedAs(RecordType.TempBasal, MatchCriteriaMapper.From),
         TimeSeries<BasalInjectionEntity>(SourceDataTypes.BasalInjections, typeof(BasalInjection), V4RecordKind.Treatment, db => db.BasalInjections),
+        TimeSeries<SitePlacementEntity>(SourceDataTypes.DeviceEvents, typeof(SitePlacement), V4RecordKind.Placement, db => db.SitePlacements, discovered: false),
         new V4RecordTable<StateSpanEntity>(
                 SourceDataTypes.StateSpans, typeof(StateSpan), V4RecordKind.StateSpan, db => db.StateSpans,
-                source => s => s.Source == source, source => [s => s.Source == source], s => s.Source,
+                SpansFrom, source => [SpansFrom(source)], s => s.Source,
                 s => s.StartTimestamp, NewestStamp,
                 StateSpanBuckets, StateSpanWriterBuckets)
             .WithDeduplication(table => new DeduplicatedTable<StateSpanEntity>(
@@ -144,7 +148,15 @@ internal static class V4RecordTables
         [typeof(PumpSnapshotEntity)] = "a device status is one APS snapshot in a source's stats and in the overview, and its pump snapshot is a part of it",
         [typeof(UploaderSnapshotEntity)] = "a device status is one APS snapshot in a source's stats and in the overview, and its uploader snapshot is a part of it",
         [typeof(SensorStateReportEntity)] = "a device status is one APS snapshot in a source's stats and in the overview, and its sensor state report is a part of it",
+        [typeof(SitePlacementEntity)] = "a site placement is a part of the record that placed it, which is counted",
     };
+
+    /// <summary>
+    /// Whether a source's per-type counts and purge tallies name the rows of <paramref name="table"/>
+    /// under its data type. A placement's rows are not: each is a part of the record that placed it,
+    /// whose data type it shares.
+    /// </summary>
+    internal static bool IsTallied(V4RecordTable table) => table.Kind != V4RecordKind.Placement;
 
     /// <summary>
     /// How many records <paramref name="selector"/> names in each data type whose tables are parts of one
@@ -523,6 +535,13 @@ internal static class V4RecordTables
             .ToList();
     }
 
+    /// <summary>The spans <paramref name="source"/> names, by the form of it a span stores.</summary>
+    internal static Expression<Func<StateSpanEntity, bool>> SpansFrom(string source)
+    {
+        var stored = StateSpan.StoredSource(source);
+        return s => s.Source == stored;
+    }
+
     // StateSpan records one undifferentiated origin: its writers populate Source from the
     // reported device string (DeviceStatusDecomposer) or from the row's data source, falling back
     // to the entering party (TreatmentDecomposer). It therefore names neither handle in
@@ -597,7 +616,7 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     public abstract Task<long> CountAsync(NocturneDbContext db, string source, CancellationToken ct);
 
     /// <summary>
-    /// The key of the record each row <paramref name="selector"/> names is a part of, for a table whose
+    /// The key of the record each row a <see cref="RecordSelector"/> names is a part of, for a table whose
     /// rows are parts of a record that other tables of its <see cref="DataType"/> hold parts of, or null
     /// for a table counted by its rows. A profile store becomes five rows that share a legacy id, or, when
     /// written natively, a correlation and a store name.
@@ -607,16 +626,28 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     /// <summary>Whether any row the source owns is live, read as a source's rows are read.</summary>
     public abstract Task<bool> HoldsOwnedRowAsync(NocturneDbContext db, string source, CancellationToken ct);
 
-    /// <summary>Soft-deletes the rows <paramref name="selector"/> names, under its <see cref="RecordSelector.Scope"/>.</summary>
+    /// <summary>
+    /// Whether the table holds a live row <paramref name="source"/> owns, as tests within a query that yields the
+    /// source: one for each handle, so that each is read off that handle's index.
+    /// </summary>
+    public abstract IEnumerable<Expression> HoldsOwnedRow(NocturneDbContext db, Expression source);
+
+    /// <summary>
+    /// Soft-deletes the rows <paramref name="selector"/> names, under its <see cref="RecordSelector.Scope"/>.
+    /// <paramref name="reopened"/> is as <see cref="AuditedBulkDeleteExtensions.AuditedSoftDeleteAsync{T}"/> takes it.
+    /// </summary>
     public abstract Task<int> SoftDeleteAsync(
-        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct);
+        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, ISet<Guid> reopened, CancellationToken ct);
 
     /// <summary>Releases the user tombstones of the rows <paramref name="selector"/> names.</summary>
     public abstract Task<int> AllowReimportAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct);
 
-    /// <summary>Hard-deletes the source's rows, soft-deleted ones included (<see cref="PurgeExtensions"/>).</summary>
-    public abstract Task<int> PurgeAsync(NocturneDbContext db, string source, CancellationToken ct);
+    /// <summary>
+    /// Hard-deletes the source's rows, soft-deleted ones included (<see cref="PurgeExtensions"/>).
+    /// <paramref name="reopened"/> is as <see cref="AuditedBulkDeleteExtensions.AuditedSoftDeleteAsync{T}"/> takes it.
+    /// </summary>
+    public abstract Task<int> PurgeAsync(NocturneDbContext db, string source, ISet<Guid> reopened, CancellationToken ct);
 }
 
 /// <inheritdoc cref="V4RecordTable"/>
@@ -771,9 +802,43 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     public override Task<bool> HoldsOwnedRowAsync(NocturneDbContext db, string by, CancellationToken ct) =>
         ReadOwned(db, by).AnyAsync(ct);
 
+    /// <remarks>
+    /// Each test asks for the first row of a range in the handle's order. For an <c>EXISTS</c> on an equality the
+    /// planner expects a match early in the table, by how common the source is across the instance, and reads all of
+    /// it when the tenant holds none.
+    /// </remarks>
+    public override IEnumerable<Expression> HoldsOwnedRow(NocturneDbContext db, Expression source)
+    {
+        yield return HoldsRowNamedBy(Source);
+        if (typeof(ISourcedEntity).IsAssignableFrom(typeof(T)))
+        {
+            var row = Expression.Parameter(typeof(T), "e");
+            yield return HoldsRowNamedBy(Expression.Lambda<Func<T, string?>>(
+                Expression.Property(row, nameof(ISourcedEntity.Device)), row));
+        }
+
+        Expression HoldsRowNamedBy(Expression<Func<T, string?>> handle)
+        {
+            var order = Expression.Call(typeof(string), nameof(string.Compare), null, handle.Body, source);
+            var named = Expression.Lambda<Func<T, bool>>(
+                Expression.AndAlso(
+                    Expression.GreaterThanOrEqual(order, Expression.Constant(0)),
+                    Expression.LessThanOrEqual(order, Expression.Constant(0))),
+                handle.Parameters);
+            var rows = Expression.Call(
+                typeof(Queryable), nameof(Queryable.Where), [typeof(T)], ((IQueryable<T>)Set(db)).Expression, Expression.Quote(named));
+            var ordered = Expression.Call(
+                typeof(Queryable), nameof(Queryable.OrderBy), [typeof(T), typeof(string)], rows, Expression.Quote(handle));
+            var names = Expression.Call(
+                typeof(Queryable), nameof(Queryable.Select), [typeof(T), typeof(string)], ordered, Expression.Quote(handle));
+            var first = Expression.Call(typeof(Queryable), nameof(Queryable.FirstOrDefault), [typeof(string)], names);
+            return Expression.NotEqual(first, Expression.Constant(null, typeof(string)));
+        }
+    }
+
     public override Task<int> SoftDeleteAsync(
-        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct) =>
-        db.AuditedSoftDeleteAsync(Selected(db, selector), audit, selector.Scope, ct: ct);
+        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, ISet<Guid> reopened, CancellationToken ct) =>
+        db.AuditedSoftDeleteAsync(Selected(db, selector), audit, selector.Scope, reopened: reopened, ct: ct);
 
     /// <remarks>Releases the blocks of the erased rows <paramref name="selector"/> names too (<see cref="RecreationBlockStore.ReleaseAsync{TEntity}"/>).</remarks>
     public override async Task<int> AllowReimportAsync(
@@ -784,8 +849,8 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         return released;
     }
 
-    public override Task<int> PurgeAsync(NocturneDbContext db, string by, CancellationToken ct) =>
-        Set(db).PurgeAsync(_ownedBy(by), ct);
+    public override Task<int> PurgeAsync(NocturneDbContext db, string by, ISet<Guid> reopened, CancellationToken ct) =>
+        Set(db).PurgeAsync(_ownedBy(by), reopened, ct);
 }
 
 /// <summary>
@@ -940,7 +1005,8 @@ internal sealed class DeduplicatedTable<T>(
             db,
             e => new RecordInfo(
                 criteria(e), e.DeletedAt != null, spanEnd?.Invoke(e) ?? default, e.LegacyId,
-                (e as ISyncDedupable)?.SyncIdentifier, (e as IUpstreamFingerprinted)?.UpstreamFingerprint),
+                (e as ISyncDedupable)?.SyncIdentifier, (e as IUpstreamFingerprinted)?.UpstreamFingerprint,
+                NeverServed?.Invoke(e) == true),
             ids, ct);
 
     public override Task<int> DeriveFlagsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct) =>

@@ -31,7 +31,6 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Glucose;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -307,10 +306,9 @@ public class TotalIobAgreementTests
             .ReturnsAsync(
             [
                 new Treatment { EventType = TreatmentTypes.CorrectionBolus, Insulin = 0.5, Mills = ReadingMills - 30 * Minute },
-                new Treatment { EventType = TreatmentTypes.TempBasal, Rate = 0, Duration = 30, Mills = ReadingMills - 30 * Minute },
             ]);
         var service = new PredictionServiceTests.TestablePredictionService(
-            entries.Object, treatments.Object, basalRate, _sensitivity.Object,
+            entries.Object, treatments.Object, Reader(ReadingMills), _calculator, basalRate, _sensitivity.Object,
             Mock.Of<ICarbRatioResolver>(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<double?>(10)),
             Mock.Of<ITargetRangeResolver>(), _therapy.Object, Mock.Of<IPatientInsulinRepository>(),
@@ -323,8 +321,11 @@ public class TotalIobAgreementTests
         await Assert.ThrowsAsync<PredictionServiceTests.StopAtIob>(() => service.GetPredictionsAsync());
 
         service.Profile!.CurrentBasal.Should().Be(1.0);
-        service.Treatments!.Select(t => (t.EventType, t.Rate)).Should().Equal(
-            (TreatmentTypes.CorrectionBolus, (double?)null), (TreatmentTypes.TempBasal, 0));
+        service.Treatments!.Where(t => t.EventType != TreatmentTypes.TempBasal).Select(t => t.EventType)
+            .Should().Equal(TreatmentTypes.CorrectionBolus);
+        var suspend = service.Treatments!.Where(t => t.EventType == TreatmentTypes.TempBasal).ToList();
+        suspend.Should().OnlyContain(t => t.Rate == 0);
+        suspend.Sum(t => t.Duration).Should().Be(30);
     }
 
     // The device path: beside the same bolus and suspend, a recent device snapshot holds instead of
@@ -443,7 +444,7 @@ public class TotalIobAgreementTests
             Mock.Of<IDeviceEventRepository>(),
             _pump.Object,
             _aps.Object,
-            TempBasals(ReadingMills),
+            CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(TempBasals(ReadingMills)), _aps.Object),
             Mock.Of<IUploaderSnapshotRepository>(),
             Mock.Of<IStateSpanService>(),
             Mock.Of<IAlertRepository>(),
@@ -480,13 +481,13 @@ public class TotalIobAgreementTests
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var entries = new Mock<IEntryService>();
-        entries.Setup(e => e.GetEntriesAsync(It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var trackers = new Mock<ITrackerRepository>();
         trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var service = new WidgetSummaryService(
-            entries.Object, Reader(now), InsulinDeliveryReaders.Over(),
-            _aps.Object, trackers.Object, Mock.Of<INotificationV1Service>(),
+            entries.Object, Mock.Of<ICanonicalGlucoseService>(), Reader(now), InsulinDeliveryReaders.Over(),
+            CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(), _aps.Object), trackers.Object, Mock.Of<IEngineAlarmRelay>(),
             Mock.Of<IGlucoseStatusClassifier>(), Mock.Of<IAlertRepository>(),
             Mock.Of<ICategoryReadContext>(),
             TimeProvider.System, NullLogger<WidgetSummaryService>.Instance);
@@ -500,9 +501,9 @@ public class TotalIobAgreementTests
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var entries = new Mock<IEntryService>();
-        entries.Setup(e => e.GetEntriesAsync("sgv", It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        entries.Setup(e => e.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "sgv"), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new Entry { Mills = now, Sgv = 120, Mgdl = 120, Type = "sgv" }]);
-        entries.Setup(e => e.GetEntriesAsync("cal", It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        entries.Setup(e => e.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "cal"), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var controller = new PebbleController(
             entries.Object, Reader(now), Mock.Of<IUploaderSnapshotRepository>(),

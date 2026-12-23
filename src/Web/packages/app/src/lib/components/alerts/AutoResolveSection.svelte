@@ -8,6 +8,7 @@
   import { toast } from "svelte-sonner";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { oppositeCondition } from "./oppositeCondition.js";
+  import AutoResolveOverlapWarning from "./AutoResolveOverlapWarning.svelte";
 
   interface AvailableRule {
     id: string;
@@ -24,6 +25,8 @@
     /** The firing tree, used by Suggest to derive a starting inverse. */
     firingCondition: ConditionNode | null;
     availableRules?: AvailableRule[];
+    /** Whether the reader can change the rule. */
+    canEdit: boolean;
   }
 
   let {
@@ -31,6 +34,7 @@
     condition = $bindable(),
     firingCondition,
     availableRules = [],
+    canEdit,
   }: Props = $props();
 
   function onToggle(next: boolean): void {
@@ -89,10 +93,22 @@
   </div>
 
   {#if enabled && condition !== null}
+    {#if canEdit && firingCondition}
+      <AutoResolveOverlapWarning
+        {firingCondition}
+        resolveCondition={condition}
+        {suggesting}
+        onSuggest={applySuggestion}
+      />
+    {/if}
     <RuleBuilder bind:node={condition} {availableRules} purpose="resolve" />
   {:else if enabled}
     <p class="text-sm text-muted-foreground">
-      Add a condition that signals when the alert resolves.
+      {#if canEdit}
+        Add a condition that signals when the alert resolves.
+      {:else}
+        Auto-resolve is on, but it has no condition.
+      {/if}
     </p>
   {/if}
 </div>

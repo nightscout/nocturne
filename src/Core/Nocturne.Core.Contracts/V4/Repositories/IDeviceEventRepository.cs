@@ -88,12 +88,7 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
-    /// <summary>
-    /// Delete only <paramref name="dataSource"/>'s own record under <paramref name="syncIdentifier"/>.
-    /// Unlike <see cref="DeleteBySyncIdentifierAsync"/>, which takes every copy deduplication linked
-    /// to it, a copy another source reported survives and becomes its group's primary.
-    /// </summary>
-    /// <returns>Number of records deleted.</returns>
+    /// <inheritdoc cref="IBolusRepository.WithdrawBySyncIdentifierAsync"/>
     Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
@@ -120,30 +115,30 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     Task<int> SetInferredSessionStartsHiddenAsync(bool hidden, CancellationToken ct = default);
 
     /// <summary>
-    /// <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> for the events of <paramref name="eventTypes"/> a
-    /// treatment was decomposed into, which carry its correlation id and legacy id, the copies deduplication
-    /// hides included.
+    /// <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> for the events of <paramref name="eventTypes"/> the
+    /// pump-suspension fold may read (<see cref="PumpSuspensionEvents.Reads"/>), which carry a legacy id, the copies
+    /// deduplication hides included.
     /// </summary>
-    Task<IReadOnlyList<StoredArrival>> GetDecomposedArrivalsAsync(
+    Task<IReadOnlyList<StoredArrival>> GetKeyedArrivalsAsync(
         DateTime from, DateTime? storedAfter, IReadOnlyCollection<DeviceEventType> eventTypes, int count,
         CancellationToken ct = default);
 
     /// <summary>
-    /// The events <see cref="GetDecomposedArrivalsAsync"/> reads dated from <paramref name="from"/> through
+    /// The events <see cref="GetKeyedArrivalsAsync"/> reads dated from <paramref name="from"/> through
     /// <paramref name="through"/>, with those at the first date after <paramref name="through"/>, in one query:
     /// the events at the first date after any instant in the window are among them. Given
     /// <paramref name="storedBy"/>, only the events the server stored by then are read.
     /// </summary>
-    Task<IReadOnlyList<DeviceEvent>> GetDecomposedTimelineAsync(
+    Task<IReadOnlyList<DeviceEvent>> GetKeyedTimelineAsync(
         DateTime from, DateTime through, IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? storedBy = null,
         CancellationToken ct = default);
 
     /// <summary>
-    /// The first event of <paramref name="eventType"/> that <see cref="GetDecomposedArrivalsAsync"/> reads dated
+    /// The first event of <paramref name="eventType"/> that <see cref="GetKeyedArrivalsAsync"/> reads dated
     /// after each of <paramref name="after"/>, other than those of <paramref name="except"/>, in one query. Given
     /// <paramref name="storedBy"/>, only the events the server stored by then are read.
     /// </summary>
-    Task<IReadOnlyList<DeviceEvent>> GetFirstDecomposedAfterAsync(
+    Task<IReadOnlyList<DeviceEvent>> GetFirstKeyedAfterAsync(
         DeviceEventType eventType, IReadOnlyCollection<DateTime> after, IReadOnlyCollection<Guid> except,
         DateTime? storedBy = null, CancellationToken ct = default);
 

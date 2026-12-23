@@ -39,7 +39,7 @@ public class EntryDecomposerPulledRecordTests : IDisposable
             .Returns(Task.CompletedTask);
         _decomposer = EntryDecomposerDoubles.Build(
             sensorGlucose: new SensorGlucoseRepository(
-                factory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance, entrySink: sink.Object),
+                factory, Mock.Of<IDuplicateLinker>(), audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System, entrySink: sink.Object),
             meterGlucose: new MeterGlucoseRepository(factory, audit, NullLogger<MeterGlucoseRepository>.Instance, entrySink: sink.Object),
             calibration: new CalibrationRepository(factory, audit, NullLogger<CalibrationRepository>.Instance),
             audit: audit);

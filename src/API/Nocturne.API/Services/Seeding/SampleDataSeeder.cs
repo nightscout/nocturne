@@ -1016,7 +1016,7 @@ internal sealed class SampleDataSeeder
 
     internal static PatientDeviceEntity BuildDevice(DeviceSeed seed, Guid tenantId, DateOnly today) => new()
     {
-        Id = Guid.CreateVersion7(),
+        Id = Nocturne.Core.Models.V4.PatientDeviceIds.Next(),
         TenantId = tenantId,
         DeviceCategory = seed.Category.ToString(),
         Manufacturer = seed.Manufacturer,
@@ -1093,7 +1093,7 @@ internal sealed class SampleDataSeeder
             // Stryker disable once Statement : a later save of this context writes the same rows, so no test can tell this save apart
             await db.SaveChangesAsync(token);
             if (cgmReranked)
-                await JobLedgerRepository.RequestInTransactionAsync(db, ISensorGlucoseRepository.RecomputeStreamsJob, token);
+                await JobLedgerRepository.RequestInTransactionAsync(db, ISensorGlucoseRepository.RecomputeStreamsRequestedJob, token);
         }, ct);
     }
 

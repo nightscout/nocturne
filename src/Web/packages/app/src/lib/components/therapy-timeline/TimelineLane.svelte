@@ -4,17 +4,18 @@
    * lane's value range. Every lane uses the same column widths, so plots line up without a shared
    * chart.
    */
-  import { Chart, Svg, Area, Spline } from "layerchart";
+  import { Chart, Svg, Area, Circle, Spline } from "layerchart";
   import { scaleLinear } from "d3-scale";
   import { curveLinear, curveStepAfter } from "d3";
+  import { isDrawn } from "@nocturne/charts/core";
+  import type { StepPoint } from "./step-runs.js";
+  import { DOT_RADIUS } from "./trace-runs.js";
 
-  export interface LanePoint {
-    t: number;
+  export interface LanePoint extends StepPoint {
     v: number;
   }
 
-  export interface LaneBandPoint {
-    t: number;
+  export interface LaneBandPoint extends StepPoint {
     low: number;
     high: number;
   }
@@ -40,10 +41,14 @@
     /** Whether the line holds its value until the next point. */
     step?: boolean;
     dash?: string;
+    /** The points no line reaches, each drawn as a dot. */
+    dots?: { points: LanePoint[]; class: string };
   }
 
   interface Props {
     label: string;
+    /** Names the lane to a pointer event inside it (`data-lane`). */
+    lane?: string;
     unit?: string;
     xDomain: [number, number];
     yDomain: [number, number];
@@ -56,6 +61,7 @@
 
   let {
     label,
+    lane,
     unit = "",
     xDomain,
     yDomain,
@@ -67,7 +73,10 @@
   }: Props = $props();
 </script>
 
-<div class="grid grid-cols-[var(--tl-label)_minmax(0,1fr)_var(--tl-axis)] border-t border-border">
+<div
+  class="grid grid-cols-[var(--tl-label)_minmax(0,1fr)_var(--tl-axis)] border-t border-border"
+  data-lane={lane}
+>
   <div class="flex flex-col justify-center pr-2 py-1">
     <span class="text-xs font-medium leading-tight">{label}</span>
     {#if unit}
@@ -89,6 +98,7 @@
             <Area
               data={band.points}
               x={(d: LaneBandPoint) => d.t}
+              defined={isDrawn}
               y0={(d: LaneBandPoint) => d.low}
               y1={(d: LaneBandPoint) => d.high}
               curve={band.step ? curveStepAfter : curveLinear}
@@ -101,6 +111,7 @@
             <Area
               data={area.points}
               x={(d: LanePoint) => d.t}
+              defined={isDrawn}
               y0={() => yDomain[0]}
               y1={(d: LanePoint) => d.v}
               curve={curveStepAfter}
@@ -113,10 +124,21 @@
             <Spline
               data={line.points}
               x={(d: LanePoint) => d.t}
+              defined={isDrawn}
               y={(d: LanePoint) => d.v}
               curve={line.step ? curveStepAfter : curveLinear}
               class="fill-none {line.class}"
               stroke-dasharray={line.dash}
+            />
+          {/if}
+          {#if line.dots && line.dots.points.length > 0}
+            <Circle
+              data={line.dots.points}
+              key={(d: LanePoint) => d.t}
+              cx={(d: LanePoint) => d.t}
+              cy={(d: LanePoint) => d.v}
+              r={DOT_RADIUS}
+              class={line.dots.class}
             />
           {/if}
         {/each}

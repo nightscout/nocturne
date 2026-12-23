@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
@@ -30,6 +31,7 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, SensorGlucoseEntity>, ISensorGlucoseRepository
 {
     private readonly IGlucoseReadingBroadcaster? _readingBroadcaster;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SensorGlucoseRepository"/> class.
@@ -39,18 +41,21 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         IDuplicateLinker linker,
         IAuditContext auditContext,
         ILogger<SensorGlucoseRepository> logger,
+        TimeProvider time,
         IRecordChangePublisher? changes = null,
         IDataEventSink<Entry>? entrySink = null,
         IGlucoseReadingBroadcaster? readingBroadcaster = null
     )
         : base(contextFactory, auditContext, logger, changes, entrySink, linker)
     {
+        _time = time;
         _readingBroadcaster = readingBroadcaster;
     }
 
     /// <summary>
-    /// Relays the created readings newer than the tenant's last reading, so a restore, a gap-fill
-    /// or a late upload of older history never reaches a client as the current reading.
+    /// Relays the created readings newer than the tenant's last reading and no later than
+    /// <see cref="DeviceClockSkew.LatestCredible"/>, so a restore, a gap-fill, a late upload of older
+    /// history or a reading stamped hours ahead never reaches a client as the current reading.
     /// </summary>
     /// <remarks>
     /// Runs inside the write, before <see cref="AdvanceTenantLastReadingAsync"/> moves the tenant's
@@ -77,11 +82,18 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             return;
         }
 
-        var newer = lastReadingAt is { } last
-            ? visibleCreated.Where(r => r.Timestamp > last).ToList()
-            : visibleCreated;
-        if (newer.Count > 0)
-            await _readingBroadcaster.BroadcastAsync(newer, ct);
+        var current = Credible(visibleCreated, _time.GetUtcNow().UtcDateTime)
+            .Where(r => lastReadingAt is not { } last || r.Timestamp > last)
+            .ToList();
+        if (current.Count > 0)
+            await _readingBroadcaster.BroadcastAsync(current, ct);
+    }
+
+    /// <summary>The readings dated no later than <see cref="DeviceClockSkew.LatestCredible"/>.</summary>
+    private static IEnumerable<SensorGlucose> Credible(IEnumerable<SensorGlucose> readings, DateTime now)
+    {
+        var latestCredibleMills = DeviceClockSkew.LatestCredible(now).ToMills();
+        return readings.Where(r => r.Mills <= latestCredibleMills);
     }
 
     /// <inheritdoc />
@@ -152,6 +164,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                     Rssi = e.Rssi,
                     Quality = SensorGlucoseWireFields.ParseQuality(e.Quality),
                     SensorStatus = e.SensorStatus,
+                    OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(e.OutsideSensorRange),
                 },
                 e.AdditionalPropertiesJson,
                 Deleted = e.DeletedAt != null || e.Quality == SensorGlucoseQualityRules.InvalidStored,
@@ -237,7 +250,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             var shown = (await ctx.SensorGlucose.AsNoTracking()
                     .ExcludeDuplicates()
                     .Trusted()
-                    .Where(e => ids.Contains(e.Id) && !e.IsSecondaryStream)
+                    .Where(e => ids.Contains(e.Id))
+                    .Where(Canonical)
                     .Select(e => e.Id)
                     .ToListAsync(ct))
                 .ToHashSet();
@@ -252,12 +266,18 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         }
     }
 
-    /// <summary>Saves the write and recomputes the buckets it left and reached, in one transaction.</summary>
+    /// <summary>
+    /// Saves the write and recomputes the buckets it left and reached, in one transaction. A commit that
+    /// reported failure is judged by its transaction, as for the bulk write
+    /// (<see cref="V4RepositoryBase{TModel,TEntity}.BulkWriteAsync"/>), so a committed attempt keeps the
+    /// ids it promoted. A single save has no compare-and-set, so no result stands without the check; like the
+    /// bulk write's updates, it is last writer wins.
+    /// </summary>
     protected override Task<int> SaveWriteAsync(
         NocturneDbContext ctx, SensorGlucoseEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct) =>
-        ctx.ExecuteInTransactionAsync(async token =>
+        ctx.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
-            // Stryker disable once Statement : a retry after a rolled-back attempt promotes the same ids again and AnnouncePromotedAsync drops repeats; a lost commit acknowledgement is #6163
+            // Stryker disable once Statement : a retry after a rolled-back attempt promotes the same ids again and AnnouncePromotedAsync drops repeats; a lost commit acknowledgement is judged committed on PostgreSQL and not retried
             promoted.Clear();
             await GlucoseStreamFlags.LockAsync(ctx, token);
             var saved = await ctx.SaveChangesAsync(token);
@@ -265,7 +285,10 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 ctx, vacatedAt is { } before ? [written.Timestamp, before] : [written.Timestamp], stamp: true, token);
             promoted.AddRange(flipped.Promoted);
             return saved;
-        }, ct: ct);
+        },
+        // Stryker disable once Boolean : true differs from false only when the commit did not land, which only LostCommitAcknowledgementPostgresTests (BeforeCommit), outside the mutation run, exercises for a single write
+        standsWithoutCheck: _ => false,
+        ct: ct);
 
     /// <inheritdoc />
     protected override Task BeginBulkWriteAsync(NocturneDbContext ctx, CancellationToken ct) =>
@@ -341,6 +364,22 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 narrow: query => query.Trusted())
             .ToListAsync(ct);
         return entities.Select(SensorGlucoseMapper.ToDomainModel);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Walks <c>ix_sensor_glucose_tenant_visible_timestamp_id</c> back from <paramref name="to"/> and stops
+    /// at the first usable reading, so it passes over only the readings with no value since then.
+    /// </remarks>
+    public async Task<SensorGlucose?> GetLatestUsableAsync(
+        DateTime from, DateTime to, string? source, GlucoseStreams streams, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entity = await BuildReadQuery(ctx, from, to, device: null, source, limit: 1, offset: 0,
+                descending: true, afterTimestamp: null, afterId: null, patientDeviceId: null, streams,
+                narrow: query => query.WithUsableValue())
+            .FirstOrDefaultAsync(ct);
+        return entity is null ? null : SensorGlucoseMapper.ToDomainModel(entity);
     }
 
     /// <inheritdoc />
@@ -425,6 +464,14 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 : query.InObservationOrder(descending));
     }
 
+    /// <summary>The readings that stand for their bucket: not the secondary stream's.</summary>
+    private static readonly Expression<Func<SensorGlucoseEntity, bool>> Canonical = e => !e.IsSecondaryStream;
+
+    /// <inheritdoc/>
+    /// <remarks>Leaves out a reading a later change of the write made secondary again.</remarks>
+    protected override IQueryable<SensorGlucoseEntity> Announceable(IQueryable<SensorGlucoseEntity> rows) =>
+        rows.Where(Canonical);
+
     /// <remarks>
     /// With <paramref name="includeDeleted"/>, a deleted or untrusted reading is kept whichever stream it was, as
     /// <see cref="GetCanonicalModifiedSinceAsync"/> keeps it.
@@ -437,7 +484,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         if (streams != GlucoseStreams.All)
             query = includeDeleted
                 ? query.CanonicalOrDeliveredAsDeleted()
-                : query.Where(e => !e.IsSecondaryStream);
+                : query.Where(Canonical);
         if (streams == GlucoseStreams.CanonicalExcludingEphemeral)
             query = query.Where(e => e.DataSource == null
                 || (e.DataSource != DataSources.DemoService && e.DataSource != DataSources.Testing));
@@ -455,36 +502,33 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
 
     /// <inheritdoc />
     protected override async Task<BulkWrite<SensorGlucose>> BulkWriteAsync(
-        List<SensorGlucose> records, WriteOrigin origin, bool updateByLegacyId, CancellationToken ct)
+        List<SensorGlucose> records, WriteOrigin origin, bool updateByLegacyId, IReadOnlyList<ReplacedRecords> replaced,
+        CancellationToken ct)
     {
-        var written = await base.BulkWriteAsync(records, origin, updateByLegacyId, ct);
+        var written = await base.BulkWriteAsync(records, origin, updateByLegacyId, replaced, ct);
         await AdvanceTenantLastReadingAsync([.. written], ct);
         return written;
     }
 
     /// <summary>
-    /// Advances the tenant's LastReadingAt to the newest written reading timestamp (never
-    /// backwards). Maintained here — the one chokepoint every sensor glucose write passes
-    /// through — so uploader POSTs, connector publishes, and imports all keep it current;
-    /// the alert sweep and tenant overview read the column as the cheap "when did CGM data
-    /// last arrive" signal without querying the readings table. Reading time, not ingestion
-    /// time: a backfill of old history must not make a silent sensor look fresh.
+    /// Advances the tenant's LastReadingAt to the newest <see cref="Credible"/> written reading
+    /// timestamp, held at now (never backwards). Maintained here, the one chokepoint every
+    /// sensor glucose write passes through, so uploader POSTs, connector publishes, and imports
+    /// all keep it current; the alert sweep and tenant overview read the column as the cheap
+    /// "when did CGM data last arrive" signal without querying the readings table. Reading time,
+    /// not ingestion time: a backfill of old history must not make a silent sensor look fresh.
     /// </summary>
     private async Task AdvanceTenantLastReadingAsync(
         IReadOnlyCollection<SensorGlucose> written, CancellationToken ct)
     {
-        if (written.Count == 0)
-            return;
-
-        var newest = written.Max(r => r.Timestamp);
+        // A reading stamped far ahead does not say when data last arrived, so counting it as now would
+        // hold off signal loss. One within the tolerance is held at now, or the column, which only
+        // advances, would stay ahead of the clock.
+        var now = _time.GetUtcNow().UtcDateTime;
+        var newest = Credible(written, now).Select(r => r.Timestamp).DefaultIfEmpty().Max();
         if (newest == default)
             return;
 
-        // Clamp to wall clock: advance-only means a single future-dated reading (device clock
-        // skew, a double-applied timezone offset) would otherwise pin the column ahead of now
-        // for good — and the staleness/signal-loss evaluators compare "now - LastReadingAt",
-        // so a pinned-future value silently disables the alerts that watch for silence.
-        var now = DateTime.UtcNow;
         newest = TimeBounds.Earlier(now, newest);
 
         try

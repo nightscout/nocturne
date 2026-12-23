@@ -559,6 +559,39 @@ public class BaseConnectorServiceTests
         probe.Points[ResumeFamily.DeviceStatus].Should().Be(newest.AddMinutes(-5));
     }
 
+    private sealed class ReachMarkProbe(IConnectorPublisher publisher)
+        : BaseConnectorService<TestConfig>(
+            new HttpClient(),
+            new ConnectorServerResolver<TestConfig>(null, null, null),
+            NullLogger<ReachMarkProbe>.Instance,
+            new RecordingRetryDelayStrategy(),
+            TimeProvider.System,
+            publisher)
+    {
+        protected override string ConnectorSource => "test";
+        public override string ServiceName => "Test";
+
+        public Task<bool> HasMarkAsync(string collection) => HasReachMarkAsync(collection, CancellationToken.None);
+
+        protected override Task<SyncResult> PerformSyncInternalAsync(
+            SyncRequest request, TestConfig config, CancellationToken cancellationToken) =>
+            Task.FromResult(new SyncResult { Success = true });
+    }
+
+    [Theory]
+    [InlineData("Glucose.Through", true)]
+    [InlineData("Glucose", false)]
+    [InlineData("Treatments.Through", false)]
+    public async Task HasReachMarkAsync_IsTrueOnlyForAFamilyWithAReachMark(string stored, bool expected)
+    {
+        var store = new InMemoryConnectorStateStore();
+        store.Resume[stored] = DateTime.UtcNow.AddDays(-1);
+
+        var hasMark = await new ReachMarkProbe(new StoringConnectorPublisher(store)).HasMarkAsync("Glucose");
+
+        hasMark.Should().Be(expected);
+    }
+
     /// <summary>A connector whose run is <paramref name="run"/>, so a test can script what the run does.</summary>
     private sealed class ScriptedConnectorService(
         IConnectorPublisher publisher, Func<SyncResult> run, ILogger<ScriptedConnectorService>? logger = null)

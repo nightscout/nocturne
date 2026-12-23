@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.BackgroundServices;
 
@@ -18,6 +19,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// skipped, so one batch that always fails cannot stop the tenant's reconcile. The reconciler counts
 /// those failures per batch, not the run's attempts, so a failed repair or prune never counts.
 /// </remarks>
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Merges duplicate groups, moves a group's primary and sets is_duplicate (ReconcileNewLinksAsync, RepairStateSpanPrimariesAsync); it prunes singleton links. It changes no insulin, carbs, time, duration, rate or identity column of a record row.")]
 internal sealed class DeduplicationReconciliationJob(ILogger<DeduplicationReconciliationJob> logger) : IScheduledJob
 {
     internal const string JobName = "dedup-reconciliation";
@@ -48,7 +50,7 @@ internal sealed class DeduplicationReconciliationJob(ILogger<DeduplicationReconc
 
         logger.LogDebug(
             "Reconciled deduplication for tenant {TenantSlug}: {GroupsMerged} groups merged, {SpanPrimariesRepaired} state span primaries repaired, {LinksPruned} singleton links pruned",
-            run.Tenant.Slug, result.GroupsMerged, repaired, pruned);
+            run.RequiredTenant.Slug, result.GroupsMerged, repaired, pruned);
 
         return JobOutcome.Resume(null, run.StartedAt + Interval);
     }

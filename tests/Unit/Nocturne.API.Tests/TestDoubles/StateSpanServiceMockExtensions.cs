@@ -27,32 +27,22 @@ internal static class StateSpanServiceMockExtensions
             .Setup(s => s.GetStateSpansAroundAsync(
                 It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
                 It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((StateSpanCategory category, DateTime from, DateTime through,
-                IReadOnlyCollection<string?> sources, int following, CancellationToken _) =>
-            {
-                var inCategory = rows.Where(s => s.Category == category).ToList();
-                var around = inCategory
-                    .Where(s => s.EndTimestamp == null || (s.EndTimestamp >= from && s.StartTimestamp <= through))
-                    .Concat(sources.Select(source => string.IsNullOrEmpty(source) ? null : source).Distinct()
-                        .SelectMany(source => inCategory
-                            .Where(s => s.StartTimestamp > through && (source is null || s.Source == source))
-                            .OrderBy(s => s.StartTimestamp)
-                            .Take(following)));
-                return (IReadOnlyList<StateSpan>)[.. around.Distinct().Select(Copy)];
-            });
+            .Returns(Around);
+        mock
+            .Setup(s => s.GetStateSpansAroundPastClampAsync(
+                It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
+                It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Returns(Around);
         mock
             .Setup(s => s.GetStateSpansKeyedOrEndingAsync(
                 It.IsAny<StateSpanCategory>(), It.IsAny<IReadOnlyCollection<string>>(),
                 It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((StateSpanCategory category, IReadOnlyCollection<string> originalIds,
-                IReadOnlyCollection<DateTime> endingAt, IReadOnlyCollection<DateTime> firstSuspensionAfter, CancellationToken _) =>
-            {
-                var (entities, rowsById) = Mapped(rows);
-                return (IReadOnlyList<StateSpan>)[.. StateSpanRepository.KeyedOrEnding(
-                        [.. entities.Values.Where(e => e.Category == category.ToString())], entities, originalIds, endingAt,
-                        firstSuspensionAfter)
-                    .Select(e => Copy(rowsById[e.Id]))];
-            });
+            .Returns(KeyedOrEnding);
+        mock
+            .Setup(s => s.GetStateSpansKeyedOrEndingPastClampAsync(
+                It.IsAny<StateSpanCategory>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<CancellationToken>()))
+            .Returns(KeyedOrEnding);
         mock
             .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StateSpan> spans, WriteOrigin _, CancellationToken _) => Upsert(rows, deleted, spans));
@@ -60,6 +50,32 @@ internal static class StateSpanServiceMockExtensions
             .Setup(s => s.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StateSpan> spans, WriteOrigin _, CancellationToken _) => Update(rows, spans));
         return rows;
+
+        Task<IReadOnlyList<StateSpan>> Around(
+            StateSpanCategory category, DateTime from, DateTime through, IReadOnlyCollection<string?> sources,
+            int following, CancellationToken ct)
+        {
+            var inCategory = rows.Where(s => s.Category == category).ToList();
+            var around = inCategory
+                .Where(s => s.EndTimestamp == null || (s.EndTimestamp >= from && s.StartTimestamp <= through))
+                .Concat(sources.Select(source => string.IsNullOrEmpty(source) ? null : source).Distinct()
+                    .SelectMany(source => inCategory
+                        .Where(s => s.StartTimestamp > through && (source is null || s.Source == source))
+                        .OrderBy(s => s.StartTimestamp)
+                        .Take(following)));
+            return Task.FromResult<IReadOnlyList<StateSpan>>([.. around.Distinct().Select(Copy)]);
+        }
+
+        Task<IReadOnlyList<StateSpan>> KeyedOrEnding(
+            StateSpanCategory category, IReadOnlyCollection<string> originalIds, IReadOnlyCollection<DateTime> endingAt,
+            IReadOnlyCollection<DateTime> firstSuspensionAfter, CancellationToken ct)
+        {
+            var (entities, rowsById) = Mapped(rows);
+            return Task.FromResult<IReadOnlyList<StateSpan>>([.. StateSpanRepository.KeyedOrEnding(
+                    [.. entities.Values.Where(e => e.Category == category.ToString())], entities, originalIds, endingAt,
+                    firstSuspensionAfter)
+                .Select(e => Copy(rowsById[e.Id]))]);
+        }
     }
 
     /// <summary>
@@ -104,7 +120,6 @@ internal static class StateSpanServiceMockExtensions
         var stored = Snapshot(rows);
         var batchIds = spans.Select(s => s.OriginalId).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var tracked = rows.Where(r => r.OriginalId is { } id && batchIds.Contains(id)).Select(r => EntityOf(r).Id).ToHashSet();
-        var moved = new Dictionary<Guid, DateTime>();
         var written = new List<(StateSpan Stored, UpsertOutcome? Outcome)>();
         foreach (var span in spans)
         {
@@ -125,15 +140,12 @@ internal static class StateSpanServiceMockExtensions
                 var superseder = before.SupersededById is { } pointer && tracked.Contains(pointer)
                     ? CurrentEntity(rows, pointer)
                     : storedSuperseder;
-                var (end, supersededBy) = StateSpanSupersessionExtensions.UploadedEnd(
-                    EntityOf(row), span, StateSpanSupersessionExtensions.SupersededEnd(before, storedSuperseder), superseder);
+                var after = EntityOf(row);
+                (after.EndTimestamp, after.SupersededById) = (before.EndTimestamp, before.SupersededById);
+                var (end, supersededBy) = StateSpanSettlement.EndTaken(
+                    after, span, SpanEndBy.Upload, StateSpanSettlement.LeftLine(before, after), storedSuperseder, superseder);
                 row.EndTimestamp = end;
                 row.SupersededById = supersededBy?.ToString();
-                var after = EntityOf(row);
-                if (StateSpanSuccession.ExclusiveCategories.Contains(before.Category)
-                    && (before.StartTimestamp != after.StartTimestamp || before.Category != after.Category)
-                    || !StateSpanSuccession.EndsNothing(before) && StateSpanSuccession.EndsNothing(after))
-                    moved[before.Id] = before.StartTimestamp;
                 rows.Remove(previous);
             }
 
@@ -141,7 +153,7 @@ internal static class StateSpanServiceMockExtensions
             written.Add((row, previous is not null ? UpsertOutcome.Updated : UpsertOutcome.Created));
         }
 
-        Settle(rows, moved, [.. written.Where(w => w.Outcome is not null).Select(w => w.Stored)]);
+        Settle(rows, stored, [.. written.Where(w => w.Outcome is not null).Select(w => w.Stored)]);
         return [.. written.Select(w => new StateSpanUpsert(Copy(w.Stored), w.Outcome))];
     }
 
@@ -152,7 +164,7 @@ internal static class StateSpanServiceMockExtensions
     private static IReadOnlyList<StateSpan?> Update(List<StateSpan> rows, IReadOnlyList<StateSpan> spans)
     {
         var stored = Snapshot(rows);
-        var mapped = new List<(StateSpan Row, StateSpan Sent, DateTime? SupersededEnd, DateTime StartBefore)>();
+        var mapped = new List<(StateSpan Row, StateSpan Sent)>();
         var written = new List<StateSpan?>();
         foreach (var span in spans)
         {
@@ -167,49 +179,54 @@ internal static class StateSpanServiceMockExtensions
             var row = Copy(span);
             row.EndTimestamp = current.EndTimestamp;
             row.SupersededById = current.SupersededById;
-            if (span.EndTimestamp != current.EndTimestamp)
-            {
-                var before = EntityOf(current);
-                var storedSuperseder = before.SupersededById is { } by ? stored.GetValueOrDefault(by) : null;
-                mapped.Add((row, span, StateSpanSupersessionExtensions.SupersededEnd(before, storedSuperseder), before.StartTimestamp));
-            }
-
+            mapped.Add((row, span));
             rows[index] = row;
             written.Add(row);
         }
 
         var tracked = written.OfType<StateSpan>().Select(s => EntityOf(s).Id).ToHashSet();
-        var moved = new Dictionary<Guid, DateTime>();
-        var leftOpen = new List<StateSpan>();
-        foreach (var (row, sent, supersededEnd, startBefore) in mapped)
+        foreach (var (row, sent) in mapped)
         {
             var entity = EntityOf(row);
-            var superseder = entity.SupersededById is { } pointer
-                ? (tracked.Contains(pointer) ? CurrentEntity(rows, pointer) : null) ?? stored.GetValueOrDefault(pointer)
-                : null;
-            var (end, supersededBy) = StateSpanSupersessionExtensions.UploadedEnd(entity, sent, supersededEnd, superseder);
+            var storedSuperseder = entity.SupersededById is { } by ? stored.GetValueOrDefault(by) : null;
+            var superseder = entity.SupersededById is { } pointer && tracked.Contains(pointer)
+                ? CurrentEntity(rows, pointer)
+                : storedSuperseder;
+            var (end, supersededBy) = StateSpanSettlement.EndTaken(
+                entity, sent, SpanEndBy.Fold, StateSpanSettlement.LeftLine(stored[entity.Id], entity), storedSuperseder, superseder);
             row.EndTimestamp = end;
             row.SupersededById = supersededBy?.ToString();
-            if (supersededEnd is not null && end is null)
-                leftOpen.Add(row);
-            if (StateSpanSuccession.EndsNothing(EntityOf(row)))
-                moved[entity.Id] = startBefore;
         }
 
-        Settle(rows, moved, leftOpen);
+        Settle(rows, stored, [.. mapped.Select(m => m.Row).Distinct()]);
         return [.. written.Select(s => s is null ? null : Copy(s))];
     }
 
     /// <summary>
-    /// What <see cref="StateSpanSupersessionExtensions.SaveUploadAsync"/> does once the rows are written:
-    /// each span in <paramref name="moved"/> (with the start it had) first releases the rows it ended, then
-    /// each exclusive span of <paramref name="arrived"/>, and each row it may now succeed, ends at its
-    /// first live successor.
+    /// What <see cref="StateSpanSettlement.SaveAsync"/> does once the rows are written: each of
+    /// <paramref name="taken"/> that moved from where <paramref name="stored"/> has it first releases the rows
+    /// it ended, then each exclusive span of <paramref name="taken"/> that the write changed, and each row it
+    /// may now succeed, ends at its first live successor.
     /// </summary>
-    private static void Settle(List<StateSpan> rows, Dictionary<Guid, DateTime> moved, IReadOnlyList<StateSpan> arrived)
+    private static void Settle(
+        List<StateSpan> rows, IReadOnlyDictionary<Guid, StateSpanEntity> stored, IReadOnlyList<StateSpan> taken)
     {
-        var arrivedEntities = arrived.Select(EntityOf)
-            .Where(e => StateSpanSuccession.ExclusiveCategories.Contains(e.Category))
+        var moved = taken
+            .Select(row => (Row: row, After: EntityOf(row)))
+            .Where(t => stored.TryGetValue(t.After.Id, out var before) && StateSpanSettlement.Moved(before, t.After))
+            .DistinctBy(t => t.After.Id)
+            .ToDictionary(t => t.After.Id);
+        foreach (var (row, after) in moved.Values)
+        {
+            if (after.SupersededById is { } by && moved.TryGetValue(by, out var superseder)
+                && StateSpanSettlement.LeftBehind(after, stored[by], superseder.After))
+                (row.EndTimestamp, row.SupersededById) = (null, null);
+        }
+
+        var arrivedEntities = taken.Select(EntityOf)
+            .Where(e => StateSpanSuccession.ExclusiveCategories.Contains(e.Category)
+                && !(stored.TryGetValue(e.Id, out var before) && Same(before, e)))
+            .DistinctBy(e => e.Id)
             .ToList();
         if (moved.Count == 0 && arrivedEntities.Count == 0)
             return;
@@ -219,7 +236,7 @@ internal static class StateSpanServiceMockExtensions
                                                           && moved.ContainsKey(by) && !moved.ContainsKey(e.Id)).ToList())
         {
             var row = rowsById[entity.Id];
-            if (!StateSpanSuccession.EndsAtSuperseder(entity, moved[entity.SupersededById!.Value]))
+            if (!StateSpanSuccession.EndsAtSuperseder(entity, stored[entity.SupersededById!.Value].StartTimestamp))
             {
                 row.SupersededById = null;
                 continue;
@@ -248,6 +265,12 @@ internal static class StateSpanServiceMockExtensions
             rowsById[id].SupersededById = end.SupersededById?.ToString();
         }
     }
+
+    private static bool Same(StateSpanEntity before, StateSpanEntity after) =>
+        (before.Category, before.State, before.StartTimestamp, before.EndTimestamp, before.SupersededById,
+            before.Source, before.MetadataJson, before.LegacyId)
+        == (after.Category, after.State, after.StartTimestamp, after.EndTimestamp, after.SupersededById,
+            after.Source, after.MetadataJson, after.LegacyId);
 
     private static (Dictionary<Guid, StateSpanEntity> Entities, Dictionary<Guid, StateSpan> Rows) Mapped(List<StateSpan> rows)
     {

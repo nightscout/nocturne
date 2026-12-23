@@ -177,9 +177,17 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
     {
         public List<Profile> Created { get; } = [];
 
+        public List<Profile> Updated { get; } = [];
+
         public Task OnCreatedAsync(IReadOnlyList<Profile> items, CancellationToken ct = default)
         {
             Created.AddRange(items);
+            return Task.CompletedTask;
+        }
+
+        public Task OnUpdatedAsync(Profile item, CancellationToken ct = default)
+        {
+            Updated.Add(item);
             return Task.CompletedTask;
         }
     }
@@ -812,7 +820,9 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
             : await service.ReplaceProfilesAsync([withStores, last], RemoteControlStamp.DocumentTime);
 
         written.Should().HaveCount(2);
-        events.Created.Should().ContainSingle().Which.Should().BeSameAs(last);
+        events.Created.Should().ContainSingle("the document is new here, and its two versions are written as one")
+            .Which.Store.Keys.Should().Equal(["Default"], "the event carries the document as stored, the last version");
+        events.Updated.Should().BeEmpty();
         (await StoredStoresAsync())[Kept].Should().Equal("Default");
 
         var noStore = Version("Default");
@@ -822,7 +832,8 @@ public class ProfileRefusedResendIntegrationTests : ApiIntegrationTestBase
             scope.ServiceProvider, (IDataEventSink<Profile>)announced);
         var kept = Version("Default");
         await second.CreateProfilesAsync([kept, noStore]);
-        announced.Created.Should().ContainSingle().Which.Should().BeSameAs(kept);
+        announced.Created.Should().BeEmpty("the document is stored, so a create of it settles as an update");
+        announced.Updated.Should().ContainSingle().Which.Store.Keys.Should().Equal(["Default"]);
     }
 
     [Fact]

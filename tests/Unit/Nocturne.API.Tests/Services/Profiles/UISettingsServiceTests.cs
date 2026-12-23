@@ -670,6 +670,21 @@ public class UISettingsServiceTests
         stored.Devices!.AutoConnect.Should().BeFalse();
     }
 
+    /// <summary>A save refuses a null device or service, but a stored row can hold one.</summary>
+    [Fact]
+    public async Task GetSettingsAsync_servesAStoredListThatHoldsANull()
+    {
+        var context = NewContext();
+        Seed(context, DevicesKey, new DeviceSettings { ConnectedDevices = [new() { Id = "sensor" }, null!] });
+        Seed(context, ServicesKey, new ServicesSettings { ConnectedServices = [new() { Id = "upload" }, null!] });
+        await context.SaveChangesAsync();
+
+        var stored = (await NewService(context).GetSettingsAsync())!;
+
+        stored.Devices!.ConnectedDevices.Select(d => d?.Id).Should().Equal("sensor", null);
+        stored.Services!.ConnectedServices.Select(s => s?.Id).Should().Equal("upload", null);
+    }
+
     [Fact]
     public async Task GetSettingsAsync_ignoresAKeyTheDevicesSectionDoesNotDeclare()
     {

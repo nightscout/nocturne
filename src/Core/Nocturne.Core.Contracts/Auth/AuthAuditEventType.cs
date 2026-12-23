@@ -138,7 +138,8 @@ public static class AuthAuditEventType
     public const string EmailSetByOperator = "email_set_by_operator";
 
     /// <summary>
-    /// Event type when a subject is deleted.
+    /// Event type when a subject is deleted, in the commit that deletes it. The details give a
+    /// <c>reason</c> only for an enrolment that was undone.
     /// </summary>
     public const string SubjectDeleted = "subject_deleted";
 
@@ -181,14 +182,51 @@ public static class AuthAuditEventType
     public const string SessionExpired = "session_expired";
 
     /// <summary>
-    /// Event type when an OIDC identity is linked to a subject.
+    /// Event type when an OIDC identity is linked to a subject. The details name the identity's row under
+    /// <c>identityId</c> and its provider's under <c>providerId</c>, never the account at the provider, and
+    /// how it was linked under <c>method</c> when a value of
+    /// <see cref="Nocturne.Core.Models.Authorization.OidcIdentityAuditMethod"/> applies.
     /// </summary>
     public const string OidcIdentityLinked = "oidc_identity_linked";
 
     /// <summary>
-    /// Event type when an OIDC identity is unlinked from a subject.
+    /// Event type when an OIDC identity is unlinked from a subject, recorded as <see cref="OidcIdentityLinked"/>
+    /// is. One removed on a notification from Apple also holds the event under <c>appleEvent</c>.
     /// </summary>
     public const string OidcIdentityUnlinked = "oidc_identity_unlinked";
+
+    /// <summary>
+    /// Event type when a passkey is stored on a subject's account. The details name the passkey's row
+    /// under <c>credential</c>, never its label or key.
+    /// </summary>
+    public const string PasskeyAdded = "passkey_added";
+
+    /// <summary>
+    /// Event type when a passkey is removed from a subject's account, recorded as <see cref="PasskeyAdded"/> is.
+    /// Deleting the account removes its passkeys with only the <see cref="SubjectDeleted"/> row.
+    /// </summary>
+    public const string PasskeyRemoved = "passkey_removed";
+
+    /// <summary>
+    /// Event type when an authenticator is set up on a subject's account. The details name the
+    /// authenticator's row under <c>credential</c>, never its label or secret.
+    /// </summary>
+    public const string AuthenticatorAdded = "authenticator_added";
+
+    /// <summary>Event type when an authenticator is removed, recorded as <see cref="AuthenticatorAdded"/> is.</summary>
+    public const string AuthenticatorRemoved = "authenticator_removed";
+
+    /// <summary>
+    /// Event type when a subject's recovery codes are made. The details hold how many under <c>count</c>,
+    /// and under <c>replaced</c> whether the subject had codes before, which no longer work.
+    /// </summary>
+    public const string RecoveryCodesCreated = "recovery_codes_created";
+
+    /// <summary>
+    /// Event type when a subject's unused recovery codes stop working because a recovery link or an issued
+    /// recovery code was redeemed. The details hold how many under <c>count</c>.
+    /// </summary>
+    public const string RecoveryCodesCancelled = "recovery_codes_cancelled";
 
     /// <summary>
     /// Event type when a platform administrator is granted access to a tenant they are not a

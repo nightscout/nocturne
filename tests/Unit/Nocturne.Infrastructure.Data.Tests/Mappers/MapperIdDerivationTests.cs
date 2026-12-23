@@ -55,11 +55,20 @@ public class MapperIdDerivationTests
         SettingsMapper.ToEntity(new Settings { Id = "" }).Id.Should().NotBe(Guid.Empty);
     }
 
-    /// <summary>Only a 24-hex id is recorded as the addressable legacy id.</summary>
-    [Fact]
-    public void Mappers_RecordOnlyAMongoShapedIdAsTheOriginalId()
+    /// <summary>Only a 24-hex id, in either case, is recorded as the addressable legacy id.</summary>
+    [Theory]
+    [InlineData("5f8d0d55b54764421b7156c3", true)]
+    [InlineData("5F8D0D55B54764421B7156C3", true)]
+    [InlineData("food-1A2B", false)]
+    public void Mappers_RecordOnlyAMongoShapedIdAsTheOriginalId(string id, bool recorded)
     {
-        FoodMapper.ToEntity(new Food { Id = LegacyObjectId }).OriginalId.Should().Be(LegacyObjectId);
-        FoodMapper.ToEntity(new Food { Id = "food-1A2B" }).OriginalId.Should().BeNull();
+        var expected = recorded ? id : null;
+
+        FoodMapper.ToEntity(new Food { Id = id }).OriginalId.Should().Be(expected);
+        SettingsMapper.ToEntity(new Settings { Id = id }).OriginalId.Should().Be(expected);
+        BodyWeightMapper.ToEntity(new BodyWeight { Id = id }).OriginalId.Should().Be(expected);
+        FluidIntakeMapper.ToEntity(new FluidIntake { Id = id }).OriginalId.Should().Be(expected);
+        HeartRateMapper.ToEntity(new HeartRate { Id = id }).OriginalId.Should().Be(expected);
+        StepCountMapper.ToEntity(new StepCount { Id = id }).OriginalId.Should().Be(expected);
     }
 }

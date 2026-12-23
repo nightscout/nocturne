@@ -59,7 +59,6 @@ public class DndWindowsController : ControllerBase
     /// </summary>
     [HttpGet("active")]
     [RequireScope(Scope.AlertsRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<DndWindowResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<DndWindowResponse>>> GetActive(CancellationToken ct)
     {
@@ -73,7 +72,7 @@ public class DndWindowsController : ControllerBase
     /// </summary>
     [HttpPost]
     [RequireScope(Scope.AlertsReadWrite)]
-    [RemoteCommand(Invalidates = ["GetActive"])]
+    [RemoteCommand]
     [ProducesResponseType(typeof(DndWindowResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(DndWindowResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -113,7 +112,7 @@ public class DndWindowsController : ControllerBase
     /// </summary>
     [HttpPost("{id:guid}/clear")]
     [RequireScope(Scope.AlertsReadWrite)]
-    [RemoteCommand(Invalidates = ["GetActive"])]
+    [RemoteCommand]
     [ProducesResponseType(typeof(DndWindowResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<DndWindowResponse>> Clear(Guid id, CancellationToken ct)

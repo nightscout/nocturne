@@ -6,6 +6,7 @@ using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
@@ -966,7 +967,7 @@ public class ProfileDecomposerTests
         logger.Verify(
             l => l.Log(
                 LogLevel.Warning, It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("read back")),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains("read back")),
                 It.IsAny<DbUpdateException>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
     }

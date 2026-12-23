@@ -1,4 +1,4 @@
-import { GlucoseStatus } from "@nocturne/api-client";
+import { GlucoseStatus, SensorRangeSide } from "@nocturne/api-client";
 import { getUnitLabel, type GlucoseUnits } from "@nocturne/ui/glucose";
 import { bgText } from "#lib/utils/formatting.js";
 import { getDirectionInfo } from "./direction-info.svelte.js";
@@ -27,6 +27,15 @@ function rangeLabels(): Partial<Record<GlucoseStatus, string>> {
   };
 }
 
+/** The value as it is spoken: "HIGH" alone would read as the range that follows it. */
+function spokenValue(mgdl: number, side: SensorRangeSide | undefined, units: GlucoseUnits): string {
+  // @wc-include
+  if (side === SensorRangeSide.Below) return "Below the range of the sensor";
+  // @wc-include
+  if (side === SensorRangeSide.Above) return "Above the range of the sensor";
+  return `${bgText(mgdl, units)} ${getUnitLabel(units)}`;
+}
+
 function announcementOf(reading: string, direction: string, range: string | undefined): string {
   if (range === undefined) {
     // @wc-include
@@ -43,12 +52,17 @@ function announcementOf(reading: string, direction: string, range: string | unde
  * is spoken once, with its range; a failed summary refresh leaves it unspoken until the next
  * reading.
  *
- * @param glucose The reading: its value in mg/dL, its direction in either spelling, its status.
+ * @param glucose The reading: its value in mg/dL, the side of the sensor's range it was past, its
+ *   direction in either spelling, its status.
  * @param units The units the surface shows the value in.
+ * @param current Whether the reading is current and the page has read it itself. A live region that
+ *   arrives with its text already in it is not spoken, so the reading a document came with is left
+ *   out until then.
  */
 export function glucoseReadingText(
   glucose: {
     readonly value: number | null;
+    readonly outsideSensorRange?: SensorRangeSide;
     readonly direction: string;
     readonly status: GlucoseStatus | undefined;
   },
@@ -59,7 +73,7 @@ export function glucoseReadingText(
     return { announcement: "" };
   return {
     announcement: announcementOf(
-      `${bgText(glucose.value, units)} ${getUnitLabel(units)}`,
+      spokenValue(glucose.value, glucose.outsideSensorRange, units),
       getDirectionInfo(glucose.direction).label,
       rangeLabels()[glucose.status]
     ),

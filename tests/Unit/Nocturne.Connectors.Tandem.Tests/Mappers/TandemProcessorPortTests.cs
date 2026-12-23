@@ -99,6 +99,54 @@ public static class TandemProcessorPortTests
             records.Should().ContainSingle().Which.PumpRecordId.Should().Be("447435");
         }
 
+        private static TandemPumpEvent WithoutRate(int sequence, string pumpDateTime, string rate = "") =>
+            Ev($$$"""{"eventCode": 279, "sequenceGroup": 0, "sequenceNumber": {{{sequence}}}, "pumpDateTime": "{{{pumpDateTime}}}", "eventProperties": {"commandedRateSource": 3, {{{rate}}}"profileBasalRate": 1000}}""");
+
+        [Theory]
+        [InlineData("", false)]
+        [InlineData("", true)]
+        [InlineData("\"commandedRate\": null, ", true)]
+        [InlineData("\"commandedRate\": \"none\", ", true)]
+        [InlineData("\"commandedRate\": \"NaN\", ", true)]
+        [InlineData("\"commandedRate\": -5, ", true)]
+        [InlineData("\"commandedRate\": 65535, ", false)]
+        [InlineData("\"commandedRate\": 65535, ", true)]
+        public void An_event_without_a_readable_rate_is_unknown_and_ends_the_span_before_it(string rate, bool ignoreZero)
+        {
+            var records = _mapper.Map(
+                [Run[0], WithoutRate(441336, "2026-05-14T00:06:00", rate), Run[2]],
+                Utc(2026, 5, 14, 4, 16, 0), ignoreZero).Spans;
+
+            records.Select(record => record.Rate).Should().Equal(1.28, null, 0.99);
+            records[0].EndTimestamp.Should().Be(Utc(2026, 5, 14, 4, 6, 0));
+            records[1].EndTimestamp.Should().Be(Utc(2026, 5, 14, 4, 11, 0));
+            records[1].Origin.Should().Be(TempBasalOrigin.Algorithm);
+        }
+
+        [Fact]
+        public void An_event_without_a_rate_that_ran_no_time_does_not_hide_the_known_one_at_its_start()
+        {
+            var records = _mapper.Map(
+                [Run[0], WithoutRate(441340, "2026-05-14T00:11:00"), Run[2]],
+                Utc(2026, 5, 14, 4, 16, 0), ignoreZeroUnitBasal: false).Spans;
+
+            records.Select(record => record.Rate).Should().Equal(1.28, 0.99);
+            records[0].EndTimestamp.Should().Be(Utc(2026, 5, 14, 4, 11, 0));
+        }
+
+        [Fact]
+        public void A_last_event_without_a_rate_at_the_end_of_the_read_is_unknown_with_no_end()
+        {
+            var records = _mapper.Map(
+                [Run[0], WithoutRate(441336, "2026-05-14T00:06:00")],
+                Utc(2026, 5, 14, 4, 6, 0), ignoreZeroUnitBasal: false).Spans;
+
+            records.Select(record => record.Rate).Should().Equal(1.28, null);
+            records[0].EndTimestamp.Should().Be(Utc(2026, 5, 14, 4, 6, 0));
+            records[1].StartTimestamp.Should().Be(Utc(2026, 5, 14, 4, 6, 0));
+            records[1].EndTimestamp.Should().BeNull();
+        }
+
         [Fact]
         public void Last_event_extends_to_window_end_beyond_one_day()
         {
@@ -186,7 +234,9 @@ public static class TandemProcessorPortTests
             bolus.Delivered.Should().Be(6.77);
             bolus.Programmed.Should().Be(8.33);
             bolus.BolusType.Should().Be(Nocturne.Core.Models.V4.BolusType.Dual);
-            bolus.Duration.Should().Be(180);
+            // 4.69 of the 6.247 U programmed for 180 minutes.
+            bolus.Duration.Should().BeApproximately(135.1, 0.2);
+            bolus.ImmediateInsulin.Should().Be(2.08);
             bolus.PumpRecordId.Should().Be("502769,502747,502748,502749,503184");
             bolus.AdditionalProperties!["notes"].Should().Be("BLE Extended Bolus");
 
@@ -198,7 +248,7 @@ public static class TandemProcessorPortTests
         public void In_progress_extended_bolus_carries_only_the_initial_portion()
         {
             // A sync running before the extended portion finishes (no LID_BOLEX_COMPLETED yet)
-            // publishes the initial amounts; the later sync re-publishes the same SyncIdentifier
+            // publishes the initial delivered amount; the later sync re-publishes the same SyncIdentifier
             // with the full totals, so the record self-corrects via upsert.
             var withoutBolex = Extended.Where(e => e.Id != 21).ToArray();
 
@@ -206,10 +256,108 @@ public static class TandemProcessorPortTests
 
             var bolus = result.Boluses.Should().ContainSingle().Subject;
             bolus.Delivered.Should().Be(2.08);
-            bolus.Programmed.Should().Be(2.08);
+            // 2.08 of 2.08 would read as a bolus that is complete.
+            bolus.Programmed.Should().BeNull();
             bolus.SyncIdentifier.Should().Be("tandem_bolus_2046");
+            bolus.ImmediateInsulin.Should().BeNull("what the extended part has given is not known");
             // Still recognizably extended from the request's duration.
             bolus.BolusType.Should().Be(Nocturne.Core.Models.V4.BolusType.Dual);
+        }
+
+        private static TandemPumpEvent Requested(int id) => Ev(
+            $$$"""{"eventCode": 64, "sequenceGroup": 0, "sequenceNumber": 1, "pumpDateTime": "2026-05-18T10:15:21", "eventProperties": {"bolusId": {{{id}}}, "bolusType": 3, "carbAmount": 45, "bg": 151, "iob": 1.5}}""");
+
+        private static TandemPumpEvent Completed(int code, int id, string amounts) => Ev(
+            $$$"""{"eventCode": {{{code}}}, "sequenceGroup": 0, "sequenceNumber": {{{code}}}, "pumpDateTime": "2026-05-18T10:15:39", "eventProperties": {"completionStatus": 3, "bolusId": {{{id}}}{{{amounts}}}}}""");
+
+        private static TandemBolusResult Map(params TandemPumpEvent[] events) =>
+            new TandemBolusMapper(NullLogger.Instance, TandemPumpClock.Of(Edt, [], []), TandemTestPump.Bare).Map(events);
+
+        [Theory]
+        [InlineData("")]
+        [InlineData(", \"insulinDelivered\": null")]
+        [InlineData(", \"insulinDelivered\": \"none\"")]
+        [InlineData(", \"insulinDelivered\": \"NaN\"")]
+        [InlineData(", \"insulinDelivered\": -1")]
+        public void A_bolus_with_no_delivered_amount_is_left_out_and_keeps_its_carbs_and_calculation(string delivered)
+        {
+            var result = Map(Requested(7), Completed(20, 7, delivered + ", \"insulinRequested\": 4.5"));
+
+            result.Boluses.Should().BeEmpty();
+            result.WithoutAmount.Should().Equal(Utc(2026, 5, 18, 14, 15, 39));
+            result.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(45);
+            result.BolusCalculations.Should().ContainSingle().Which.InsulinProgrammed.Should().Be(4.5);
+        }
+
+        [Fact]
+        public void A_bolus_with_no_amounts_at_all_has_an_unknown_programmed_amount()
+        {
+            var result = Map(Requested(7), Completed(20, 7, ""));
+
+            result.BolusCalculations.Should().ContainSingle().Which.InsulinProgrammed.Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData(", \"insulinRequested\": null")]
+        [InlineData(", \"insulinRequested\": \"NaN\"")]
+        [InlineData(", \"insulinRequested\": -1")]
+        public void A_bolus_with_no_requested_amount_has_an_unknown_programmed_amount(string requested)
+        {
+            var result = Map(Requested(7), Completed(20, 7, ", \"insulinDelivered\": 2.5" + requested));
+
+            var bolus = result.Boluses.Should().ContainSingle().Subject;
+            bolus.Delivered.Should().Be(2.5);
+            bolus.Programmed.Should().BeNull();
+            result.BolusCalculations.Should().ContainSingle().Which.InsulinProgrammed.Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData(", \"insulinRequested\": 2", "")]
+        [InlineData("", ", \"insulinRequested\": 4")]
+        public void An_extended_bolus_with_one_requested_part_missing_has_an_unknown_programmed_amount(
+            string immediate, string extended)
+        {
+            var result = Map(
+                Completed(20, 7, ", \"insulinDelivered\": 2" + immediate),
+                Completed(21, 7, ", \"insulinDelivered\": 4" + extended));
+
+            var bolus = result.Boluses.Should().ContainSingle().Subject;
+            bolus.Delivered.Should().Be(6);
+            bolus.Programmed.Should().BeNull();
+        }
+
+        [Fact]
+        public void A_bolus_that_delivered_0_is_stored_as_0()
+        {
+            var result = Map(Completed(20, 7, ", \"insulinDelivered\": 0, \"insulinRequested\": 4.5"));
+
+            var bolus = result.Boluses.Should().ContainSingle().Subject;
+            bolus.Insulin.Should().Be(0);
+            bolus.Delivered.Should().Be(0);
+            bolus.Programmed.Should().Be(4.5);
+            result.WithoutAmount.Should().BeEmpty();
+        }
+
+        [Theory]
+        [InlineData(", \"insulinDelivered\": 1.5", "", 1.5)]
+        [InlineData("", ", \"insulinDelivered\": 2.5", 2.5)]
+        public void An_extended_bolus_with_one_delivered_part_missing_keeps_the_known_part(
+            string immediate, string extended, double known)
+        {
+            var result = Map(Completed(20, 7, immediate), Completed(21, 7, extended));
+
+            result.Boluses.Should().ContainSingle().Which.Insulin.Should().Be(known);
+            result.WithoutAmount.Should().BeEmpty();
+        }
+
+        [Fact]
+        public void An_extended_bolus_with_both_delivered_parts_missing_is_left_out()
+        {
+            var result = Map(Completed(20, 7, ""), Completed(21, 7, ""));
+
+            result.Boluses.Should().BeEmpty();
+            result.WithoutAmount.Should().ContainSingle();
         }
 
         [Fact]

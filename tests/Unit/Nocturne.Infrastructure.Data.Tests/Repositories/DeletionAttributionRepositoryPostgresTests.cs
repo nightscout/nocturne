@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -92,6 +93,29 @@ public class DeletionAttributionRepositoryPostgresTests(DeletionAttributionRepos
             [bulk] = DeletionActor.Person,
         });
         found[bulk].Should().Be(new DeletedRow(DeletionActor.Person, Horizon.AddHours(-6), day.AddDays(3)));
+    }
+
+    /// <summary>Each deletes through the helper, whose summary row is written beside the delete it describes.</summary>
+    [Fact]
+    public async Task A_bulk_delete_is_a_persons_or_the_systems_by_the_actor_its_summary_names()
+    {
+        IAuditContext?[] systems = [null, new TestAuditActor { IsSystem = true }, SystemAuditContext.ForService("test")];
+        foreach (var system in systems)
+            (await DeletedByAsync(system)).Should().Be(DeletionActor.System);
+
+        (await DeletedByAsync(new TestAuditActor { SubjectName = "tester", AuthType = "SessionCookie" })).Should().Be(DeletionActor.Person);
+
+        async Task<DeletionActor> DeletedByAsync(IAuditContext? actor)
+        {
+            var tenant = await SeedTenantAsync();
+            var id = await BasalAsync(tenant, deletedAt: null);
+            await using (var context = TestContexts.Context(database.AppConnectionString, tenant))
+                (await context.AuditedSoftDeleteAsync(context.TempBasals.Where(t => t.Id == id), actor, "test")).Should().Be(1);
+            await ExecuteAsync(tenant, "UPDATE temp_basals SET deleted_by_user = false WHERE id = @id", ("id", id));
+
+            var found = await Attribution(tenant).AttributeAsync("temp_basals", "start_timestamp", [id], null, CancellationToken.None);
+            return found[id].Actor;
+        }
     }
 
     [Fact]

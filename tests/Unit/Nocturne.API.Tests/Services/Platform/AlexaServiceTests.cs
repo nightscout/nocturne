@@ -48,7 +48,7 @@ public class AlexaServiceTests
         Grant(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead, Scope.TherapyRead);
 
         _mockDData
-            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), DDataCollections.DeviceStatus, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DData());
         Units(null);
         _alexaService = new AlexaService(
@@ -105,7 +105,7 @@ public class AlexaServiceTests
 
     private void DeviceStatuses(params DeviceStatus[] statuses) =>
         _mockDData
-            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), DDataCollections.DeviceStatus, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DData { DeviceStatus = [.. statuses] });
 
     private static string Iso(int minutesAgo) =>
@@ -310,6 +310,20 @@ public class AlexaServiceTests
         var result = await MetricNow(ResolvedMetric("bg", "iob"));
 
         Assert.Equal("You have 1.25 units of insulin on board", Speech(result));
+    }
+
+    [Fact]
+    public async Task MetricNow_Bg_AsksForTheNewestReadingNoLaterThanTheClockSkewBound()
+    {
+        EntryQuery? asked = null;
+        _mockEntryService
+            .Setup(x => x.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>()))
+            .Callback<EntryQuery, CancellationToken>((q, _) => asked = q)
+            .ReturnsAsync(Array.Empty<Entry>());
+
+        await MetricNow(ResolvedMetric("bg", "bg"));
+
+        Assert.Equal(Now.AddMinutes(5).ToUnixTimeMilliseconds(), asked!.ToMills);
     }
 
     [Fact]

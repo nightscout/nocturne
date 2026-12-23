@@ -20,13 +20,18 @@ namespace Nocturne.Core.Models;
 /// <c>srvCreated</c>, and the <c>units</c> later releases add to a temporary target) is not read.
 /// Nightscout's v1 writes drop a zero or empty field, so a zero, an empty string and a missing value
 /// all read alike. <c>isValid</c> counts only when false and <c>automatic</c> only when true, the
-/// values that differ from a document that leaves them out.
+/// values that differ from a document that leaves them out. <c>location</c> and <c>arrow</c> are read
+/// only when one is sent, and <see cref="Treatment.UnreadDoses"/> only when there is one, so the fingerprints rows
+/// keep of treatments without them still match.
+/// <c>programmed</c> and <c>unabsorbed</c> are sent and not read, so an upstream edit of them alone is taken for an
+/// echo. Reading them would take a pulled document that holds one for edited where the row keeps the fingerprint
+/// of that document from before they were read.
 /// </remarks>
 public static class WriteBackFingerprint
 {
     public static string Of(Treatment treatment)
     {
-        return Hash(
+        string?[] fields =
         [
             Text(treatment.EventType?.Trim()),
             treatment.Mills.ToString(CultureInfo.InvariantCulture),
@@ -55,7 +60,13 @@ public static class WriteBackFingerprint
             Number(treatment.InsulinDelivered),
             Number(treatment.InsulinProgrammed),
             treatment.IsValid == false ? "invalid" : null,
-        ]);
+        ];
+        if (Text(treatment.Location) is not null || Text(treatment.Arrow) is not null)
+            fields = [.. fields, Text(treatment.Location), Text(treatment.Arrow)];
+        if (treatment.UnreadDoses != UnreadDoses.None)
+            fields = [.. fields, $"unread {treatment.UnreadDoses}"];
+
+        return Hash(fields);
     }
 
     /// <summary>
@@ -64,7 +75,7 @@ public static class WriteBackFingerprint
     /// </summary>
     public static string Of(Entry entry)
     {
-        return Hash(
+        string?[] fields =
         [
             Text(entry.Type?.ToLowerInvariant()),
             entry.Mills.ToString(CultureInfo.InvariantCulture),
@@ -87,7 +98,12 @@ public static class WriteBackFingerprint
             Text(entry.Quality),
             Text(entry.SensorStatus),
             entry.IsValid == false ? "invalid" : null,
-        ]);
+        ];
+        // Hashed only when present, so the hash stored for any other entry stays the same.
+        if (Text(entry.OutsideSensorRange) is { } side)
+            fields = [.. fields, $"outside {side}"];
+
+        return Hash(fields);
     }
 
     /// <summary>

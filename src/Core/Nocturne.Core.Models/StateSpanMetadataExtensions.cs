@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Nocturne.Core.Models.LoopAnalysis;
 
 namespace Nocturne.Core.Models;
 
@@ -16,6 +17,16 @@ namespace Nocturne.Core.Models;
 /// </remarks>
 public static class StateSpanMetadataExtensions
 {
+    /// <summary>
+    /// The name a person or an app gave the span: the first of the metadata's <c>name</c> (a device status
+    /// override), <c>reason</c> (a treatment) and <c>reasonDisplay</c> that is not a default one
+    /// (<see cref="AdjustmentIdentity.PresetName"/>). Null when none is.
+    /// </summary>
+    public static string? GivenName(this IDictionary<string, object>? metadata) =>
+        ((string[])["name", "reason", "reasonDisplay"])
+            .Select(key => metadata.TryReadString(key))
+            .FirstOrDefault(value => AdjustmentIdentity.PresetName(value) is not null);
+
     /// <summary>
     /// Metadata key naming the Nightscout collection an <see cref="StateSpanCategory.Override"/>
     /// span was decomposed from: <see cref="TreatmentsCollection"/> or <see cref="DeviceStatusCollection"/>.
@@ -74,6 +85,13 @@ public static class StateSpanMetadataExtensions
         if (!metadata.TryGetValue(key, out var v) || v is null) return null;
         return CoerceDecimal(v);
     }
+
+    /// <summary>
+    /// Reads <paramref name="key"/> as a <see cref="double"/> with every digit it was stored with, by
+    /// <see cref="SourceNumber.Of"/>; returns <see langword="null"/> if missing or no number.
+    /// </summary>
+    public static double? TryReadDouble(this IDictionary<string, object>? metadata, string key) =>
+        metadata is not null && metadata.TryGetValue(key, out var value) ? SourceNumber.Of(value) : null;
 
     /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="string"/>; returns <see langword="null"/>
@@ -180,7 +198,7 @@ public static class StateSpanMetadataExtensions
         float f when float.IsFinite(f) => f.ToDecimal(),
         int i => i,
         long l => l,
-        string s when decimal.TryParse(s, CultureInfo.InvariantCulture, out var p) => p,
+        string s when decimal.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) => p,
         JsonElement je => CoerceDecimal(je),
         _ => null,
     };
@@ -189,7 +207,7 @@ public static class StateSpanMetadataExtensions
     {
         JsonValueKind.Number when je.TryGetDecimal(out var dec) => dec,
         JsonValueKind.String when decimal.TryParse(
-            je.GetString(), CultureInfo.InvariantCulture, out var parsed) => parsed,
+            je.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) => parsed,
         _ => null,
     };
 }

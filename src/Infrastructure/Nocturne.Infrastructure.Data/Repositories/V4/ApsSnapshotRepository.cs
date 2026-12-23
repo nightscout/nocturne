@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -220,17 +222,27 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ApsLoopCycle>> GetLoopCyclesAsync(
-        DateTime from, DateTime to, CancellationToken ct = default)
+        DateTime from, DateTime to, CancellationToken ct = default) =>
+        [.. (await ReadLoopCyclesAsync(from, to, LoopCycleRow, ct)).Select(ToLoopCycle)];
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ApsSuggestedLoopCycle>> GetSuggestedLoopCyclesAsync(
+        DateTime from, DateTime to, CancellationToken ct = default) =>
+        [.. (await ReadLoopCyclesAsync(from, to, SuggestedLoopCycleRow, ct)).Select(ToSuggestedLoopCycle)];
+
+    private async Task<IEnumerable<LoopCycleColumns>> ReadLoopCyclesAsync(
+        DateTime from, DateTime to,
+        System.Linq.Expressions.Expression<Func<ApsSnapshotEntity, LoopCycleColumns>> row, CancellationToken ct)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var snapshots = ctx.ApsSnapshots.AsNoTracking();
-        var rows = await snapshots.Where(e => e.Timestamp < from).OrderByDescending(e => e.Timestamp).Take(1).Select(LoopCycleRow)
-            .Concat(snapshots.Where(e => e.Timestamp >= from && e.Timestamp <= to).Select(LoopCycleRow))
-            .Concat(snapshots.Where(e => e.Timestamp > to).OrderBy(e => e.Timestamp).Take(1).Select(LoopCycleRow))
+        var rows = await snapshots.Where(e => e.Timestamp < from).OrderByDescending(e => e.Timestamp).Take(1).Select(row)
+            .Concat(snapshots.Where(e => e.Timestamp >= from && e.Timestamp <= to).Select(row))
+            .Concat(snapshots.Where(e => e.Timestamp > to).OrderBy(e => e.Timestamp).Take(1).Select(row))
             .ToListAsync(ct);
 
-        // Sorted here: in SQL the sort of every row's reason over a 90-day union spills to disk.
-        return [.. rows.OrderBy(r => r.Timestamp).Select(ToLoopCycle)];
+        // Sorted here: with the suggestion's reason in each row, the sort of a 90-day union in SQL spills to disk.
+        return rows.OrderBy(r => r.Timestamp);
     }
 
     /// <inheritdoc />
@@ -262,6 +274,38 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         return [.. rows.DistinctBy(r => r.Id).Select(r => new ApsSnapshotMark(r.Id, r.LegacyId, r.Device, r.Timestamp))];
     }
 
+    /// <inheritdoc />
+    public async Task<ApsSnapshotMark?> GetNextMarkAsync(
+        string? spanSource, DateTime after, DateTime? before, RecordSelector? leaving,
+        IReadOnlyCollection<Guid> excluded, CancellationToken ct = default)
+    {
+        var skipped = excluded.ToList();
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var snapshots = ctx.ApsSnapshots.AsNoTracking()
+            .Where(e => e.Timestamp > after && !skipped.Contains(e.Id));
+        // A source this long may be a device name cut to the column, or one short of it before a surrogate pair.
+        snapshots = spanSource?.Length >= ColumnLengths.StateSpan.Source - 1
+            ? snapshots.Where(e => e.Device != null && e.Device.StartsWith(spanSource))
+            : snapshots.Where(e => e.Device == spanSource);
+        if (before is { } end)
+            snapshots = snapshots.Where(e => e.Timestamp < end);
+        if (leaving is not null)
+            snapshots = snapshots.Where(SourceFilter.NotNamed<ApsSnapshotEntity>(leaving));
+
+        // The start of a name matches more than the cut does, so a device it is wrong for is left out of the next read.
+        List<string?> others = [];
+        while (true)
+        {
+            var row = await snapshots.Where(e => !others.Contains(e.Device))
+                .OrderBy(e => e.Timestamp).ThenBy(e => e.Id).Select(Mark).FirstOrDefaultAsync(ct);
+            if (row is null)
+                return null;
+            if (StateSpan.StoredSource(row.Device) == spanSource)
+                return new ApsSnapshotMark(row.Id, row.LegacyId, row.Device, row.Timestamp);
+            others.Add(row.Device);
+        }
+    }
+
     private static readonly System.Linq.Expressions.Expression<Func<ApsSnapshotEntity, MarkColumns>> Mark =
         e => new MarkColumns { Id = e.Id, LegacyId = e.LegacyId, Device = e.Device, Timestamp = e.Timestamp };
 
@@ -274,10 +318,22 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         public DateTime Timestamp { get; init; }
     }
 
-    internal static ApsLoopCycle ToLoopCycle(LoopCycleColumns r)
+    private static ApsLoopCycle ToLoopCycle(LoopCycleColumns r) => new()
+    {
+        Id = r.Id,
+        Timestamp = r.Timestamp,
+        AidAlgorithm = AlgorithmOf(r.AidAlgorithm),
+        Enacted = r.Enacted,
+        ClosedLoop = r.ClosedLoop,
+        EnactedRate = r.EnactedRate,
+        Iob = r.Iob,
+        SensitivityRatio = r.SensitivityRatio,
+    };
+
+    internal static ApsSuggestedLoopCycle ToSuggestedLoopCycle(LoopCycleColumns r)
     {
         var reason = string.IsNullOrEmpty(r.Reason) ? null : r.Reason;
-        return new ApsLoopCycle
+        return new ApsSuggestedLoopCycle
         {
             Id = r.Id,
             Timestamp = r.Timestamp,
@@ -289,7 +345,7 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
             SensitivityRatio = r.SensitivityRatio,
             HasReason = reason is not null,
             SuggestedChange = r.SuggestedChange,
-            LimitReason = reason is not null && ApsLoopCycle.NamesALimit(reason) ? reason : null,
+            LimitReason = reason is not null && ApsSuggestedLoopCycle.NamesALimit(reason) ? reason : null,
         };
     }
 
@@ -308,11 +364,24 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         public bool? SuggestedChange { get; init; }
     }
 
+    private static readonly System.Linq.Expressions.Expression<Func<ApsSnapshotEntity, LoopCycleColumns>> LoopCycleRow =
+        e => new LoopCycleColumns
+        {
+            Id = e.Id,
+            Timestamp = e.Timestamp,
+            AidAlgorithm = e.AidAlgorithm,
+            Enacted = e.Enacted,
+            ClosedLoop = e.ClosedLoop,
+            EnactedRate = e.EnactedRate,
+            Iob = e.Iob,
+            SensitivityRatio = e.SensitivityRatio,
+        };
+
     /// <summary>
     /// The suggestion is read twice, for its reason and for whether it asked for a change, and the
     /// reason is matched here rather than in SQL: each read of a jsonb column detoasts it again.
     /// </summary>
-    private static readonly System.Linq.Expressions.Expression<Func<ApsSnapshotEntity, LoopCycleColumns>> LoopCycleRow =
+    private static readonly System.Linq.Expressions.Expression<Func<ApsSnapshotEntity, LoopCycleColumns>> SuggestedLoopCycleRow =
         e => new LoopCycleColumns
         {
             Id = e.Id,

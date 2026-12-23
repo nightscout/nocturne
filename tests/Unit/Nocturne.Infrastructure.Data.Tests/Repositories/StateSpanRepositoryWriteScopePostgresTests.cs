@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -8,13 +9,14 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
 /// <summary>
 /// <see cref="StateSpanRepository.RestoreCutTreatmentOverridesAsync"/> marks the spans it writes live by
-/// its origin, over a migrated PostgreSQL database, where the jsonb containment it reads treatment
+/// its origin and announces a hidden one as hidden, over a migrated PostgreSQL database, where the jsonb containment it reads treatment
 /// overrides by runs.
 /// </summary>
 [Trait("Category", "Integration")]
@@ -27,11 +29,12 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
 
     private NocturneDbContext Context(Guid tenant) => TestContexts.Context(database.AppConnectionString, tenant);
 
-    private StateSpanRepository Repository(Guid tenant) => new(
+    private StateSpanRepository Repository(Guid tenant, IRecordChangePublisher? changes = null) => new(
         new SuppliedContextFactory(() => Context(tenant)),
         Mock.Of<IDuplicateLinker>(),
         new TestAuditActor(),
-        NullLogger<StateSpanRepository>.Instance);
+        NullLogger<StateSpanRepository>.Instance,
+        changes);
 
     private async Task<(Guid Tenant, Guid Span)> SeedCutOverrideAsync()
     {
@@ -85,5 +88,20 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         var row = await db.StateSpans.AsNoTracking().SingleAsync(s => s.Id == id);
         row.EndTimestamp.Should().Be(Start.AddMinutes(90));
         row.WrittenLive.Should().Be(marked);
+    }
+
+    [Fact]
+    public async Task Restoring_a_hidden_cut_override_is_announced_as_hidden()
+    {
+        var (tenant, id) = await SeedCutOverrideAsync();
+        await using (var db = Context(tenant))
+            await DuplicateGroups.LinkAsync(db, RecordType.StateSpan, primary: null, id);
+        var changes = new RecordingRecordChanges();
+
+        await Repository(tenant, changes).RestoreCutTreatmentOverridesAsync(Guid.Empty, 10, WriteOrigin.Live);
+
+        var change = changes.Changes.Should().ContainSingle().Subject;
+        change.Updated.Cast<StateSpan>().Should().ContainSingle().Which.RecordId.Should().Be(id);
+        change.Hidden.Should().Equal(id);
     }
 }

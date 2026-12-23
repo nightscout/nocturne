@@ -1,8 +1,6 @@
 using System.Runtime.CompilerServices;
-using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Basal;
 using Nocturne.Core.Models.V4;
 
@@ -89,7 +87,7 @@ internal sealed class BasalSegmentService : IBasalSegmentService
             : [.. active.Select(s => s with { ProfileName = specProfile, Adjustment = null, Schedules = null })];
 
         // Sequential: see INocturneDbContextFactory.
-        var patientTimezone = (await _patientRecordRepo.GetAsync(ct))?.Timezone;
+        var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct);
         var byProfile = new Dictionary<string, ProfileResources>(StringComparer.Ordinal);
         foreach (var name in spans.Select(s => s.ProfileName).Distinct(StringComparer.Ordinal))
         {
@@ -155,9 +153,6 @@ internal sealed class BasalSegmentService : IBasalSegmentService
         }
 
         private string? TimeZoneAt(long mills, string? switchTimezone) =>
-            ScheduleTimeHelper.TimezoneOf(
-                PatientTimezone,
-                switchTimezone,
-                ProfileVersionCache.ActiveAt(Settings, mills.ToUtcDateTime())?.Timezone);
+            ActiveSchedule.TimezoneAt(PatientTimezone, switchTimezone, Settings, mills);
     }
 }

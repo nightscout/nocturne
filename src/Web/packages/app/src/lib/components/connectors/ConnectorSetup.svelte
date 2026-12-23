@@ -430,9 +430,9 @@
       <div class="flex items-start justify-between gap-4">
         <div class="min-w-0">
           <h2
-            class={variant === "setup"
-              ? "text-lg font-semibold"
-              : "text-2xl font-bold tracking-tight"}
+            class={
+              variant === "setup" ? "text-lg font-semibold" : "text-2xl font-bold tracking-tight"
+            }
           >
             {displayName}
           </h2>
@@ -501,9 +501,7 @@
             data-testid="connector-secret-in-use"
           >
             <Clock class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>
-              This secret is already in use. It stops on {secretInUseStopsAt}.
-            </span>
+            <span>This secret is already in use. It stops on {secretInUseStopsAt}.</span>
           </p>
         {:else if savedSecretStopsAt}
           <p
@@ -511,9 +509,7 @@
             data-testid="connector-secret-stops"
           >
             <Clock class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>
-              Your access ends on {savedSecretStopsAt}. This credential stops then.
-            </span>
+            <span>Your access ends on {savedSecretStopsAt}. This credential stops then.</span>
           </p>
         {/if}
         {#if needsSignInForSecret}
@@ -522,6 +518,7 @@
           <SettingsPageSkeleton cardCount={1} />
         {:else if seededConnectorId === activeId}
           <ConnectorConfigForm
+            connectorId={activeId}
             {schema}
             bind:configuration
             bind:secrets
@@ -545,9 +542,11 @@
           art="plug"
           variant="card"
           title="No runtime configuration available"
-          body={connectorInfo?.documentationUrl
-            ? "This connector does not support runtime configuration. Check the documentation for environment variable configuration."
-            : "This connector does not support runtime configuration. Configure via environment variables on the server."}
+          body={
+            connectorInfo?.documentationUrl
+              ? "This connector does not support runtime configuration. Check the documentation for environment variable configuration."
+              : "This connector does not support runtime configuration. Configure via environment variables on the server."
+          }
         />
       {/if}
 
@@ -571,7 +570,10 @@
             <div class="flex items-center justify-between gap-4">
               <span class="shrink-0 text-sm text-muted-foreground">Supported data types</span>
               <div class="flex flex-wrap gap-1 justify-end">
-                {#if connectorCapabilities.supportedDataTypes && connectorCapabilities.supportedDataTypes.length > 0}
+                {#if
+                  connectorCapabilities.supportedDataTypes &&
+                  connectorCapabilities.supportedDataTypes.length > 0
+                }
                   {#each connectorCapabilities.supportedDataTypes as dataType (dataType)}
                     <Badge variant="outline">
                       {dataType}

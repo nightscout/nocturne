@@ -54,7 +54,7 @@ public class GoogleHealthConnectorServiceTests
     [Fact]
     public async Task Page_progress_is_coalesced_but_phase_transitions_include_the_final_count()
     {
-        var clock = new TestTimeProvider();
+        var clock = new FakeTimeProvider(Now);
         var pages = 0;
         var fixture = new Fixture(request =>
         {
@@ -64,7 +64,7 @@ public class GoogleHealthConnectorServiceTests
             pages++;
             return Json(pages < 10 ? $$"""{"dataPoints":[],"nextPageToken":"{{pages}}"}""" : "{\"dataPoints\":[]}");
         }, clock);
-        var from = DateTime.UtcNow.AddDays(-1);
+        var from = Now.UtcDateTime.AddDays(-1);
         var result = await fixture.Service.SyncDataAsync(
             new SyncRequest { From = from, To = from.AddHours(1) }, fixture.Configuration(), default);
 
@@ -110,26 +110,13 @@ public class GoogleHealthConnectorServiceTests
     /// window's minute rounding read the same clock as the service.</summary>
     private static readonly DateTimeOffset Now = new(2026, 10, 21, 4, 24, 59, 999, TimeSpan.Zero);
 
-    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
-
-    private sealed class TestTimeProvider : TimeProvider
-    {
-        private long ticks;
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => ticks;
-        public void Advance(TimeSpan interval) => ticks += interval.Ticks;
-    }
-
     [Theory]
     [InlineData("weight")]
     [InlineData("sleep")]
     public async Task A_malformed_later_page_abandons_reconciliation_and_preserves_the_cursor(string type)
     {
         var calls = 0;
-        var sample = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var sample = Now.AddMinutes(-10);
         var valid = type == "weight"
             ? """{"name":"retained","weight":{"sampleTime":{"physicalTime":"TIME"},"weightGrams":72500}}""".Replace("TIME", sample.ToString("O"))
             : """{"name":"retained","sleep":{"interval":{"startTime":"START","endTime":"END"}}}"""
@@ -137,7 +124,7 @@ public class GoogleHealthConnectorServiceTests
         var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
             ? Json($$"""{"access_token":"access","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.ScopeFor(type)}}"}""")
             : Json(++calls == 1 ? "{\"dataPoints\":[" + valid + "],\"nextPageToken\":\"next\"}"
-                : "{\"dataPoints\":[" + valid + ",{\"name\":\"malformed\"}]}"));
+                : "{\"dataPoints\":[" + valid + ",{\"name\":\"malformed\"}]}"), new FakeTimeProvider(Now));
         var config = fixture.Configuration();
         config.SyncBodyWeight = type == "weight";
         config.SyncSleep = type == "sleep";
@@ -225,15 +212,15 @@ public class GoogleHealthConnectorServiceTests
     [Fact]
     public async Task Sync_fetches_selected_data_and_publishes_to_native_health_services()
     {
-        var sampleTime = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var sampleTime = Now.AddMinutes(-10);
         var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
         {
             "/token" => Json($$"""{"access_token":"access","refresh_token":"rotated","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}"""),
-            var path when path.Contains("/weight/") => Json(
-                """{"dataPoints":[{"weight":{"sampleTime":{"physicalTime":"TIME"},"weightGrams":72500}}]}"""
-                    .Replace("TIME", sampleTime.ToString("O"))),
+            var path when path.Contains("/weight/") => PointInWindow(
+                request, sampleTime,
+                """{"weight":{"sampleTime":{"physicalTime":"TIME"},"weightGrams":72500}}"""),
             _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
-        });
+        }, new FakeTimeProvider(Now));
         var config = fixture.Configuration();
         config.HistoryDays = 30;
 
@@ -255,19 +242,19 @@ public class GoogleHealthConnectorServiceTests
     [Fact]
     public async Task Sync_imports_meals_and_fluid_intake_under_the_nutrition_scope()
     {
-        var eaten = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var eaten = Now.AddMinutes(-10);
         var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
         var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
         {
             "/token" => Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}"""),
-            var path when path.Contains("/nutrition-log/") => Json(
-                """{"dataPoints":[{"name":"users/me/dataTypes/nutrition-log/dataPoints/a","nutritionLog":{"interval":{"startTime":"TIME","startUtcOffset":"0s","endTime":"TIME"},"foodDisplayName":"Oatmeal","mealType":"BREAKFAST","totalCarbohydrate":{"grams":27}}}]}"""
-                    .Replace("TIME", eaten.ToString("O"))),
-            var path when path.Contains("/hydration-log/") => Json(
-                """{"dataPoints":[{"name":"users/me/dataTypes/hydration-log/dataPoints/b","hydrationLog":{"interval":{"startTime":"TIME","startUtcOffset":"0s","endTime":"TIME"},"amountConsumed":{"milliliters":250}}}]}"""
-                    .Replace("TIME", eaten.ToString("O"))),
+            var path when path.Contains("/nutrition-log/") => PointInWindow(
+                request, eaten,
+                """{"name":"users/me/dataTypes/nutrition-log/dataPoints/a","nutritionLog":{"interval":{"startTime":"TIME","startUtcOffset":"0s","endTime":"TIME"},"foodDisplayName":"Oatmeal","mealType":"BREAKFAST","totalCarbohydrate":{"grams":27}}}"""),
+            var path when path.Contains("/hydration-log/") => PointInWindow(
+                request, eaten,
+                """{"name":"users/me/dataTypes/hydration-log/dataPoints/b","hydrationLog":{"interval":{"startTime":"TIME","startUtcOffset":"0s","endTime":"TIME"},"amountConsumed":{"milliliters":250}}}"""),
             _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
-        });
+        }, new FakeTimeProvider(Now));
         fixture.SetSession("refresh", scopes);
         var config = fixture.Configuration();
         config.SyncBodyWeight = false;
@@ -296,16 +283,16 @@ public class GoogleHealthConnectorServiceTests
     [Fact]
     public async Task Sync_writes_each_page_of_meals_in_the_form_saved_then_and_ends_by_enforcing_it()
     {
-        var eaten = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var eaten = Now.AddMinutes(-10);
         var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
         var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
         {
             "/token" => Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}"""),
-            var path when path.Contains("/nutrition-log/") => Json(
-                """{"dataPoints":[{"name":"users/me/dataTypes/nutrition-log/dataPoints/a","nutritionLog":{"interval":{"startTime":"TIME","startUtcOffset":"0s","endTime":"TIME"},"foodDisplayName":"Oatmeal","mealType":"BREAKFAST","totalCarbohydrate":{"grams":27}}}]}"""
-                    .Replace("TIME", eaten.ToString("O"))),
+            var path when path.Contains("/nutrition-log/") => PointInWindow(
+                request, eaten,
+                """{"name":"users/me/dataTypes/nutrition-log/dataPoints/a","nutritionLog":{"interval":{"startTime":"TIME","startUtcOffset":"0s","endTime":"TIME"},"foodDisplayName":"Oatmeal","mealType":"BREAKFAST","totalCarbohydrate":{"grams":27}}}"""),
             _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
-        });
+        }, new FakeTimeProvider(Now));
         fixture.SetSession("refresh", scopes);
         var config = fixture.Configuration();
         config.SyncBodyWeight = false;
@@ -339,7 +326,7 @@ public class GoogleHealthConnectorServiceTests
         {
             "/token" => Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}"""),
             _ => Json("{\"dataPoints\":[]}")
-        }, new FixedTimeProvider(Now));
+        }, new FakeTimeProvider(Now));
         fixture.SetSession("refresh", scopes);
         fixture.State.Resume[GoogleHealthState.LastSyncedTo] = Now.AddMinutes(-15).UtcDateTime;
         var config = fixture.Configuration();
@@ -358,18 +345,152 @@ public class GoogleHealthConnectorServiceTests
             It.Is<IReadOnlyCollection<string>>(types => types.Single() == "weight"), liveFrom, Now, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    private static readonly TimeSpan CivilMargin = TimeSpan.FromHours(14);
+
+    private const string NutritionPoint =
+        """{"name":"users/me/dataTypes/nutrition-log/dataPoints/NAME","nutritionLog":{"interval":{"startTime":"TIME","startUtcOffset":"0s","endTime":"TIME"},"foodDisplayName":"Oatmeal","mealType":"BREAKFAST","totalCarbohydrate":{"grams":27}}}""";
+
+    /// <summary>A managed sync at <paramref name="now"/> whose nutrition requests are recorded and answered with one log per instant of <paramref name="logs"/> inside the request's window.</summary>
+    private static async Task<(SyncResult Result, List<(DateTimeOffset From, DateTimeOffset To)> Requests, Fixture Fixture)> NutritionSyncAsync(
+        DateTimeOffset now, DateTimeOffset? backfillCursor, int historyDays, params DateTimeOffset[] logs)
+    {
+        var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
+        var requests = new List<(DateTimeOffset From, DateTimeOffset To)>();
+        var fixture = new Fixture(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/token")
+                return Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}""");
+            if (!request.RequestUri.AbsolutePath.Contains("/nutrition-log/"))
+                return Json("{\"dataPoints\":[]}");
+            var (from, to) = FilterWindow(request);
+            requests.Add((from + CivilMargin, to - CivilMargin));
+            var inWindow = logs.Where(at => from <= at && at < to)
+                .Select(at => NutritionPoint.Replace("TIME", at.ToString("O")).Replace("NAME", at.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)));
+            return Json("{\"dataPoints\":[" + string.Join(',', inWindow) + "]}");
+        }, new FakeTimeProvider(now));
+        fixture.SetSession("refresh", scopes);
+        if (backfillCursor is { } cursor)
+        {
+            fixture.State.Resume[GoogleHealthState.BackfillCursor] = cursor.UtcDateTime;
+            fixture.State.Resume[GoogleHealthState.BackfillFloor] = cursor.UtcDateTime.AddDays(-historyDays);
+        }
+        var config = fixture.Configuration();
+        config.SyncBodyWeight = false;
+        config.SyncFood = true;
+        config.SyncHydration = false;
+        config.HistoryDays = historyDays;
+
+        return (await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None), requests, fixture);
+    }
+
+    [Fact]
+    public async Task A_first_managed_sync_just_after_midnight_reads_yesterdays_late_log_once_and_counts_it_once()
+    {
+        var now = new DateTimeOffset(2026, 10, 21, 0, 5, 0, TimeSpan.Zero);
+
+        var (result, requests, _) = await NutritionSyncAsync(now, null, 30, new DateTimeOffset(2026, 10, 20, 23, 55, 0, TimeSpan.Zero));
+
+        Assert.True(result.Success);
+        Assert.Equal(1, result.ItemsSynced[SyncDataType.Food]);
+        var liveLogsFrom = new DateTimeOffset(2026, 10, 19, 0, 0, 0, TimeSpan.Zero);
+        Assert.Equal(
+            [(liveLogsFrom, now), (new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero), liveLogsFrom)],
+            requests);
+    }
+
+    [Fact]
+    public async Task A_log_in_the_backfill_month_before_the_live_log_window_is_still_read_and_counted_once()
+    {
+        var now = new DateTimeOffset(2026, 10, 21, 0, 5, 0, TimeSpan.Zero);
+
+        var (result, _, _) = await NutritionSyncAsync(now, null, 30,
+            new DateTimeOffset(2026, 10, 10, 12, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 10, 18, 23, 59, 0, TimeSpan.Zero));
+
+        Assert.Equal(2, result.ItemsSynced[SyncDataType.Food]);
+    }
+
+    [Fact]
+    public async Task A_backfill_month_ending_where_the_live_logs_start_drops_no_day_and_reads_none_twice()
+    {
+        var now = new DateTimeOffset(2026, 10, 21, 0, 5, 0, TimeSpan.Zero);
+        var liveLogsFrom = new DateTimeOffset(2026, 10, 19, 0, 0, 0, TimeSpan.Zero);
+
+        var (result, requests, _) = await NutritionSyncAsync(now, liveLogsFrom, 30,
+            new DateTimeOffset(2026, 10, 18, 23, 55, 0, TimeSpan.Zero), liveLogsFrom, new DateTimeOffset(2026, 10, 19, 0, 5, 0, TimeSpan.Zero));
+
+        Assert.Equal(3, result.ItemsSynced[SyncDataType.Food]);
+        Assert.Equal(
+            [(liveLogsFrom, now), (new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero), liveLogsFrom)],
+            requests);
+    }
+
+    [Fact]
+    public async Task A_backfill_month_inside_the_live_log_window_requests_no_logs()
+    {
+        var now = new DateTimeOffset(2026, 10, 21, 0, 5, 0, TimeSpan.Zero);
+
+        var (result, requests, fixture) = await NutritionSyncAsync(now, new DateTimeOffset(2026, 10, 21, 0, 0, 0, TimeSpan.Zero), 2,
+            new DateTimeOffset(2026, 10, 20, 12, 0, 0, TimeSpan.Zero));
+
+        Assert.Equal(1, result.ItemsSynced[SyncDataType.Food]);
+        Assert.Equal([(new DateTimeOffset(2026, 10, 19, 0, 0, 0, TimeSpan.Zero), now)], requests);
+        fixture.Coordinator.Verify(value => value.ReportAsync(
+            It.IsAny<Guid>(), GoogleHealthSyncPhase.Reading, "nutrition-log", 1, 1, 0), Times.Once);
+        fixture.Coordinator.Verify(value => value.ReportAsync(
+            It.IsAny<Guid>(), GoogleHealthSyncPhase.Reading, "nutrition-log", 1, 1, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_split_backfill_month_keeps_every_log_window_clear_of_the_live_logs()
+    {
+        var now = new DateTimeOffset(2026, 10, 21, 0, 5, 0, TimeSpan.Zero);
+        var liveLogsFrom = new DateTimeOffset(2026, 10, 19, 0, 0, 0, TimeSpan.Zero);
+        var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{scopes}}"}""")
+            : Json("{\"dataPoints\":[]}"), new FakeTimeProvider(now));
+        fixture.SetSession("refresh", scopes);
+        var windows = new List<(DateTimeOffset From, DateTimeOffset To)>();
+        fixture.Writer.Setup(value => value.BeginReconciliationAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTimeOffset>(),
+                It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .Returns<IReadOnlyCollection<string>, DateTimeOffset, DateTimeOffset, CancellationToken>(
+                (_, from, to, _) =>
+                {
+                    windows.Add((from, to));
+                    return from < liveLogsFrom && to - from > TimeSpan.FromDays(1)
+                        ? Task.FromException<Guid>(new GoogleHealthException(
+                            "history_too_large", stage: "native_reconciliation_stage", dataType: "nutrition-log"))
+                        : Task.FromResult(Guid.NewGuid());
+                });
+        var config = fixture.Configuration();
+        config.SyncBodyWeight = false;
+        config.SyncFood = true;
+        config.SyncHydration = false;
+        config.HistoryDays = 30;
+
+        var result = await fixture.Service.SyncDataAsync(new SyncRequest(), config, CancellationToken.None);
+
+        Assert.True(result.Success);
+        var backfill = windows.Where(window => window.From < liveLogsFrom).ToList();
+        Assert.Contains(backfill, window => window.To - window.From > TimeSpan.FromDays(1));
+        Assert.True(backfill.Count >= 4);
+        Assert.All(backfill, window => Assert.True(window.To <= liveLogsFrom, $"{window} reaches into the live logs"));
+        Assert.Single(windows, window => window.From == liveLogsFrom);
+    }
+
     [Fact]
     public async Task Successful_sync_persists_its_own_resume_watermark()
     {
-        var sampleTime = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var sampleTime = Now.AddMinutes(-10);
         var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
         {
             "/token" => Json($$"""{"access_token":"access","refresh_token":"rotated","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}"""),
-            var path when path.Contains("/weight/") => Json(
-                """{"dataPoints":[{"weight":{"sampleTime":{"physicalTime":"TIME"},"weightGrams":72500}}]}"""
-                    .Replace("TIME", sampleTime.ToString("O"))),
+            var path when path.Contains("/weight/") => PointInWindow(
+                request, sampleTime,
+                """{"weight":{"sampleTime":{"physicalTime":"TIME"},"weightGrams":72500}}"""),
             _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
-        });
+        }, new FakeTimeProvider(Now));
         var config = fixture.Configuration();
         config.HistoryDays = 30;
 
@@ -400,7 +521,7 @@ public class GoogleHealthConnectorServiceTests
             "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}"""),
             var path when path.Contains("/weight/") => CaptureRange(request, requestedFrom.Add),
             _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
-        }, new FixedTimeProvider(Now));
+        }, new FakeTimeProvider(Now));
         fixture.StoredConfiguration = JsonSerializer.Serialize(new { importFrom = (string?)null });
         fixture.State.Resume[GoogleHealthState.LastSyncedTo] = Utc(watermark);
 
@@ -423,7 +544,7 @@ public class GoogleHealthConnectorServiceTests
             "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}"""),
             var path when path.Contains("/weight/") => CaptureRange(request, requestedFrom.Add),
             _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
-        }, new FixedTimeProvider(Now));
+        }, new FakeTimeProvider(Now));
         fixture.StoredConfiguration = JsonSerializer.Serialize(new { importFrom = (string?)null });
 
         var result = await fixture.Service.SyncDataAsync(
@@ -442,7 +563,7 @@ public class GoogleHealthConnectorServiceTests
             "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}"""),
             var path when path.Contains("/weight/") => CaptureRange(request, requestedFrom.Add),
             _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
-        }, new FixedTimeProvider(Now));
+        }, new FakeTimeProvider(Now));
         var config = fixture.Configuration();
         config.ImportFrom = "2000-01-01T00:00:00.0000000+00:00";
         var lastSyncedTo = new DateTime(2026, 10, 21, 3, 55, 0, DateTimeKind.Utc);
@@ -506,6 +627,8 @@ public class GoogleHealthConnectorServiceTests
         Assert.True(result.Success);
         Assert.StartsWith("partial_consent", result.Message);
         Assert.Equal(ConnectorSyncReason.GoogleHealthPartialConsent, result.Reason);
+        Assert.Equal(["steps"], GoogleHealthFailedTypes.Read(
+            fixture.State.Vendor[GoogleHealthState.FailedTypes], ConnectorSyncReason.GoogleHealthPartialConsent));
         Assert.True(fixture.State.Resume.ContainsKey(GoogleHealthState.LastSyncedTo));
         Assert.True(fixture.State.Resume.ContainsKey(GoogleHealthState.BackfillCursor));
     }
@@ -621,7 +744,7 @@ public class GoogleHealthConnectorServiceTests
             "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}"""),
             var path when path.Contains("/weight/") => CaptureRange(request, requestedFrom.Add),
             _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
-        }, new FixedTimeProvider(Now));
+        }, new FakeTimeProvider(Now));
         var config = fixture.Configuration();
         config.ImportFrom = "2000-01-01T00:00:00.0000000+00:00";
         config.HistoryDays = 7;
@@ -649,7 +772,7 @@ public class GoogleHealthConnectorServiceTests
             "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}"""),
             var path when path.Contains("/weight/") => CaptureRange(request, requestedFrom.Add),
             _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
-        }, new FixedTimeProvider(Now));
+        }, new FakeTimeProvider(Now));
         var config = fixture.Configuration();
         config.ImportFrom = "2000-01-01T00:00:00.0000000+00:00";
         config.HistoryDays = 7;
@@ -680,7 +803,7 @@ public class GoogleHealthConnectorServiceTests
             ? Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"scope":"{{GoogleHealthClient.MetricsScope}}"}""")
             : ++reads == (failHistorical ? 2 : 1)
                 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
-                : Json("""{"dataPoints":[]}"""), new FixedTimeProvider(Now));
+                : Json("""{"dataPoints":[]}"""), new FakeTimeProvider(Now));
         var config = fixture.Configuration();
         if (noHistory) config.ImportFrom = Now.UtcDateTime.Date.ToString("O");
 
@@ -709,7 +832,7 @@ public class GoogleHealthConnectorServiceTests
             if (++reads == refusedRead)
                 throw new OutboundRefusedException(refusal, isFinal: true);
             return Json("""{"dataPoints":[]}""");
-        }, new FixedTimeProvider(Now));
+        }, new FakeTimeProvider(Now));
 
         var result = await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Configuration(), default);
 
@@ -732,7 +855,7 @@ public class GoogleHealthConnectorServiceTests
                 throw new OutboundRefusedException(refusal, isFinal: true);
             return Json("""{"dataPoints":[{"weight":{"sampleTime":{"physicalTime":"TIME"},"weightGrams":72500}}]}"""
                 .Replace("TIME", Now.AddMinutes(-1).ToString("O")));
-        }, new FixedTimeProvider(Now));
+        }, new FakeTimeProvider(Now));
 
         var result = await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Configuration(), default);
 
@@ -756,7 +879,7 @@ public class GoogleHealthConnectorServiceTests
                 new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
             var path when path.Contains("/weight/") => CaptureRange(request, retryRanges.Add),
             _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
-        }, new FixedTimeProvider(Now));
+        }, new FakeTimeProvider(Now));
         var config = fixture.Configuration();
         config.HistoryDays = 7;
 
@@ -799,6 +922,7 @@ public class GoogleHealthConnectorServiceTests
         {
             fixture!.State.WriteHook = async token =>
             {
+                fixture.State.WriteHook = null;
                 saveStarted.TrySetResult(token);
                 await Task.Delay(Timeout.Infinite, token);
             };
@@ -821,6 +945,61 @@ public class GoogleHealthConnectorServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task A_store_that_cannot_keep_the_failed_types_leaves_the_sync_failing_for_its_own_reason(bool stalls)
+    {
+        var clock = new FakeTimeProvider(Now);
+        Fixture? fixture = null;
+        var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}""")
+            : FailAndBreakTheStore(), clock);
+        HttpResponseMessage FailAndBreakTheStore()
+        {
+            fixture!.State.WriteHook = async token =>
+            {
+                writing.TrySetResult();
+                if (!stalls)
+                    throw new InvalidCastException("defect");
+                await Task.Delay(Timeout.Infinite, token);
+            };
+            return new HttpResponseMessage(HttpStatusCode.Forbidden);
+        }
+
+        var sync = fixture.Service.SyncDataAsync(fixture.Configuration(), CancellationToken.None);
+        await writing.Task.WaitAsync(Eventually.DefaultPatience);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        var result = await sync.WaitAsync(Eventually.DefaultPatience);
+
+        Assert.False(result.Success);
+        Assert.Equal(ConnectorSyncReason.GoogleHealthPermissionDenied, result.Reason);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failure_keeps_the_data_type_it_names_and_drops_the_one_before(bool namesNone)
+    {
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath != "/token"
+            ? new HttpResponseMessage(HttpStatusCode.Forbidden)
+            : namesNone
+                ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+                : Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}"""));
+        fixture.State.Vendor[GoogleHealthState.FailedTypes] =
+            GoogleHealthFailedTypes.Of(ConnectorSyncReason.GoogleHealthPermissionDenied, ["steps"])!;
+
+        var result = await fixture.Service.SyncDataAsync(fixture.Configuration(), CancellationToken.None);
+
+        Assert.False(result.Success);
+        if (namesNone)
+            Assert.False(fixture.State.Vendor.ContainsKey(GoogleHealthState.FailedTypes));
+        else
+            Assert.Equal(["weight"], GoogleHealthFailedTypes.Read(
+                fixture.State.Vendor[GoogleHealthState.FailedTypes], result.Reason));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task A_retry_window_save_that_the_store_refuses_leaves_the_sync_failing_for_its_own_reason(bool defect)
     {
         var weightRequests = 0;
@@ -831,7 +1010,7 @@ public class GoogleHealthConnectorServiceTests
             var path when path.Contains("/weight/") && ++weightRequests == 2 => FailAndRefuseWrites(),
             var path when path.Contains("/weight/") => Json("""{"dataPoints":[]}"""),
             _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
-        }, new FixedTimeProvider(Now));
+        }, new FakeTimeProvider(Now));
         HttpResponseMessage FailAndRefuseWrites()
         {
             fixture!.State.WriteHook = _ => defect
@@ -1098,7 +1277,7 @@ public class GoogleHealthConnectorServiceTests
     {
         var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
             ? Json($$"""{"access_token":"access","expires_in":3600,"scope":"{{GoogleHealthClient.MetricsScope}}"}""")
-            : Json("""{"dataPoints":[]}"""), new FixedTimeProvider(Now));
+            : Json("""{"dataPoints":[]}"""), new FakeTimeProvider(Now));
         var config = fixture.Configuration();
         config.HistoryDays = historyDays;
 
@@ -1125,7 +1304,7 @@ public class GoogleHealthConnectorServiceTests
             "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}"""),
             var path when path.Contains("/weight/") => CaptureRange(request, requestedFrom.Add),
             _ => throw new InvalidOperationException($"Unexpected request: {request.RequestUri}")
-        }, new FixedTimeProvider(Now));
+        }, new FakeTimeProvider(Now));
         var finishedAt = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
         var widerFloor = finishedAt.AddDays(-10);
         fixture.State.Resume[GoogleHealthState.LastSyncedTo] = Now.UtcDateTime.AddMinutes(-10);
@@ -1421,6 +1600,35 @@ public class GoogleHealthConnectorServiceTests
         Assert.True(windows.Count(window => window.To - window.From <= TimeSpan.FromDays(1)) >= 4);
     }
 
+    [Fact]
+    public async Task An_unreadable_log_is_counted_once_when_the_token_is_rejected_after_it_was_read()
+    {
+        var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
+        var reads = 0;
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"scope":"{{scopes}}"}""")
+            : ++reads == 2
+                ? new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("{}") }
+                : Json("""{"dataPoints":[{"name":"users/me/dataTypes/log/dataPoints/a"}]}"""));
+        fixture.SetSession("refresh", scopes);
+        var config = fixture.Configuration();
+        config.SyncFood = true;
+        config.SyncHydration = true;
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest
+            {
+                From = new DateTime(2025, 1, 15, 12, 0, 0, DateTimeKind.Utc),
+                To = new DateTime(2025, 1, 16, 12, 0, 0, DateTimeKind.Utc),
+                DataTypes = [SyncDataType.Food, SyncDataType.Hydration],
+            },
+            config, default);
+
+        Assert.True(result.Success);
+        Assert.Equal(4, reads);
+        Assert.Equal(2, result.ItemsUnreadable);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -1643,13 +1851,32 @@ public class GoogleHealthConnectorServiceTests
         Content = new StringContent(text, Encoding.UTF8, "application/json")
     };
 
+    /// <summary>
+    /// Answers with <paramref name="point"/> (its <c>TIME</c> dated <paramref name="at"/>) only to a request whose
+    /// filter window holds <paramref name="at"/>.
+    /// </summary>
+    private static HttpResponseMessage PointInWindow(HttpRequestMessage request, DateTimeOffset at, string point)
+    {
+        var (from, to) = FilterWindow(request);
+        return Json(from <= at && at < to
+            ? "{\"dataPoints\":[" + point.Replace("TIME", at.ToString("O")) + "]}"
+            : "{\"dataPoints\":[]}");
+    }
+
+    private static (DateTimeOffset From, DateTimeOffset To) FilterWindow(HttpRequestMessage request)
+    {
+        var filter = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["filter"]!.Split('"');
+        return (ParseFilterTime(filter[1]), ParseFilterTime(filter[3]));
+    }
+
+    private static DateTimeOffset ParseFilterTime(string time) =>
+        DateTimeOffset.Parse(time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
+
     private static HttpResponseMessage CaptureRange(
         HttpRequestMessage request,
         Action<DateTimeOffset> capture)
     {
-        var filter = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["filter"]!;
-        var timestamp = filter.Split('"')[1];
-        capture(DateTimeOffset.Parse(timestamp));
+        capture(FilterWindow(request).From);
         return Json("{\"dataPoints\":[]}");
     }
 

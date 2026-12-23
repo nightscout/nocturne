@@ -29,9 +29,12 @@ public class RelayEntitlements(
     /// <summary>How long after a fetch of the relay's keys an unknown <c>kid</c> may fetch them again.</summary>
     private static readonly TimeSpan KeySetRefetch = TimeSpan.FromMinutes(1);
 
+    /// <summary><see cref="KeySetRefetch"/> after a fetch that failed.</summary>
+    private static readonly TimeSpan KeySetRetry = TimeSpan.FromSeconds(5);
+
     private readonly SemaphoreSlim _keyLock = new(1, 1);
     private IReadOnlyDictionary<string, RelayPublicJwk> _keys = new Dictionary<string, RelayPublicJwk>();
-    private DateTimeOffset _keysFetchedAt = DateTimeOffset.MinValue;
+    private DateTimeOffset _nextKeyFetchAt = DateTimeOffset.MinValue;
 
     /// <summary>The stored token of <paramref name="registration"/>, expired or not; null when it has none.</summary>
     public RelayEntitlement? Stored(RelayRegistration registration) =>
@@ -164,21 +167,33 @@ public class RelayEntitlements(
 
     private sealed record AnyClaims;
 
-    /// <summary>Fetches the relay's keys, unless they were fetched less than <see cref="KeySetRefetch"/> ago.</summary>
+    /// <summary>
+    /// Fetches the relay's keys, unless a fetch ended less than <see cref="KeySetRefetch"/> ago, or
+    /// <see cref="KeySetRetry"/> when it failed. One its caller cancelled holds nothing back.
+    /// </summary>
     private async Task RefetchKeysAsync(CancellationToken ct)
     {
         await _keyLock.WaitAsync(ct);
         try
         {
-            if (time.GetUtcNow() - _keysFetchedAt < KeySetRefetch)
+            if (time.GetUtcNow() < _nextKeyFetchAt)
                 return;
 
-            _keysFetchedAt = time.GetUtcNow();
-            _keys = await client.GetKeySetAsync(ct);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException && !ct.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "Could not fetch the relay's signing keys");
+            var fetched = false;
+            try
+            {
+                _keys = await client.GetKeySetAsync(ct);
+                fetched = true;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Could not fetch the relay's signing keys");
+            }
+            finally
+            {
+                if (fetched || !ct.IsCancellationRequested)
+                    _nextKeyFetchAt = time.GetUtcNow() + (fetched ? KeySetRefetch : KeySetRetry);
+            }
         }
         finally
         {

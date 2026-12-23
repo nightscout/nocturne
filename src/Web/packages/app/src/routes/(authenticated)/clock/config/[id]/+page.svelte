@@ -18,7 +18,7 @@
     getRealtimeStore,
     setClockGlucoseSource,
   } from "#lib/stores/realtime-store.svelte.js";
-  import { currentGlucoseStatus } from "#lib/stores/current-glucose-status.svelte.js";
+  import { summaryReads } from "#lib/stores/current-glucose-status.svelte.js";
   import { getDefinitions } from "#lib/api/generated/trackers.generated.remote.js";
   import { getByIdForEdit as getClockFaceById } from "#lib/api/clockfaces.remote.js";
   import {
@@ -113,7 +113,7 @@
 
   // The editor draws the face with the reading it would show now, from the realtime store.
   const realtimeStore = getRealtimeStore();
-  const glucose = clockGlucoseSourceOf(realtimeStore, currentGlucoseStatus);
+  const glucose = clockGlucoseSourceOf(realtimeStore, summaryReads);
   setClockGlucoseSource(glucose);
 
   // Tracker definitions
@@ -470,7 +470,9 @@
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
-<svelte:head><title>Clock builder - Nocturne</title></svelte:head>
+<svelte:head>
+  <title>Clock builder - Nocturne</title>
+</svelte:head>
 
 {#snippet removeButton(rowIndex: number, elementId: string)}
   <Button
@@ -527,7 +529,11 @@
     role="list"
   >
     {@render content()}
-    {#if config.rows[rowIndex].elements.filter((e) => !(e.type === "chart" && e.chartConfig?.asBackground)).length === 0}
+    {#if
+      config.rows[rowIndex].elements.filter(
+        (e) => !(e.type === "chart" && e.chartConfig?.asBackground)
+      ).length === 0
+    }
       <span class="text-sm text-white/30">Drop elements here</span>
     {/if}
   </div>
@@ -542,8 +548,10 @@
     element._id
       ? 'ring-2 ring-primary'
       : ''}"
-    onclick={() => (selectedElementId = element._id)}>Background chart</button
+    onclick={() => (selectedElementId = element._id)}
   >
+    Background chart
+  </button>
 
   {#if selectedElementId === element._id}
     {@render removeButton(rowIndex, element._id)}

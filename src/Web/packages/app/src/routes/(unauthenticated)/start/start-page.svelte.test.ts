@@ -89,7 +89,7 @@ describe("invite start page", () => {
 
   it("says the link is unusable when it carries no code", async () => {
     page.url = new URL("https://example.org/start");
-    render(StartPage);
+    await render(StartPage);
 
     await expect.element(browserPage.getByText("You cannot use this link")).toBeVisible();
     await expect
@@ -103,18 +103,18 @@ describe("invite start page", () => {
     } catch (refusal) {
       mocks.infoError = refusal;
     }
-    render(StartPage);
+    await render(StartPage);
 
     await expect.element(browserPage.getByText("This invite link has expired.")).toBeVisible();
   });
 
   it("welcomes the invitee, names the inviter, and discloses administrator access", async () => {
-    render(StartPage);
+    await render(StartPage);
 
     await expect.element(browserPage.getByText("Rhys invited you")).toBeVisible();
     await expect
       .element(browserPage.getByRole("heading", { level: 1 }))
-      .toHaveTextContent("Make your own Nocturne site.");
+      .toMatchTextContent("Make your own Nocturne site.");
     await expect
       .element(
         browserPage.getByText("The administrators of this server can open your site for support.", {
@@ -126,7 +126,7 @@ describe("invite start page", () => {
 
   it("does not move on from the address step until the address is available and the site has a name", async () => {
     mocks.slugValid = false;
-    render(StartPage);
+    await render(StartPage);
 
     await browserPage.getByRole("button", { name: "Start" }).click();
     await browserPage.getByRole("textbox").first().fill("admin");
@@ -137,7 +137,7 @@ describe("invite start page", () => {
   });
 
   it("shows the address in each place it is used while it is typed", async () => {
-    render(StartPage);
+    await render(StartPage);
 
     await chooseAddress();
 
@@ -149,7 +149,7 @@ describe("invite start page", () => {
 
   it("says before the first step that a visitor who signs in only through Nocturne Relay adds a passkey first", async () => {
     mocks.info = { ...invite(true), viewerNeedsPasskey: true };
-    render(StartPage);
+    await render(StartPage);
 
     await expect.element(browserPage.getByTestId("needs-passkey-welcome")).toBeVisible();
     await expect.element(browserPage.getByRole("button", { name: "Start" })).toBeDisabled();
@@ -163,7 +163,7 @@ describe("invite start page", () => {
       displayName: "Sam's glucose",
       address: "https://sam-taylor.example.org",
     });
-    render(StartPage);
+    await render(StartPage);
 
     await chooseAddress();
     await browserPage.getByRole("button", { name: "Next" }).click();
@@ -202,7 +202,7 @@ describe("invite start page", () => {
         address: "https://sam-taylor.example.org",
       },
     });
-    render(StartPage);
+    await render(StartPage);
 
     await chooseAddress();
     await browserPage.getByRole("button", { name: "Next" }).click();
@@ -244,7 +244,7 @@ describe("invite start page", () => {
       accessToken: "access",
       tenantRefusal: "This name is already taken",
     });
-    render(StartPage);
+    await render(StartPage);
 
     await chooseAddress();
     await browserPage.getByRole("button", { name: "Next" }).click();
@@ -271,7 +271,7 @@ describe("invite start page", () => {
       accessToken: "access",
       ...complete,
     });
-    render(StartPage);
+    await render(StartPage);
 
     await chooseAddress();
     await browserPage.getByRole("button", { name: "Next" }).click();
@@ -319,7 +319,7 @@ describe("invite start page", () => {
     mocks.tenantInviteOptions.mockImplementation(async () =>
       error(400, "This username is reserved")
     );
-    render(StartPage);
+    await render(StartPage);
 
     await chooseAddress();
     await browserPage.getByRole("button", { name: "Next" }).click();

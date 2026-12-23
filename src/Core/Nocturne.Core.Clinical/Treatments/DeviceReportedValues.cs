@@ -73,6 +73,7 @@ public enum DeviceSource
 /// <param name="Activity">The insulin activity the device reported with its IOB; null when it reported none.</param>
 /// <param name="CobMills">When the device computed the COB; null when the snapshot does not say, and <paramref name="Mills"/> stands.</param>
 /// <param name="CorrelationId">Shared by the APS and pump snapshots of one device status.</param>
+/// <param name="Algorithm">The algorithm that reported an APS reading; null for a pump.</param>
 public readonly record struct DeviceReading(
     long Mills,
     DeviceSource Source,
@@ -85,7 +86,8 @@ public readonly record struct DeviceReading(
     long? IobMills = null,
     double? Activity = null,
     long? CobMills = null,
-    Guid? CorrelationId = null)
+    Guid? CorrelationId = null,
+    AidAlgorithm? Algorithm = null)
 {
     /// <summary>The <see cref="Name"/> of a Loop snapshot.</summary>
     public const string LoopName = "Loop";
@@ -104,7 +106,8 @@ public readonly record struct DeviceReading(
         return new DeviceReading(
             mills, DeviceSource.Aps, point.Iob, cob?.Cob, point.BolusIob, point.BasalIob,
             point.CobFacts.Algorithm == AidAlgorithm.Loop ? LoopName : OpenApsName,
-            point.Device, point.IobMills, point.IobActivity, cob?.Mills, point.CorrelationId);
+            point.Device, point.IobMills, point.IobActivity, cob?.Mills, point.CorrelationId,
+            point.CobFacts.Algorithm);
     }
 
     /// <summary>When the IOB holds from: <see cref="IobMills"/>, else the status time, as <see cref="DeviceReportedValues"/> states.</summary>
@@ -112,6 +115,12 @@ public readonly record struct DeviceReading(
 
     /// <summary>When the COB holds from: <see cref="CobMills"/>, which <see cref="FromAps"/> always sets for a reading with a COB, else the status time.</summary>
     public long CobTime => CobMills ?? Mills;
+
+    /// <summary>The last instant <see cref="DeviceReadings.At"/> can still choose this IOB, when no later snapshot arrives.</summary>
+    public long IobHoldsUntil => Mills + DeviceReportedValues.RecencyThresholdMs;
+
+    /// <summary>The last instant <see cref="DeviceReadings.At"/> can still choose this COB, when no later snapshot arrives.</summary>
+    public long CobHoldsUntil => Math.Min(CobTime + DeviceReportedValues.CobRecencyThresholdMs, IobHoldsUntil);
 
     public static DeviceReading FromPump(PumpIobPoint point) =>
         new(point.Timestamp.ToMills(), DeviceSource.Pump, point.Iob ?? point.BolusIob, BolusIob: point.BolusIob,

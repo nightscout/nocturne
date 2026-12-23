@@ -35,6 +35,25 @@ public interface ITempBasalRepository
     );
 
     /// <summary>
+    /// The temp basals starting in [<paramref name="from"/>, <paramref name="to"/>], oldest first, with only what a
+    /// total of basal delivery reads: the span, the rates, the origin and its evidence, and what tells one stream from
+    /// another. Every other property is unset. For windows of a year, where whole records are too wide.
+    /// </summary>
+    /// <param name="from">Inclusive start of the window.</param>
+    /// <param name="to">Inclusive end of the window.</param>
+    /// <param name="dataSources">The data sources to read, or null for all.</param>
+    /// <param name="ct">Cancels the read.</param>
+    Task<IEnumerable<TempBasal>> GetDeliveriesAsync(
+        DateTime from, DateTime to, IReadOnlyCollection<string>? dataSources, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live temp basals of <paramref name="ids"/>, each with whether it can be served as part of a duplicate
+    /// group: it is a copy reads hide, or such a copy starts close enough to it to be its duplicate. One statement.
+    /// </summary>
+    Task<IReadOnlyList<(TempBasal Record, bool BesideCopy)>> GetByIdsBesideCopiesAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>
     /// Retrieve the start timestamp of the most recently stored <see cref="TempBasal"/>, optionally scoped to a data source.
     /// </summary>
     /// <remarks>Used by connectors to resume per-source sync without re-fetching already-stored data.</remarks>
@@ -64,6 +83,25 @@ public interface ITempBasalRepository
     /// <returns>Whether the row was updated.</returns>
     Task<bool> SetScheduleDerivedRateAsync(
         Guid id, double percent, double? readRate, double? rate, double? scheduledRate, CancellationToken ct = default);
+
+    /// <summary>
+    /// Writes what each of <paramref name="completed"/> was stored without onto its live row, by id, and announces
+    /// the rows written as updates. A <see cref="TempBasalOrigin.Suspended"/> one gives its
+    /// <see cref="TempBasal.EndTimestamp"/>, to a suspended row that has no end and does not start after it. Any
+    /// other gives its <see cref="TempBasal.Rate"/> and <see cref="TempBasal.ScheduledRate"/>, to a row that is not
+    /// suspended and has no rate, scheduled rate or percent. The conditions are part of the write, so an end, a rate
+    /// or a delete that landed since the row was read stands.
+    /// </summary>
+    /// <returns>The rows written.</returns>
+    Task<int> CompleteAsync(
+        IReadOnlyCollection<TempBasal> completed, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live temp basal of <paramref name="source"/> that starts last, or null when none starts at
+    /// <paramref name="from"/> or later. A copy that reads hide counts: the question is what the source reported, not
+    /// what is served.
+    /// </summary>
+    Task<TempBasal?> GetNewestFromSourceAsync(string source, DateTime from, CancellationToken ct = default);
 
     /// <summary>
     /// Sets <see cref="TempBasal.ScheduledRate"/>, from <paramref name="scheduledRateAt"/> at the span
@@ -111,18 +149,4 @@ public interface ITempBasalRepository
         IReadOnlySet<string> keepLegacyIds,
         CancellationToken ct = default
     );
-
-    /// <summary>
-    /// Returns the <see cref="TempBasal"/> active at <paramref name="at"/>
-    /// (<c>StartTimestamp &lt;= at &lt; EndTimestamp</c>), or <c>null</c> if no
-    /// temp is active. When multiple records overlap the instant, the one with
-    /// the most recent <c>StartTimestamp</c> wins.
-    /// </summary>
-    /// <remarks>
-    /// A <c>null</c> <see cref="TempBasal.EndTimestamp"/> represents an open-ended
-    /// temp basal (still running) and is treated as active for any <paramref name="at"/>
-    /// at or after its start.
-    /// </remarks>
-    /// <param name="at">The instant to evaluate.</param>
-    Task<TempBasal?> GetActiveAtAsync(DateTime at, CancellationToken ct = default);
 }

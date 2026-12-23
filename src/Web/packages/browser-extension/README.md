@@ -18,7 +18,7 @@ One source builds both. `vite build --mode chrome` and `--mode firefox` set `__T
 pnpm --filter @nocturne/browser-extension run build          # dist/chrome and dist/firefox
 pnpm --filter @nocturne/browser-extension run build:firefox  # one browser
 pnpm --filter @nocturne/browser-extension run dev:chrome     # rebuilds dist/chrome on change
-pnpm --filter @nocturne/browser-extension run check          # svelte-check
+pnpm --filter @nocturne/browser-extension run check          # type check
 pnpm --filter @nocturne/browser-extension run test           # node unit tests
 pnpm --filter @nocturne/browser-extension run lint:firefox   # addons.mozilla.org's checks
 ```

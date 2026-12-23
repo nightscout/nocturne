@@ -32,27 +32,23 @@ internal class SignalRTreatmentEventSink : IDataEventSink<Treatment>
         _broadcast = broadcast;
     }
 
-    public async Task OnCreatedAsync(Treatment treatment, CancellationToken ct)
+    /// <inheritdoc />
+    /// <remarks>
+    /// A v1 client appends every created document, even one whose id it holds, and drops an update of an
+    /// id it does not hold.
+    /// </remarks>
+    public async Task OnServedChangedAsync(
+        IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, IReadOnlyList<Treatment> removed,
+        CancellationToken ct)
     {
-        await _broadcast.BroadcastStorageCreateAsync(
-            Collection, new StorageDocumentEvent(Collection, treatment));
-    }
+        foreach (var treatment in removed)
+            await _broadcast.BroadcastStorageDeleteAsync(
+                Collection, new StorageDeleteEvent(Collection, treatment.Id, treatment));
 
-    public async Task OnCreatedAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct)
-    {
-        foreach (var treatment in treatments)
-            await OnCreatedAsync(treatment, ct);
-    }
+        foreach (var treatment in created)
+            await _broadcast.BroadcastStorageCreateAsync(Collection, new StorageDocumentEvent(Collection, treatment));
 
-    public async Task OnUpdatedAsync(Treatment treatment, CancellationToken ct)
-    {
-        await _broadcast.BroadcastStorageUpdateAsync(
-            Collection, new StorageDocumentEvent(Collection, treatment));
-    }
-
-    public async Task OnDeletedAsync(Treatment? treatment, CancellationToken ct)
-    {
-        await _broadcast.BroadcastStorageDeleteAsync(
-            Collection, new StorageDeleteEvent(Collection, treatment?.Id, treatment));
+        foreach (var treatment in updated)
+            await _broadcast.BroadcastStorageUpdateAsync(Collection, new StorageDocumentEvent(Collection, treatment));
     }
 }

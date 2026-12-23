@@ -124,9 +124,9 @@
       <Alert.Root variant="warning">
         <TriangleAlert class="h-4 w-4" />
         <Alert.Description>
-          {profileActivationSource(reported) ?? "An AID system"} is reporting the profile your pump runs.
-          The switch will be recorded, but Nocturne's calculations follow the reported profile while it
-          does.
+          {profileActivationSource(reported) ?? "An AID system"} is reporting the profile your pump
+          runs. The switch will be recorded, but Nocturne's calculations follow the reported profile
+          while it does.
         </Alert.Description>
       </Alert.Root>
     {/if}

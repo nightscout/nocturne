@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 
@@ -158,9 +159,12 @@ public class OidcProviderService : IOidcProviderService
             return null;
 
         var record = await _providers.FindNocturneRelayAsync(offer.Issuer, CancellationToken.None);
-        return record is { IsEnabled: true } && record.ClientId == offer.ClientId
-            ? MapToModel(record)
-            : null;
+        if (record is not { IsEnabled: true } || record.ClientId != offer.ClientId)
+            return null;
+
+        var relay = MapToModel(record);
+        relay.AdmitsOnlyKnownAccounts = offer.AdmitsOnlyKnownAccounts;
+        return relay;
     }
 
     private static bool IsRelayRow(OidcProviderRecord record) => record.ProviderType == OidcProvider.NocturneRelayType;
@@ -386,20 +390,25 @@ public class OidcProviderService : IOidcProviderService
         return result;
     }
 
+    private Task<OidcDiscoveryDocument?> FetchDiscoveryDocumentAsync(string issuerUrl) =>
+        FetchDiscoveryDocumentAsync(_httpClientFactory, issuerUrl, _logger, CancellationToken.None);
+
     /// <summary>
-    /// Fetch the OIDC discovery document from the provider
+    /// Fetch the OIDC discovery document from the provider. Null, with a warning logged, when it
+    /// cannot be read; a cancellation of <paramref name="ct"/> is thrown.
     /// </summary>
-    private async Task<OidcDiscoveryDocument?> FetchDiscoveryDocumentAsync(string issuerUrl)
+    internal static async Task<OidcDiscoveryDocument?> FetchDiscoveryDocumentAsync(
+        IHttpClientFactory httpClientFactory, string issuerUrl, ILogger logger, CancellationToken ct)
     {
         try
         {
-            var httpClient = _httpClientFactory.CreateClient("OidcProvider");
+            var httpClient = httpClientFactory.CreateClient("OidcProvider");
             var wellKnownUrl = $"{OidcIssuer.Stored(issuerUrl)}/.well-known/openid-configuration";
 
-            var response = await httpClient.GetAsync(wellKnownUrl);
+            var response = await httpClient.GetAsync(wellKnownUrl, ct);
             response.EnsureSuccessStatusCode();
 
-            var json = await response.Content.ReadAsStringAsync();
+            var json = await response.Content.ReadAsStringAsync(ct);
             var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
 
@@ -420,11 +429,14 @@ public class OidcProviderService : IOidcProviderService
                     root,
                     "id_token_signing_alg_values_supported"
                 ),
+                IdpsSupported = root.TryGetProperty("idps_supported", out var idps) && idps.ValueKind == JsonValueKind.Array
+                    ? GetStringArrayOrDefault(root, "idps_supported")
+                    : null,
             };
         }
-        catch (Exception ex)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
-            _logger.LogWarning(
+            logger.LogWarning(
                 ex,
                 "Failed to fetch OIDC discovery document from {IssuerUrl}",
                 issuerUrl

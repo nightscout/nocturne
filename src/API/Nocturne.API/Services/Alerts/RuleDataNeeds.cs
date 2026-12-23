@@ -98,13 +98,12 @@ public static class RuleDataNeeds
         if (leaf.Kind is not { } kind) return;
         ApplyLeaf(kind, b);
 
-        // A limit from a fact reads that fact: a target as the bucket does, whose schedule entry moves
-        // with the local clock, and the newest reading through the sensor's state.
+        // A limit from a fact reads that fact: a target as the bucket does, and the newest reading
+        // through the sensor's state.
         switch (leaf.LimitFact())
         {
             case AlertLimitFact.TargetLow or AlertLimitFact.TargetHigh:
                 b.TargetRange = true;
-                b.TenantTimeZone = true;
                 break;
             case AlertLimitFact.LatestGlucose:
                 b.SensorState = true;
@@ -143,12 +142,7 @@ public static class RuleDataNeeds
             case AlertConditionType.TransmitterBattery: b.TransmitterStatus = true; break;
             case AlertConditionType.OverrideActive: b.Override = true; break;
             case AlertConditionType.SensitivityRatio: b.SensitivityRatio = true; break;
-            case AlertConditionType.GlucoseBucket:
-                b.GlucoseBucket = true;
-                // The engine declares time_zone for a glucose_bucket, whose schedule entry moves with
-                // the local clock (docs/alerts/engine-semantics.md §5.1).
-                b.TenantTimeZone = true;
-                break;
+            case AlertConditionType.GlucoseBucket: b.GlucoseBucket = true; break;
             // Carb/bolus times are derived from the same treatment fetch; one flag covers both.
             case AlertConditionType.TimeSinceLastCarb: b.Treatments = true; break;
             case AlertConditionType.TimeSinceLastBolus: b.Treatments = true; break;
@@ -172,9 +166,9 @@ public static class RuleDataNeeds
             case AlertConditionType.GlucoseExtreme:
                 b.GlucoseSeries = true;
                 break;
-            // DoNotDisturb deliberately not handled here — see DataNeedsSet docs above.
-            // SignalLoss, Staleness, Composite, Not, Sustained require no extra context: the base
-            // SensorContext carries what they read.
+                // DoNotDisturb deliberately not handled here — see DataNeedsSet docs above.
+                // SignalLoss, Staleness, Composite, Not, Sustained require no extra context: the base
+                // SensorContext carries what they read.
         }
 
         // A judged glucose leaf is unknown while the sensor reports a state other than ok.

@@ -61,7 +61,7 @@ describe("RuleSidebar", () => {
       ],
     });
 
-    render(RuleSidebar, {
+    await render(RuleSidebar, {
       rules: [rule],
       editingRuleId: "R1",
       treeByRule: new Map([["R1", tree]]),
@@ -93,7 +93,7 @@ describe("RuleSidebar", () => {
         { leafId: 1, points: [{ atMs: 0, value: false }] },
       ],
     });
-    render(RuleSidebar, {
+    await render(RuleSidebar, {
       rules: [rule],
       editingRuleId: "R1",
       treeByRule: new Map([["R1", tree]]),
@@ -117,7 +117,7 @@ describe("RuleSidebar", () => {
         { leafId: 1, points: [{ atMs: 0, value: true }] },
       ],
     });
-    render(RuleSidebar, {
+    await render(RuleSidebar, {
       rules: [rule],
       editingRuleId: "R1",
       treeByRule: new Map([["R1", tree]]),
@@ -138,7 +138,7 @@ describe("RuleSidebar", () => {
     const log = new LeafTransitionLog({
       R1: [{ leafId: 0, points: [{ atMs: 0, value: true }] }],
     });
-    render(RuleSidebar, {
+    await render(RuleSidebar, {
       rules: [rule],
       editingRuleId: "R1",
       treeByRule: new Map([["R1", tree]]),
@@ -160,7 +160,7 @@ describe("RuleSidebar", () => {
       makeRule("R2", "Night low", editingTree),
     ];
 
-    render(RuleSidebar, {
+    await render(RuleSidebar, {
       rules,
       editingRuleId: "R2",
       treeByRule: new Map([
@@ -184,15 +184,15 @@ describe("RuleSidebar", () => {
 
     // Listed first, under its own heading, with the saved ones after theirs.
     const text = document.querySelector('[data-testid="rule-sidebar"]')?.textContent ?? "";
-    expect(text.indexOf("The alert you are editing")).toBeLessThan(text.indexOf("Night low"));
-    expect(text.indexOf("Night low")).toBeLessThan(text.indexOf("Your other alerts"));
-    expect(text.indexOf("Your other alerts")).toBeLessThan(text.indexOf("Saved one"));
+    expect(text.indexOf("This alert")).toBeLessThan(text.indexOf("Night low"));
+    expect(text.indexOf("Night low")).toBeLessThan(text.indexOf("Other alerts"));
+    expect(text.indexOf("Other alerts")).toBeLessThan(text.indexOf("Saved one"));
   });
 
   it("names no alert as under edit when none is", async () => {
     const tree = and("g", leaf("a"));
 
-    render(RuleSidebar, {
+    await render(RuleSidebar, {
       rules: [makeRule("R1", "Saved one", tree)],
       treeByRule: new Map([["R1", tree]]),
       leafIdsByRule: new Map([["R1", assignLeafIds(tree)]]),
@@ -203,7 +203,7 @@ describe("RuleSidebar", () => {
     });
 
     const text = document.querySelector('[data-testid="rule-sidebar"]')?.textContent ?? "";
-    expect(text).not.toContain("The alert you are editing");
-    expect(text).not.toContain("Your other alerts");
+    expect(text).not.toContain("This alert");
+    expect(text).not.toContain("Other alerts");
   });
 });

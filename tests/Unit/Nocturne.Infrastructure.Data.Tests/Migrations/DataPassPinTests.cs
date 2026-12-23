@@ -64,6 +64,116 @@ public class DataPassPinTests
         ("20261217182118_ShowMarkedPeriodsToShares", """
             share policy state_spans: 85632e4834800e43
             """),
+        ("20261222234658_ReadShareSettingsOncePerQuery", """
+            share policy alert_condition_not_true: 9e10e94fe74be5ea
+            share policy alert_condition_timers: ea9b5c6540737e49
+            share policy alert_custom_sounds: 5d3bffc4a16bb615
+            share policy alert_deliveries: 05ae0ac81d2dd6a9
+            share policy alert_evaluated_readings: a9917130fc6c82fa
+            share policy alert_excursion_events: f1474b702f425644
+            share policy alert_excursion_mutes: fed2c69722486be7
+            share policy alert_excursion_receipts: 69c583184e75f9ab
+            share policy alert_excursions: d6359c51ec88d743
+            share policy alert_instances: b547938955153768
+            share policy alert_invites: 9a7661308e2b3f26
+            share policy alert_rule_channels: dd54ad32b291d41c
+            share policy alert_rules: c07b4d43096b9f94
+            share policy alert_tracker_state: 726f7fc8a55cb5ca
+            share policy app_build_links: bca45ed0cae23d1a
+            share policy aps_snapshots: cdf04f967db7f8c7
+            share policy basal_injections: f8dd8e0285ed8bbc
+            share policy basal_schedules: 1eba4583cfbae254
+            share policy bg_checks: 811df05c738a3faf
+            share policy body_weights: 4840b17e828906d0
+            share policy bolus_calculations: a985bfd58c608ac2
+            share policy boluses: b8848074ddba5ab1
+            share policy calibrations: 723aad0f83c7d977
+            share policy carb_intakes: 7c50a66942fd4e8b
+            share policy carb_ratio_schedules: 78e1c3e29d18c10a
+            share policy client_devices: 32860435259cef34
+            share policy clock_faces: 5726ccebe5f63eae
+            share policy coach_mark_states: bf94beb0e71272e8
+            share policy compression_low_suggestions: fbfca76f6e63e040
+            share policy connector_configurations: fc800b84a4f25c28
+            share policy connector_food_entries: 7905bd01aa54459b
+            share policy data_source_metadata: 37eb8aaae3a468ce
+            share policy dedup_reconcile_state: 1e78eb1787294f63
+            share policy device_clock_observations: 4bf7e04fcec1712a
+            share policy device_events: d595ed1375bf8faf
+            share policy device_status_extras: 96f928a301608b1b
+            share policy devices: f2a9852f1348f194
+            share policy discrepancy_analyses: bb308bfda56322ed
+            share policy discrepancy_details: acca8e156032fb2a
+            share policy dnd_windows: d697200b7646a906
+            share policy exercise_adjustment_settings: da6fb229af292672
+            share policy fluid_intakes: 808331cf655e24b2
+            share policy foods: 2a1143b40d5f8e0b
+            share policy goal_events: 449412c08f012c15
+            share policy goals: 0a0aaa13ff3880a9
+            share policy google_health_work: c58cbcee5ec69756
+            share policy heart_rates: 254fff521a763382
+            share policy in_app_notifications: 5dc7cac8664358ce
+            share policy lab_hba1c_results: cb6e8d3e089c2355
+            share policy linked_records: a11c156241c49664
+            share policy login_codes: 555822a7225a4957
+            share policy member_invites: 9d7e5c3192b4e3a6
+            share policy membership_requests: 1830a8cf117f7929
+            share policy meter_glucose: 486781232abe3349
+            share policy mutation_audit_log: 2622b668011ebea1
+            share policy myfitnesspal_matching_settings: 3b1d4d4a15cfba29
+            share policy notes: b7370acb114f4ea0
+            share policy notification_bell_mutes: 9ba8f696aee17a0d
+            share policy oauth_authorization_codes: f052732e10e7d1ef
+            share policy oauth_clients: 17418852f0351d35
+            share policy oauth_device_codes: 729efda79c253813
+            share policy oauth_grants: 9c106245bcf52e6f
+            share policy oauth_refresh_tokens: be56e9cc677bd7b9
+            share policy patient_devices: 1fc27b0ea295eb9f
+            share policy patient_insulins: 4b823e33f52d2eb7
+            share policy patient_records: ddec3f21e6fe257d
+            share policy profile_activations: 057adf818ec3053a
+            share policy pump_snapshots: 9524fe39df9b9afd
+            share policy read_access_log: 417cfff2bac730c8
+            share policy recreation_blocks: 34e5f535853c5f42
+            share policy rejected_uploads: 3ff64f15ef90f5ae
+            share policy remote_control_changes: fe064d5c11d803aa
+            share policy remote_control_registrations: 0007aef43bd14e26
+            share policy report_specs: 7e636f6c4ecee7bc
+            share policy sample_data_timelines: a90264ddd773fe2f
+            share policy sensitivity_schedules: 15a6fe8edfcdc561
+            share policy sensor_glucose: a9123a07a37c86d7
+            share policy sensor_state_reports: ec342115af896c66
+            share policy settings: 65d96d4390d50029
+            share policy setup_hub_additions: 7750c141da686bb9
+            share policy setup_hub_items: 745e9eb5ca3f2e93
+            share policy site_placements: 278e421a30835aeb
+            share policy sleep_biometric_samples: e1a5ce88f5737b50
+            share policy sleep_sessions: 5f52d879e192d088
+            share policy sleep_stages: c92c1526df6a551d
+            share policy state_spans: bd98efd4b7741392
+            share policy step_counts: 887b7cb5473ade82
+            share policy system_events: 3bec15ec2d9ce687
+            share policy target_range_schedules: 4f16c2eecfd1f522
+            share policy temp_basals: e16223de6d9341a3
+            share policy tenant_alert_settings: cf5d424a35a5a4d9
+            share policy tenant_data_retention_config: c03544a067223170
+            share policy therapy_settings: 10e0a10a243e9505
+            share policy timezone_timeline: 00fe61f1f0004fe8
+            share policy tracker_definitions: 7585dc4487e38255
+            share policy tracker_instances: bed00d3cd27b32fa
+            share policy tracker_notification_thresholds: cdfc3f92ce077da9
+            share policy tracker_presets: fa288a22efb4d039
+            share policy translation_drafts: 32a0086649a124c8
+            share policy treatment_foods: 39347eb66b9acb21
+            share policy ui_settings: 407abc5d5e7d1db4
+            share policy uploader_snapshots: 680f46dbfd7d6d30
+            share policy user_food_favorites: c2d029f8640d1d2a
+            share policy wrapped_link_images: b08354ecc6279a27
+            share policy wrapped_links: 57f15bdbf8fa9409
+            """),
+        ("20261223031831_DropAppBuildLinks", """
+            share policy app_build_links: removed
+            """),
     ];
 
     /// <summary>
@@ -153,6 +263,7 @@ public class DataPassPinTests
         settings: f716fbb6a9095f9e
         setup_hub_additions: be668e088afb937f
         setup_hub_items: 52a044da4a0fcbca
+        site_placements: 28c90932e3239da8
         sleep_biometric_samples: acd82201f45e6186
         sleep_sessions: 71d2dc6fe3e6f1c3
         sleep_stages: 148392504cac26d8

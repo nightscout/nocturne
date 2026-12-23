@@ -70,6 +70,39 @@ internal sealed class TargetRangeResolver : ITargetRangeResolver
             : ScheduleResolution.FindRangeEntryAtTime(schedule.Entries, schedule.SecondsFromMidnight);
     }
 
+    public async Task<DateTime> BGTargetHoldsUntilAsync(DateTime at, CancellationToken ct = default)
+    {
+        var from = at.ToMills();
+        var until = from + MaxHoldMills;
+        if ((await _activeProfileResolver.GetProfileSpansForRangeAsync(from, until, ct)).FirstOrDefault() is not { } span)
+            return until.ToUtcDateTime();
+        until = Math.Min(until, span.EndMills ?? until);
+
+        var settings = await _versions.GetVersionsAsync(_therapyRepo, span.ProfileName, ct);
+        until = FirstCut(settings, from, until);
+        TargetRangeSchedule? stored = null;
+        if (span.Schedules is null)
+        {
+            var schedules = await _versions.GetVersionsAsync(_repo, span.ProfileName, ct);
+            until = FirstCut(schedules, from, until);
+            stored = ProfileVersionCache.ActiveAt(schedules, from.ToUtcDateTime());
+        }
+
+        if (ActiveSchedule.EntriesOf(span.Schedules, stored, s => s.Entries, s => s.Targets) is not { Count: > 1 } entries)
+            return until.ToUtcDateTime();
+
+        var timezone = ActiveSchedule.TimezoneAt(
+            await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct), span.Schedules?.Timezone, settings, from);
+        return ScheduleResolution.RangeEntryHoldsUntil(
+            entries, from, until, TimeZoneHelper.GetTimeZoneInfoFromId(timezone), span.Adjustment?.TimeshiftMs ?? 0).ToUtcDateTime();
+    }
+
+    private const long MaxHoldMills = TimeSpan.MillisecondsPerDay;
+
+    private static long FirstCut<TRecord>(TRecord[] versions, long from, long until)
+        where TRecord : class, IV4Record =>
+        ProfileVersionCache.Slice(versions, from, until).Select(slice => slice.EndMills).DefaultIfEmpty(until).First();
+
     public async Task<TargetRangeSchedule?> FindPermanentScheduleAsync(long timeMills, CancellationToken ct = default)
     {
         var (profileName, active) = await _activeProfileResolver.GetPermanentActiveAtAsync(timeMills, ct);

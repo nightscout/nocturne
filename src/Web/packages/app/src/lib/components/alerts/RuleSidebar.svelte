@@ -240,7 +240,9 @@
       <Icon class="h-3 w-3" />
     </span>
   {:else}
-    <span class="grid h-5 w-5 shrink-0 place-items-center rounded bg-muted" aria-hidden="true"
+    <span
+      class="grid h-5 w-5 shrink-0 place-items-center rounded bg-muted"
+      aria-hidden="true"
     ></span>
   {/if}
 {/snippet}
@@ -257,9 +259,9 @@
 
     <!-- The alert under edit is set apart from the saved ones: named, ringed and listed first. -->
     {#if isEditing}
-      <p class="text-sm font-medium" id="rule-sidebar-editing">The alert you are editing</p>
+      <p class="text-sm font-medium" id="rule-sidebar-editing">This alert</p>
     {:else if hasEditing && position === 1}
-      <p class="mt-3 text-sm font-medium text-muted-foreground">Your other alerts</p>
+      <p class="mt-3 text-sm font-medium text-muted-foreground">Other alerts</p>
     {/if}
 
     <div
@@ -352,8 +354,10 @@
                     {#if currentValue}
                       <span
                         class="ml-1 text-muted-foreground tabular-nums"
-                        data-testid="rule-leaf-current-value">· {currentValue}</span
+                        data-testid="rule-leaf-current-value"
                       >
+                        · {currentValue}
+                      </span>
                     {/if}
                   </span>
                 </li>

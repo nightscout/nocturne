@@ -52,7 +52,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
             "sensor_glucose", SensorGlucoseColumns, SensorGlucoseValues,
             (factory, ids) => new SensorGlucoseRepository(
                     factory, new Mock<IDuplicateLinker>().Object, new TestAuditActor(),
-                    NullLogger<SensorGlucoseRepository>.Instance)
+                    NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System)
                 .GetDeletedLegacyIdsAsync(ids));
 
     [Theory]

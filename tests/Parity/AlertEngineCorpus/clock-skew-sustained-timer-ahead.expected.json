@@ -78,7 +78,7 @@
           "tracker": {
             "state": "idle"
           },
-          "next_change_at": "2026-04-01T12:08:00Z"
+          "next_change_at": "2026-04-01T12:09:00Z"
         }
       ]
     },
@@ -99,7 +99,7 @@
             "state": "active",
             "excursion": 1
           },
-          "next_change_at": "2026-04-01T12:21:00Z"
+          "next_change_at": "2026-04-01T12:22:00Z"
         }
       ]
     }

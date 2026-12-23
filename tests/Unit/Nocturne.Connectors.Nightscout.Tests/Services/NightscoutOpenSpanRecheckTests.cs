@@ -79,6 +79,25 @@ public class NightscoutOpenSpanRecheckTests
         harness.Republished.Should().BeEmpty("a span has no fingerprint for the recent rule to compare");
     }
 
+    /// <summary>The source holds the unreadable override, so its span is neither ended nor deleted, and the other is still ended.</summary>
+    [Fact]
+    public async Task An_override_whose_document_cannot_be_read_is_neither_ended_nor_deleted()
+    {
+        var harness = new Harness("15.0.8");
+        foreach (var id in new[] { Override1, Override2 })
+        {
+            harness.Upstream.Add(id, DaysAgo, Indefinite);
+            harness.Open.Add(new StoredTreatmentKey(id, DaysAgo.UtcDateTime));
+        }
+        harness.Upstream.Edit(Override1, t => t["eventType"] = new JsonArray());
+        harness.Upstream.Edit(Override2, Ended);
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Published.SelectMany(b => b).Select(t => t.Id).Should().Equal(Override2);
+        harness.Deleted.Should().BeEmpty();
+    }
+
     /// <summary>Loop's own id, kept as a string <c>_id</c> by releases before 15.0.8.</summary>
     [Fact]
     public async Task An_override_under_a_string_id_is_found_by_the_batch_read()
@@ -192,6 +211,31 @@ public class NightscoutOpenSpanRecheckTests
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([Override1]);
     }
 
+    /// <summary>The search of every date reads the whole collection. The recheck reads by <c>_id</c> and near the time.</summary>
+    [Fact]
+    public async Task An_open_override_gone_from_the_source_is_deleted_although_the_search_of_every_date_is_cut_off()
+    {
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add(Override1, StoredAt, Indefinite);
+        harness.Open.Add(new StoredTreatmentKey(Override1, StoredAt));
+        harness.Open.Add(new StoredTreatmentKey(StoredGone, StoredAt));
+        harness.Stored = [Override1, StoredGone];
+        var cutOff = 0;
+        harness.Upstream.BeforeAnswer = async (query, ct) =>
+        {
+            if (!query.Contains("find[created_at][$gte]=1970-01-01", StringComparison.Ordinal))
+                return;
+            cutOff++;
+            harness.Clock.Advance(TimeSpan.FromSeconds(10));
+            await Task.Delay(TimeSpan.FromSeconds(30), ct);
+        };
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        cutOff.Should().Be(1);
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([StoredGone]);
+    }
+
     [Theory]
     [InlineData(null, 1)]
     [InlineData(-60d, 1)]
@@ -236,6 +280,31 @@ public class NightscoutOpenSpanRecheckTests
 
         harness.Published.SelectMany(batch => batch).Should().ContainSingle().Which.Id.Should().Be(Override2);
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([Override1]);
+    }
+
+    /// <summary>A Trio repost is the override, so a copy the recheck finds beside it that names it is not published.</summary>
+    [Fact]
+    public async Task A_copy_beside_the_trio_repost_it_names_is_not_published()
+    {
+        const string copy = "eeeeeeeeeeeeeeeeeeeeeee5";
+        var harness = new Harness("15.0.8");
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime, Trio: true, End: Now.AddDays(1).UtcDateTime));
+        harness.Upstream.Add(Override1, DaysAgo, t => t["isValid"] = false);
+        foreach (var (id, names) in new[] { (Override2, (string?)null), (copy, Override2) })
+        {
+            harness.Upstream.Add(id, DaysAgo, t =>
+            {
+                t["enteredBy"] = "Trio";
+                t["eventType"] = "Exercise";
+                t["duration"] = 4320;
+                if (names is not null)
+                    t["identifier"] = names;
+            });
+        }
+
+        await harness.SyncAsync();
+
+        harness.Published.SelectMany(batch => batch).Should().ContainSingle().Which.Id.Should().Be(Override2);
     }
 
     [Fact]
@@ -522,6 +591,73 @@ public class NightscoutOpenSpanRecheckTests
     }
 
     /// <summary>
+    /// The crawl serves an override under a string 24-hex <c>_id</c> that no find by <c>_id</c> reaches on 15.0.8, so
+    /// the recheck finds only a copy that names it by <c>identifier</c>. That copy is left out, as the crawl leaves
+    /// it out, and the override is kept as the crawl served it.
+    /// </summary>
+    [Fact]
+    public async Task An_identifier_copy_of_an_override_the_crawl_served_under_its_id_is_not_published_as_ended()
+    {
+        const string copy = "eeeeeeeeeeeeeeeeeeeeeee2";
+        var at = Now.AddHours(-2);
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add(Override1, at, Indefinite, asObjectId: false);
+        harness.Upstream.Add(copy, at, t => { Indefinite(t); Ended(t); t["identifier"] = Override1; });
+        harness.Open.Add(new StoredTreatmentKey(Override1, at.UtcDateTime));
+
+        var result = await harness.SyncAsync();
+
+        result.Success.Should().BeTrue();
+        harness.Upstream.IdReads.Should().Contain(q => q.Contains($"find[identifier]", StringComparison.Ordinal),
+            "the recheck looks the override up by its client keys");
+        harness.Published.SelectMany(b => b).Concat(harness.Republished).Should().NotContain(t => t.Id == copy);
+        harness.Republished.Should().ContainSingle(t => t.Id == Override1);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A sync with no crawl start has no read for the recheck to test against, and the copies of an override older than
+    /// any read reach it only by the recheck's own find by <c>identifier</c>: the <c>_id</c> copy, which names itself as
+    /// write-back sends it, and a copy that names it. That copy is left out against the <c>_id</c> copy beside it.
+    /// </summary>
+    [Fact]
+    public async Task An_identifier_copy_the_recheck_finds_beside_its_id_copy_is_not_published_as_ended()
+    {
+        const string copy = "eeeeeeeeeeeeeeeeeeeeeee3";
+        var harness = new Harness("15.0.8") { NoneStored = true };
+        harness.Upstream.Add(Override1, DaysAgo, t => { Indefinite(t); Ended(t); t["identifier"] = Override1; }, asObjectId: false);
+        harness.Upstream.Add(copy, DaysAgo, t => { Indefinite(t); Ended(t); t["identifier"] = Override1; });
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
+
+        var result = await harness.SyncAsync(new SyncRequest { DataTypes = [SyncDataType.CarbIntake] });
+
+        result.Success.Should().BeTrue();
+        var offered = harness.Published.SelectMany(b => b).Concat(harness.Republished).ToList();
+        offered.Should().Contain(t => t.Id == Override1).And.NotContain(t => t.Id == copy);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The recheck finds the <c>_id</c> copy of an override still running beside a copy that names it and has ended.
+    /// The <c>_id</c> copy is the override, so the end is not published and the override stays open.
+    /// </summary>
+    [Fact]
+    public async Task An_ended_identifier_copy_the_recheck_finds_beside_its_running_id_copy_is_not_published()
+    {
+        const string copy = "eeeeeeeeeeeeeeeeeeeeeee4";
+        var harness = new Harness("15.0.8") { NoneStored = true };
+        harness.Upstream.Add(Override1, DaysAgo, t => { Indefinite(t); t["identifier"] = Override1; }, asObjectId: false);
+        harness.Upstream.Add(copy, DaysAgo, t => { Indefinite(t); Ended(t); t["identifier"] = Override1; });
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
+
+        var result = await harness.SyncAsync(new SyncRequest { DataTypes = [SyncDataType.CarbIntake] });
+
+        result.Success.Should().BeTrue();
+        harness.Published.SelectMany(b => b).Concat(harness.Republished).Should().NotContain(t => t.Id == copy);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>
     /// The delete pass reads a stored treatment's own time range too. The upstream serves the treatment
     /// under its string <c>_id</c> in upper case, so it does not match the stored key, and 15.0.8 casts
     /// the stored key to an ObjectId that no string <c>_id</c> equals.
@@ -539,7 +675,75 @@ public class NightscoutOpenSpanRecheckTests
         result.Success.Should().BeTrue();
         harness.Upstream.IdReads.Should().Contain(q => q.Contains($"find[_id]={StoredHidden}"),
             "the find by id is tried first, and a release that casts the id does not return it");
+        harness.Deleted.Should().BeEmpty("the other missing one may be under such an id as well");
+    }
+
+    /// <summary>15.0.8 finds a moved override under a string <c>_id</c> by nothing, so what else it holds decides.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task A_moved_open_override_no_find_reaches_goes_only_when_the_source_can_find_what_it_serves(bool holdsAnother, bool goes)
+    {
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add("bbbbbbbbbbbbbbbbbbbbbbb1", Now.AddMinutes(-5), Carbs);
+        harness.Upstream.Add("bbbbbbbbbbbbbbbbbbbbbbb2", Now.AddMinutes(-10), Carbs, asObjectId: !holdsAnother);
+        harness.Upstream.Add(Override1, DaysAgo.AddDays(-5), Indefinite, asObjectId: false);
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Deleted.Any(ids => ids.Contains(Override1)).Should().Be(goes);
+    }
+
+    [Fact]
+    public async Task An_ended_override_is_published_when_the_ids_beside_a_missing_one_cannot_be_compared()
+    {
+        const string missing = "aaaaaaaaaaaaaaaaaaaaaab1";
+        const string served = "bbbbbbbbbbbbbbbbbbbbbbb1";
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add(served, Now.AddMinutes(-5), Carbs);
+        harness.Upstream.Add(Override1, DaysAgo, t => { Indefinite(t); Ended(t); });
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
+        harness.Open.Add(new StoredTreatmentKey(missing, DaysAgo.UtcDateTime));
+        Func<string, bool> compares = q => q.Contains($"find[_id][$in][0]={served}", StringComparison.Ordinal);
+        harness.Upstream.TimesOut = compares;
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Upstream.IdReads.Should().Contain(q => compares(q));
+        harness.Published.SelectMany(b => b).Should().Contain(t => t.Id == Override1 && t.Duration > 0);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>An ObjectId stored in upper case is still an ObjectId, so the lookup asks for it and finds the source's copy.</summary>
+    [Fact]
+    public async Task A_stored_treatment_under_an_upper_case_object_id_is_looked_up_by_id_and_kept()
+    {
+        var upper = StoredHidden.ToUpperInvariant();
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add(Override1, Now.AddMinutes(-10), Carbs);
+        harness.Upstream.Add(StoredHidden, StoredAt, Carbs);
+        harness.Stored = [Override1, upper, StoredGone];
+
+        var result = await harness.SyncAsync();
+
+        result.Success.Should().BeTrue();
+        harness.Upstream.IdReads.Should().Contain(q => q.Contains($"find[_id]={upper}"));
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([StoredGone]);
+    }
+
+    /// <summary>An open span whose id is an upper-case ObjectId is read again by id when the batch read misses it.</summary>
+    [Fact]
+    public async Task An_override_under_an_upper_case_object_id_is_read_again_by_id()
+    {
+        var upper = Override1.ToUpperInvariant();
+        var harness = new Harness("15.0.6");
+        harness.Upstream.Add(Override1, DaysAgo, t => { Indefinite(t); Ended(t); });
+        harness.Open.Add(new StoredTreatmentKey(upper, DaysAgo.UtcDateTime));
+
+        await harness.SyncAsync();
+
+        harness.Upstream.IdReads.Should().Contain(q => q.Contains($"find[_id]={upper}"));
     }
 
     [Fact]
@@ -786,6 +990,9 @@ public class NightscoutOpenSpanRecheckTests
 
         public bool FailPublish { get; set; }
 
+        /// <summary>Whether the store holds no treatment to resume after, so a sync with no start has no crawl start.</summary>
+        public bool NoneStored { get; set; }
+
         /// <summary>
         /// Raised by the delay between attempts of a failing read. A fault raised inside a request is
         /// turned into a failed fetch by the retry loop, so this is how one reaches the recheck unchanged.
@@ -826,7 +1033,7 @@ public class NightscoutOpenSpanRecheckTests
             var treatments = new Mock<ITreatmentPublisher>();
             treatments
                 .Setup(p => p.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => Clock.GetUtcNow().UtcDateTime.AddMinutes(-5));
+                .ReturnsAsync(() => NoneStored ? null : Clock.GetUtcNow().UtcDateTime.AddMinutes(-5));
             treatments
                 .Setup(p => p.GetOpenSpanTreatmentsAsync(
                     Source, It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))

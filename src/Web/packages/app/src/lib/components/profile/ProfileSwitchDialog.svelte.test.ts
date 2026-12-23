@@ -23,7 +23,7 @@ import { words } from "#lib/test-utils/words.js";
 // The dialog focuses its first field a frame after it opens. A `fill` of another field that
 // lands before that frame has its text typed into the first field instead.
 async function open_dialog() {
-  render(ProfileSwitchDialog, { props: { open: true, profileName: "Rhys" } });
+  await render(ProfileSwitchDialog, { props: { open: true, profileName: "Rhys" } });
   await expect.element(page.getByLabelText("Percentage")).toHaveFocus();
 }
 

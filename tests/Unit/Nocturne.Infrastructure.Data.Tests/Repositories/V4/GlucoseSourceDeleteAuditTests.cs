@@ -74,7 +74,7 @@ public abstract class GlucoseSourceDeleteAuditTests<TEntity> : AuditedSoftDelete
     }
 
     [Fact]
-    public async Task DeleteBySourceAsync_SystemContext_LeavesRowsReimportable()
+    public async Task DeleteBySourceAsync_SystemContext_LeavesRowsReimportableAndWritesOneSystemSummary()
     {
         var id = Seed(new DateTime(2026, 6, 1, 8, 0, 0, DateTimeKind.Utc), dataSource: "dexcom");
         UseAuditContext(SystemAuditContext.ForService("connector:dexcom"));
@@ -85,7 +85,12 @@ public abstract class GlucoseSourceDeleteAuditTests<TEntity> : AuditedSoftDelete
         var state = await ReadDeleteStateAsync(id);
         state.DeletedAt.Should().NotBeNull();
         state.DeletedByUser.Should().BeFalse();
-        (await ReadAuditLogAsync()).Should().BeEmpty();
+        var log = (await ReadAuditLogAsync()).Should().ContainSingle("a system delete writes no row per record").Subject;
+        log.Action.Should().Be("bulk_delete");
+        log.EntityType.Should().Be(AuditEntityType);
+        log.ActorSubjectId.Should().BeNull();
+        log.ActorName.Should().BeNull();
+        ReadSummary(log.ChangesJson).Should().Be((1, "data_source=dexcom"));
     }
 
     [Fact]
@@ -285,7 +290,7 @@ public class SensorGlucoseRepositorySourceDeleteTests : GlucoseSourceDeleteAudit
             contextFactory,
             new Mock<IDuplicateLinker>().Object,
             auditContext,
-            Logger<SensorGlucoseRepository>(),
+            Logger<SensorGlucoseRepository>(), TimeProvider.System,
             entrySink: EntrySink.Object);
 
     protected override SensorGlucoseEntity NewRow(Guid id, DateTime timestamp, string? dataSource, string? device) =>

@@ -25,6 +25,7 @@ namespace Nocturne.API.Tests.Services.Alerts;
 [Trait("Category", "Unit")]
 public class AlertReplayServiceTests
 {
+    private readonly Mock<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository> _sensorStates = new() { DefaultValue = DefaultValue.Mock };
     private readonly Mock<IAlertRepository> _alertRepository = new();
     private readonly Mock<IDndWindowRepository> _dndWindows = new();
     private readonly Mock<ITenantAlertSettingsRepository> _alertSettings = new();
@@ -46,6 +47,7 @@ public class AlertReplayServiceTests
     private readonly Mock<IStateSpanService> _stateSpanService = new();
     private readonly Mock<Nocturne.Core.Contracts.Repositories.IStateSpanRepository> _suspensionStore = MockStateSpans.Empty();
     private readonly Mock<Nocturne.API.Services.Devices.IReservoirEstimationService> _reservoirEstimation = new();
+    private readonly Mock<Nocturne.Core.Contracts.Profiles.Resolvers.ITargetRangeResolver> _targetRanges = new();
     private readonly SensorContextEnricher _enricher;
     private readonly AlertReplayService _sut;
 
@@ -78,18 +80,18 @@ public class AlertReplayServiceTests
             _deviceEventRepository.Object,
             _pumpSnapshotRepository.Object,
             _apsSnapshotRepository.Object,
-            _tempBasalRepository.Object,
+            Nocturne.API.Tests.TestDoubles.CurrentBasalReaders.Over(Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(_tempBasalRepository.Object, stateSpans: _suspensionStore.Object), _apsSnapshotRepository.Object),
             _uploaderSnapshotRepository.Object,
             _stateSpanService.Object,
             _alertRepository.Object,
             DoNotDisturbNows.Over(_alertSettings.Object, _dndWindows.Object),
-            new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.ITargetRangeResolver>().Object,
+            _targetRanges.Object,
             new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.IProfileActivationResolver>().Object,
             new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.ITherapySettingsResolver>().Object,
             new Mock<Nocturne.Core.Contracts.Sleep.ISleepService>().Object,
             new Mock<Nocturne.Core.Contracts.Repositories.ITrackerRepository>().Object,
             _reservoirEstimation.Object,
-            Mock.Of<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository>(),
+            _sensorStates.Object,
             Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(stateSpans: _suspensionStore.Object),
             Mock.Of<Nocturne.Core.Contracts.Health.IFluidIntakeService>(),
@@ -169,6 +171,56 @@ public class AlertReplayServiceTests
     private static AlertRuleSnapshot SignalLoss(Guid id, int minutes) =>
         new(id, Guid.NewGuid(), "signal-loss", AlertConditionType.SignalLoss,
             $$"""{"schema_version":2,"timeout_minutes":{{minutes}}}""", AlertRuleSeverity.Warning, "{}", 0, false, null);
+
+    [NativeFact]
+    public async Task A_fire_says_what_met_the_rule_and_one_met_by_a_number_says_nothing()
+    {
+        var at = new DateTime(2026, 4, 28, 6, 0, 0, DateTimeKind.Utc);
+        var target = ThresholdRule(Guid.NewGuid(), "<", 0m) with
+        {
+            ConditionParams = """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low","offset":5}}""",
+        };
+        var number = ThresholdRule(Guid.NewGuid(), "<", 80m);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([target, number]);
+        _targetRanges.Setup(r => r.FindBGTargetEntryAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TargetRangeEntry { Low = 70, High = 180 });
+        SetupReadings(Reading(at.AddMinutes(1), 72));
+
+        var result = await _sut.ReplayAsync(null, null, at, at.AddMinutes(5), CancellationToken.None);
+
+        result.Events.Single(e => e.RuleId == target.Id).MetBy.Should().Equal(
+            new AlertMetPoint(0, AlertConditionType.Threshold, null, null, 72m, 75m, AlertLimitFact.TargetLow, 5m));
+        result.Events.Single(e => e.RuleId == number.Id).MetBy.Should().BeNull();
+    }
+
+    /// <summary>
+    /// The target range moves from 70 to 80 at 07:00 between two readings of 78, and a rule over it fires
+    /// there, as the live sweep evaluates it, not at the reading after; a rule over a number does not.
+    /// </summary>
+    [NativeFact]
+    public async Task A_rule_over_the_target_range_is_evaluated_where_the_range_moves()
+    {
+        var windowStart = new DateTime(2026, 4, 28, 6, 50, 0, DateTimeKind.Utc);
+        var boundary = new DateTime(2026, 4, 28, 7, 0, 0, DateTimeKind.Utc);
+        var target = ThresholdRule(Guid.NewGuid(), "<", 0m) with
+        {
+            ConditionParams = """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}""",
+        };
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([target]);
+        _targetRanges.Setup(r => r.FindBGTargetEntryAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long at, string? _, CancellationToken _) =>
+                new TargetRangeEntry { Low = at < boundary.ToMills() ? 70 : 80, High = 180 });
+        _targetRanges.Setup(r => r.BGTargetHoldsUntilAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime at, CancellationToken _) => at < boundary ? boundary : at.AddDays(1));
+        SetupReadings(Reading(windowStart.AddMinutes(8), 78), Reading(windowStart.AddMinutes(12.5), 78));
+
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(20), CancellationToken.None);
+
+        result.Events.Should().ContainSingle().Which.At.Should().Be(boundary);
+        _targetRanges.Verify(
+            r => r.BGTargetHoldsUntilAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Exactly(2),
+            "a tick before the range can move keeps the instant it has");
+    }
 
     /// <summary>
     /// Every rule is evaluated at the window's start and at each reading where live evaluated it:
@@ -378,6 +430,39 @@ public class AlertReplayServiceTests
         At(20).Should().Match<SensorContext>(c => c.LatestValue == 80m && c.SensorState == null && c.LastReadingAt == windowStart.AddMinutes(20));
     }
 
+    [NativeFact]
+    public async Task The_sensors_reports_are_read_once_and_each_tick_carries_the_one_it_knew()
+    {
+        var windowStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
+        var readings = Enumerable.Range(0, 6).Select(i => Reading(windowStart.AddMinutes(5 * i), 100)).ToArray();
+        foreach (var reading in readings)
+            (reading.Device, reading.DataSource) = ("cgm", "connector");
+        SetupReadings(readings);
+        var reportedAt = windowStart.AddMinutes(10);
+        _sensorStates
+            .Setup(r => r.GetWindowAsync(
+                windowStart - SensorStateReports.MaxAge, windowStart.AddMinutes(30), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ArrivedSensorStateReport(
+                new SensorStateReport { Device = "cgm", DataSource = "connector", Timestamp = reportedAt, CreatedAt = reportedAt, State = SensorState.Error },
+                reportedAt)]);
+        var engine = new CapturingReplayEngine();
+        var sut = new AlertReplayService(
+            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
+
+        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(30), CancellationToken.None);
+
+        engine.Input!.Ticks.Should().HaveCount(6);
+        engine.Input.Ticks.Where(t => t.Context.SensorState is { State: SensorState.Error }).Select(t => t.At)
+            .Should().Equal(engine.Input.Ticks.Select(t => t.At)
+                .Where(at => at >= reportedAt && at <= reportedAt + SensorStateReports.MaxAge));
+        _sensorStates.Verify(r => r.GetWindowAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _sensorStates.VerifyNoOtherCalls();
+    }
+
     /// <summary>
     /// A reading uploaded late reaches live after its timestamp, so the outage live measures runs
     /// until the arrival. Readings at 00:00 and 00:17, each four minutes late: a 20-minute signal
@@ -453,13 +538,13 @@ public class AlertReplayServiceTests
     /// <summary>
     /// A backfilled day (dated before its stream first sent anything) is aged from each reading's
     /// timestamp, so the hour-long gap in it reads stale as it would have live. Readings at 00:00,
-    /// 00:05, 01:05 and 01:10 against a below-70 rule with the 11-minute bound: under <c>met</c>
+    /// 00:05, 01:05 and 01:10 against a below-70 rule with the 12-minute bound: under <c>met</c>
     /// the stale gap fires; under <c>not_met</c> it ends the excursion, and the low after it fires
     /// again; under <c>hold</c> the excursion is held across the gap. Under <c>met</c> the last
-    /// reading goes stale again 11 minutes after it.
+    /// reading goes stale again 12 minutes after it.
     /// </summary>
     [NativeTheory]
-    [InlineData("met", 100, 100, "16+ 81+")]
+    [InlineData("met", 100, 100, "17+ 82+")]
     [InlineData("not_met", 60, 60, "0 65")]
     [InlineData("hold", 60, 60, "0")]
     public async Task A_backfilled_day_goes_stale_across_its_gaps(
@@ -482,7 +567,7 @@ public class AlertReplayServiceTests
 
         var result = await _sut.ReplayAsync(null, null, dayStart, dayStart.AddHours(2), CancellationToken.None);
 
-        // "16+" is the first instant past minute 16, where a stale reading turns unknown.
+        // "17+" is the first instant past minute 17, where a stale reading turns unknown.
         var expected = fires.Split(' ').Select(f => f.EndsWith('+')
             ? dayStart.AddMinutes(int.Parse(f.TrimEnd('+'), CultureInfo.InvariantCulture)).AddTicks(1)
             : dayStart.AddMinutes(int.Parse(f, CultureInfo.InvariantCulture)));
@@ -1022,10 +1107,10 @@ public class AlertReplayServiceTests
     /// <summary>
     /// Under <c>met</c> a stale reading fires (docs/alerts/engine-semantics.md §3), so the rule
     /// fires again after a false reading the first instant past its freshness bound: the
-    /// override's own, else the stored rule's, else 11 minutes.
+    /// override's own, else the stored rule's, else 12 minutes.
     /// </summary>
     [NativeTheory]
-    [InlineData(null, null, 11)]
+    [InlineData(null, null, 12)]
     [InlineData(null, 30, 30)]
     [InlineData(20, 30, 20)]
     public async Task DryRunOverride_reads_a_stale_reading_through_its_bound_or_the_stored_rules(
@@ -1062,7 +1147,7 @@ public class AlertReplayServiceTests
     /// <summary>
     /// Replay ages a reading that arrived live from when it was stored, as live does
     /// (docs/alerts/engine-semantics.md §3, §8): under <c>met</c>, one uploaded 10 or 40 minutes
-    /// late fires again only once 11 minutes have passed since its arrival. One stored 3 minutes
+    /// late fires again only once 12 minutes have passed since its arrival. One stored 3 minutes
     /// before its timestamp, within the clock tolerance, is a live arrival aged from that arrival;
     /// one stored 10 minutes before it is past the tolerance, so it is aged from its timestamp.
     /// </summary>
@@ -1095,7 +1180,7 @@ public class AlertReplayServiceTests
             null, null, dayStart, dayStart.AddHours(2), ruleOverride, CancellationToken.None);
 
         result.Events.Where(e => e.RuleId == ruleId && e.Kind == AlertReplayEventKind.Fired && e.At > reading)
-            .Select(e => e.At).Should().Equal(reading.AddMinutes(agedFromMinutes + 11).AddTicks(1));
+            .Select(e => e.At).Should().Equal(reading.AddMinutes(agedFromMinutes + 12).AddTicks(1));
     }
 
     // ── firing search ────────────────────────────────────────────────────────────────────────

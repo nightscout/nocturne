@@ -1,10 +1,10 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
-using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -21,7 +21,7 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
     public GlookoV4TreatmentMapperSsv2ExtendedBolusTests()
     {
         var logger = Mock.Of<ILogger>();
-        var timeMapper = new GlookoTimeMapper(new GlookoConnectorConfiguration(), logger);
+        var timeMapper = OneZoneGlookoTime.Unzoned(logger: logger);
         _mapper = new GlookoV4TreatmentMapper("glooko-connector", timeMapper, logger);
     }
 
@@ -41,6 +41,7 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
         boluses[0].BolusType.Should().Be(BolusType.Square);
         boluses[0].Insulin.Should().Be(3.0);
         boluses[0].Duration.Should().Be(120);
+        boluses[0].ImmediateInsulin.Should().BeNull();
         boluses[0].LegacyId.Should().Be("glooko_extended_bolus_e-1");
         boluses[0].SyncIdentifier.Should().Be(boluses[0].LegacyId);
     }
@@ -60,6 +61,48 @@ public class GlookoV4TreatmentMapperSsv2ExtendedBolusTests
         boluses[0].BolusType.Should().Be(BolusType.Dual);
         boluses[0].Insulin.Should().Be(5.0);
         boluses[0].Duration.Should().Be(90);
+        boluses[0].ImmediateInsulin.Should().Be(2.0);
+    }
+
+    [Theory]
+    [InlineData(2.0, 2.0, 3.0, BolusType.Dual, null)]
+    [InlineData(2.004, 2.0, 3.0, BolusType.Dual, null)]
+    [InlineData(2.0, 2.0, null, BolusType.Dual, null)]
+    [InlineData(5.0, null, 3.0, BolusType.Dual, null)]
+    [InlineData(5.0, null, null, BolusType.Dual, null)]
+    [InlineData(5.0, null, 0.0, BolusType.Dual, null)]
+    [InlineData(3.0, null, 3.0, BolusType.Square, null)]
+    [InlineData(5.0, 0.0, null, BolusType.Square, null)]
+    [InlineData(5.0, 2.0, 3.0, BolusType.Dual, 2.0)]
+    [InlineData(2.0, 2.0, 0.0, BolusType.Dual, 2.0)]
+    public void MapSsv2ExtendedBoluses_KeepsTheSplitOnlyWhenBothPartsAndTheTotalGiveIt(
+        double total, double? initial, double? extended, BolusType type, double? immediate)
+    {
+        var bolus = _mapper.MapSsv2ExtendedBoluses([
+            new GlookoExtendedBolus
+            {
+                PumpTimestamp = "2026-06-20T18:00:00.000Z",
+                InsulinDelivered = total, InitialDelivery = initial, ExtendedDelivery = extended,
+                ExtendedBolusDuration = 90, Guid = "e-6",
+            }
+        ]).Single();
+
+        (bolus.BolusType, bolus.ImmediateInsulin, bolus.Insulin).Should().Be((type, immediate, total));
+    }
+
+    [Fact]
+    public void MapSsv2ExtendedBoluses_InitialWithNoExtended_IsDual_AllOfItGivenAtOnce()
+    {
+        var bolus = _mapper.MapSsv2ExtendedBoluses([
+            new GlookoExtendedBolus
+            {
+                PumpTimestamp = "2026-06-20T18:00:00.000Z",
+                InsulinDelivered = 2.0, InitialDelivery = 2.0, ExtendedDelivery = 0,
+                ExtendedBolusDuration = 90, Guid = "e-5",
+            }
+        ]).Single();
+
+        (bolus.BolusType, bolus.ImmediateInsulin, bolus.Insulin).Should().Be((BolusType.Dual, 2.0, 2.0));
     }
 
     [Fact]

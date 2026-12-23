@@ -79,8 +79,6 @@ public interface IPasskeyService
 
     Task<List<PasskeyCredentialInfo>> GetCredentialsAsync(Guid subjectId);
 
-    Task RemoveCredentialAsync(Guid credentialId, Guid subjectId, Guid tenantId);
-
     /// <summary>Returns the number of passkey credentials registered to the specified subject.</summary>
     Task<int> GetCredentialCountAsync(Guid subjectId, Guid tenantId);
 }
@@ -118,7 +116,8 @@ public record PasskeyAssertionOptions(string OptionsJson, string ChallengeToken)
 /// <param name="SubjectId">The authenticated subject's ID.</param>
 /// <param name="Username">The authenticated subject's username.</param>
 /// <param name="DisplayName">The authenticated subject's display name.</param>
-public record PasskeyAssertionResult(Guid SubjectId, string Username, string DisplayName);
+/// <param name="CredentialId">The passkey that signed the assertion.</param>
+public record PasskeyAssertionResult(Guid SubjectId, string Username, string DisplayName, Guid CredentialId);
 
 /// <summary>Result of successfully registering a new passkey credential.</summary>
 /// <param name="CredentialId">The newly registered credential's ID.</param>

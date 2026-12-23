@@ -47,4 +47,12 @@ public readonly record struct ConnectorLegacyIds(string Prefix)
     /// </summary>
     /// <param name="parts">Formatted as <see cref="Of"/> formats them.</param>
     public string Hashed(params object?[] parts) => $"{Prefix}_{HashUtils.Sha1Hex(Of(parts))}";
+
+    /// <summary>
+    ///     The correlation id of the records a source record splits into. It follows from the record, so
+    ///     every sync names the same group: a stored record that came under a new id each time would take
+    ///     its group along each time, and what a person has open to add to the group would name one that is gone.
+    /// </summary>
+    /// <param name="parts">What names the source record, as <see cref="Of"/> takes it.</param>
+    public Guid GroupOf(params object?[] parts) => HashUtils.StableGuid($"correlation:{Of(parts)}");
 }

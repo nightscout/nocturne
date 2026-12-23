@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { resolve } from "$app/paths";
   import Users from "@lucide/svelte/icons/users";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { FormError } from "#lib/forms/index.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { bgRange } from "#lib/utils/formatting.js";
   import { targetGroupDescription, targetGroupLabel } from "#lib/utils/target-group-text.svelte.js";
   import type { DiabetesPopulation } from "@nocturne/api-client";
@@ -12,20 +13,20 @@
     getTargetGroup,
     setTargetGroup,
   } from "#lib/api/generated/patientRecords.generated.remote.js";
-  import {
-    createTargetRangeSchedule,
-    getProfileSummary,
-  } from "#lib/api/generated/profiles.generated.remote.js";
+  import { editProfile, getProfileSummary } from "#lib/api/generated/profiles.generated.remote.js";
 
   /** The default profile, whose target range the offer writes. */
   const profiles = getProfileSummary(undefined);
   const defaultProfile = $derived.by(() => {
-    const settings = profiles.current?.therapySettings ?? [];
-    return settings.find((ts) => ts.isDefault) ?? settings[0];
+    const name = profiles.current?.defaultProfileName;
+    if (name == null) return undefined;
+    return profiles.current?.therapySettings?.find((ts) => ts.profileName === name);
   });
   const profileName = $derived(defaultProfile?.profileName ?? undefined);
-  /** Another app manages the profile, so its target range does not change here. */
-  const readOnly = $derived(defaultProfile?.isExternallyManaged === true);
+  /** The profile was not entered here, so its target range does not change here. */
+  const readOnly = $derived(
+    profiles.current?.origins?.find((o) => o.profileName === profileName)?.isEditable !== true
+  );
 
   const setting = getTargetGroup();
   const group = $derived(setting.current?.group ?? setting.current?.default);
@@ -57,18 +58,19 @@
   async function useConsensusRange() {
     const low = offered?.targetLow;
     const high = offered?.targetHigh;
-    if (low == null || high == null || profileName === undefined) return;
+    if (low == null || high == null || defaultProfile?.id === undefined) return;
     saving = true;
     error = undefined;
     try {
-      await createTargetRangeSchedule({
-        profileName,
-        timestamp: new Date().toISOString(),
-        dataSource: "manual",
-        entries: [{ time: "00:00", low, high }],
+      await editProfile({
+        profileName: defaultProfile.profileName ?? "",
+        versionId: defaultProfile.id,
+        glucoseUnits: "mg/dl",
+        targetRange: [{ time: "00:00", low, high }],
       });
       picked = undefined;
     } catch (err) {
+      if (errorStatus(err) === 409) await profiles.refresh().catch(() => {});
       error = describeSubmitError(err, "We could not save the target range.");
     } finally {
       saving = false;
@@ -128,15 +130,26 @@
           </Button>
           <p class="basis-full text-xs text-muted-foreground">
             {#if readOnly}
-              Another app manages your default profile, “{profileName}”, so its target range cannot
-              change here.
+              Your default profile, “{profileName}”, was not entered in Nocturne, so its target
+              range cannot change here. Change it in the app that manages the profile, or
+              <a
+                class="underline underline-offset-2"
+                href={resolve("/(authenticated)/settings/profile")}
+              >
+                copy the profile
+              </a>.
             {:else}
-              This range becomes the target range of your default profile, “{profileName}”.
+              This range becomes the target range of your default profile, “{profileName}”, from
+              now. An app that imports its settings from Nocturne can dose with it.
             {/if}
           </p>
-        {:else if profiles.current}
+        {:else if profiles.current?.therapySettings?.length === 0}
           <p class="basis-full text-xs text-muted-foreground">
             You have no profile, so there is no target range to change.
+          </p>
+        {:else if profiles.current || profiles.error}
+          <p class="basis-full text-xs text-muted-foreground">
+            We could not find your default profile, so its target range cannot change here.
           </p>
         {/if}
       </div>

@@ -110,7 +110,7 @@ const keywordList = (notExercise: boolean): ExerciseAdjustmentList => ({
 });
 
 async function open() {
-  render(ExerciseAdjustmentPicker);
+  await render(ExerciseAdjustmentPicker);
   await page.getByRole("button", { name: "Select what counts as exercise" }).click();
 }
 
@@ -123,7 +123,7 @@ describe("ExerciseAdjustmentPicker", () => {
   });
 
   it("reads the list only when it opens", async () => {
-    render(ExerciseAdjustmentPicker);
+    await render(ExerciseAdjustmentPicker);
     expect(remote.reads).toBe(0);
 
     await page.getByRole("button", { name: "Select what counts as exercise" }).click();
@@ -152,7 +152,7 @@ describe("ExerciseAdjustmentPicker", () => {
 
     await expect
       .element(page.getByTestId("exercise-adjustment-read-only"))
-      .toHaveTextContent("Only members who can manage this site's settings can change this.");
+      .toMatchTextContent("Only members who can manage this site's settings can change this.");
     await expect.element(page.getByRole("checkbox", { name: "Activity" })).toBeDisabled();
     await expect.element(page.getByRole("checkbox", { name: "Activity" })).not.toBeChecked();
     expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(0);
@@ -168,7 +168,7 @@ describe("ExerciseAdjustmentPicker", () => {
 
     await expect
       .element(page.getByTestId("exercise-adjustment-read-only"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "You cannot change this, because you can see only the most recent history."
       );
     await expect.element(page.getByRole("checkbox", { name: "Activity" })).toBeDisabled();
@@ -185,14 +185,14 @@ describe("ExerciseAdjustmentPicker", () => {
 
     await expect
       .element(page.getByTestId("exercise-adjustment-read-only"))
-      .toHaveTextContent("You cannot change this in the demo.");
+      .toMatchTextContent("You cannot change this in the demo.");
     expect(page.getByRole("button", { name: "Save" }).elements()).toHaveLength(0);
   });
 
-  it("is not offered on a share", () => {
+  it("is not offered on a share", async () => {
     pageState.data = { isShareHost: true };
 
-    render(ExerciseAdjustmentPicker);
+    await render(ExerciseAdjustmentPicker);
 
     expect(
       page.getByRole("button", { name: "Select what counts as exercise" }).elements()

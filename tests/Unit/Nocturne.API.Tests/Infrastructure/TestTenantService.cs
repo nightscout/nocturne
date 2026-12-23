@@ -1,4 +1,3 @@
-using Nocturne.API.Tests.Services.Identity;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -51,13 +50,10 @@ public static class TestTenantService
             Options.Create(config ?? new OperatorConfiguration()),
             httpClients ?? Mock.Of<IHttpClientFactory>(),
             roles ?? Mock.Of<ITenantRoleService>(),
-            revocation ?? new GrantRevocationService(
-                new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())),
-                new MemoryCache(new MemoryCacheOptions())),
+            TestDirectMembership.Build(contexts, time ?? TimeProvider.System, revocation, linkRoute, announcer),
             time ?? TimeProvider.System,
             NullLogger<TenantService>.Instance,
             linkRoute ?? AccountLinkRoutes.Off,
-            announcer ?? InertTeamStaff.Announcer(),
             configuredProviders ?? new ConfiguredOidcProviderIds());
     }
 }

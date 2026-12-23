@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "trend-gate-newest-reading-age",
-  "description": "the newest reading may be 11 minutes old and no older; slots are measured from it",
+  "description": "the newest reading may be 12 minutes old and no older; slots are measured from it",
   "steps": [
     {
       "call": "tracker_process",
@@ -41,15 +41,15 @@
         },
         "readings": [
           {
-            "at": "2026-01-05T11:44:00Z",
+            "at": "2026-01-05T11:43:00Z",
             "mgdl": 50
           },
           {
-            "at": "2026-01-05T11:49:00Z",
+            "at": "2026-01-05T11:48:00Z",
             "mgdl": 55
           },
           {
-            "at": "2026-01-05T11:54:00Z",
+            "at": "2026-01-05T11:53:00Z",
             "mgdl": 60
           }
         ]
@@ -88,15 +88,15 @@
         },
         "readings": [
           {
-            "at": "2026-01-05T12:03:59Z",
+            "at": "2026-01-05T12:02:59Z",
             "mgdl": 50
           },
           {
-            "at": "2026-01-05T12:08:59Z",
+            "at": "2026-01-05T12:07:59Z",
             "mgdl": 55
           },
           {
-            "at": "2026-01-05T12:13:59Z",
+            "at": "2026-01-05T12:12:59Z",
             "mgdl": 60
           }
         ]

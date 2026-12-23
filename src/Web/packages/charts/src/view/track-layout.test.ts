@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { AXIS_HEADROOM, COB_AXIS_CARB_RATIO, computeNightscoutTrackLayout, computeTrackLayout, paddedAxisMax } from "./track-layout";
+import {
+  AXIS_HEADROOM,
+  COB_AXIS_CARB_RATIO,
+  computeNightscoutTrackLayout,
+  computeTrackLayout,
+  paddedAxisMax,
+} from "./track-layout";
 
 const noSwimLanes = { pumpMode: false, override: false, profile: false, activity: false };
 
@@ -21,7 +27,9 @@ describe("computeTrackLayout IOB track", () => {
 
     expect(iobCob.zero).toBeGreaterThan(layout.pixelToGlucoseDomain(iobCob.bottom));
     const share = 2 / (paddedAxisMax(-2, 2)! + 2);
-    expect(iobCob.zero).toBeCloseTo(layout.pixelToGlucoseDomain(iobCob.bottom - share * iobCob.height));
+    expect(iobCob.zero).toBeCloseTo(
+      layout.pixelToGlucoseDomain(iobCob.bottom - share * iobCob.height)
+    );
     expect(iobCob.axisScale.domain()).toEqual([-2, paddedAxisMax(-2, 2)]);
   });
 });
@@ -49,7 +57,15 @@ describe("computeTrackLayout with a limit the server has not sent", () => {
     "keeps the space the legend gives the %s track, so the glucose track does not move when the limit arrives",
     (_name, visibility, unknown) => {
       const known = computeTrackLayout(300, 400, 1.7, 2, visibility, noSwimLanes, -1);
-      const before = computeTrackLayout(300, 400, unknown[0], unknown[1], visibility, noSwimLanes, unknown[2]);
+      const before = computeTrackLayout(
+        300,
+        400,
+        unknown[0],
+        unknown[1],
+        visibility,
+        noSwimLanes,
+        unknown[2]
+      );
 
       expect(before.ratios).toEqual(known.ratios);
       expect(before.glucose.top).toBe(known.glucose.top);
@@ -60,7 +76,15 @@ describe("computeTrackLayout with a limit the server has not sent", () => {
   );
 
   it("gives a track with an unknown limit no axis, scale or marks to draw", () => {
-    const layout = computeTrackLayout(300, 400, undefined, undefined, visible, noSwimLanes, undefined);
+    const layout = computeTrackLayout(
+      300,
+      400,
+      undefined,
+      undefined,
+      visible,
+      noSwimLanes,
+      undefined
+    );
 
     expect(layout.basal).toBeNull();
     expect(layout.iobCob).toBeNull();
@@ -131,7 +155,11 @@ describe("computeTrackLayout with a range the server sent empty", () => {
     expect(layout.iobCobRanged).toBe(false);
     expect(layout.ratios.iob).toBe(0.18);
     const { iobCob } = layout;
-    expect([iobCob!.top, iobCob!.bottom, iobCob!.height, iobCob!.zero, iobCob!.scale(1)].every(Number.isFinite)).toBe(true);
+    expect(
+      [iobCob!.top, iobCob!.bottom, iobCob!.height, iobCob!.zero, iobCob!.scale(1)].every(
+        Number.isFinite
+      )
+    ).toBe(true);
   });
 
   it("draws no lane for an empty range and no markers", () => {
@@ -142,17 +170,25 @@ describe("computeTrackLayout with a range the server sent empty", () => {
   });
 
   it("scales the series when the range is not empty, markers or not", () => {
-    expect(computeTrackLayout(300, 400, 1, 2, visible, noSwimLanes, 0, true).iobCobRanged).toBe(true);
+    expect(computeTrackLayout(300, 400, 1, 2, visible, noSwimLanes, 0, true).iobCobRanged).toBe(
+      true
+    );
   });
 
   it("draws no lane with markers when the legend shows neither IOB nor COB", () => {
-    expect(computeTrackLayout(300, 400, 1, 0, { basal: true }, noSwimLanes, 0, true).iobCob).toBeNull();
+    expect(
+      computeTrackLayout(300, 400, 1, 0, { basal: true }, noSwimLanes, 0, true).iobCob
+    ).toBeNull();
   });
 
   it("has no NaN in the glucose track beside an empty lane", () => {
     const { glucose } = computeTrackLayout(300, 400, 0, 0, visible, noSwimLanes, 0);
 
-    expect([glucose.top, glucose.bottom, glucose.height, glucose.zero, glucose.scale(120)].every(Number.isFinite)).toBe(true);
+    expect(
+      [glucose.top, glucose.bottom, glucose.height, glucose.zero, glucose.scale(120)].every(
+        Number.isFinite
+      )
+    ).toBe(true);
   });
 });
 
@@ -167,9 +203,7 @@ describe("computeTrackLayout with COB", () => {
     expect(iobCob).not.toBeNull();
     expect(iobRanged).toBe(true);
     expect(cobRanged).toBe(true);
-    expect(iobCob!.scale(60 / COB_AXIS_CARB_RATIO)).toBeGreaterThanOrEqual(
-      iobCob!.scale(1.2)
-    );
+    expect(iobCob!.scale(60 / COB_AXIS_CARB_RATIO)).toBeGreaterThanOrEqual(iobCob!.scale(1.2));
     expect(iobCob!.axisScale(60 / COB_AXIS_CARB_RATIO)).toBeGreaterThanOrEqual(iobCob!.top);
   });
 

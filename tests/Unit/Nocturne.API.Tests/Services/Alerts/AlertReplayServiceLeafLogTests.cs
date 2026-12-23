@@ -72,7 +72,7 @@ public class AlertReplayServiceLeafLogTests
             _deviceEventRepository.Object,
             _pumpSnapshotRepository.Object,
             _apsSnapshotRepository.Object,
-            _tempBasalRepository.Object,
+            Nocturne.API.Tests.TestDoubles.CurrentBasalReaders.Over(Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(_tempBasalRepository.Object), _apsSnapshotRepository.Object),
             _uploaderSnapshotRepository.Object,
             _stateSpanService.Object,
             _alertRepository.Object,

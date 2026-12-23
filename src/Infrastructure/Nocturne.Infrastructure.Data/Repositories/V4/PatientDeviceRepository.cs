@@ -29,6 +29,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
     /// </summary>
     /// <param name="contextFactory">The tenant database context factory.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="time">The clock that stamps each write.</param>
     public PatientDeviceRepository(
         INocturneDbContextFactory contextFactory,
         ILogger<PatientDeviceRepository> logger,
@@ -63,11 +64,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         e => e.Rank,
         e => e.StartDate,
         e => e.SysCreatedAt,
-        e => e.SerialNumber,
-        e => e.CatalogId,
-        e => e.Model,
-        e => e.Id,
-        text => EF.Functions.Collate(text, "C"));
+        e => e.Id);
 
     /// <summary>The current devices of <paramref name="devices"/>, in priority order.</summary>
     internal static IQueryable<PatientDeviceEntity> InCurrentOrder(IQueryable<PatientDeviceEntity> devices) =>

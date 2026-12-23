@@ -39,7 +39,20 @@ public static class PurgeExtensions
         Expression<Func<TEntity, bool>>? predicate = null,
         CancellationToken ct = default)
         where TEntity : class, ITenantScoped =>
-        rows.PurgeAsync(predicate, StateSpanSupersessionExtensions.ReleaseCause.Purged, ct);
+        rows.PurgeAsync(predicate, StateSpanSupersessionExtensions.ReleaseCause.Purged, reopened: null, ct);
+
+    /// <inheritdoc cref="PurgeAsync{TEntity}(DbSet{TEntity}, Expression{Func{TEntity, bool}}?, CancellationToken)"/>
+    /// <param name="rows">The set to purge from.</param>
+    /// <param name="predicate">Row filter.</param>
+    /// <param name="reopened">As <see cref="AuditedBulkDeleteExtensions.AuditedSoftDeleteAsync{T}"/> takes it.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static Task<int> PurgeAsync<TEntity>(
+        this DbSet<TEntity> rows,
+        Expression<Func<TEntity, bool>> predicate,
+        ISet<Guid> reopened,
+        CancellationToken ct)
+        where TEntity : class, ITenantScoped =>
+        rows.PurgeAsync(predicate, StateSpanSupersessionExtensions.ReleaseCause.Purged, reopened, ct);
 
     /// <inheritdoc cref="PurgeAsync{TEntity}(DbSet{TEntity}, Expression{Func{TEntity, bool}}?, CancellationToken)"/>
     /// <param name="rows">The set to purge from.</param>
@@ -49,12 +62,14 @@ public static class PurgeExtensions
     /// <see cref="StateSpanSupersessionExtensions.ReleaseCause.Replaced"/> when the source is written again
     /// straight after.
     /// </param>
+    /// <param name="reopened">As <see cref="AuditedBulkDeleteExtensions.AuditedSoftDeleteAsync{T}"/> takes it.</param>
     /// <param name="ct">Cancellation token.</param>
     internal static async Task<int> PurgeAsync<TEntity>(
         this DbSet<TEntity> rows,
         Expression<Func<TEntity, bool>>? predicate,
         StateSpanSupersessionExtensions.ReleaseCause release,
-        CancellationToken ct = default)
+        ISet<Guid>? reopened,
+        CancellationToken ct)
         where TEntity : class, ITenantScoped
     {
         var purgeable = rows.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]);
@@ -66,7 +81,8 @@ public static class PurgeExtensions
         return await context.ExecuteInTransactionAsync(async token =>
         {
             var ids = await selected.Select(e => EF.Property<Guid>(e, "Id")).ToListAsync(token);
-            await context.ReopenSupersededAsync(ids, release, token);
+            var released = await context.ReopenSupersededAsync(ids, release, token);
+            reopened?.UnionWith(released.Keys);
             return await DeleteAsync(token);
         }, ct: ct);
 

@@ -15,7 +15,6 @@ using Nocturne.Core.Contracts.Storage;
 using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Core.Contracts.Alerts;
-using Nocturne.Core.Contracts.AppBuilds;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
@@ -154,6 +153,11 @@ public static class ServiceCollectionExtensions
                     options.EnableDetailedErrors();
                 }
 
+                if (config.LogLocksOutOfOrder)
+                {
+                    options.LogLocksOutOfOrder(sp.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(LockOrder)));
+                }
+
                 options.EnableServiceProviderCaching();
                 options.AddInterceptors(
                     sp.GetRequiredService<TenantConnectionInterceptor>(),
@@ -228,7 +232,6 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IRecoveryCodeRepository, RecoveryCodeRepository>();
         services.AddTransient<IConnectorConfigurationRepository, ConnectorConfigurationRepository>();
         services.AddTransient<IGoogleHealthGrantHolderRepository, GoogleHealthGrantHolderRepository>();
-        services.AddTransient<IAppBuildLinkRepository, AppBuildLinkRepository>();
         services.AddTransient<IGoogleHealthWorkStore, GoogleHealthWorkRepository>();
         services.AddTransient<IConnectorResetJobRepository, ConnectorResetJobRepository>();
         services.TryAddSingleton(TimeProvider.System);
@@ -272,6 +275,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICalibrationRepository, CalibrationRepository>();
         services.AddScoped<IBolusRepository, BolusRepository>();
         services.AddScoped<IBasalInjectionRepository, BasalInjectionRepository>();
+        services.AddScoped<ISitePlacementRepository, SitePlacementRepository>();
         services.AddScoped<ITempBasalRepository, TempBasalRepository>();
         services.AddScoped<IProfileActivationRepository, ProfileActivationRepository>();
         services.AddScoped<ICarbIntakeRepository, CarbIntakeRepository>();

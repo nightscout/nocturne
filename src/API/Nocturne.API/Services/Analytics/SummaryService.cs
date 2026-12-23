@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Services.Profiles;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Legacy;
@@ -68,6 +70,15 @@ public class SummaryService : ISummaryService
         _logger = logger;
     }
 
+    /// <summary>
+    /// The readings and treatments the summary lists, and what the properties
+    /// <see cref="ConstructStateAsync"/> reads are built from.
+    /// </summary>
+    private static readonly DDataCollections Collections =
+        DDataCollections.Sgvs
+        | DDataCollections.Treatments
+        | PropertyDDataSources.For(["profile", "bwp", "cage", "sage", "iage", "bage", "upbat"]);
+
     /// <inheritdoc />
     public async Task<SummaryResponse> GetSummaryAsync(
         int hours = 6,
@@ -77,7 +88,7 @@ public class SummaryService : ISummaryService
         var currentTime = _time.GetUtcNow().ToUnixTimeMilliseconds();
         var ddata = await _ddataService.GetDDataAsync(
             currentTime,
-            DDataCollections.All,
+            Collections,
             cancellationToken
         );
         var sgvs = ProcessSgvs(ddata.Sgvs, hours);
@@ -206,18 +217,19 @@ public class SummaryService : ISummaryService
 
         var profileBasals = profileData.Basal;
         // NIGHTSCOUT-COMPAT: Nightscout reads only absolute here and reports a percent temp as 0 U/h, a
-        // suspension. A percent temp reports the rate it delivers, and one whose rate is unknown is
+        // suspension. A percent temp reports the rate it delivers, and any temp whose rate is unknown is
         // left out so the profile basal shows through.
+        var unknownTemps = new UnknownTempBasals(tempBasals.Where(temp => (temp.Absolute ?? temp.DeliveredRate) is null));
         var temps = tempBasals
-            .Where(temp => temp.Percent is null || (temp.Absolute ?? temp.DeliveredRate) is not null)
+            .Where(temp => (temp.Absolute ?? temp.DeliveredRate) is not null)
             .Select(temp => new SummaryTempBasal
             {
                 Start =
                     UploaderTimestamp.TryParse(temp.Created_at, out var createdAt)
                         ? createdAt.ToUnixTimeMilliseconds()
                         : temp.Mills,
-                Duration = temp.Duration.HasValue ? (int)(temp.Duration.Value * 60 * 1000) : 0,
-                Absolute = temp.Absolute ?? temp.DeliveredRate ?? 0,
+                Duration = (int)(unknownTemps.MinutesOf(temp) * 60 * 1000),
+                Absolute = (temp.Absolute ?? temp.DeliveredRate)!.Value,
             })
             .ToList();
 
@@ -343,7 +355,7 @@ public class SummaryService : ISummaryService
         {
             if (
                 bwpDict.TryGetValue("bolusEstimate", out var bwpValue)
-                && double.TryParse(bwpValue?.ToString(), out var bwp)
+                && SourceNumber.Of(bwpValue) is { } bwp
             )
             {
                 state.Bwp = Math.Floor(bwp * 100 + 0.5) / 100;

@@ -123,11 +123,13 @@ public class TrackerReadAccessTests
     [Theory]
     [InlineData(Caller.MemberWithAlertsRead, 1)]
     [InlineData(Caller.MemberWithGlucoseOnly, 0)]
+    [InlineData(Caller.Guest, 0)]
+    [InlineData(Caller.Share, 0)]
     public async Task WidgetSummary_KeepsTrackerStatusesOnlyForATrackerReader(Caller caller, int statuses)
     {
         var service = new Mock<IWidgetSummaryService>();
         service
-            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSummaryAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<SummaryAlarmViewer?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new V4SummaryResponse { Trackers = [new V4TrackerStatus()] });
 
         var controller = new SummaryController(service.Object, NullLogger<SummaryController>.Instance)

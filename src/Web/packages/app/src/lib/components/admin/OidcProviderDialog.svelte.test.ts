@@ -38,16 +38,24 @@ function default_props(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/**
+ * The dialog moves focus to its first field one frame after it opens. A fill that starts before
+ * then can have its keystrokes land in that field instead of the one it selected.
+ */
+async function opened() {
+  await expect.element(page.getByLabelText("Name")).toHaveFocus();
+}
+
 describe("OidcProviderDialog", () => {
   it("does not render dialog content when open is false", async () => {
-    render(OidcProviderDialog, default_props({ open: false }));
+    await render(OidcProviderDialog, default_props({ open: false }));
 
     await expect.element(page.getByText("Add identity provider")).not.toBeInTheDocument();
   });
 
   it("closes after a save that went through", async () => {
     const onSave = vi.fn(async () => true);
-    render(OidcProviderDialog, default_props({ open: true, onSave }));
+    await render(OidcProviderDialog, default_props({ open: true, onSave }));
 
     await page.getByRole("button", { name: "Create provider" }).click();
 
@@ -57,7 +65,7 @@ describe("OidcProviderDialog", () => {
 
   it("stays open and says nothing was saved when the save did not happen", async () => {
     const onSave = vi.fn(async () => false);
-    render(OidcProviderDialog, default_props({ open: true, onSave }));
+    await render(OidcProviderDialog, default_props({ open: true, onSave }));
 
     await page.getByRole("button", { name: "Create provider" }).click();
 
@@ -73,7 +81,7 @@ describe("OidcProviderDialog", () => {
     const onSave = vi.fn(async () => {
       throw new Error("refused");
     });
-    render(OidcProviderDialog, default_props({ open: true, onSave }));
+    await render(OidcProviderDialog, default_props({ open: true, onSave }));
 
     await page.getByRole("button", { name: "Create provider" }).click();
 
@@ -93,7 +101,7 @@ describe("OidcProviderDialog", () => {
         },
       };
     });
-    render(OidcProviderDialog, default_props({ open: true, onSave }));
+    await render(OidcProviderDialog, default_props({ open: true, onSave }));
 
     await page.getByRole("button", { name: "Create provider" }).click();
 
@@ -103,7 +111,7 @@ describe("OidcProviderDialog", () => {
   });
 
   it("renders Add Identity Provider title when open with no editingProvider", async () => {
-    render(OidcProviderDialog, default_props({ open: true }));
+    await render(OidcProviderDialog, default_props({ open: true }));
 
     await expect.element(page.getByText("Add identity provider")).toBeVisible();
     await expect
@@ -116,7 +124,7 @@ describe("OidcProviderDialog", () => {
   });
 
   it("shows all form fields", async () => {
-    render(OidcProviderDialog, default_props({ open: true }));
+    await render(OidcProviderDialog, default_props({ open: true }));
 
     await expect.element(page.getByLabelText("Name")).toBeVisible();
     await expect.element(page.getByLabelText("Issuer URL")).toBeVisible();
@@ -132,7 +140,7 @@ describe("OidcProviderDialog", () => {
 
   it("leaves email matching to the issuer default on a new provider", async () => {
     const onSave = vi.fn(async (_data: Record<string, unknown>) => true);
-    render(OidcProviderDialog, default_props({ open: true, onSave }));
+    await render(OidcProviderDialog, default_props({ open: true, onSave }));
 
     await expect
       .element(page.getByText("Nocturne sets this for Google, Apple and GitHub when you save."))
@@ -145,7 +153,7 @@ describe("OidcProviderDialog", () => {
 
   it("sends the email matching choice made on an existing provider", async () => {
     const onSave = vi.fn(async (_data: Record<string, unknown>) => true);
-    render(
+    await render(
       OidcProviderDialog,
       default_props({
         open: true,
@@ -165,7 +173,7 @@ describe("OidcProviderDialog", () => {
 
   it("leaves email matching to the new issuer's default when the issuer changes", async () => {
     const onSave = vi.fn(async (_data: Record<string, unknown>) => true);
-    render(
+    await render(
       OidcProviderDialog,
       default_props({
         open: true,
@@ -175,6 +183,7 @@ describe("OidcProviderDialog", () => {
     );
     const box = page.getByRole("checkbox", { name: "Find accounts by verified email" });
     await expect.element(box).toBeChecked();
+    await opened();
 
     await page.getByLabelText("Issuer URL").fill("https://accounts.example.com/");
     await expect.element(box).toBeChecked();
@@ -188,7 +197,7 @@ describe("OidcProviderDialog", () => {
   });
 
   it("shows Create Provider button for new provider", async () => {
-    render(OidcProviderDialog, default_props({ open: true }));
+    await render(OidcProviderDialog, default_props({ open: true }));
 
     await expect.element(page.getByRole("button", { name: "Create provider" })).toBeVisible();
   });
@@ -196,7 +205,7 @@ describe("OidcProviderDialog", () => {
   it("shows Edit Identity Provider title when editingProvider is set", async () => {
     const provider = make_provider();
 
-    render(OidcProviderDialog, default_props({ open: true, editingProvider: provider }));
+    await render(OidcProviderDialog, default_props({ open: true, editingProvider: provider }));
 
     await expect.element(page.getByText("Edit identity provider")).toBeVisible();
   });
@@ -204,7 +213,7 @@ describe("OidcProviderDialog", () => {
   it("shows Save Changes button when editingProvider is set", async () => {
     const provider = make_provider();
 
-    render(OidcProviderDialog, default_props({ open: true, editingProvider: provider }));
+    await render(OidcProviderDialog, default_props({ open: true, editingProvider: provider }));
 
     await expect.element(page.getByRole("button", { name: "Save changes" })).toBeVisible();
   });
@@ -222,7 +231,7 @@ describe("OidcProviderDialog", () => {
       isEnabled: true,
     });
 
-    render(OidcProviderDialog, default_props({ open: true, editingProvider: provider }));
+    await render(OidcProviderDialog, default_props({ open: true, editingProvider: provider }));
 
     await expect.element(page.getByLabelText("Name")).toHaveValue("Google");
     await expect
@@ -237,25 +246,25 @@ describe("OidcProviderDialog", () => {
   });
 
   it("Test Connection button is disabled when Issuer URL and Client ID are empty", async () => {
-    render(OidcProviderDialog, default_props({ open: true }));
+    await render(OidcProviderDialog, default_props({ open: true }));
 
     await expect.element(page.getByRole("button", { name: "Test connection" })).toBeDisabled();
   });
 
   it("Cancel button is present when dialog is open", async () => {
-    render(OidcProviderDialog, default_props({ open: true }));
+    await render(OidcProviderDialog, default_props({ open: true }));
 
     await expect.element(page.getByRole("button", { name: "Cancel" })).toBeVisible();
   });
 
   it("shows default scopes value for new provider", async () => {
-    render(OidcProviderDialog, default_props({ open: true }));
+    await render(OidcProviderDialog, default_props({ open: true }));
 
     await expect.element(page.getByLabelText("Scopes")).toHaveValue("openid profile email");
   });
 
   it("shows default roles value for new provider", async () => {
-    render(OidcProviderDialog, default_props({ open: true }));
+    await render(OidcProviderDialog, default_props({ open: true }));
 
     await expect.element(page.getByLabelText("Default roles")).toHaveValue("readable");
   });
@@ -274,7 +283,7 @@ describe("OidcProviderDialog", () => {
       });
 
     it("asks for the Services ID, team, key and private key", async () => {
-      render(OidcProviderDialog, default_props({ open: true, editingProvider: apple() }));
+      await render(OidcProviderDialog, default_props({ open: true, editingProvider: apple() }));
 
       await expect.element(page.getByLabelText("Services ID")).toHaveValue("com.example.signin");
       await expect.element(page.getByLabelText("Team ID")).toHaveValue("A1B2C3D4E5");
@@ -284,7 +293,7 @@ describe("OidcProviderDialog", () => {
     });
 
     it("shows the URLs to register with Apple", async () => {
-      render(OidcProviderDialog, default_props({ open: true, editingProvider: apple() }));
+      await render(OidcProviderDialog, default_props({ open: true, editingProvider: apple() }));
 
       await expect
         .element(page.getByText("{your-domain}/api/auth/oidc/apple/callback"))
@@ -296,8 +305,12 @@ describe("OidcProviderDialog", () => {
 
     it("saves the team and key IDs with the provider", async () => {
       const onSave = vi.fn(async (_data: Record<string, unknown>) => {});
-      render(OidcProviderDialog, default_props({ open: true, editingProvider: apple(), onSave }));
+      await render(
+        OidcProviderDialog,
+        default_props({ open: true, editingProvider: apple(), onSave })
+      );
 
+      await opened();
       await page.getByLabelText("Key ID").fill("NEWKEY0001");
       await page.getByRole("button", { name: "Save changes" }).click();
 
@@ -310,10 +323,11 @@ describe("OidcProviderDialog", () => {
     });
 
     it("does not save without the Primary App ID", async () => {
-      render(OidcProviderDialog, default_props({ open: true, editingProvider: apple() }));
+      await render(OidcProviderDialog, default_props({ open: true, editingProvider: apple() }));
 
+      await opened();
       await page.getByLabelText("Primary App ID").fill("");
-
+      await expect.element(page.getByLabelText("Primary App ID")).toHaveValue("");
       await expect.element(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
     });
   });

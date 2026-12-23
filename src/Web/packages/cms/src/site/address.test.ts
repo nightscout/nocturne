@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { isDomain, normaliseSite, pageSlug, siteUrl } from './address.js';
+
+describe('normaliseSite', () => {
+  it.each([
+    ['  Example.COM ', 'example.com'],
+    ['https://rhys.nocturne.run/reports/agp?x=1', 'rhys.nocturne.run'],
+    ['http://example.com.', 'example.com'],
+    ['example.com#top', 'example.com'],
+    ['example.com:8443', 'example.com:8443'],
+  ])('reads %j as %j', (value, expected) => {
+    expect(normaliseSite(value)).toBe(expected);
+  });
+
+  it.each([
+    ['Rhys', 'rhys.nocturne.run'],
+    ['https://rhys.nocturne.run/settings', 'rhys.nocturne.run'],
+    ['health.example.com', 'health.example.com'],
+    ['', ''],
+    ['-rhys', '-rhys'],
+  ])('with a base domain, reads %j as %j', (value, expected) => {
+    expect(normaliseSite(value, 'nocturne.run')).toBe(expected);
+  });
+});
+
+describe('isDomain', () => {
+  it.each(['example.com', 'rhys.nocturne.run', 'a-b.example.org'])('accepts %j', (value) => {
+    expect(isDomain(value)).toBe(true);
+  });
+
+  it.each(['localhost', 'example.com:8443', '192.168.1.1', '-a.example.com', 'example.123'])('refuses %j', (value) => {
+    expect(isDomain(value)).toBe(false);
+  });
+});
+
+describe('siteUrl', () => {
+  it('tags the address with the docs page', () => {
+    expect(siteUrl('example.com', '/settings/connectors', 'link', 'installation/lost-env-file')).toBe(
+      'https://example.com/settings/connectors?utm_source=docs&utm_medium=link&utm_content=installation%2Flost-env-file',
+    );
+  });
+
+  it('keeps a query the path has', () => {
+    expect(siteUrl('example.com', 'alerts?tab=1', 'markdown', 'alerts')).toBe(
+      'https://example.com/alerts?tab=1&utm_source=docs&utm_medium=markdown&utm_content=alerts',
+    );
+  });
+});
+
+describe('pageSlug', () => {
+  it.each([
+    ['/docs', '/docs', 'overview'],
+    ['/docs/', '/docs', 'overview'],
+    ['/docs/installation/move-server', '/docs', 'installation/move-server'],
+    ['/nocturne/docs/alerts/', '/nocturne/docs', 'alerts'],
+    ['/guides/connect-loop-to-nocturne', '/guides', 'connect-loop-to-nocturne'],
+  ])('reads %j under %j as %j', (pathname, root, expected) => {
+    expect(pageSlug(pathname, root)).toBe(expected);
+  });
+});

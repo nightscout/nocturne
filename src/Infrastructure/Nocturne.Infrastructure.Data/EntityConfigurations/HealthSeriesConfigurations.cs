@@ -57,11 +57,6 @@ internal sealed class BodyWeightEntityConfiguration : IEntityTypeConfiguration<B
     public void Configure(EntityTypeBuilder<BodyWeightEntity> entity)
     {
         entity
-            .HasIndex(b => b.Mills)
-            .HasDatabaseName("ix_body_weights_mills")
-            .IsDescending();
-
-        entity
             .HasIndex(b => b.SysCreatedAt)
             .HasDatabaseName("ix_body_weights_sys_created_at");
 

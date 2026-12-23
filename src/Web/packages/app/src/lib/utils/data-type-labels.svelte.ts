@@ -76,6 +76,7 @@ function dataTypePhrases(): Record<DataTypeKey, string> {
     [SyncDataType.BodyWeight]: "body weights",
     // @wc-include
     [SyncDataType.Sleep]: "sleep sessions",
+    // @wc-include
     [SyncDataType.Hydration]: "fluid intake records",
     // @wc-include
     Entries: "legacy entries",

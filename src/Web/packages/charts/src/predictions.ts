@@ -1,4 +1,5 @@
 import { PredictionDisplayMode } from "./enums.js";
+import type { PredictionOptions } from "./options.js";
 
 /** Prediction point with timestamp for charting */
 export interface PredictionPoint {
@@ -48,10 +49,11 @@ const CURVES_DRAWN: Record<
   [PredictionDisplayMode.Cob]: ["cob"],
 };
 
-/** A point of a forecast line, shaped as the glucose line's own points are. */
+/** A point of a forecast line, shaped as the glucose line's own points are but for `isForecast`. */
 export interface ForecastLinePoint {
   time: Date;
   sgv: number;
+  isForecast: true;
 }
 
 /** The spread of the forecast curves at one time. */
@@ -90,11 +92,33 @@ export function drawnForecast(
   until = Infinity
 ): ForecastLinePoint[][] {
   if (displayMode === PredictionDisplayMode.Cone) {
-    return [forecastCone(curves, until).map(({ time, max }) => ({ time, sgv: max }))];
+    return [
+      forecastCone(curves, until).map(({ time, max }) => ({ time, sgv: max, isForecast: true })),
+    ];
   }
   return CURVES_DRAWN[displayMode].map((name) =>
     curves[name]
       .filter((point) => point.timestamp <= until)
-      .map((point) => ({ time: new Date(point.timestamp), sgv: point.value }))
+      .map((point) => ({
+        time: new Date(point.timestamp),
+        sgv: point.value,
+        isForecast: true,
+      }))
   );
+}
+
+/**
+ * The forecast a chart draws, in `displayMode`: null when the options do not ask for one (shown and
+ * enabled) or there is no prediction data. The one place that decides whether a forecast exists,
+ * for the plot and the overview strip alike.
+ */
+export function forecastFor(
+  options: PredictionOptions | undefined,
+  data: PredictionData | null,
+  displayMode: PredictionDisplayMode,
+  until = Infinity
+): ForecastLinePoint[][] | null {
+  return options?.show && options.enabled && data
+    ? drawnForecast(data.curves, displayMode, until)
+    : null;
 }

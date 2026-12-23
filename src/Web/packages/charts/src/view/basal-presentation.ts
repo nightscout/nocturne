@@ -1,13 +1,12 @@
 import { BasalDeliveryOrigin } from "../enums.js";
 
 /**
- * Whether a basal point departs from the schedule, which the chart paints in the
- * temp-basal colour and labels "Auto Basal" / "Temp Basal".
+ * Whether a basal point departs from the schedule, which the chart paints in the temp-basal colour
+ * and labels "Auto Basal" / "Temp Basal".
  *
- * A null `scheduledRate` means no schedule covers that time. That is an absence
- * of knowledge, not a deviation, so it must not read as one: the tooltip would
- * otherwise assert a departure from a schedule nobody knows, alongside a blank
- * "Scheduled" row.
+ * A null `scheduledRate` means no schedule covers that time. That is an absence of knowledge, not a
+ * deviation, so it must not read as one: the tooltip would otherwise assert a departure from a
+ * schedule nobody knows, alongside a blank "Scheduled" row.
  */
 export function isBasalAdjusted(
   origin: BasalDeliveryOrigin | undefined,
@@ -15,8 +14,7 @@ export function isBasalAdjusted(
   scheduledRate: number | null | undefined
 ): boolean {
   const canBeAdjusted =
-    origin === BasalDeliveryOrigin.Algorithm ||
-    origin === BasalDeliveryOrigin.Manual;
+    origin === BasalDeliveryOrigin.Algorithm || origin === BasalDeliveryOrigin.Manual;
 
   return canBeAdjusted && scheduledRate != null && rate !== scheduledRate;
 }

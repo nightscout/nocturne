@@ -42,13 +42,24 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// The transaction it opens is retried with no <c>verifySucceeded</c>: a commit that reported failure
 /// but landed is replayed, and its client-generated keys then fail with 23505 rather than writing
 /// twice, as an unlifted save retried by the execution strategy does. A check of the landed rows
-/// would run clamped and miss the backdated rows it looks for.
+/// would run clamped and miss the backdated rows it looks for. A judged transaction the write opens
+/// would join that one and go unjudged, so a write whose answer a replay would change opens its
+/// transaction first, with
+/// <see cref="RetryingTransactionExtensions.ExecuteInTransactionJudgedByCommitAsync{T}"/>, and lifts
+/// inside it. That judgement asks whether the transaction committed, and reads no row the clamp hides.
 /// </para>
 /// </remarks>
 internal static class HistoryClampLiftExtensions
 {
     private const string HistoryClampedSetting = "app.history_clamped";
     private const string Lifted = "false";
+
+    /// <remarks>
+    /// Put back when a transaction finds the setting unset. <see cref="Interceptors.TenantConnectionInterceptor"/>
+    /// writes it on every connection it opens, so only a connection opened around it finds none, and a lift runs
+    /// only for a clamped context.
+    /// </remarks>
+    private const string Clamped = "true";
 
     public static async Task<T> WriteWithHistoryClampLiftedAsync<T>(
         this NocturneDbContext ctx, Func<CancellationToken, Task<T>> write, CancellationToken ct)
@@ -69,7 +80,7 @@ internal static class HistoryClampLiftExtensions
 
         var found = await ctx.Database
             .SqlQueryRaw<string?>("SELECT current_setting({0}, true) AS \"Value\"", HistoryClampedSetting)
-            .SingleAsync(ct);
+            .SingleAsync(ct) ?? Clamped;
         try
         {
             await SetHistoryClampedAsync(ctx, Lifted, ct);
@@ -85,7 +96,7 @@ internal static class HistoryClampLiftExtensions
     /// Runs after a failed write too: EF rolls a failed save back to its savepoint, and the
     /// transaction then goes on reading.
     /// </remarks>
-    private static async Task RestoreAsync(NocturneDbContext ctx, string? found)
+    private static async Task RestoreAsync(NocturneDbContext ctx, string found)
     {
         try
         {
@@ -97,6 +108,6 @@ internal static class HistoryClampLiftExtensions
         }
     }
 
-    private static Task SetHistoryClampedAsync(NocturneDbContext ctx, string? value, CancellationToken ct) =>
+    private static Task SetHistoryClampedAsync(NocturneDbContext ctx, string value, CancellationToken ct) =>
         ctx.Database.ExecuteSqlRawAsync("SELECT set_config({0}, {1}, true)", [HistoryClampedSetting, value], ct);
 }

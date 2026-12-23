@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -33,8 +34,8 @@ internal static class ModelConventions
         // watermarks it. The connector watermark -- V4RepositoryBase.GetLatestTimestampAsync and
         // ObservedHealthSeriesRepository.GetLatestTimestampAsync -- asks for the newest timestamp of
         // one tenant and one data source at or before a bound, which the descending timestamp column
-        // answers by starting its backward scan at the bound. With neither column leading, the planner walks
-        // ix_<table>_timestamp backwards across every other tenant's rows, so a tenant whose newest
+        // answers by starting its backward scan at the bound. Off an index with neither
+        // column leading, the planner walks backwards across every other tenant's rows, so a tenant whose newest
         // row for that source is old reads most of the table to return one value. The deleted_at
         // filter keeps the scan index-only: soft-deleted rows left in the index have to be skipped a
         // heap fetch at a time, which is why it is not a size saving.
@@ -93,8 +94,7 @@ internal static class ModelConventions
 
         // On a deduplicated table the index holds only the rows reads show, so an unbounded count is
         // an index-only scan and a range read never visits a duplicate's heap tuple. A read that skips
-        // ReadVisibilityFilter cannot use it: it falls back to the (tenant_id, timestamp) index the
-        // dedup read keeps on the larger tables, or to the global timestamp index.
+        // ReadVisibilityFilter cannot use it: it falls back to the unfiltered (tenant_id, timestamp) index.
         foreach (var entity in V4VisibleSortedListEntities.Select(t => modelBuilder.Entity(t)))
         {
             entity.HasIndex(
@@ -107,10 +107,9 @@ internal static class ModelConventions
         }
 
         // A tenant's range reads by timestamp. Not partial on deleted_at, unlike the list indexes above,
-        // because the window reads over some of these tables take deleted rows too. Without it a deleted-inclusive window read of the largest tenant
-        // walks the instance-wide ix_<table>_timestamp past every other tenant's rows: on a tenant of
-        // 100k bolus calculations, half the instance, 325 ms and 127k buffers for a 100k-row read
-        // against 84 ms and 2k with it. Named for the column, which is start_timestamp on the span tables.
+        // because the window reads over some of these tables take deleted rows too. On a tenant of 100k bolus
+        // calculations, half the instance, such a read off an index on the timestamp alone took 325 ms and
+        // 127k buffers against 84 ms and 2k off this one. Named for the column, which is start_timestamp on the span tables.
         foreach (var entity in TenantTimestampIndexedEntities.Select(t => modelBuilder.Entity(t)))
         {
             var column = entity.Property(nameof(IObservationTimestamped.Timestamp)).Metadata.GetColumnName();
@@ -286,6 +285,30 @@ internal static class ModelConventions
 
     private static readonly ValueConverter<string, string> DocumentKeyCaseConverter =
         new(id => id, id => LegacyIdCase.StoredDocumentKey(id)!);
+
+    private static readonly ValueConverter<string[], string> EditedFieldsConverter =
+        new(names => string.Join(',', names), names => names.Split(',', StringSplitOptions.RemoveEmptyEntries));
+
+    private static readonly ValueComparer<string[]> EditedFieldsComparer = new(
+        (left, right) => (left ?? Array.Empty<string>()).SequenceEqual(right ?? Array.Empty<string>()),
+        names => names.Aggregate(0, (hash, name) => HashCode.Combine(hash, name)),
+        names => names.ToArray());
+
+    /// <summary>
+    /// Stores <see cref="IPersonEditedEntity.EditedFields"/> as one text. The insert by arrays
+    /// (<see cref="ArrayInsertExtensions"/>) sends an array for each column, so it cannot write an array column.
+    /// </summary>
+    internal static void ConfigureEditedFields(ModelBuilder modelBuilder)
+    {
+        foreach (var edited in modelBuilder.Model.GetEntityTypes()
+                     .Where(e => typeof(IPersonEditedEntity).IsAssignableFrom(e.ClrType)).ToList())
+        {
+            modelBuilder.Entity(edited.ClrType).Property<string[]>(nameof(IPersonEditedEntity.EditedFields))
+                .HasConversion(EditedFieldsConverter, EditedFieldsComparer)
+                .HasColumnType("text")
+                .IsRequired(false);
+        }
+    }
 
     /// <summary>Keeps <see cref="IDuplicateFlagged.IsDuplicate"/> out of every save; see <see cref="IDuplicateFlagged"/>.</summary>
     internal static void ConfigureDuplicateFlags(ModelBuilder modelBuilder)

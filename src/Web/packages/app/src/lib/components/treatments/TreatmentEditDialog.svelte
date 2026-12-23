@@ -1,10 +1,10 @@
 <script lang="ts">
   import { uniqueBy } from "#lib/utils/collections.js";
+  import { DeviceEventType } from "#lib/api/index.js";
   import type {
     BolusType,
     GlucoseType,
     GlucoseUnit,
-    DeviceEventType,
     PatientInsulin,
     TreatmentInsulinContext,
     InsulinFormulation,
@@ -569,7 +569,14 @@
         <Button type="button" variant="outline" onclick={onClose} disabled={isLoading}>
           Cancel
         </Button>
-        <Button type="submit" disabled={isLoading}>
+        <Button
+          type="submit"
+          disabled={
+            isLoading ||
+            (activeRecord?.kind === "deviceEvent" &&
+              deviceEventForm.eventType === DeviceEventType.Unknown)
+          }
+        >
           {isLoading ? "Saving..." : isCreate ? "Create record" : "Save changes"}
         </Button>
       </Dialog.Footer>

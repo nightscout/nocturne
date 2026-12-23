@@ -18,12 +18,13 @@ use crate::excursion::{
     hysteresis_window,
 };
 use crate::leaf_identity::collect_leaves_with_polarity;
-use crate::lifecycle::Renotification;
+use crate::lifecycle::{GapOutcome, Renotification};
+use crate::long_gap::{Arrival, Judged};
 use crate::model::{ConditionKind, Node, ParseResult, parse_payload};
 use crate::next_change::next_change_at;
 use crate::paths::AUTO_RESOLVE_ROOT;
 use crate::renotify::Renotify;
-use crate::supersession::Supersession;
+use crate::supersession::{Severity, Supersession};
 use crate::sustained::{TimerOp, TimerStore};
 use crate::truth::Truth;
 use crate::unknown::UnknownFacts;
@@ -69,6 +70,9 @@ pub struct Rule {
     /// The rules this one silences while it is open (engine-semantics.md
     /// §6.5.6).
     pub supersedes: Vec<Uuid>,
+    /// What `supersedes` compares in a replay; an evaluation reads the
+    /// severities of its supersession.
+    pub severity: Option<Severity>,
     /// How often an open alert is sent again, and how it escalates
     /// (engine-semantics.md §6.5.7); none repeats nothing.
     pub renotify: Option<Renotify>,
@@ -122,6 +126,8 @@ pub struct WireRule {
     pub enabled_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub supersedes: Vec<Uuid>,
+    #[serde(default)]
+    pub severity: Option<Severity>,
     /// `{interval_minutes, steps?}`; absent or `null` repeats nothing.
     #[serde(default)]
     pub renotify: Option<Value>,
@@ -172,19 +178,22 @@ impl TryFrom<WireRule> for Rule {
             glucose_freshness,
             enabled_at,
             supersedes: w.supersedes,
+            severity: w.severity,
             renotify,
         })
     }
 }
 
 /// Evaluation state carried across ticks: sustained timers and the excursion
-/// tracker, and the supersession an opening reads (engine-semantics.md
-/// §6.5.6), which is empty until the host sets it.
+/// tracker, the supersession an opening reads (engine-semantics.md §6.5.6)
+/// and the readings that fill a gap (§6.5.8). The last two are empty until the
+/// host sets them.
 #[derive(Debug, Default)]
 pub struct EngineState {
     pub timers: TimerStore,
     pub tracker: ExcursionTracker,
     pub supersession: Supersession,
+    pub arrivals: Vec<Arrival>,
 }
 
 impl EngineState {
@@ -222,8 +231,11 @@ pub struct Evaluation {
     pub held_too_long: bool,
     pub tracker: Option<TrackerState>,
     pub auto_resolved: bool,
-    /// The interval repeat this evaluation found due (engine-semantics.md
-    /// §6.5.7).
+    /// A gap ended the excursion's acknowledgement (engine-semantics.md
+    /// §6.5.8).
+    pub acknowledgement_ended: bool,
+    /// The alert sent again: after a gap (engine-semantics.md §6.5.8), or an
+    /// interval repeat this evaluation found due (§6.5.7).
     pub renotify: Option<Renotification>,
     /// Timer mutations from the root evaluation then auto-resolve, in order.
     pub timer_ops: Vec<TimerOp>,
@@ -251,6 +263,14 @@ impl TimerOp {
         o.insert("at".into(), format_instant(self.at).into());
         Value::Object(o)
     }
+}
+
+/// [`Evaluation::met_by`] as it crosses the wire.
+pub(crate) fn met_by_json(met_by: &[(usize, ConditionKind, MetPoint)]) -> Value {
+    met_by
+        .iter()
+        .map(|&(leaf_id, kind, point)| point.to_json(leaf_id, kind))
+        .collect()
 }
 
 impl RuleOutcome {
@@ -282,13 +302,7 @@ impl RuleOutcome {
             );
         }
         if !e.met_by.is_empty() {
-            o.insert(
-                "met_by".into(),
-                e.met_by
-                    .iter()
-                    .map(|&(leaf_id, kind, point)| point.to_json(leaf_id, kind))
-                    .collect(),
-            );
+            o.insert("met_by".into(), met_by_json(&e.met_by));
         }
         o.insert("transition".into(), e.transition.kind.wire().into());
         if let Some(reason) = e.transition.close_reason {
@@ -320,6 +334,9 @@ impl RuleOutcome {
         }
         if e.auto_resolved {
             o.insert("auto_resolved".into(), true.into());
+        }
+        if e.acknowledgement_ended {
+            o.insert("acknowledgement_ended".into(), true.into());
         }
         if let Some(renotification) = e.renotify {
             o.insert("renotify".into(), renotification.to_json());
@@ -421,6 +438,7 @@ pub fn evaluate_parsed_rule(
                 .and_then(|w| w.ahead(now)),
         );
     }
+    let held_since = state.tracker.hold_start(rule.id);
     let (transition, held_too_long) = match met {
         Some(met) => (
             state
@@ -449,10 +467,26 @@ pub fn evaluate_parsed_rule(
     let auto_resolved = !awaiting
         && rule.auto_resolve_enabled
         && try_auto_resolve(rule, ctx, now, state, &mut clock_anomaly);
-    let renotify = rule
-        .renotify
-        .as_ref()
-        .and_then(|policy| state.tracker.repeat(rule.id, policy, now));
+    let gap = outcome
+        .root
+        .known()
+        .map_or_else(GapOutcome::default, |met| {
+            let judged = Judged::of(body, ctx, rule.glucose_freshness, held_since, now);
+            state.tracker.judge(
+                rule.id,
+                met,
+                judged,
+                &state.arrivals,
+                rule.renotify.as_ref(),
+                now,
+            )
+        });
+    clock_anomaly.note(gap.ahead);
+    let renotify = gap.renotify.or_else(|| {
+        rule.renotify
+            .as_ref()
+            .and_then(|policy| state.tracker.repeat(rule.id, policy, now))
+    });
     let next_change_at = next_change_at(rule, body, ctx, now, state, excursion_open);
 
     RuleOutcome {
@@ -466,6 +500,7 @@ pub fn evaluate_parsed_rule(
             held_too_long,
             tracker: state.tracker.state(rule.id).copied(),
             auto_resolved,
+            acknowledgement_ended: gap.acknowledgement_ended,
             renotify,
             timer_ops: state.timers.drain_ops(),
             next_change_at,

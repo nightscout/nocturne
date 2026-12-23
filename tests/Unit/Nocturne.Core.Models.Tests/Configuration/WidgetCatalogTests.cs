@@ -129,6 +129,13 @@ public class WidgetCatalogTests
         WidgetCatalog.MainSectionsOf(null).Should().BeEmpty();
     }
 
+    [Fact]
+    public void MainSectionsOf_passes_over_a_stored_null()
+    {
+        WidgetCatalog.MainSectionsOf([null!, new WidgetConfig { Id = WidgetId.Statistics }])
+            .Should().ContainSingle().Which.Id.Should().Be(WidgetId.Statistics);
+    }
+
     // WidgetPlacement's zero value is Top, so only WidgetConfig's initialiser keeps a row written
     // before placement existed out of MainSectionsOf's discard pile.
     [Fact]

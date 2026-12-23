@@ -48,7 +48,7 @@ internal sealed class BasalRateResolver : IBasalRateResolver
             return [];
 
         var active = await _activeProfileResolver.GetActiveAtAsync(timesMills, ct);
-        var patientTimezone = (await _patientRecordRepo.GetAsync(ct))?.Timezone;
+        var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct);
         var rates = new List<double?>(timesMills.Count);
         foreach (var (timeMills, (profileName, activation)) in timesMills.Zip(active))
         {
@@ -80,7 +80,7 @@ internal sealed class BasalRateResolver : IBasalRateResolver
     {
         var spans = await _activeProfileResolver.GetProfileSpansForRangeAsync(fromMs, toMs, ct);
 
-        var patientTimezone = (await _patientRecordRepo.GetAsync(ct))?.Timezone;
+        var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct);
         var stores = new Dictionary<string, StoreVersions>(StringComparer.Ordinal);
         foreach (var name in spans.Select(s => s.ProfileName).Distinct(StringComparer.Ordinal))
         {
@@ -89,19 +89,7 @@ internal sealed class BasalRateResolver : IBasalRateResolver
                 await _versions.GetVersionsAsync(_therapyRepo, name, ct));
         }
 
-        var timezones = new Dictionary<string, TimeZoneInfo?>(StringComparer.Ordinal);
-        foreach (var id in stores.Values.SelectMany(s => s.Settings).Select(v => v.Timezone)
-                     .Concat(spans.Select(s => s.Schedules?.Timezone))
-                     .Append(patientTimezone)
-                     .OfType<string>()
-                     .Where(id => id.Length > 0)
-                     .Distinct(StringComparer.Ordinal))
-        {
-            // TimeZoneHelper resolves IANA/Windows IDs and mis-cased IANA IDs (e.g. "ETC/GMT-2").
-            timezones[id] = TimeZoneHelper.TryGetTimeZoneInfoFromId(id, out var tz) ? tz : null;
-            if (timezones[id] is null)
-                _logger.LogWarning("Timezone '{Timezone}' could not be resolved", id);
-        }
+        var zones = new ZoneCache(_logger);
 
         // Closure over pre-fetched data — no DB access inside.
         return timeMills =>
@@ -114,12 +102,13 @@ internal sealed class BasalRateResolver : IBasalRateResolver
             var adjustment = span.Adjustment;
 
             // null when unset/unresolvable so the stamp is read as UTC.
-            var tzId = ScheduleTimeHelper.TimezoneOf(
-                patientTimezone, span.Schedules?.Timezone, ProfileVersionCache.ActiveAt(store.Settings, at)?.Timezone);
-            var tz = tzId is null ? null : timezones.GetValueOrDefault(tzId);
-            var entries = span.Schedules is { } snapshot
-                ? snapshot.Basal
-                : ProfileVersionCache.ActiveAt(store.Basal, at)?.Entries;
+            var tzId = ActiveSchedule.TimezoneAt(patientTimezone, span.Schedules?.Timezone, store.Settings, timeMills);
+            var tz = zones.Of(tzId);
+            var entries = ActiveSchedule.EntriesOf(
+                span.Schedules,
+                ProfileVersionCache.ActiveAt(store.Basal, at),
+                stored => stored.Entries,
+                snapshot => snapshot.Basal);
 
             if (entries is null
                 || ScheduleResolution.FindValueAtTime(

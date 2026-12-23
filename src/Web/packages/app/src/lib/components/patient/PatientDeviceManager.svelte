@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from "svelte-sonner";
   import { resolve } from "$app/paths";
   import { labelFor } from "#lib/components/ui/enum-value.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
@@ -32,12 +33,14 @@
     DeviceCategory,
     AidAlgorithm,
   } from "#lib/api/index.js";
-  import { deviceCategoryLabels, aidAlgorithmLabels } from "./labels";
+  import { deviceCategoryLabels, aidAlgorithmLabels } from "./labels.svelte";
   import { DeviceListState } from "./state.svelte";
-  import { FormError, useSubmission } from "#lib/forms/index.js";
+  import { FormError, describeSubmitError, useSubmission } from "#lib/forms/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import DeviceNameCombobox from "./DeviceNameCombobox.svelte";
   import { trackerNote } from "./device-catalog";
+  import UsageDateFields from "./UsageDateFields.svelte";
+  import { endsBeforeStart } from "./usage-dates";
   import { plural } from "#lib/utils/plural.js";
 
   interface Props {
@@ -114,7 +117,9 @@
 
   let dialogOpen = $state(false);
   let editing = $state<PatientDevice | null>(null);
-  let deleteId = $state<string | null>(null);
+  let toDelete = $state.raw<PatientDevice | null>(null);
+  let isDeleting = $state(false);
+  let deleteError = $state<string | null>(null);
 
   let deviceCategory = $state<string>(DeviceCategory.InsulinPump);
   let deviceManufacturer = $state("");
@@ -184,10 +189,32 @@
     dialogOpen = true;
   }
 
+  function deviceName(device: PatientDevice): string {
+    return [device.manufacturer, device.model].filter(Boolean).join(" ") || "Unknown device";
+  }
+
+  function askToDelete(device: PatientDevice) {
+    deleteError = null;
+    toDelete = device;
+  }
+
+  // The reader can cancel while a delete runs, and ask to delete another device. A delete then
+  // changes only the dialog it was started from.
   async function handleDelete() {
-    if (!deleteId) return;
-    await deviceList.remove(deleteId);
-    deleteId = null;
+    const deleted = toDelete;
+    if (!deleted?.id) return;
+    isDeleting = true;
+    deleteError = null;
+    try {
+      await deviceList.remove(deleted.id);
+      if (toDelete === deleted) toDelete = null;
+    } catch (err) {
+      const reason = describeSubmitError(err, "Failed to delete the device.");
+      if (toDelete === deleted) deleteError = reason;
+      else toast.error(`Failed to delete ${deviceName(deleted)}`, { description: reason });
+    } finally {
+      isDeleting = false;
+    }
   }
 
   // ── Rank reordering ─────────────────────────────────────────────
@@ -240,14 +267,14 @@
             </div>
             <div class="flex-1 min-w-0">
               <Card.Title class="text-sm font-medium">
-                {[device.manufacturer, device.model].filter(Boolean).join(" ") || "Unknown device"}
+                {deviceName(device)}
               </Card.Title>
               <Card.Description size="sm">
                 {device.deviceCategory
-                  ? (deviceCategoryLabels[device.deviceCategory] ?? device.deviceCategory)
+                  ? (deviceCategoryLabels()[device.deviceCategory] ?? device.deviceCategory)
                   : "Unknown category"}
                 {#if device.aidAlgorithm && device.aidAlgorithm !== AidAlgorithm.None}
-                  &middot; {aidAlgorithmLabels[device.aidAlgorithm] ?? device.aidAlgorithm}
+                  &middot; {aidAlgorithmLabels()[device.aidAlgorithm] ?? device.aidAlgorithm}
                 {/if}
               </Card.Description>
             </div>
@@ -256,7 +283,8 @@
                 variant="ghost-destructive"
                 size="icon"
                 class="shrink-0"
-                onclick={() => deviceList.remove(device.id!)}
+                aria-label="Delete {deviceName(device)}"
+                onclick={() => askToDelete(device)}
               >
                 <Trash2 class="h-4 w-4" />
               </Button>
@@ -313,11 +341,11 @@
               >
                 <Select.Trigger id="device-category">
                   {inlineCategory
-                    ? (labelFor(deviceCategoryLabels, inlineCategory) ?? inlineCategory)
+                    ? (labelFor(deviceCategoryLabels(), inlineCategory) ?? inlineCategory)
                     : "Select category"}
                 </Select.Trigger>
                 <Select.Content>
-                  {#each Object.entries(deviceCategoryLabels) as [value, label] (value)}
+                  {#each Object.entries(deviceCategoryLabels()) as [value, label] (value)}
                     <Select.Item {value} {label} />
                   {/each}
                 </Select.Content>
@@ -330,7 +358,7 @@
                 name={deviceList.createForm.fields.manufacturer.as("text").name}
                 id="manufacturer"
                 bind:value={inlineManufacturer}
-                placeholder="e.g. Dexcom, Insulet"
+                placeholder="For example, Dexcom, Insulet"
               />
             </div>
 
@@ -344,11 +372,11 @@
                 >
                   <Select.Trigger id="aid-algorithm">
                     {inlineAidAlgorithm
-                      ? (labelFor(aidAlgorithmLabels, inlineAidAlgorithm) ?? inlineAidAlgorithm)
+                      ? (labelFor(aidAlgorithmLabels(), inlineAidAlgorithm) ?? inlineAidAlgorithm)
                       : "Select algorithm"}
                   </Select.Trigger>
                   <Select.Content>
-                    {#each Object.entries(aidAlgorithmLabels) as [value, label] (value)}
+                    {#each Object.entries(aidAlgorithmLabels()) as [value, label] (value)}
                       <Select.Item {value} {label} />
                     {/each}
                   </Select.Content>
@@ -409,7 +437,7 @@
                 {device.model ?? ""}
               </span>
               <Badge variant="secondary">
-                {labelFor(deviceCategoryLabels, device.deviceCategory) ?? device.deviceCategory}
+                {labelFor(deviceCategoryLabels(), device.deviceCategory) ?? device.deviceCategory}
               </Badge>
               {#if device.isCurrent}
                 <Badge variant="success">Current</Badge>
@@ -417,9 +445,7 @@
             </div>
             <div class="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
               {#if device.aidAlgorithm && device.aidAlgorithm !== AidAlgorithm.None}
-                <span>
-                  AID: {aidAlgorithmLabels[device.aidAlgorithm] ?? device.aidAlgorithm}
-                </span>
+                <span>AID: {aidAlgorithmLabels()[device.aidAlgorithm] ?? device.aidAlgorithm}</span>
               {/if}
               {#if device.startDate}
                 <span>From {formatDate(device.startDate)}</span>
@@ -458,10 +484,20 @@
                 </Button>
               </div>
             {/if}
-            <Button variant="ghost" size="icon" onclick={() => openDialog(device)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Edit device"
+              onclick={() => openDialog(device)}
+            >
               <Pencil class="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="icon" onclick={() => (deleteId = device.id ?? null)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Delete {deviceName(device)}"
+              onclick={() => askToDelete(device)}
+            >
               <Trash2 class="h-4 w-4 text-destructive" />
             </Button>
           </div>
@@ -489,7 +525,12 @@
         </p>
       </div>
       <div class="space-y-2">
-        {#each deviceList.discoveredSources as source (JSON.stringify( [source.dataSource, source.device] ))}
+        {#each
+          deviceList.discoveredSources as source (JSON.stringify([
+            source.dataSource,
+            source.device,
+          ]))
+        }
           <div class="flex items-center justify-between rounded-lg border border-dashed p-3">
             <div class="space-y-1 min-w-0 flex-1">
               <div class="flex items-center gap-2 flex-wrap">
@@ -577,10 +618,10 @@
               }}
             >
               <Select.Trigger id="device-category">
-                {labelFor(deviceCategoryLabels, deviceCategory) ?? deviceCategory}
+                {labelFor(deviceCategoryLabels(), deviceCategory) ?? deviceCategory}
               </Select.Trigger>
               <Select.Content>
-                {#each Object.entries(deviceCategoryLabels) as [value, label] (value)}
+                {#each Object.entries(deviceCategoryLabels()) as [value, label] (value)}
                   <Select.Item {value} {label} />
                 {/each}
               </Select.Content>
@@ -593,7 +634,7 @@
               name={deviceFields.manufacturer.as("text").name}
               id="device-manufacturer"
               bind:value={deviceManufacturer}
-              placeholder="e.g. Medtronic, Dexcom"
+              placeholder="For example, Medtronic, Dexcom"
             />
           </div>
 
@@ -607,11 +648,11 @@
               >
                 <Select.Trigger id="device-aid">
                   {deviceAidAlgorithm
-                    ? (labelFor(aidAlgorithmLabels, deviceAidAlgorithm) ?? deviceAidAlgorithm)
+                    ? (labelFor(aidAlgorithmLabels(), deviceAidAlgorithm) ?? deviceAidAlgorithm)
                     : "Select algorithm"}
                 </Select.Trigger>
                 <Select.Content>
-                  {#each Object.entries(aidAlgorithmLabels) as [value, label] (value)}
+                  {#each Object.entries(aidAlgorithmLabels()) as [value, label] (value)}
                     <Select.Item {value} {label} />
                   {/each}
                 </Select.Content>
@@ -629,26 +670,13 @@
             />
           </div>
 
-          <div class="grid gap-4 @sm:grid-cols-2">
-            <div class="space-y-2">
-              <Label for="device-start">Start date</Label>
-              <Input
-                name={deviceFields.startDate.as("date").name}
-                id="device-start"
-                type="date"
-                bind:value={deviceStartDate}
-              />
-            </div>
-            <div class="space-y-2">
-              <Label for="device-end">End date</Label>
-              <Input
-                name={deviceFields.endDate.as("date").name}
-                id="device-end"
-                type="date"
-                bind:value={deviceEndDate}
-              />
-            </div>
-          </div>
+          <UsageDateFields
+            idPrefix="device"
+            startName={deviceFields.startDate.as("date").name}
+            endName={deviceFields.endDate.as("date").name}
+            bind:startDate={deviceStartDate}
+            bind:endDate={deviceEndDate}
+          />
 
           <div class="flex items-center gap-2">
             <Checkbox
@@ -679,7 +707,10 @@
           <Button type="button" variant="outline" onclick={() => (dialogOpen = false)}>
             Cancel
           </Button>
-          <Button type="submit" disabled={dialogSaving}>
+          <Button
+            type="submit"
+            disabled={dialogSaving || endsBeforeStart(deviceStartDate, deviceEndDate)}
+          >
             {#if dialogSaving}
               <Loader2 class="mr-2 h-4 w-4 animate-spin" />
             {:else}
@@ -691,20 +722,25 @@
       </form>
     </Dialog.Content>
   </Dialog.Root>
-
-  <!-- Device Delete Confirmation -->
-  <ConfirmDialog
-    open={deleteId !== null}
-    onOpenChange={(open) => {
-      if (!open) deleteId = null;
-    }}
-    title="Delete device"
-    confirmLabel="Delete"
-    destructive
-    onConfirm={handleDelete}
-  >
-    {#snippet description()}
-      Are you sure you want to delete this device? This action cannot be undone.
-    {/snippet}
-  </ConfirmDialog>
 {/if}
+
+<ConfirmDialog
+  open={toDelete !== null}
+  onOpenChange={(open) => {
+    if (!open) toDelete = null;
+  }}
+  title="Delete device"
+  confirmLabel="Delete"
+  destructive
+  busy={isDeleting}
+  onConfirm={handleDelete}
+>
+  {#snippet description()}
+    Nocturne deletes <strong>{toDelete ? deviceName(toDelete) : ""}</strong> from your device list.
+    You cannot undo this action.
+  {/snippet}
+
+  {#if deleteError}
+    <p role="alert" class="text-sm text-destructive">{deleteError}</p>
+  {/if}
+</ConfirmDialog>

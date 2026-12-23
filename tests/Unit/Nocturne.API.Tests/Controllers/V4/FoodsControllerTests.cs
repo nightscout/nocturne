@@ -103,6 +103,23 @@ public class FoodsControllerTests : IDisposable
         problem.Value.Should().BeOfType<Microsoft.AspNetCore.Mvc.ProblemDetails>().Which.Detail.Should().Be("Name is required");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_null_quick_pick_item_is_refused_by_its_place_before_the_food_is_stored(bool creates)
+    {
+        var controller = CreateController(null);
+        var food = new Food { Name = "Breakfast", Type = "quickpick", Foods = [new(), null!] };
+
+        var result = creates ? await controller.CreateFood(food) : await controller.UpdateFood("stored", food);
+
+        var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        problem.Value.Should().BeOfType<Microsoft.AspNetCore.Mvc.ProblemDetails>()
+            .Which.Detail.Should().Be("Quick pick item at index 1 is invalid: it must not be null");
+        _foodServiceMock.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task UpdateFood_WhenTheNameSanitizesToEmpty_Returns400WithNameRequired()
     {

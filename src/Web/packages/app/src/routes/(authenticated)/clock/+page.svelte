@@ -201,12 +201,18 @@
                       variant="outline"
                       size="sm"
                       class="flex-1"
-                      onclick={() => goto(resolve(`clock/config/${face.id}`))}>Edit</Button
+                      onclick={() => goto(resolve(`clock/config/${face.id}`))}
                     >
+                      Edit
+                    </Button>
                   {/if}
-                  <Button size="sm" class="flex-1" onclick={() => goto(resolve(`clock/${face.id}`))}
-                    >Open</Button
+                  <Button
+                    size="sm"
+                    class="flex-1"
+                    onclick={() => goto(resolve(`clock/${face.id}`))}
                   >
+                    Open
+                  </Button>
                 </div>
                 {#if canManage}
                   <Button

@@ -128,6 +128,20 @@ public class RemoteAccountIntegrationTests : ApiIntegrationTestBase
         asDelegated.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
+    [Theory]
+    [InlineData(RoleSeeds.Viewer)]
+    [InlineData(RoleSeeds.Admin)]
+    public async Task An_operator_who_adds_an_account_that_does_not_exist_gets_the_refusal_of_a_remote_one(string roleSlug)
+    {
+        await using var conn = await OpenPostgresAsync();
+        using var operatorSession = await OperatorSessionAsync(conn);
+        var role = await AuthTestHelpers.GetTenantRoleIdAsync(conn, Fixture.TenantId, roleSlug);
+
+        await ShouldRefuseAdministrationAsync(await operatorSession.PostAsJsonAsync(
+            $"/api/v4/admin/tenants/{Fixture.TenantId}/members",
+            new { subjectId = Guid.CreateVersion7(), roleIds = new[] { role } }));
+    }
+
     [Fact]
     public async Task A_remote_member_is_offered_no_recovery_and_no_sign_in_an_operator_can_mint()
     {

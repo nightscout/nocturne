@@ -1,12 +1,13 @@
 using System.Text.Json;
 using Nocturne.API.Reports;
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Treatments;
-using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Widget;
@@ -26,11 +27,12 @@ namespace Nocturne.API.Services.Analytics;
 public class WidgetSummaryService : IWidgetSummaryService
 {
     private readonly IEntryService _entryService;
+    private readonly ICanonicalGlucoseService _canonicalGlucose;
     private readonly IIobCobReader _iobCobReader;
     private readonly InsulinDeliveryReader _insulinDelivery;
-    private readonly IApsSnapshotRepository _apsSnapshots;
+    private readonly CurrentBasalReader _currentBasal;
     private readonly ITrackerRepository _trackerRepository;
-    private readonly INotificationV1Service _notificationService;
+    private readonly IEngineAlarmRelay _alarms;
     private readonly IGlucoseStatusClassifier _statusClassifier;
     private readonly IAlertRepository _alertRepository;
     private readonly ICategoryReadContext _categoryReadContext;
@@ -42,18 +44,29 @@ public class WidgetSummaryService : IWidgetSummaryService
     /// </summary>
     private const long CgmIntervalMills = 5 * 60 * 1000;
 
+    private const long MinuteMills = 60_000;
+
     /// <summary>
-    /// How far back a temp basal still marks the tenant as a pump user.
+    /// The most readings read for an hour of history, the newest kept: twice those of a one-minute sensor, as
+    /// the chart allows (<see cref="Nocturne.API.Services.ChartData.Stages.DataFetchStage"/>).
     /// </summary>
-    private static readonly TimeSpan PumpLookback = TimeSpan.FromHours(24);
+    private const int MaxReadingsPerHour = 120;
+
+    /// <summary>How old the newest cycle may be before the tenant is read as having no loop.</summary>
+    private const long LoopRecentMills = 6 * 60 * MinuteMills;
+
+    private const long LoopEnactedMills = 15 * MinuteMills;
+    private const long LoopWarnMills = 30 * MinuteMills;
+    private const long LoopUrgentMills = 60 * MinuteMills;
 
     public WidgetSummaryService(
         IEntryService entryService,
+        ICanonicalGlucoseService canonicalGlucose,
         IIobCobReader iobCobReader,
         InsulinDeliveryReader insulinDelivery,
-        IApsSnapshotRepository apsSnapshots,
+        CurrentBasalReader currentBasal,
         ITrackerRepository trackerRepository,
-        INotificationV1Service notificationService,
+        IEngineAlarmRelay alarms,
         IGlucoseStatusClassifier statusClassifier,
         IAlertRepository alertRepository,
         ICategoryReadContext categoryReadContext,
@@ -63,11 +76,12 @@ public class WidgetSummaryService : IWidgetSummaryService
     {
         _time = timeProvider;
         _entryService = entryService;
+        _canonicalGlucose = canonicalGlucose;
         _iobCobReader = iobCobReader;
         _insulinDelivery = insulinDelivery;
-        _apsSnapshots = apsSnapshots;
+        _currentBasal = currentBasal;
         _trackerRepository = trackerRepository;
-        _notificationService = notificationService;
+        _alarms = alarms;
         _statusClassifier = statusClassifier;
         _alertRepository = alertRepository;
         _categoryReadContext = categoryReadContext;
@@ -78,6 +92,7 @@ public class WidgetSummaryService : IWidgetSummaryService
     public async Task<V4SummaryResponse> GetSummaryAsync(
         int hours = 0,
         bool includePredictions = false,
+        SummaryAlarmViewer? alarmViewer = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -85,70 +100,94 @@ public class WidgetSummaryService : IWidgetSummaryService
         var response = new V4SummaryResponse
         {
             ServerMills = currentTime,
+            AlarmKnown = false,
         };
 
         // Fetch data sequentially (EF Core DbContext is not thread-safe)
-        var entryCount = hours > 0 ? (hours * 12) + 1 : 1; // 12 readings per hour (5-minute intervals)
-        // Meter and calibration entries are not CGM readings, so they never become the current reading.
-        var entries = (await _entryService.GetEntriesAsync("sgv", entryCount, 0, cancellationToken)).ToList();
-        var trackerInstances = await _trackerRepository.GetActiveInstancesAsync(cancellationToken);
-
-        // Process glucose readings
-        ProcessGlucoseReadings(response, entries, hours, currentTime);
+        ProcessGlucoseReadings(response, await ReadGlucoseAsync(hours, currentTime, cancellationToken));
         await ClassifyCurrentReadingAsync(response, currentTime, cancellationToken);
+        await FillCurrentDeltaAsync(response, cancellationToken);
 
         // Calculate IOB and COB using v4 types
-        await CalculateIobCobAsync(response, cancellationToken);
+        var onBoard = await CalculateIobCobAsync(response, cancellationToken);
+
+        var cycleRead = _currentBasal.ReadNewestCycleAsync(currentTime, cancellationToken);
+        var newestCycle = await NoneWhenFailedAsync(cycleRead);
+        response.Loop = LoopStatusOf(newestCycle, currentTime);
+        if (onBoard is not null)
+        {
+            response.Basal = await _currentBasal.ReadAsync(onBoard.Inputs, cycleRead, currentTime, cancellationToken);
+        }
 
         await ReadBasalInjectionAsync(response, currentTime, cancellationToken);
 
+        if (_categoryReadContext.IsShare)
+        {
+            return response;
+        }
+
         // Process tracker statuses
+        var trackerInstances = await _trackerRepository.GetActiveInstancesAsync(cancellationToken);
         response.Trackers = TrackerStatusCondenser.Condense(trackerInstances, _time.GetUtcNow().UtcDateTime);
 
-        // Get alarm state
-        await ProcessAlarmStateAsync(response, cancellationToken);
+        if (alarmViewer is not null)
+        {
+            await ReadAlarmAsync(response, alarmViewer, cancellationToken);
+        }
 
         // Include predictions if requested
         if (includePredictions)
         {
-            await ProcessPredictionsAsync(response, cancellationToken);
+            ProcessPredictions(response, newestCycle);
         }
 
         return response;
     }
 
     /// <summary>
-    /// Process glucose readings into the widget format
+    /// The sensor readings of the last <paramref name="hours"/>, newest first. The newest reading alone when
+    /// <paramref name="hours"/> is 0 or holds none, since the current reading is served however old it is.
     /// </summary>
-    private void ProcessGlucoseReadings(
-        V4SummaryResponse response,
-        List<Entry> entries,
-        int hours,
-        long currentTime
-    )
+    private async Task<List<Entry>> ReadGlucoseAsync(int hours, long now, CancellationToken cancellationToken)
+    {
+        // Meter and calibration entries are not CGM readings, so they never become the current reading.
+        var newest = new EntryQuery
+        {
+            Type = "sgv",
+            Count = 1,
+            ToMills = DeviceClockSkew.LatestCredible(now.ToUtcDateTime()).ToMills(),
+        };
+        if (hours > 0)
+        {
+            var window = newest with { FromMills = now - (hours * 60 * MinuteMills), Count = hours * MaxReadingsPerHour };
+            var readings = (await _entryService.QueryEntriesAsync(window, cancellationToken)).ToList();
+            if (readings.Count > 0)
+            {
+                return readings;
+            }
+        }
+
+        return (await _entryService.QueryEntriesAsync(newest, cancellationToken)).ToList();
+    }
+
+    /// <summary>
+    /// Sets the newest of <paramref name="entries"/> as the current reading and the others as the history.
+    /// </summary>
+    private static void ProcessGlucoseReadings(V4SummaryResponse response, List<Entry> entries)
     {
         if (!entries.Any())
         {
             return;
         }
 
-        // Entries are typically ordered newest first, so the first entry is current
         var currentEntry = entries.First();
         response.Current = MapEntryToGlucoseReading(currentEntry);
 
-        // If hours > 0, include history (excluding current)
-        if (hours > 0)
-        {
-            var cutoffMills = currentTime - (hours * 60 * 60 * 1000L);
-
-            // Filter entries within the time range and exclude the current reading
-            var historyEntries = entries
-                .Where(e => e.Mills >= cutoffMills && e.Id != currentEntry.Id)
-                .OrderBy(e => e.Mills) // Order oldest to newest for history
-                .ToList();
-
-            response.History = historyEntries.Select(MapEntryToGlucoseReading).ToList();
-        }
+        response.History = entries
+            .Where(e => e.Id != currentEntry.Id)
+            .OrderBy(e => e.Mills)
+            .Select(MapEntryToGlucoseReading)
+            .ToList();
     }
 
     private async Task ClassifyCurrentReadingAsync(
@@ -191,6 +230,29 @@ public class WidgetSummaryService : IWidgetSummaryService
         }
     }
 
+    private async Task FillCurrentDeltaAsync(V4SummaryResponse response, CancellationToken cancellationToken)
+    {
+        if (response.Current is not { } current)
+        {
+            return;
+        }
+
+        current.Delta = null;
+        try
+        {
+            var latest = await _canonicalGlucose.GetLatestTrustedAsync(cancellationToken);
+            if (latest is not null && latest.Mills == current.Mills)
+            {
+                current.Delta = await CurrentGlucoseChange.ForAsync(
+                    latest, _canonicalGlucose, _logger, cancellationToken);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Error reading the latest glucose for the widget summary's delta");
+        }
+    }
+
     /// <summary>
     /// Map an Entry to a V4GlucoseReading
     /// </summary>
@@ -204,13 +266,14 @@ public class WidgetSummaryService : IWidgetSummaryService
             Delta = entry.Delta,
             Mills = entry.Mills,
             Noise = entry.Noise,
+            OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(entry.OutsideSensorRange),
         };
     }
 
     /// <summary>
-    /// Calculate IOB and COB values from v4 repositories
+    /// Fills the IOB and COB of <paramref name="response"/> and returns the reading behind them; null when it failed.
     /// </summary>
-    private async Task CalculateIobCobAsync(
+    private async Task<IobCobReading?> CalculateIobCobAsync(
         V4SummaryResponse response,
         CancellationToken cancellationToken
     )
@@ -219,7 +282,9 @@ public class WidgetSummaryService : IWidgetSummaryService
         {
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
 
-            var reading = await _iobCobReader.ReadTotalAsync(now, live: true, cancellationToken);
+            var reading = _categoryReadContext.IsShare
+                ? await _iobCobReader.ReadDeviceTotalsAsync(now, cancellationToken)
+                : await _iobCobReader.ReadFreshTotalAsync(now, cancellationToken);
             var onBoard = OnBoardFigures.Of(reading);
             response.IobKnown = onBoard.Insulin is not null;
             response.NoInsulinActionTime = reading.NoInsulinActionTime;
@@ -227,21 +292,98 @@ public class WidgetSummaryService : IWidgetSummaryService
             response.CobKnown = onBoard.Carbs is not null;
             response.Cob = onBoard.Carbs ?? 0;
             response.CobMissingSettings = reading.CobMissingSettings;
+
+            if (response.IobKnown)
+            {
+                response.IobDetail = DetailOf(
+                    reading.Iob.ReportedByDevice, reading.Iob.DeviceAlgorithm, reading.Iob.Device,
+                    reading.Iob.DeviceHoldsUntil ?? now + DeviceReportedValues.RecencyThresholdMs);
+                response.IobDetail.BasalIob = reading.Iob.BasalIob is { } basalIob ? OnBoardRounding.Iob(basalIob) : null;
+                response.IobDetail.ExtendedBolusCountedWhole = reading.Iob.ExtendedBolusCountedWhole;
+            }
+
+            if (response.CobKnown)
+            {
+                response.CobDetail = DetailOf(
+                    reading.Cob!.ReportedByDevice, reading.Cob.DeviceAlgorithm, reading.Cob.Device,
+                    reading.Cob.DeviceHoldsUntil ?? now + DeviceReportedValues.CobRecencyThresholdMs);
+            }
+
+            return reading;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Error calculating IOB/COB for widget summary");
             response.Iob = 0;
             response.IobKnown = false;
             response.Cob = 0;
             response.CobKnown = false;
+            return null;
         }
+    }
+
+    private static V4OnBoardDetail DetailOf(bool reportedByDevice, AidAlgorithm? algorithm, string? device, long holdsUntil) =>
+        new()
+        {
+            Source = !reportedByDevice ? OnBoardSource.Calculated
+                : algorithm is null ? OnBoardSource.Pump
+                : OnBoardSource.Algorithm,
+            Algorithm = algorithm,
+            Device = reportedByDevice ? device : null,
+            HoldsUntilMills = holdsUntil,
+        };
+
+    private async Task<ApsSnapshot?> NoneWhenFailedAsync(Task<ApsSnapshot?> cycleRead)
+    {
+        try
+        {
+            return await cycleRead;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Error reading the newest loop cycle for widget summary");
+            return null;
+        }
+    }
+
+    private static V4LoopStatus? LoopStatusOf(ApsSnapshot? cycle, long now)
+    {
+        if (cycle is null || cycle.Mills < now - LoopRecentMills)
+        {
+            return null;
+        }
+
+        var enactedMills = ApsStoredColumns.EnactedMills(cycle, DeviceClockSkew.LatestCredible(now.ToUtcDateTime()));
+        var failure = ApsStoredColumns.LoopFailure(cycle.LoopJson);
+        return new V4LoopStatus
+        {
+            Algorithm = cycle.AidAlgorithm,
+            DataSource = cycle.DataSource,
+            CycleMills = cycle.Mills,
+            Failure = failure?.Kind,
+            FailureReason = failure?.Reason,
+            EnactedUntilMills = cycle.Enacted ? enactedMills + LoopEnactedMills : null,
+            WarnFromMills = cycle.Mills + LoopWarnMills,
+            UrgentFromMills = cycle.Mills + LoopUrgentMills,
+            EventualBg = cycle.EventualBg,
+            Iob = cycle.Iob is { } iob ? OnBoardRounding.Iob(iob) : null,
+            Cob = cycle.Cob is { } cob ? OnBoardRounding.Cob(cob) : null,
+            Enacted = cycle is { Enacted: true, EnactedRate: { } rate }
+                ? new V4LoopEnacted
+                {
+                    Mills = enactedMills,
+                    Rate = rate,
+                    Duration = cycle.EnactedDuration,
+                    BolusVolume = cycle.EnactedBolusVolume,
+                }
+                : null,
+        };
     }
 
     /// <summary>
     /// Sets <see cref="V4SummaryResponse.BasalInjection"/> for a tenant with basal injections and no
-    /// temp basals in <see cref="PumpLookback"/>. Unlike <see cref="InsulinDeliveryReader.InjectionsReach"/>, which asks
-    /// whether a dose runs inside a window, a last dose that no longer covers now still shows; it then has no rate.
+    /// temp basals in <see cref="CurrentBasalReader.PumpLookback"/>. Unlike in a delivery over a window
+    /// (<see cref="InsulinDeliveryReader.DeliverAsync"/>), a last dose that no longer covers now still shows; it then has no rate.
     /// The rate is the piece of <see cref="StatisticsService.BasalInjectionPieces"/> that covers now.
     /// </summary>
     private async Task ReadBasalInjectionAsync(
@@ -259,9 +401,8 @@ public class WidgetSummaryService : IWidgetSummaryService
             return;
         }
 
-        var pumpFrom = nowUtc - PumpLookback;
-        var temps = await _insulinDelivery.ReadTempBasalsAsync(pumpFrom, nowUtc, cancellationToken);
-        if (StatisticsService.DeliveredWithin(temps, PumpSuspensions.None, pumpFrom, now).Count > 0)
+        var temps = await _insulinDelivery.ReadTempBasalsAsync(nowUtc - CurrentBasalReader.PumpLookback, nowUtc, cancellationToken);
+        if (CurrentBasalReader.HasRecentTempBasals(temps, now))
         {
             return;
         }
@@ -281,91 +422,40 @@ public class WidgetSummaryService : IWidgetSummaryService
         };
     }
 
-    /// <summary>
-    /// Process alarm state from notification service
-    /// </summary>
-    private async Task ProcessAlarmStateAsync(
+    private async Task ReadAlarmAsync(
         V4SummaryResponse response,
+        SummaryAlarmViewer viewer,
         CancellationToken cancellationToken
     )
     {
         try
         {
-            // Get admin notifications which may include active alarms
-            var adminNotifies = await _notificationService.GetAdminNotifiesAsync(
-                null, // No subject filter for alarms
-                cancellationToken
-            );
-
-            if (adminNotifies?.Message?.Notifies?.Any() == true)
-            {
-                // Find the most recent/active notification
-                // Note: AdminNotification doesn't have alarm-specific fields like Level/Group
-                // This is a simplified version - for full alarm support, integrate with the alert system
-                var activeNotification = adminNotifies.Message.Notifies
-                    .OrderByDescending(n => n.LastRecorded)
-                    .FirstOrDefault();
-
-                if (activeNotification != null)
-                {
-                    // Create a basic alarm state from the admin notification
-                    response.Alarm = new V4AlarmState
-                    {
-                        Level = 1, // Default level for admin notifications
-                        Type = "admin",
-                        Message = activeNotification.Title,
-                        TriggeredMills = activeNotification.LastRecorded,
-                        IsSilenced = false,
-                        SilenceExpiresMills = null,
-                    };
-                }
-            }
+            response.Alarm = await _alarms.DisplayedAlarmAsync(viewer.SubjectId, cancellationToken);
+            response.AlarmKnown = true;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Error processing alarm state for widget summary");
-            // Alarm state is optional, continue without it
+            _logger.LogWarning(ex, "Error reading the alarm for widget summary");
         }
     }
 
     /// <summary>
     /// Extract predictions from the most recent APS snapshot
     /// </summary>
-    private async Task ProcessPredictionsAsync(
-        V4SummaryResponse response,
-        CancellationToken cancellationToken
-    )
+    private static void ProcessPredictions(V4SummaryResponse response, ApsSnapshot? latest)
     {
-        try
+        if (latest is null)
         {
-            var snapshots = await _apsSnapshots.GetAsync(
-                from: null,
-                to: null,
-                device: null,
-                source: null,
-                limit: 1,
-                offset: 0,
-                descending: true,
-                ct: cancellationToken);
-
-            var latest = snapshots.FirstOrDefault();
-            if (latest == null)
-            {
-                return;
-            }
-
-            if (latest.AidAlgorithm == AidAlgorithm.Loop)
-            {
-                ExtractLoopPredictions(response, latest);
-            }
-            else
-            {
-                ExtractOpenApsPredictions(response, latest);
-            }
+            return;
         }
-        catch (Exception ex)
+
+        if (latest.AidAlgorithm == AidAlgorithm.Loop)
         {
-            _logger.LogWarning(ex, "Error processing predictions for widget summary");
+            ExtractLoopPredictions(response, latest);
+        }
+        else
+        {
+            ExtractOpenApsPredictions(response, latest);
         }
     }
 

@@ -79,7 +79,7 @@ const goalCells = () => page.getByTestId("goals-count");
 async function openReviewThenShowGoals() {
   pageState.url = new URL("http://localhost/?lens=review");
   nav.address = new URL(pageState.url.href);
-  render(PeoplePage);
+  await render(PeoplePage);
   await expect.element(page.getByTestId("review-row").first()).toBeVisible();
   expect(goalCells().elements()).toHaveLength(0);
 
@@ -140,7 +140,7 @@ describe("the Goals column of the Review lens", () => {
     nav.address = new URL(pageState.url.href);
     reads.overviews[overviewAt(false)] = { tenants: crowd() };
     reads.reviews[""] = reviewOf(crowd());
-    render(PeoplePage);
+    await render(PeoplePage);
     await expect.element(page.getByTestId("review-row").first()).toBeVisible();
 
     reads.overviews[overviewAt(true, "am")] = { tenants: crowd(judged) };

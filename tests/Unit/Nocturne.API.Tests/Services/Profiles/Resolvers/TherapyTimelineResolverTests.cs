@@ -83,6 +83,20 @@ public sealed class TherapyTimelineResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task BuildAsync_ReadsEachOfSeveralEditsFromItsOwnStart()
+    {
+        const long hour = 3_600_000;
+        SetupSpans(new ProfileSpan("Rhys", From, To, null));
+        _sensitivity.Setup(r => r.GetByProfileNameAsync("Rhys", It.IsAny<CancellationToken>())).ReturnsAsync(
+            [Sensitivity(From + 8 * hour, 65), Sensitivity(From + 4 * hour, 50), Sensitivity(From - 24 * hour, 35)]);
+
+        var timeline = await _sut.BuildAsync(From, To);
+
+        new[] { 1, 5, 9 }.Select(h => timeline.SnapshotAt(From + h * hour).FindSensitivityAt(From + h * hour))
+            .Should().Equal(35, 50, 65);
+    }
+
+    [Fact]
     public async Task ANamedProfileIsReadWithoutTheActivationsAdjustment_TheActiveOneWithIt()
     {
         _therapySettings.Setup(t => t.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);

@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Realtime;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
@@ -14,11 +15,12 @@ namespace Nocturne.API.Services.Health;
 public class StepCountService(
     IObservedHealthSeriesRepository<StepCount> repository,
     IDocumentProcessingService documentProcessingService,
-    ISignalRBroadcastService signalRBroadcastService
+    ISignalRBroadcastService signalRBroadcastService,
+    IUpstreamDeletion<Activity>? upstreamDeletion = null
 ) : IStepCountService
 {
     private readonly HealthSeriesWriter<StepCount> _series =
-        new(repository, documentProcessingService, signalRBroadcastService, "stepcount");
+        new(repository, documentProcessingService, signalRBroadcastService, "stepcount", upstreamDeletion);
 
     public async Task<IEnumerable<StepCount>> GetStepCountsAsync(
         int count = 10,

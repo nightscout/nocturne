@@ -52,7 +52,15 @@
   {#each glyphs as glyph (glyph.key)}
     {@const color = paint(COLORS[glyph.kind])}
     {#if glyph.kind === "bg_check"}
-      <Circle cx={glyph.x} cy={glyph.y} r={4} fill="none" stroke={color} strokeWidth={1.5} data-testid="report-marker" />
+      <Circle
+        cx={glyph.x}
+        cy={glyph.y}
+        r={4}
+        fill="none"
+        stroke={color}
+        strokeWidth={1.5}
+        data-testid="report-marker"
+      />
     {:else}
       <Path
         pathData={markerPath(glyph.kind === "carbs" ? "carbs" : "bolus", glyph.x, glyph.y)}
@@ -64,15 +72,21 @@
       />
     {/if}
     {#if written.has(glyph.key)}
-    <Text
-      x={glyph.x}
-      y={glyph.kind === "carbs" ? glyph.y - 11 : glyph.kind === "bg_check" ? glyph.y - 8 : glyph.y + 20}
-      value={amountText(glyph.kind, glyph.amount, labels)}
-      textAnchor="middle"
-      fontSize={10}
-      {...text.strong}
-      fill={color}
-    />
+      <Text
+        x={glyph.x}
+        y={
+          glyph.kind === "carbs"
+            ? glyph.y - 11
+            : glyph.kind === "bg_check"
+              ? glyph.y - 8
+              : glyph.y + 20
+        }
+        value={amountText(glyph.kind, glyph.amount, labels)}
+        textAnchor="middle"
+        fontSize={10}
+        {...text.strong}
+        fill={color}
+      />
     {/if}
   {/each}
 {/if}

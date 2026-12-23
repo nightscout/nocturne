@@ -151,7 +151,7 @@ public class GlookoInjectionInsulin
 
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("insulinDelivered")] public double InsulinDelivered { get; set; }
+    [JsonPropertyName("insulinDelivered")] public double? InsulinDelivered { get; set; }
 
     [JsonPropertyName("name")] public string? Name { get; set; }
 
@@ -228,7 +228,7 @@ public class GlookoInsulinEventPage : GlookoSsv2Page
 /// </summary>
 public class GlookoSsv2InsulinEvent
 {
-    [JsonPropertyName("insulin")] public double Insulin { get; set; }
+    [JsonPropertyName("insulin")] public double? Insulin { get; set; }
 
     [JsonPropertyName("insulin_type")] public string? InsulinType { get; set; }
 
@@ -342,7 +342,7 @@ public class GlookoExtendedBolus
 
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("insulinDelivered")] public double InsulinDelivered { get; set; }
+    [JsonPropertyName("insulinDelivered")] public double? InsulinDelivered { get; set; }
 
     [JsonPropertyName("initialDelivery")] public double? InitialDelivery { get; set; }
 

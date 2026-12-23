@@ -94,7 +94,8 @@ public class ClampedHeldLegacyIdsTests(RlsCompletenessFixture fx) : IAsyncLifeti
         var held = await new StateSpanLegacyKeys(Factory(scope), DecomposedTreatmentKeys.TreatmentSpanCategories)
             .GetHeldLegacyIdsAsync(["span-keys"], CancellationToken.None);
 
-        held.Should().Equal("span-keys");
+        held.Held.Should().Equal("span-keys");
+        held.DeletedByUser.Should().BeEmpty();
     }
 
     private async Task SeedHiddenNoteAsync(string legacyId, string? additionalProperties = null)

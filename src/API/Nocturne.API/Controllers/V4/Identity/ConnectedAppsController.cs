@@ -49,7 +49,6 @@ public class ConnectedAppsController : ControllerBase
     /// </summary>
     /// <inheritdoc cref="IOAuthGrantService.GetOwnAppGrantsAsync"/>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<ConnectedAppDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<ConnectedAppDto>>> List(CancellationToken ct)
     {
@@ -95,7 +94,7 @@ public class ConnectedAppsController : ControllerBase
     /// <remarks>Who may revoke which grant: <see cref="IOAuthGrantService.RevokeOwnAppGrantAsync"/>.</remarks>
     [HttpDelete("{grantId}")]
     [RequireInteractiveSession]
-    [RemoteCommand(Invalidates = ["List", "Services_GetConnections"])]
+    [RemoteCommand(Invalidates = ["Services_GetConnections"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> Revoke(Guid grantId, CancellationToken ct)

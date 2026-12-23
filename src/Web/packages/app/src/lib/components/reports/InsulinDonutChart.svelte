@@ -309,9 +309,7 @@
                 <div class="font-semibold">{d.label}</div>
                 <div class="tabular-nums">{d.value.toFixed(2)}U</div>
                 {#if d.linkedCarbs}
-                  <div class="text-muted-foreground tabular-nums">
-                    {d.linkedCarbs}g carbs
-                  </div>
+                  <div class="text-muted-foreground tabular-nums">{d.linkedCarbs}g carbs</div>
                 {/if}
                 {#if d.note}
                   <div

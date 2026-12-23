@@ -34,15 +34,23 @@ public class MongoObjectIdTests
     }
 
     [Theory]
-    [InlineData("0192abcdef01712384560000", true)]
-    [InlineData("507f1f77bcf86cd799439011", true)]
-    [InlineData("0192ABCDEF01712384560000", false)] // uppercase rejected
-    [InlineData("0192abcd-ef01-7123-8456-789abcdef012", false)] // full UUID
-    [InlineData("507f1f77bcf86cd79943901", false)] // 23 chars
-    [InlineData("syn-abc", false)]
-    public void IsObjectId_MatchesStrict24Hex(string value, bool expected)
+    [InlineData("0192abcdef01712384560000", true, true)]
+    [InlineData("507f1f77bcf86cd799439011", true, true)]
+    [InlineData("0192ABCDEF01712384560000", false, true)]
+    [InlineData("507F1f77bcf86cD799439011", false, true)]
+    [InlineData("0192abcd-ef01-7123-8456-789abcdef012", false, false)]
+    [InlineData("507f1f77bcf86cd79943901", false, false)]
+    [InlineData("507f1f77bcf86cd7994390111", false, false)]
+    [InlineData("0192abcdef01712384560000abcdef012", false, false)]
+    [InlineData("507f1f77bcf86cd79943901g", false, false)]
+    [InlineData("507F1F77BCF86CD79943901G", false, false)]
+    [InlineData("syn-abc", false, false)]
+    [InlineData("", false, false)]
+    [InlineData(null, false, false)]
+    public void ObjectIdForms_HoldTheirCaseRule(string? value, bool strict, bool anyCase)
     {
-        MongoObjectId.IsObjectId(value).Should().Be(expected);
+        MongoObjectId.IsObjectId(value).Should().Be(strict);
+        MongoObjectId.IsObjectIdAnyCase(value).Should().Be(anyCase);
     }
 
     [Fact]

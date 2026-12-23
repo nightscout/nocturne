@@ -30,8 +30,8 @@ public sealed record PunchCardRead(
 /// <summary>
 /// Reads the canonical glucose and, where the caller may see them, the insulin and carb records of a
 /// span of the tenant's calendar days (<see cref="StatisticsService.PunchCardRange"/>) in one batch,
-/// and runs <see cref="IStatisticsService.CalculatePunchCard"/> over them, the basal schedule counted for the time no
-/// delivery covers (<see cref="InsulinDeliveryReader.ScheduledBasalFillUnlessInjectedAsync"/>).
+/// and runs <see cref="IStatisticsService.CalculatePunchCard"/> over them, the basal schedule counted for the time a
+/// pump reported nothing (<see cref="InsulinDeliveryReader.DeliverAsync"/>).
 /// </summary>
 public sealed class PunchCardReader(
     ISensorGlucoseRepository sensorGlucoseRepository,
@@ -64,31 +64,41 @@ public sealed class PunchCardReader(
 
         var insulin = treatments
             ? await insulinDelivery.ReadRecordsAsync(startUtc, endUtc, ct, glucoseTask, carbTask)
-            : new InsulinRecords([], [], [], PumpSuspensions.None, []);
+            : new InsulinRecords([], [], BasalRecords.None(startUtc, endUtc));
 
         var glucose = (await glucoseTask).ToList();
         var carbs = (await carbTask).ToList();
 
-        var fill = treatments && schedule
-            ? await insulinDelivery.ScheduledBasalFillUnlessInjectedAsync(
-                insulin.TempBasals, insulin.AlgorithmBoluses, insulin.Suspensions, startUtc, endUtc, insulin.BasalInjections, ct)
-            : null;
+        var basal = await insulinDelivery.DeliverAsync(
+            insulin.Basal,
+            startUtc,
+            endUtc,
+            treatments && schedule ? insulinDelivery.ScheduleOver(startUtc, endUtc) : BasalScheduleAccess.NotReadable,
+            ct);
 
         var card = statisticsService.CalculatePunchCard(
             glucose,
             insulin.ManualBoluses,
             insulin.AlgorithmBoluses,
             carbs,
-            fill?.AddedTo(insulin.TempBasals) ?? insulin.TempBasals,
-            insulin.Suspensions,
-            insulin.BasalInjections,
+            basal.TempBasals,
+            basal.Suspensions,
+            basal.InjectionsGiven,
             startDate,
             endDate,
             timeZone,
             timeProvider.GetUtcNow(),
             ct);
-        card.IsBasalEstimated = treatments && insulinDelivery.IsBasalEstimated(fill, insulin.BasalInjections, startUtc, endUtc);
+        if (treatments)
+        {
+            card.IsBasalEstimated = basal.IsEstimated;
+            foreach (var day in card.Months.SelectMany(m => m.Days))
+            {
+                day.IsBasalEstimated = basal.IsEstimatedWithin(day.Timestamp, day.EndTimestamp);
+                day.BasalScheduleMissingHours = basal.ScheduleMissingHoursWithin(day.Timestamp, day.EndTimestamp);
+            }
+        }
 
-        return new PunchCardRead(card, glucose, insulin, carbs, fill?.ScheduleRead ?? false);
+        return new PunchCardRead(card, glucose, insulin, carbs, basal.ScheduleRead);
     }
 }
