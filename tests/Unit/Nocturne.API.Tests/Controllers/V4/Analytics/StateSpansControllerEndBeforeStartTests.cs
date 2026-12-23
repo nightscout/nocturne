@@ -37,8 +37,8 @@ public class StateSpansControllerEndBeforeStartTests
     public async Task Create_EndingAtItsOwnStart_IsWritten()
     {
         StateSpan? written = null;
-        _service.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .Callback((StateSpan span, WriteOrigin _, CancellationToken _) => written = span)
+        _service.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<IReadOnlySet<StateSpanCategory>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback((StateSpan span, IReadOnlySet<StateSpanCategory> _, WriteOrigin _, CancellationToken _) => written = span)
             .ReturnsAsync(new StateSpan { Id = "s1", Category = StateSpanCategory.Exercise });
 
         var result = await Controller().CreateStateSpan(Request(Ten, Ten));

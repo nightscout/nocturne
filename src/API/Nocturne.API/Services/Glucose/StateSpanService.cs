@@ -130,6 +130,14 @@ public class StateSpanService : IStateSpanService
     }
 
     /// <inheritdoc />
+    public Task<StateSpan> UpsertStateSpanAsync(
+        StateSpan stateSpan,
+        IReadOnlySet<StateSpanCategory> writable,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default)
+        => _repository.UpsertStateSpanAsync(stateSpan, writable, origin, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StateSpanUpsert>> UpsertStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,
         WriteOrigin origin,
