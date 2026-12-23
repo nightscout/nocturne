@@ -156,14 +156,14 @@ public class MealCarbsTests
     }
 
     [Theory]
-    [InlineData(false, "", "e1")]
-    [InlineData(true, "e1", "")]
-    public void An_entry_stored_beside_the_same_carbs_there_goes_unless_a_person_changed_it(bool edited, string write, string delete)
+    [InlineData(false, "b")]
+    [InlineData(true, "")]
+    public void An_entry_stored_beside_the_same_carbs_there_stays_alone_unless_a_person_changed_it(bool edited, string delete)
     {
         Entry("e1", 30, Plain);
         _live["e1"] = new HeldCarbs(30, edited);
         _live["b"] = new HeldCarbs(30, false);
-        Expect(write, delete);
+        Expect("e1", delete);
     }
 
     [Theory]
@@ -231,5 +231,25 @@ public class MealCarbsTests
         NamedCarbs(30);
         _live["e1"] = new HeldCarbs(20, false);
         Expect("n", "e1");
+    }
+
+    [Fact]
+    public void An_entry_a_person_deleted_covers_the_bolus_when_another_entry_comes_later()
+    {
+        Entry("e1", 30, Named);
+        Entry("e2", 10, Named);
+        NamedCarbs(30);
+        _deletedByPerson["e1"] = new HeldCarbs(30, false);
+        Expect("e1 e2", "");
+    }
+
+    [Fact]
+    public void One_of_two_entries_that_a_person_deleted_covers_the_bolus_that_names_their_sum()
+    {
+        Entry("e1", 20, Named);
+        Entry("e2", 10, Named);
+        NamedCarbs(30);
+        _deletedByPerson["e1"] = new HeldCarbs(20, false);
+        Expect("e1 e2", "");
     }
 }

@@ -30,8 +30,8 @@ public readonly record struct HeldCarbs(double? Carbs, bool Edited);
 /// <remarks>
 ///     What a person changed stands, and covers the other place too. Otherwise the carbs that a bolus names stand for its
 ///     entries, whichever was read first. Entries of the same sum stay when they are stored already, since a person can
-///     have linked foods to them, and one a person deleted then stays deleted in both places. When both places are live and a person changed one, both stay: what they
-///     entered took the other into account.
+///     have linked foods to them. Entries of that sum that a person deleted stay deleted in both places. When both places
+///     are live and a person changed one, both stay: what they entered took the other into account.
 /// </remarks>
 /// <param name="Write">The records to write.</param>
 /// <param name="Delete">The legacy ids of the carbs to delete once those are written.</param>
@@ -93,9 +93,7 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
                 else if (fitting.Find(entry => places[entry.LegacyId].Row is { Edited: false }) is { } twice)
                 {
                     matched.Add(twice.LegacyId);
-                    leftOut.Add(twice.LegacyId);
-                    delete.Add(twice.LegacyId);
-                    places[twice.LegacyId] = new Place((bolus.LegacyId, false), false);
+                    delete.Add(bolus.LegacyId);
                 }
                 else if (fitting.Find(entry => entry.Deleted && !deletedBefore.Contains(entry.LegacyId)) is { } gone)
                 {
@@ -134,9 +132,10 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
             var counted = beside.Where(entry =>
                 places[entry.LegacyId].DeletedByPerson
                 || (!entry.Deleted && (places[entry.LegacyId].Row is not null || records.Any(record => record.LegacyId == entry.LegacyId))));
+            var deleted = beside.Where(entry => places[entry.LegacyId].DeletedByPerson).ToList();
             if (rows.Any(row => row.Edited)
-                || ((rows.Count > 0 || beside.Any(entry => places[entry.LegacyId].DeletedByPerson))
-                    && Math.Abs(counted.Sum(entry => entry.Carbs) - named.Carbs) < 0.01))
+                || (deleted.Count > 0 && IsNamed(deleted))
+                || (deleted.Count + rows.Count > 0 && IsNamed(counted)))
             {
                 leftOut.Add(bolus.LegacyId);
                 return;
@@ -144,6 +143,8 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
 
             leftOut.UnionWith(unstored);
             Replace();
+
+            bool IsNamed(IEnumerable<MealEntry> sum) => Math.Abs(sum.Sum(entry => entry.Carbs) - named.Carbs) < 0.01;
 
             void Replace()
             {

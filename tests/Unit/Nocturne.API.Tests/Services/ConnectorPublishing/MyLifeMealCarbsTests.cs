@@ -477,4 +477,30 @@ public sealed class MyLifeMealCarbsTests : IDisposable
 
         (await CarbsAsync()).Should().Equal(30);
     }
+
+    [Fact]
+    public async Task What_a_person_deleted_stays_deleted_when_another_entry_is_read_later()
+    {
+        await SyncAsync(Carbs(0, 30));
+        await DeleteAsPersonAsync(30);
+        await SyncAsync(Bolus(1, InsulinAndCarbs));
+
+        await SyncAsync(Carbs(2, 10));
+
+        (await CarbsAsync()).Should().Equal(10);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_entry_that_was_stored_twice_still_follows_mylife_after_the_repair(bool corrected)
+    {
+        await StoredTwiceAsync(Insulin);
+        await SyncAsync();
+        _source.Single(ev => ev.EventTypeId == MyLifeEventType.CarbCorrection).Deleted = true;
+
+        await SyncAsync(corrected ? [Carbs(0, 35)] : []);
+
+        (await CarbsAsync()).Should().Equal(corrected ? [35] : []);
+    }
 }
