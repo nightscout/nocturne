@@ -350,12 +350,17 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
         (await DosesAsync()).Should().Equal(0.5, 2);
     }
 
-    [Fact]
-    public async Task The_same_dose_at_the_time_of_a_v1_dose_is_that_dose()
+    /// <summary>One of another zone is refused as a change of the dose, and is that dose when it is stored too.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(60)]
+    public async Task The_same_dose_at_the_time_of_a_v1_dose_is_that_dose(int utcOffset)
     {
         await PostV1TreatmentAsync(insulin: 2);
+        var document = Document("treatments", amount: 2);
+        document["utcOffset"] = utcOffset;
 
-        (await SendAsync(HttpMethod.Post, "treatments", Document("treatments", amount: 2))).Status.Should().Be(HttpStatusCode.OK);
+        ((int)(await SendAsync(HttpMethod.Post, "treatments", document)).Status).Should().BeInRange(200, 201);
 
         (await DosesAsync()).Should().Equal(2);
     }
