@@ -70,6 +70,21 @@ function html(props: Partial<Parameters<typeof ReportView>[1]> & { report: Repor
 const two = report([panel("a", [layer("low", [100, 110]), layer("high", [120, 130])])]);
 
 describe("a report view", () => {
+  it("opens a panel's full summary with an arrow of its own, not the browser's", () => {
+    const summarised = report([
+      {
+        ...panel("a", [layer("low", [100, 110])]),
+        sentence: "Short.",
+        summary: "The whole of it.",
+      },
+    ]);
+    const summary = html({ report: summarised }).match(/<summary[\s\S]*?<\/summary>/)?.[0] ?? "";
+
+    expect(summary).toContain("Full summary");
+    expect(summary).toContain("list-none");
+    expect(summary).toContain("group-open:rotate-90");
+  });
+
   it("draws each chart's legend and each panel's facts by default", () => {
     const body = html({ report: two });
 
