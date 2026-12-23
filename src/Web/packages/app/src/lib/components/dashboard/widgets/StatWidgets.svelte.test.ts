@@ -31,6 +31,7 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
   },
 }));
 
+import { afterHydration } from "#lib/utils/after-hydration.js";
 import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import WithTooltipProvider from "#lib/test-stubs/WithTooltipProvider.test-stub.svelte";
 import WidgetContainerHarness from "./WidgetContainerHarness.test.svelte";
@@ -142,6 +143,8 @@ describe("stat widgets", () => {
     });
 
     it("reads them when the connection dropped before they came", async () => {
+      // Work an earlier test left queued would get a fake timer and hold the queue for good.
+      await new Promise<void>((resolve) => afterHydration(resolve));
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
         await show(new Promise(() => {}));
