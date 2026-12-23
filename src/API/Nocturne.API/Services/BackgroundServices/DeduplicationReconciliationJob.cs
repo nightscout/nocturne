@@ -50,7 +50,7 @@ internal sealed class DeduplicationReconciliationJob(ILogger<DeduplicationReconc
 
         logger.LogDebug(
             "Reconciled deduplication for tenant {TenantSlug}: {GroupsMerged} groups merged, {SpanPrimariesRepaired} state span primaries repaired, {LinksPruned} singleton links pruned",
-            run.Tenant?.Slug, result.GroupsMerged, repaired, pruned);
+            run.RequiredTenant.Slug, result.GroupsMerged, repaired, pruned);
 
         return JobOutcome.Resume(null, run.StartedAt + Interval);
     }

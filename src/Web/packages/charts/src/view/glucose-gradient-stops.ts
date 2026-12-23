@@ -58,12 +58,10 @@ export function continuousLineStops(
   // ascend: the anchors run low to high glucose, which is bottom to top.
   const samples = range ? rangeSamples(range) : [...GLUCOSE_SPECTRUM_ANCHORS];
   return samples
-    .map(
-      (mgdl): GradientStop => [
-        offsetFor(mgdl, axisScale, chartHeight),
-        getGlucoseColorContinuous(mgdl, range),
-      ]
-    )
+    .map((mgdl): GradientStop => [
+      offsetFor(mgdl, axisScale, chartHeight),
+      getGlucoseColorContinuous(mgdl, range),
+    ])
     .reverse();
 }
 
@@ -95,9 +93,10 @@ export function solidFillStopsFromLineStops(
   areaOpacity: number
 ): GradientStop[] {
   const pct = Math.round(areaOpacity * 100);
-  return lineStops.map(
-    ([offset, color]): GradientStop => [offset, `color-mix(in lch, ${color} ${pct}%, transparent)`]
-  );
+  return lineStops.map(([offset, color]): GradientStop => [
+    offset,
+    `color-mix(in lch, ${color} ${pct}%, transparent)`,
+  ]);
 }
 
 export function solidSingleColorFillStops(color: string, areaOpacity: number): GradientStop[] {
@@ -119,24 +118,30 @@ export function singleColorFillStops(color: string, areaOpacity: number): Gradie
 
 export function areaY0Accessor(
   areaMode: Exclude<AreaMode, typeof AreaMode.Off>,
-  thresholds: Pick<GlucoseThresholds, "low" | "high">
+  thresholds: Pick<GlucoseThresholds, "low" | "high"> | null
 ): ((d: { sgv: number }) => number) | undefined {
-  if (areaMode !== AreaMode.Deviation) return undefined;
+  if (areaMode !== AreaMode.Deviation || !thresholds) return undefined;
   return (d) => Math.max(thresholds.low, Math.min(thresholds.high, d.sgv));
 }
 
+/** `areaMode`, with no deviation area while there are no thresholds to deviate from. */
+export function drawnAreaMode(areaMode: AreaMode, thresholds: GlucoseThresholds | null): AreaMode {
+  return areaMode === AreaMode.Deviation && !thresholds ? AreaMode.Off : areaMode;
+}
+
 /**
- * Line stops for a colour mode; `undefined` in single mode, which strokes flat. `range` is
- * `distinctRangeStops`' answer and applies to continuous mode only.
+ * Line stops for a colour mode; `undefined` where the line strokes flat: in single mode, and while
+ * the thresholds are not known (`glucoseColoring`). `range` is `distinctRangeStops`' answer and
+ * applies to continuous mode only.
  */
 export function lineStopsFor(
   mode: LineColorMode,
-  thresholds: GlucoseThresholds,
+  thresholds: GlucoseThresholds | null,
   axisScale: (mgdl: number) => number,
   chartHeight: number,
   range?: ReadonlyArray<GlucoseColorStop>
 ): GradientStop[] | undefined {
-  if (mode === LineColorMode.Single) return undefined;
+  if (mode === LineColorMode.Single || !thresholds) return undefined;
   if (mode === LineColorMode.Threshold)
     return thresholdLineStops(thresholds, axisScale, chartHeight);
   return continuousLineStops(axisScale, chartHeight, range);

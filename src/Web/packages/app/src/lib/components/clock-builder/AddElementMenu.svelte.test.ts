@@ -5,7 +5,7 @@ import AddElementMenu from "./AddElementMenu.svelte";
 
 describe("AddElementMenu", () => {
   it("names each group and each element it offers", async () => {
-    render(AddElementMenu, {
+    await render(AddElementMenu, {
       position: "top",
       open: true,
       parts: undefined,

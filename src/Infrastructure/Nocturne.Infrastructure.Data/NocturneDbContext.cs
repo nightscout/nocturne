@@ -143,10 +143,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public Guid? TenantIdOrNull => TenantId == Guid.Empty ? null : TenantId;
 
     /// <summary>
-    /// The subject whose own rows a subject-scoped cross-tenant read may reach (the tenant switcher,
-    /// the caregiver overview, membership enumeration), carried to the <c>app.current_subject_id</c>
-    /// GUC. <see cref="Guid.Empty"/> writes it empty, which the <c>subject_pin</c> policy reads as unset,
-    /// admitting every row.
+    /// The subject whose own rows a subject-scoped cross-tenant read may reach, carried to the
+    /// <c>app.current_subject_id</c> GUC. <see cref="Guid.Empty"/> writes it empty, which the
+    /// <c>subject_pin</c> policy reads as unset, admitting every row.
     /// </summary>
     public Guid SubjectId { get; internal set; }
 
@@ -593,8 +592,6 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<TenantDemoConfigEntity> TenantDemoConfigs => Set<TenantDemoConfigEntity>();
 
-    public DbSet<AppBuildLinkEntity> AppBuildLinks => Set<AppBuildLinkEntity>();
-
     public DbSet<GoogleHealthGrantHolderEntity> GoogleHealthGrantHolders => Set<GoogleHealthGrantHolderEntity>();
 
     public DbSet<GoogleHealthWorkEntity> GoogleHealthWork => Set<GoogleHealthWorkEntity>();
@@ -612,6 +609,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         ModelConventions.ConfigureSharedRecordIndexes(modelBuilder);
 
         ModelConventions.ConfigureDuplicateFlags(modelBuilder);
+
+        ModelConventions.ConfigureEditedFields(modelBuilder);
 
         ModelConventions.ConfigureLegacyIdCase(modelBuilder);
 
@@ -706,18 +705,6 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     internal static readonly Type[] V4LegacyIdRecordEntities = Implementing<IV4Entity>();
 
     /// <summary>
-    /// The record tables that get the newest-first <c>ix_&lt;table&gt;_timestamp</c> index: every
-    /// <see cref="V4RecordTables.All"/> table with an <see cref="IObservationTimestamped.Timestamp"/>
-    /// but <see cref="TempBasalEntity"/> and <see cref="ProfileActivationEntity"/>, whose span-start
-    /// indexes are named for the start. <see cref="StateSpanEntity"/> and <see cref="BodyWeightEntity"/>
-    /// carry no such timestamp and stay out by it.
-    /// </summary>
-    internal static readonly Type[] TimestampIndexedEntities =
-    [.. V4RecordTables.All.Select(t => t.Entity)
-        .Where(t => typeof(IObservationTimestamped).IsAssignableFrom(t))
-        .Except([typeof(TempBasalEntity), typeof(ProfileActivationEntity)])];
-
-    /// <summary>
     /// The record tables that get the <c>(tenant_id, data_source, timestamp)</c> index: every source-owned
     /// table with an <see cref="IObservationTimestamped.Timestamp"/>. A connector watermarks some of them
     /// on their newest timestamp and none of the others, which share the index for a source's count.
@@ -759,6 +746,16 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         [typeof(SensitivityScheduleEntity)] = "read by profile name, off ix_sensitivity_schedules_tenant_profile_timestamp",
         [typeof(TargetRangeScheduleEntity)] = "read by profile name, off ix_target_range_schedules_tenant_profile_timestamp",
     };
+
+    /// <summary>
+    /// The record tables that get the newest-first <c>ix_&lt;table&gt;_timestamp</c> index: the
+    /// <see cref="TenantTimestampUnindexed"/> ones, which hold few rows. A record table with a tenant-led
+    /// timestamp index must not have this one as well. The planner prices the timestamp-only index as if
+    /// the tenant's rows were spread evenly through it, so for a tenant whose newest row is old it walks
+    /// every other tenant's newer rows first. <see cref="StateSpanEntity"/> still has two such indexes, on its
+    /// start and on its category and start, because its tenant-led one holds only the rows reads show.
+    /// </summary>
+    internal static readonly Type[] TimestampIndexedEntities = [.. TenantTimestampUnindexed.Keys];
 
     /// <summary>
     /// The tables whose <see cref="TenantTimestampIndexedEntities"/> index sorts timestamp ascending,
@@ -860,7 +857,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// it: on production the index went unscanned on each while it held hundreds of megabytes on
     /// the two largest record tables. The reads that do filter by correlation here are rare (the
     /// v4 correlation endpoint, adoption of a legacy id by correlation, write-back's sent-row
-    /// lookup) and every one is tenant-scoped, so it falls back to a tenant-leading index.
+    /// lookup, the notes of a treatment group that moves) and every one is tenant-scoped, so it falls back to a tenant-leading index.
     /// </summary>
     internal static readonly Type[] V4CorrelationUnindexedEntities =
     [

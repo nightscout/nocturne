@@ -24,7 +24,7 @@ internal static class SweepServices
     /// Adds a double for each sweep service the collection does not already register: the notices
     /// with nothing to report, a supersession check and a repeat check that find nothing, members and
     /// a store and channels that a test with no member channel never reads, Nocturne Relay off with no
-    /// fallback channels, a settable tenant and the scope's audit context.
+    /// fallback channels, a rule gate and decisions of its own, a settable tenant and the scope's audit context.
     /// </summary>
     public static IServiceCollection AddSweepServices(this IServiceCollection services)
     {
@@ -34,6 +34,7 @@ internal static class SweepServices
         services.TryAddSingleton(Mock.Of<IAlertChannelNotice>());
         services.TryAddSingleton(Mock.Of<IAlertSupersessionCheck>());
         services.TryAddSingleton(Mock.Of<IAlertRepeatCheck>());
+        services.TryAddSingleton(Mock.Of<IAcknowledgementEndedHandler>());
         services.TryAddSingleton(Mock.Of<ITenantMembershipRepository>());
         services.TryAddSingleton(Mock.Of<IAlertRuleRepository>(r =>
             r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())
@@ -43,6 +44,8 @@ internal static class SweepServices
         services.TryAddSingleton<IRelayChannelGate>(TestRelayGate.Off);
         services.TryAddSingleton(Mock.Of<IRelayFallbackChannels>());
         services.TryAddSingleton<RelayDeliveryWatch>();
+        services.TryAddSingleton<AlertRuleEvaluationGate>();
+        services.TryAddSingleton(sp => new AlertRuleDecisions(sp.GetService<TimeProvider>() ?? TimeProvider.System));
         services.TryAddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
         services.TryAddScoped<IAuditContext, AuditContext>();
         services.TryAddSingleton(_ => Lifecycles.Engine());

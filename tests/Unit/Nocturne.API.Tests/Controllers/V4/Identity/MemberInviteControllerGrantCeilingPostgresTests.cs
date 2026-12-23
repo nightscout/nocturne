@@ -19,9 +19,11 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -36,7 +38,7 @@ namespace Nocturne.API.Tests.Controllers.V4.Identity;
 /// removal stops what the member made with set-based statements.
 /// </summary>
 [Trait("Category", "Integration")]
-public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInviteControllerGrantCeilingPostgresTests.Database database)
+public sealed partial class MemberInviteControllerGrantCeilingPostgresTests(MemberInviteControllerGrantCeilingPostgresTests.Database database)
     : IClassFixture<MemberInviteControllerGrantCeilingPostgresTests.Database>, IAsyncLifetime
 {
     public sealed class Database() : MigratedDatabase("member_invite_grant_ceiling");
@@ -124,7 +126,11 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
     private MemberInviteController BuildController(params string[] grantedScopes) =>
         BuildController(Mock.Of<IMemberInviteService>(), grantedScopes);
 
-    private MemberInviteController BuildController(IMemberInviteService invites, params string[] grantedScopes)
+    private MemberInviteController BuildController(IMemberInviteService invites, params string[] grantedScopes) =>
+        BuildController(invites, new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), grantedScopes);
+
+    private MemberInviteController BuildController(
+        IMemberInviteService invites, ITenantMembershipRepository members, string[] grantedScopes, ITenantService? tenants = null)
     {
         var tenantAccessor = SettableTenantAccessor.Resolved(_tenantId);
 
@@ -142,11 +148,11 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
         // under test, and a mock would assert the mock.
         return new MemberInviteController(
             invites,
-            TestTenantService.Over(_dbContext),
+            tenants ?? TestTenantService.Over(_dbContext),
             new TenantRoleService(new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off), TimeProvider.System, Moq.Mock.Of<Nocturne.Core.Contracts.Identity.IMemberInviteRepository>(), new Nocturne.Infrastructure.Data.Repositories.TeamRepository(_dbContext.AsFactory()), _dbContext.AsFactory(), new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))),
             Mock.Of<ITenantMemberService>(),
             tenantAccessor,
-            new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off))
+            members)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
@@ -265,13 +271,13 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
 
         var result = await controller.SetMemberPermissions(
             _targetMemberId,
-            new SetMemberPermissionsRequest([Scope.AuditRead]),
+            new SetMemberPermissionsRequest([Scope.GlucoseRead, Scope.AuditRead]),
             _publicAccessCache,
             CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
 
-        (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.AuditRead]);
+        (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.GlucoseRead, Scope.AuditRead]);
     }
 
     [Fact]
@@ -682,7 +688,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
     }
 
     [Fact]
-    public async Task SetMemberLimitTo24Hours_byAClampedCaller_mayStillClampAFollower()
+    public async Task SetMemberLimitTo24Hours_byAClampedCaller_refusesClampingAMemberWithFullHistory()
     {
         var controller = BuildController(AdministratorScopes);
         controller.HttpContext.RequestServices = TestRequestServices.HistoryClamped();
@@ -693,8 +699,8 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
             _publicAccessCache,
             CancellationToken.None);
 
-        result.Should().BeOfType<NoContentResult>();
-        (await TargetClampAsync()).Should().BeTrue();
+        ShouldRefuse(result, StatusCodes.Status403Forbidden, HttpContextExtensions.MemberReadsMoreHistoryDetail);
+        (await TargetClampAsync()).Should().BeFalse();
     }
 
     private const string HistoryCeilingReason =
@@ -768,7 +774,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
         var controller = BuildController(
             Mock.Of<IMemberInviteService>(i => i.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
-                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
+                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<CallerStanding?>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
                 It.IsAny<int?>(), true) == Task.FromResult(MadeInvite)),
             Scope.FullAccess);
 
@@ -866,9 +872,9 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
         bool? limited = null;
         invites.Setup(i => i.CreateInviteAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(), It.IsAny<List<Guid>>(),
-                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
+                It.IsAny<DateTime?>(), It.IsAny<string>(), It.IsAny<CallerStanding?>(), It.IsAny<List<string>?>(), It.IsAny<string?>(), It.IsAny<int>(),
                 It.IsAny<int?>(), It.IsAny<bool>()))
-            .Callback((Guid _, Guid _, IEnumerable<string> g, List<Guid> _, DateTime? e, string _, List<string>? _, string? _, int _, int? _, bool l) =>
+            .Callback((Guid _, Guid _, IEnumerable<string> g, List<Guid> _, DateTime? e, string _, CallerStanding? _, List<string>? _, string? _, int _, int? _, bool l) =>
             {
                 granter = g;
                 end = e;
@@ -904,6 +910,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
     {
         var directEnd = DateTime.UtcNow.Date.AddDays(30);
         await GiveTargetAccessEndAsync(directEnd.AddDays(-10));
+        await ClampTargetAsync();
 
         var refused = await BuildMixedController(Mock.Of<IMemberInviteService>(), MixedCeiling(directEnd)).SetMemberRoles(
             _targetMemberId, new SetMemberRolesRequest([_caretakerRoleId]), _publicAccessCache, CancellationToken.None);
@@ -924,6 +931,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
     {
         var directEnd = DateTime.UtcNow.Date.AddDays(30);
         await GiveTargetAccessEndAsync(directEnd.AddDays(-10));
+        await ClampTargetAsync();
         var controller = BuildMixedController(Mock.Of<IMemberInviteService>(), MixedCeiling(directEnd));
 
         ShouldRefuse(
@@ -1236,6 +1244,7 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
     public async Task EditingThePublicMember_byACallerWithNoEnd_isAllowedAndWrites(string edit)
     {
         await MakeTargetThePublicSubjectAsync();
+        await TurnLinkAsync(on: true);
         var before = await TargetStateAsync();
         var controller = BuildController(Scope.FullAccess);
 
@@ -1413,6 +1422,448 @@ public sealed class MemberInviteControllerGrantCeilingPostgresTests(MemberInvite
             (await MembersAsync(dated)).Single(m => m.Id == _callerMemberId).OutlastsCaller.Should().BeFalse();
             (await MembersAsync(undated)).Should().OnlyContain(m => !m.OutlastsCaller);
         }
+    }
+
+    private async Task MakeTargetAsync(string target)
+    {
+        switch (target)
+        {
+            case "co-owner":
+                await GiveOwnerRoleAsync(_targetMemberId);
+                break;
+            case "above":
+                await GiveTargetPermissionsAsync(Scope.GlucoseRead, Scope.AuditManage);
+                break;
+            case "equal":
+                await GiveTargetPermissionsAsync(AdministratorScopes);
+                break;
+        }
+    }
+
+    private Task GiveTargetPermissionsAsync(params string[] permissions) => GivePermissionsAsync(_targetMemberId, permissions);
+
+    private async Task GivePermissionsAsync(Guid memberId, params string[] permissions)
+    {
+        var member = await _dbContext.TenantMembers.FirstAsync(m => m.Id == memberId);
+        member.DirectPermissions = [.. permissions];
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+    }
+
+    private void CallerIs(MemberInviteController controller, Guid? subjectId) =>
+        controller.HttpContext.Items["AuthContext"] = new AuthContext
+        {
+            IsAuthenticated = true, SubjectId = subjectId, TenantId = _tenantId,
+        };
+
+    private const string SelfRemovalReason =
+        "Cannot remove your own membership; ask another member with members.manage.";
+
+    /// <summary>An Administrator's change to each member, with the status and reason of a refusal, or none.</summary>
+    public static TheoryData<string, string, int, string?> AdministratorChanges()
+    {
+        const int refused = StatusCodes.Status403Forbidden;
+        const int invalid = StatusCodes.Status400BadRequest;
+        const int done = StatusCodes.Status204NoContent;
+        const string more = HttpContextExtensions.MemberHoldsMoreDetail;
+        return new()
+        {
+            { "co-owner", "remove", refused, more },
+            { "co-owner", "access-end", refused, more },
+            { "co-owner", "limit", refused, more },
+            { "co-owner", "roles", refused, "Cannot remove a role you cannot grant." },
+            { "co-owner", "permissions", done, null },
+            { "above", "remove", refused, more },
+            { "above", "access-end", refused, more },
+            { "above", "limit", refused, more },
+            { "above", "roles", done, null },
+            { "above", "permissions", refused, HttpContextExtensions.UngrantablePermissionRemovalDetail },
+            { "equal", "remove", done, null },
+            { "equal", "access-end", done, null },
+            { "equal", "limit", invalid, MemberScopeResolver.ExemptFromHistoryClampDetail },
+            { "equal", "roles", done, null },
+            { "equal", "permissions", done, null },
+            { "below", "remove", done, null },
+            { "below", "access-end", done, null },
+            { "below", "limit", done, null },
+            { "below", "roles", done, null },
+            { "below", "permissions", done, null },
+            { "self", "remove", invalid, SelfRemovalReason },
+            { "self", "access-end", invalid, SelfEditReason },
+            { "self", "limit", invalid, SelfEditReason },
+            { "self", "roles", invalid, SelfEditReason },
+            { "self", "permissions", invalid, SelfEditReason },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(AdministratorChanges))]
+    public async Task ChangingAMember_byAnAdministrator_isRefusedWhereItTakesWhatTheyCouldNotGrant(
+        string target, string action, int status, string? reason)
+    {
+        await MakeTargetAsync(target);
+        var before = await TargetWholeStateAsync();
+        var controller = BuildController(AdministratorScopes);
+        if (target == "self")
+            CallerIs(controller, _targetSubjectId);
+
+        var result = await ActOnTargetAsync(controller, action);
+
+        if (reason is null)
+        {
+            result.Should().BeOfType<NoContentResult>();
+            (await TargetWholeStateAsync()).Should().NotBe(before);
+        }
+        else
+        {
+            ShouldRefuse(result, status, reason);
+            (await TargetWholeStateAsync()).Should().Be(before, "a refusal writes nothing");
+        }
+    }
+
+    [Theory]
+    [InlineData("co-owner", false)]
+    [InlineData("above", false)]
+    [InlineData("co-owner", true)]
+    [InlineData("above", true)]
+    public async Task RemoveMember_byAnOwnerOrThePlatform_isNotBoundedByWhatTheMemberHolds(string target, bool platform)
+    {
+        await MakeTargetAsync(target);
+        await AddSecondOwnerAsync();
+        var controller = BuildController(Scope.FullAccess);
+        if (platform)
+            CallerIs(controller, null);
+
+        var result = await controller.RemoveMember(_targetSubjectId, CancellationToken.None);
+
+        result.Should().BeOfType<NoContentResult>();
+        (await TargetWholeStateAsync()).Should().Be("removed");
+    }
+
+    [Fact]
+    public async Task RemoveMember_ofAMemberWithAStoredPermissionThatGivesNothing_isNotRefusedForIt()
+    {
+        await GiveTargetPermissionsAsync(Scope.GlucoseRead, "api:*:read");
+
+        var result = await BuildController(AdministratorScopes).RemoveMember(_targetSubjectId, CancellationToken.None);
+
+        result.Should().BeOfType<NoContentResult>();
+    }
+
+    [Fact]
+    public async Task SetMemberPermissions_mayChangeTheRestOfASetHoldingAPermissionTheCallerCouldNotGrant()
+    {
+        await MakeTargetAsync("above");
+
+        var result = await BuildController(AdministratorScopes).SetMemberPermissions(
+            _targetMemberId, new SetMemberPermissionsRequest([Scope.AuditManage, Scope.TreatmentsRead]), _publicAccessCache, CancellationToken.None);
+
+        result.Should().BeOfType<NoContentResult>();
+        (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.AuditManage, Scope.TreatmentsRead]);
+    }
+
+    [Theory]
+    [InlineData("remove", false)]
+    [InlineData("access-end", false)]
+    [InlineData("limit", false)]
+    [InlineData("roles", false)]
+    [InlineData("permissions", false)]
+    [InlineData("remove", true)]
+    [InlineData("access-end", true)]
+    [InlineData("limit", true)]
+    [InlineData("roles", true)]
+    [InlineData("permissions", true)]
+    public async Task ChangingAMember_byAClampedCaller_isRefusedOnlyWhenTheMemberHasFullHistory(string action, bool targetClamped)
+    {
+        if (targetClamped)
+            await ClampTargetAsync();
+        var before = await TargetWholeStateAsync();
+        var controller = BuildController(AdministratorScopes);
+        controller.HttpContext.RequestServices = TestRequestServices.HistoryClamped();
+
+        var result = await ActOnTargetAsync(controller, action);
+
+        if (targetClamped)
+        {
+            result.Should().BeOfType<NoContentResult>();
+        }
+        else
+        {
+            ShouldRefuse(result, StatusCodes.Status403Forbidden, HttpContextExtensions.MemberReadsMoreHistoryDetail);
+            (await TargetWholeStateAsync()).Should().Be(before, "a refusal writes nothing");
+        }
+    }
+
+    /// <summary>Runs <paramref name="change"/> once the controller has read the member, as an owner's edit that lands before the write does.</summary>
+    private sealed class ChangedAfterRead(INocturneDbContextFactory contexts, Func<Task> change)
+        : TenantMembershipRepository(contexts, AccountLinkRoutes.Off)
+    {
+        public override async Task<TenantMemberRecord?> GetMemberAsync(Guid tenantId, Guid memberId, CancellationToken ct)
+        {
+            var read = await base.GetMemberAsync(tenantId, memberId, ct);
+            await change();
+            return read;
+        }
+
+        public override async Task<TenantMemberRecord?> FindMemberAsync(Guid tenantId, Guid subjectId, CancellationToken ct)
+        {
+            var read = await base.FindMemberAsync(tenantId, subjectId, ct);
+            await change();
+            return read;
+        }
+    }
+
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("access-end")]
+    [InlineData("limit")]
+    public async Task ChangingAMember_whoWasGivenMoreAfterTheyWereRead_isRefusedOnWhatTheyHoldNow(string action)
+    {
+        var given = string.Empty;
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), async () =>
+        {
+            await MakeTargetAsync("above");
+            given = await TargetWholeStateAsync();
+        });
+
+        var result = await ActOnTargetAsync(
+            BuildController(Mock.Of<IMemberInviteService>(), members, AdministratorScopes), action);
+
+        ShouldRefuse(result, StatusCodes.Status403Forbidden, HttpContextExtensions.MemberHoldsMoreDetail);
+        (await TargetWholeStateAsync()).Should().Be(given, "a refusal writes nothing");
+    }
+
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("access-end")]
+    [InlineData("limit")]
+    [InlineData("roles")]
+    [InlineData("permissions")]
+    public async Task ChangingAMember_byAClampedCaller_isRefusedWhenTheMembersLimitWasLiftedAfterTheyWereRead(string action)
+    {
+        await ClampTargetAsync();
+        var lifted = string.Empty;
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), async () =>
+        {
+            var target = await _dbContext.TenantMembers.FirstAsync(m => m.Id == _targetMemberId);
+            target.LimitTo24Hours = false;
+            await _dbContext.SaveChangesAsync();
+            _dbContext.ChangeTracker.Clear();
+            lifted = await TargetWholeStateAsync();
+        });
+        var controller = BuildController(Mock.Of<IMemberInviteService>(), members, AdministratorScopes);
+        controller.HttpContext.RequestServices = TestRequestServices.HistoryClamped();
+
+        var result = await ActOnTargetAsync(controller, action);
+
+        ShouldRefuse(result, StatusCodes.Status403Forbidden, HttpContextExtensions.MemberReadsMoreHistoryDetail);
+        (await TargetWholeStateAsync()).Should().Be(lifted, "a refusal writes nothing");
+    }
+
+    [Fact]
+    public async Task StepDown_isRefusedWhenTheCallersAccessWasLoweredBelowCaretakerAfterItWasRead()
+    {
+        await GivePermissionsAsync(_callerMemberId, Scope.FullAccess);
+        string[] lowered = [Scope.GlucoseRead, Scope.ReportsRead];
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), () => GivePermissionsAsync(_callerMemberId, lowered));
+
+        var result = await BuildController(Mock.Of<IMemberInviteService>(), members, [Scope.FullAccess]).StepDown(CancellationToken.None);
+
+        ShouldRefuse(result, StatusCodes.Status403Forbidden, "Cannot step down to a role with more access than you have.");
+        (await PermissionsOfAsync(_callerMemberId)).Should().Equal(lowered);
+        (await RolesHere.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SetMemberRoles_cannotTakeTheRoleThatIsTheMembersLastByTheTimeOfTheWrite()
+    {
+        var other = new TenantRoleEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenantId,
+            Name = RoleSeeds.DisplayNames[RoleSeeds.Viewer],
+            Slug = RoleSeeds.Viewer,
+            Permissions = [.. RoleSeeds.Permissions[RoleSeeds.Viewer]],
+        };
+        _dbContext.TenantRoles.Add(other);
+        _dbContext.TenantMemberRoles.Add(new TenantMemberRoleEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantMemberId = _targetMemberId,
+            TenantRoleId = other.Id,
+        });
+        await _dbContext.SaveChangesAsync();
+        await GiveCaretakerRoleAsync(_targetMemberId);
+        await GiveTargetPermissionsAsync();
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), () =>
+            _dbContext.TenantMemberRoles
+                .Where(mr => mr.TenantMemberId == _targetMemberId && mr.TenantRoleId == other.Id)
+                .ExecuteDeleteAsync());
+
+        var result = await BuildController(Mock.Of<IMemberInviteService>(), members, [Scope.FullAccess]).SetMemberRoles(
+            _targetMemberId, new SetMemberRolesRequest([other.Id]), _publicAccessCache, CancellationToken.None);
+
+        ShouldRefuse(result, StatusCodes.Status400BadRequest, "Cannot remove all roles when member has no direct permissions");
+        (await TargetRoleIdsAsync()).Should().Equal(_caretakerRoleId);
+    }
+
+    /// <summary>
+    /// Reads the member as an account of another server, for which no permission that runs the site counts, so an
+    /// edit that exempts the stored member from the 24-hour limit passes the check on the member as read.
+    /// </summary>
+    private sealed class ReadAsRemote(INocturneDbContextFactory contexts) : TenantMembershipRepository(contexts, AccountLinkRoutes.Off)
+    {
+        public override async Task<TenantMemberRecord?> GetMemberAsync(Guid tenantId, Guid memberId, CancellationToken ct) =>
+            await base.GetMemberAsync(tenantId, memberId, ct) is { } read ? read with { SubjectKind = SubjectKind.Remote } : null;
+    }
+
+    [Theory]
+    [InlineData("roles")]
+    [InlineData("permissions")]
+    public async Task ExemptingAMemberFromTheLimit_byAClampedCaller_isRefusedOnTheMemberAsStored(string edit)
+    {
+        await ClampTargetAsync();
+        var before = await TargetWholeStateAsync();
+        var controller = BuildController(Mock.Of<IMemberInviteService>(), new ReadAsRemote(_dbContext.AsFactory()), [Scope.FullAccess]);
+        controller.HttpContext.RequestServices = TestRequestServices.HistoryClamped();
+
+        var result = edit == "roles"
+            ? await controller.SetMemberRoles(
+                _targetMemberId, new SetMemberRolesRequest([_ownerRoleId]), _publicAccessCache, CancellationToken.None)
+            : await controller.SetMemberPermissions(
+                _targetMemberId, new SetMemberPermissionsRequest([Scope.GlucoseRead, Scope.TenantSettings]), _publicAccessCache,
+                CancellationToken.None);
+
+        ShouldRefuse(result, StatusCodes.Status403Forbidden, HistoryCeilingReason);
+        (await TargetWholeStateAsync()).Should().Be(before, "a refusal writes nothing");
+    }
+
+    private async Task RemoveAsync(Guid subjectId) =>
+        (await TestTenantService.Over(_dbContext).RemoveMemberAsync(_tenantId, subjectId, allows: null, caller: null)).Ok.Should().BeTrue();
+
+    [Theory]
+    [InlineData("roles", false)]
+    [InlineData("permissions", false)]
+    [InlineData("limit", false)]
+    [InlineData("access-end", false)]
+    [InlineData("remove", true)]
+    public async Task ChangingAMember_whoWasRemovedAfterTheyWereRead_findsNoMember(string action, bool done)
+    {
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), () => RemoveAsync(_targetSubjectId));
+
+        var result = await ActOnTargetAsync(
+            BuildController(Mock.Of<IMemberInviteService>(), members, AdministratorScopes), action);
+
+        if (done)
+            result.Should().BeOfType<NoContentResult>("a member already absent is what a removal wants");
+        else
+            result.Should().BeOfType<NotFoundResult>();
+        (await TargetWholeStateAsync()).Should().Be("removed");
+    }
+
+    [Fact]
+    public async Task StepDown_byACallerRemovedAfterTheyWereRead_findsNoMember()
+    {
+        await GivePermissionsAsync(_callerMemberId, Scope.FullAccess);
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), () => RemoveAsync(_callerSubjectId));
+
+        (await BuildController(Mock.Of<IMemberInviteService>(), members, [Scope.FullAccess]).StepDown(CancellationToken.None))
+            .Should().BeOfType<NotFoundResult>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SetMemberPermissions_keepsWhatAnOwnerChangedAfterTheMemberWasRead(bool ownerRemoves)
+    {
+        await GiveTargetPermissionsAsync(Scope.GlucoseRead, Scope.AuditManage);
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), () => ownerRemoves
+            ? GiveTargetPermissionsAsync(Scope.GlucoseRead)
+            : GiveTargetPermissionsAsync(Scope.GlucoseRead, Scope.AuditManage, Scope.ReportsRead));
+
+        var result = await BuildController(Mock.Of<IMemberInviteService>(), members, AdministratorScopes).SetMemberPermissions(
+            _targetMemberId, new SetMemberPermissionsRequest([Scope.AuditManage, Scope.TreatmentsRead]), _publicAccessCache, CancellationToken.None);
+
+        result.Should().BeOfType<NoContentResult>();
+        (await TargetPermissionsAsync()).Should().BeEquivalentTo(ownerRemoves
+            ? new[] { Scope.TreatmentsRead }
+            : [Scope.AuditManage, Scope.ReportsRead, Scope.TreatmentsRead]);
+    }
+
+    [Fact]
+    public async Task SetMemberPermissions_isRefusedWhenAnOwnersChangeWouldLeaveTheMemberWithNoAccess()
+    {
+        await GiveTargetPermissionsAsync(Scope.GlucoseRead, Scope.TreatmentsRead);
+        var members = new ChangedAfterRead(_dbContext.AsFactory(), () => GiveTargetPermissionsAsync(Scope.GlucoseRead));
+
+        var result = await BuildController(Mock.Of<IMemberInviteService>(), members, AdministratorScopes).SetMemberPermissions(
+            _targetMemberId, new SetMemberPermissionsRequest([Scope.TreatmentsRead]), _publicAccessCache, CancellationToken.None);
+
+        ShouldRefuse(result, StatusCodes.Status400BadRequest, "Cannot remove all permissions when member has no roles");
+        (await TargetPermissionsAsync()).Should().Equal(Scope.GlucoseRead);
+    }
+
+    [Fact]
+    public async Task SetMemberRoles_byAnOwner_takesAwayARoleWithAStoredPermissionThatGivesNothing()
+    {
+        var role = new TenantRoleEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenantId,
+            Name = "Older",
+            Slug = "older",
+            Permissions = [Scope.GlucoseRead, "api:*:read"],
+        };
+        _dbContext.TenantRoles.Add(role);
+        _dbContext.TenantMemberRoles.Add(new TenantMemberRoleEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantMemberId = _targetMemberId,
+            TenantRoleId = role.Id,
+        });
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+
+        var result = await BuildController(Scope.FullAccess).SetMemberRoles(
+            _targetMemberId, new SetMemberRolesRequest([]), _publicAccessCache, CancellationToken.None);
+
+        result.Should().BeOfType<NoContentResult>();
+        (await RolesHere.AnyAsync()).Should().BeFalse();
+    }
+
+    private async Task<TenantMemberDto> TargetAsReadByAsync(MemberInviteController controller) =>
+        (await controller.GetMembers(CancellationToken.None)).Should().BeOfType<OkObjectResult>().Subject.Value
+            .Should().BeAssignableTo<List<TenantMemberDto>>().Subject.Single(m => m.Id == _targetMemberId);
+
+    [Theory]
+    [InlineData("co-owner", MemberAboveCaller.Permissions)]
+    [InlineData("above", MemberAboveCaller.Permissions)]
+    [InlineData("equal", null)]
+    [InlineData("below", null)]
+    public async Task GetMembers_saysWhatOfEachMemberIsAboveTheCaller(string target, MemberAboveCaller? above)
+    {
+        await MakeTargetAsync(target);
+
+        var member = await TargetAsReadByAsync(BuildController(AdministratorScopes));
+        member.AboveCaller.Should().Be(above);
+        member.LockedPermissions.Should().Contain(Scope.AuditManage).And.NotContain(Scope.GlucoseRead);
+
+        var readByOwner = await TargetAsReadByAsync(BuildController(Scope.FullAccess));
+        readByOwner.AboveCaller.Should().BeNull();
+        readByOwner.LockedPermissions.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, MemberAboveCaller.History)]
+    [InlineData(true, null)]
+    public async Task GetMembers_saysAMemberWithFullHistoryIsAboveAClampedCaller(bool targetClamped, MemberAboveCaller? above)
+    {
+        if (targetClamped)
+            await ClampTargetAsync();
+        var controller = BuildController(AdministratorScopes);
+        controller.HttpContext.RequestServices = TestRequestServices.HistoryClamped();
+
+        (await TargetAsReadByAsync(controller)).AboveCaller.Should().Be(above);
     }
 
     public async Task DisposeAsync() => await _dbContext.DisposeAsync();

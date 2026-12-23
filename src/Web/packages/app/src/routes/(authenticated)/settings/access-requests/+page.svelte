@@ -235,8 +235,10 @@
             <div class="flex items-center gap-3">
               <Button
                 size="sm"
-                disabled={approvingId === subjectId ||
-                  (getRoleIds(subjectId).length === 0 && getPermissions(subjectId).length === 0)}
+                disabled={
+                  approvingId === subjectId ||
+                  (getRoleIds(subjectId).length === 0 && getPermissions(subjectId).length === 0)
+                }
                 onclick={() => handleApprove(subjectId)}
               >
                 {#if approvingId === subjectId}
@@ -268,8 +270,13 @@
                   </Button>
                 {/snippet}
                 {#snippet description()}
-                  Deny the access request from {request.name ?? "this user"}? They will not be
-                  granted access to your data.
+                  {#if request.name}
+                    Deny the access request from {request.name}? They will not be granted access to
+                    your data.
+                  {:else}
+                    Deny the access request from this user? They will not be granted access to your
+                    data.
+                  {/if}
                 {/snippet}
               </ConfirmDialog>
             </div>

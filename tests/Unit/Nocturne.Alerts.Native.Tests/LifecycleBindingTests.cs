@@ -166,7 +166,7 @@ public class LifecycleBindingTests
     [NativeFact]
     public void The_trend_history_reaches_past_the_freshness_bound_by_the_long_slot()
     {
-        RustAlertEngine.SnoozeTrendHistory().Should().Be(TimeSpan.FromMinutes(23.5));
+        RustAlertEngine.SnoozeTrendHistory().Should().Be(TimeSpan.FromMinutes(24.5));
     }
 
     [NativeFact]

@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { toast } from "svelte-sonner";
   import { labelFor } from "#lib/components/ui/enum-value.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
-  import { FormError, useSubmission } from "#lib/forms/index.js";
+  import { FormError, describeSubmitError, useSubmission } from "#lib/forms/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import Syringe from "@lucide/svelte/icons/syringe";
@@ -19,11 +20,12 @@
     InsulinCategory,
     InsulinRole,
   } from "#lib/api/index.js";
-  import { insulinCategoryLabels, insulinRoleLabels } from "./labels";
+  import { insulinCategoryLabels, insulinRoleLabels } from "./labels.svelte";
   import { InsulinListState } from "./state.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { syringeArtwork } from "#lib/watercolour-icons.js";
   import InsulinFormFields from "./InsulinFormFields.svelte";
+  import { endsBeforeStart } from "./usage-dates";
 
   interface Props {
     /** "inline" = wizard-style card forms, "dialog" = settings-style dialog CRUD */
@@ -121,7 +123,9 @@
 
   let dialogOpen = $state(false);
   let editing = $state<PatientInsulin | null>(null);
-  let deleteId = $state<string | null>(null);
+  let toDelete = $state.raw<PatientInsulin | null>(null);
+  let isDeleting = $state(false);
+  let deleteError = $state<string | null>(null);
 
   let insulinCategory = $state<string | InsulinCategory>(InsulinCategory.RapidActing);
   let insulinFormulationId = $state("");
@@ -215,10 +219,32 @@
     dialogOpen = true;
   }
 
+  function insulinLabel(insulin: PatientInsulin): string {
+    return insulin.name || "Unknown insulin";
+  }
+
+  function askToDelete(insulin: PatientInsulin) {
+    deleteError = null;
+    toDelete = insulin;
+  }
+
+  // The reader can cancel while a delete runs, and ask to delete another insulin. A delete then
+  // changes only the dialog it was started from.
   async function handleDelete() {
-    if (!deleteId) return;
-    await insulinList.remove(deleteId);
-    deleteId = null;
+    const deleted = toDelete;
+    if (!deleted?.id) return;
+    isDeleting = true;
+    deleteError = null;
+    try {
+      await insulinList.remove(deleted.id);
+      if (toDelete === deleted) toDelete = null;
+    } catch (err) {
+      const reason = describeSubmitError(err, "Failed to delete the insulin.");
+      if (toDelete === deleted) deleteError = reason;
+      else toast.error(`Failed to delete ${insulinLabel(deleted)}`, { description: reason });
+    } finally {
+      isDeleting = false;
+    }
   }
 </script>
 
@@ -239,10 +265,10 @@
               </Card.Title>
               <Card.Description size="sm">
                 {insulin.insulinCategory
-                  ? (insulinCategoryLabels[insulin.insulinCategory] ?? insulin.insulinCategory)
+                  ? (insulinCategoryLabels()[insulin.insulinCategory] ?? insulin.insulinCategory)
                   : "Unknown category"}
                 {#if insulin.role}
-                  &middot; {insulinRoleLabels[insulin.role] ?? insulin.role}
+                  &middot; {insulinRoleLabels()[insulin.role] ?? insulin.role}
                 {/if}
                 {#if insulin.dia}
                   &middot; DIA {insulin.dia}h
@@ -257,7 +283,8 @@
                 variant="ghost-destructive"
                 size="icon"
                 class="shrink-0"
-                onclick={() => insulinList.remove(insulin.id!)}
+                aria-label="Delete {insulinLabel(insulin)}"
+                onclick={() => askToDelete(insulin)}
               >
                 <Trash2 class="h-4 w-4" />
               </Button>
@@ -373,12 +400,12 @@
                 {insulin.name ?? "Unnamed"}
               </span>
               <Badge variant="secondary">
-                {labelFor(insulinCategoryLabels, insulin.insulinCategory) ??
+                {labelFor(insulinCategoryLabels(), insulin.insulinCategory) ??
                   insulin.insulinCategory}
               </Badge>
               {#if insulin.role}
                 <Badge variant="outline">
-                  {labelFor(insulinRoleLabels, insulin.role) ?? insulin.role}
+                  {labelFor(insulinRoleLabels(), insulin.role) ?? insulin.role}
                 </Badge>
               {/if}
               {#if insulin.isCurrent}
@@ -409,7 +436,12 @@
             >
               <Pencil class="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="icon" onclick={() => (deleteId = insulin.id ?? null)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Delete {insulinLabel(insulin)}"
+              onclick={() => askToDelete(insulin)}
+            >
               <Trash2 class="h-4 w-4 text-destructive" />
             </Button>
           </div>
@@ -501,7 +533,10 @@
           <Button type="button" variant="outline" onclick={() => (dialogOpen = false)}>
             Cancel
           </Button>
-          <Button type="submit" disabled={dialogSaving}>
+          <Button
+            type="submit"
+            disabled={dialogSaving || endsBeforeStart(insulinStartDate, insulinEndDate)}
+          >
             {#if dialogSaving}
               <Loader2 class="mr-2 h-4 w-4 animate-spin" />
             {:else}
@@ -513,20 +548,25 @@
       </form>
     </Dialog.Content>
   </Dialog.Root>
-
-  <!-- Insulin Delete Confirmation -->
-  <ConfirmDialog
-    open={deleteId !== null}
-    onOpenChange={(open) => {
-      if (!open) deleteId = null;
-    }}
-    title="Delete insulin"
-    confirmLabel="Delete"
-    destructive
-    onConfirm={handleDelete}
-  >
-    {#snippet description()}
-      Are you sure you want to delete this insulin? This action cannot be undone.
-    {/snippet}
-  </ConfirmDialog>
 {/if}
+
+<ConfirmDialog
+  open={toDelete !== null}
+  onOpenChange={(open) => {
+    if (!open) toDelete = null;
+  }}
+  title="Delete insulin"
+  confirmLabel="Delete"
+  destructive
+  busy={isDeleting}
+  onConfirm={handleDelete}
+>
+  {#snippet description()}
+    Nocturne deletes <strong>{toDelete ? insulinLabel(toDelete) : ""}</strong> from your insulin
+    list. You cannot undo this action.
+  {/snippet}
+
+  {#if deleteError}
+    <p role="alert" class="text-sm text-destructive">{deleteError}</p>
+  {/if}
+</ConfirmDialog>

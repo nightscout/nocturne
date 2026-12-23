@@ -52,7 +52,7 @@ public class SensorGlucoseControllerTests
         // Arrange
         var input = new UpsertSensorGlucoseRequest
         {
-            Timestamp = DateTimeOffset.UtcNow,
+            Timestamp = _time.GetUtcNow(),
             Mgdl = 120
         };
 
@@ -97,7 +97,7 @@ public class SensorGlucoseControllerTests
 
         await CreateController().Create(new UpsertSensorGlucoseRequest
         {
-            Timestamp = DateTimeOffset.UtcNow,
+            Timestamp = _time.GetUtcNow(),
             Mgdl = 76,
             Quality = SensorGlucoseQuality.Invalid,
             SensorStatus = "G7:Errors/info2",
@@ -113,8 +113,8 @@ public class SensorGlucoseControllerTests
         // Arrange
         var requests = new[]
         {
-            new UpsertSensorGlucoseRequest { Timestamp = DateTimeOffset.UtcNow, Mgdl = 120 },
-            new UpsertSensorGlucoseRequest { Timestamp = DateTimeOffset.UtcNow.AddMinutes(-5), Mgdl = 115 },
+            new UpsertSensorGlucoseRequest { Timestamp = _time.GetUtcNow(), Mgdl = 120 },
+            new UpsertSensorGlucoseRequest { Timestamp = _time.GetUtcNow().AddMinutes(-5), Mgdl = 115 },
         };
         var created = new[]
         {
@@ -142,7 +142,7 @@ public class SensorGlucoseControllerTests
     {
         // Arrange
         var id = Guid.NewGuid();
-        var input = new UpsertSensorGlucoseRequest { Timestamp = DateTimeOffset.UtcNow, Mgdl = 95 };
+        var input = new UpsertSensorGlucoseRequest { Timestamp = _time.GetUtcNow(), Mgdl = 95 };
         var existing = new SensorGlucose { Id = id, Timestamp = input.Timestamp.UtcDateTime, Mgdl = 120 };
         var updated = new SensorGlucose { Id = id, Timestamp = input.Timestamp.UtcDateTime, Mgdl = 95 };
 
@@ -183,7 +183,7 @@ public class SensorGlucoseControllerTests
         var id = Guid.NewGuid();
         _repoMock
             .Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SensorGlucose { Id = id, Timestamp = DateTime.UtcNow, Mgdl = 120 });
+            .ReturnsAsync(new SensorGlucose { Id = id, Timestamp = _time.GetUtcNow().UtcDateTime, Mgdl = 120 });
 
         var result = await CreateController().Update(id, new UpsertSensorGlucoseRequest { Timestamp = FarFuture, Mgdl = 400 });
 
@@ -197,7 +197,7 @@ public class SensorGlucoseControllerTests
     {
         var result = await CreateController().CreateBulk(
         [
-            new UpsertSensorGlucoseRequest { Timestamp = DateTimeOffset.UtcNow, Mgdl = 120 },
+            new UpsertSensorGlucoseRequest { Timestamp = _time.GetUtcNow(), Mgdl = 120 },
             new UpsertSensorGlucoseRequest { Timestamp = FarFuture, Mgdl = 400 },
         ]);
 
@@ -212,7 +212,7 @@ public class SensorGlucoseControllerTests
     public async Task Create_StampsWithCgmCategory_AndPersistsAttribution()
     {
         var deviceId = Guid.NewGuid();
-        var input = new UpsertSensorGlucoseRequest { Timestamp = DateTimeOffset.UtcNow, Mgdl = 120 };
+        var input = new UpsertSensorGlucoseRequest { Timestamp = _time.GetUtcNow(), Mgdl = 120 };
 
         // Stamper attributes the model in place before it reaches the repository.
         _deviceStamperMock
@@ -250,7 +250,7 @@ public class SensorGlucoseControllerTests
         var deviceId = Guid.NewGuid();
         var requests = new[]
         {
-            new UpsertSensorGlucoseRequest { Timestamp = DateTimeOffset.UtcNow, Mgdl = 120 },
+            new UpsertSensorGlucoseRequest { Timestamp = _time.GetUtcNow(), Mgdl = 120 },
         };
 
         _deviceStamperMock
@@ -307,7 +307,7 @@ public class SensorGlucoseControllerTests
 
         var result = await CreateController().Create(new UpsertSensorGlucoseRequest
         {
-            Timestamp = DateTimeOffset.UtcNow,
+            Timestamp = _time.GetUtcNow(),
             Mgdl = 120,
             PatientDeviceId = patientDeviceId,
         });
@@ -326,7 +326,7 @@ public class SensorGlucoseControllerTests
 
         var result = await CreateController().Create(new UpsertSensorGlucoseRequest
         {
-            Timestamp = DateTimeOffset.UtcNow,
+            Timestamp = _time.GetUtcNow(),
             Mgdl = 120,
             PatientDeviceId = Guid.NewGuid(),
         });
@@ -347,14 +347,14 @@ public class SensorGlucoseControllerTests
 
         var result = await CreateController().Create(new UpsertSensorGlucoseRequest
         {
-            Timestamp = DateTimeOffset.UtcNow,
+            Timestamp = _time.GetUtcNow(),
             Mgdl = 120,
             PatientDeviceId = Guid.Empty,
         });
 
         result.Result.Should().BeOfType<CreatedAtActionResult>();
         persisted.Should().NotBeNull();
-        persisted!.PatientDeviceId.Should().BeNull();
+        persisted!.PatientDeviceId.Should().Be(PatientDeviceIds.None);
         VerifyStamperNeverRan();
     }
 
@@ -371,7 +371,7 @@ public class SensorGlucoseControllerTests
             .ReturnsAsync(new SensorGlucose
             {
                 Id = id,
-                Timestamp = DateTime.UtcNow,
+                Timestamp = _time.GetUtcNow().UtcDateTime,
                 Mgdl = 76,
                 Quality = SensorGlucoseQuality.Invalid,
                 SensorStatus = "G7:Errors",
@@ -384,7 +384,7 @@ public class SensorGlucoseControllerTests
 
         await CreateController().Update(id, new UpsertSensorGlucoseRequest
         {
-            Timestamp = DateTimeOffset.UtcNow,
+            Timestamp = _time.GetUtcNow(),
             Mgdl = 76,
             Quality = quality,
             SensorStatus = status,
@@ -403,13 +403,13 @@ public class SensorGlucoseControllerTests
         SensorGlucose? updated = null;
         _repoMock
             .Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SensorGlucose { Id = id, Timestamp = DateTime.UtcNow, Mgdl = 120, PatientDeviceId = existingDeviceId });
+            .ReturnsAsync(new SensorGlucose { Id = id, Timestamp = _time.GetUtcNow().UtcDateTime, Mgdl = 120, PatientDeviceId = existingDeviceId });
         _repoMock
             .Setup(r => r.UpdateAsync(id, It.IsAny<SensorGlucose>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback<Guid, SensorGlucose, WriteOrigin, CancellationToken>((_, m, _, _) => updated = m)
             .ReturnsAsync((Guid _, SensorGlucose m, WriteOrigin _, CancellationToken _) => m);
 
-        await CreateController().Update(id, new UpsertSensorGlucoseRequest { Timestamp = DateTimeOffset.UtcNow, Mgdl = 95 });
+        await CreateController().Update(id, new UpsertSensorGlucoseRequest { Timestamp = _time.GetUtcNow(), Mgdl = 95 });
 
         updated.Should().NotBeNull();
         updated!.PatientDeviceId.Should().Be(existingDeviceId);
@@ -429,7 +429,7 @@ public class SensorGlucoseControllerTests
         SensorGlucose? updated = null;
         _repoMock
             .Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SensorGlucose { Id = id, Timestamp = DateTime.UtcNow, Mgdl = 120, PatientDeviceId = Guid.NewGuid() });
+            .ReturnsAsync(new SensorGlucose { Id = id, Timestamp = _time.GetUtcNow().UtcDateTime, Mgdl = 120, PatientDeviceId = Guid.NewGuid() });
         _repoMock
             .Setup(r => r.UpdateAsync(id, It.IsAny<SensorGlucose>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback<Guid, SensorGlucose, WriteOrigin, CancellationToken>((_, m, _, _) => updated = m)
@@ -437,7 +437,7 @@ public class SensorGlucoseControllerTests
 
         await CreateController().Update(id, new UpsertSensorGlucoseRequest
         {
-            Timestamp = DateTimeOffset.UtcNow,
+            Timestamp = _time.GetUtcNow(),
             Mgdl = 95,
             PatientDeviceId = newPatientDeviceId,
         });
@@ -453,7 +453,7 @@ public class SensorGlucoseControllerTests
         SensorGlucose? updated = null;
         _repoMock
             .Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SensorGlucose { Id = id, Timestamp = DateTime.UtcNow, Mgdl = 120, PatientDeviceId = Guid.NewGuid() });
+            .ReturnsAsync(new SensorGlucose { Id = id, Timestamp = _time.GetUtcNow().UtcDateTime, Mgdl = 120, PatientDeviceId = Guid.NewGuid() });
         _repoMock
             .Setup(r => r.UpdateAsync(id, It.IsAny<SensorGlucose>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback<Guid, SensorGlucose, WriteOrigin, CancellationToken>((_, m, _, _) => updated = m)
@@ -461,14 +461,14 @@ public class SensorGlucoseControllerTests
 
         var result = await CreateController().Update(id, new UpsertSensorGlucoseRequest
         {
-            Timestamp = DateTimeOffset.UtcNow,
+            Timestamp = _time.GetUtcNow(),
             Mgdl = 95,
             PatientDeviceId = Guid.Empty,
         });
 
         result.Result.Should().BeOfType<OkObjectResult>();
         updated.Should().NotBeNull();
-        updated!.PatientDeviceId.Should().BeNull();
+        updated!.PatientDeviceId.Should().Be(PatientDeviceIds.None);
         VerifyStamperNeverRan();
     }
 
@@ -478,8 +478,8 @@ public class SensorGlucoseControllerTests
         var stamped = Guid.NewGuid();
         var requests = new[]
         {
-            new UpsertSensorGlucoseRequest { Timestamp = DateTimeOffset.UtcNow, Mgdl = 120, PatientDeviceId = Guid.Empty },
-            new UpsertSensorGlucoseRequest { Timestamp = DateTimeOffset.UtcNow.AddMinutes(-5), Mgdl = 115 },
+            new UpsertSensorGlucoseRequest { Timestamp = _time.GetUtcNow(), Mgdl = 120, PatientDeviceId = Guid.Empty },
+            new UpsertSensorGlucoseRequest { Timestamp = _time.GetUtcNow().AddMinutes(-5), Mgdl = 115 },
         };
 
         _deviceStamperMock
@@ -506,7 +506,7 @@ public class SensorGlucoseControllerTests
 
         persisted.Should().NotBeNull();
         persisted!.Should().SatisfyRespectively(
-            cleared => cleared.PatientDeviceId.Should().BeNull(),
+            cleared => cleared.PatientDeviceId.Should().Be(PatientDeviceIds.None),
             attributed => attributed.PatientDeviceId.Should().Be(stamped));
     }
 
@@ -517,7 +517,7 @@ public class SensorGlucoseControllerTests
         {
             new UpsertSensorGlucoseRequest
             {
-                Timestamp = DateTimeOffset.UtcNow, Mgdl = 120, DataSource = "xdrip", SyncIdentifier = "sg-1",
+                Timestamp = _time.GetUtcNow(), Mgdl = 120, DataSource = "xdrip", SyncIdentifier = "sg-1",
             },
         };
         IEnumerable<SensorGlucose>? persisted = null;
@@ -537,7 +537,7 @@ public class SensorGlucoseControllerTests
     {
         var requests = new[]
         {
-            new UpsertSensorGlucoseRequest { Timestamp = DateTimeOffset.UtcNow, Mgdl = 120, SyncIdentifier = "sg-1" },
+            new UpsertSensorGlucoseRequest { Timestamp = _time.GetUtcNow(), Mgdl = 120, SyncIdentifier = "sg-1" },
         };
 
         var result = await RegisteredValidators.On(CreateController()).CreateBulk(requests);

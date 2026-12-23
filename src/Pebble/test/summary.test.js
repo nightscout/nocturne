@@ -54,7 +54,7 @@ test('no current reading sends nothing', () => {
 
 test('a server without the window or bounds falls back to the default and no band', () => {
   const message = summary.toWatchMessage(response({ staleAfterMills: undefined, thresholds: null }), GlucoseUnit.MgDl);
-  assert.equal(message[Key.StaleAfter], 25 * 60);
+  assert.equal(message[Key.StaleAfter], 12 * 60);
   assert.equal(message[Key.RangeLow], 0);
   assert.equal(message[Key.RangeHigh], 0);
 });

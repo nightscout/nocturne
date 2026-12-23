@@ -79,7 +79,7 @@ describe("a goal's value in words", () => {
     expect(figureParts(goal, 69.6)).toEqual({ value: "69.6", unit: "%" });
     expect(goalRule(goal)).toBe("At least 70%");
     expect(standing(goal)).toBe("0.4 points below the goal.");
-    expect(pinLabel(goal)).toBe("69.6%. Goal: at least 70%. Not met.");
+    expect(pinLabel(goal)).toBe("69.6%. Goal: At least 70%. Not met.");
   });
 
   it("writes a glucose value as the app writes glucose: a whole mg/dL, or mmol/L to one place", () => {
@@ -117,22 +117,22 @@ describe("a goal's value in words", () => {
     const record = { kind: GoalEventKind.Set, subjectId: VIEWER, at: "2026-11-14T09:00:00Z" };
 
     expect(goalRule(goal)).toBe("At most 153 mg/dL");
-    expect(recordLine(goal, record, VIEWER)).toBe("You set at most 153 mg/dL.");
-    expect(pinLabel(goal)).toBe("171 mg/dL. Goal: at most 153 mg/dL. Not met.");
+    expect(recordLine(goal, record, VIEWER)).toBe("You set a goal: At most 153 mg/dL.");
+    expect(pinLabel(goal)).toBe("171 mg/dL. Goal: At most 153 mg/dL. Not met.");
     expect(standing(goal)).toBe("18 mg/dL above the goal.");
     expect(proposalLine({ ...goal, state: GoalState.Proposed }, VIEWER)).toContain(
-      "The goal is at most 153 mg/dL,"
+      "Goal: At most 153 mg/dL,"
     );
 
     glucoseUnits.current = "mmol";
     expect(goalRule(goal)).toBe("At most 8.5 mmol/L");
-    expect(recordLine(goal, record, VIEWER)).toBe("You set at most 8.5 mmol/L.");
-    expect(pinLabel(goal)).toBe("9.5 mmol/L. Goal: at most 8.5 mmol/L. Not met.");
+    expect(recordLine(goal, record, VIEWER)).toBe("You set a goal: At most 8.5 mmol/L.");
+    expect(pinLabel(goal)).toBe("9.5 mmol/L. Goal: At most 8.5 mmol/L. Not met.");
     expect(figureParts(goal, 171)).toEqual({ value: "9.5", unit: "mmol/L" });
     expect(standing(goal)).toBe("1.0 mmol/L above the goal.");
     expect(changeLine(goal)).toBe("Down 1.0 mmol/L from the previous 14 days.");
     expect(proposalLine({ ...goal, state: GoalState.Proposed }, VIEWER)).toContain(
-      "The goal is at most 8.5 mmol/L,"
+      "Goal: At most 8.5 mmol/L,"
     );
   });
 
@@ -147,6 +147,7 @@ describe("a goal's value in words", () => {
     glucoseUnits.current = "mmol";
     expect(standing(goal)).toBe("Less than 0.1 mmol/L above the goal.");
     expect(changeLine(goal)).toBe("Up less than 0.1 mmol/L from the previous 14 days.");
+    expect(statusLine(goal)).toBe("Not met, less than 0.1 mmol/L above · Up less than 0.1 mmol/L");
   });
 
   it("writes any other unit after the number, and no unit for a fact without one", () => {
@@ -189,9 +190,9 @@ describe("a goal's due date", () => {
         { kind: GoalEventKind.Set, subjectId: VIEWER, at: "2026-11-14T09:00:00Z" },
         VIEWER
       )
-    ).toBe("You set at most 4% by Mar 1, 2027.");
+    ).toBe("You set a goal: At most 4% by Mar 1, 2027.");
     expect(pinLabel({ ...goal, state: GoalState.Proposed })).toBe(
-      "Goal: at most 4% by Mar 1, 2027. Proposed. Not in force."
+      "Goal: At most 4% by Mar 1, 2027. Proposed. Not in force."
     );
   });
 });
@@ -209,6 +210,15 @@ describe("a goal's measure in words", () => {
       range: { low: 80, high: 160, variesOverDay: true },
     });
     expect(measureName(goal)).toBe("Time in own range, 80–160 mg/dL at the widest limits");
+  });
+
+  it.each([
+    [{ high: 70, variesOverDay: false }, "Time in own range, under 70 mg/dL"],
+    [{ high: 70, variesOverDay: true }, "Time in own range, under 70 mg/dL at the widest limits"],
+    [{ low: 180, variesOverDay: false }, "Time in own range, over 180 mg/dL"],
+    [{ low: 180, variesOverDay: true }, "Time in own range, over 180 mg/dL at the widest limits"],
+  ])("names the one limit of an open range: %o", (range, name) => {
+    expect(measureName(makeGoal({ label: "Time in own range", range }))).toBe(name);
   });
 
   it("is the label alone for a fact that counts no glucose range", () => {
@@ -464,30 +474,30 @@ describe("what the page states for a goal", () => {
   it("states the goal's rule in each line of the record, and names the reader as You and another member by name", () => {
     const at = "2026-11-14T09:00:00Z";
     const goal = makeGoal({ dueOn: "2027-03-01" });
-    const rule = "at least 60% by Mar 1, 2027";
+    const rule = "At least 60% by Mar 1, 2027";
     const line = (entry: Parameters<typeof recordLine>[1]) => recordLine(goal, entry, VIEWER);
 
     expect(line({ kind: GoalEventKind.Agreed, subjectId: VIEWER, name: "Sam Reader", at })).toBe(
-      `You agreed to ${rule}.`
+      `You agreed to a goal: ${rule}.`
     );
     expect(
       line({ kind: GoalEventKind.Proposed, subjectId: CLINICIAN, name: "Dr. Lena Ortiz", at })
-    ).toBe(`Dr. Lena Ortiz proposed ${rule}.`);
+    ).toBe(`Dr. Lena Ortiz proposed a goal: ${rule}.`);
     expect(
       recordLine(
         goal,
         { kind: GoalEventKind.Set, subjectId: VIEWER, name: "Sam Reader", at },
         undefined
       )
-    ).toBe(`Sam Reader set ${rule}.`);
+    ).toBe(`Sam Reader set a goal: ${rule}.`);
     expect(line({ kind: GoalEventKind.Declined, subjectId: VIEWER, at })).toBe(
-      `You declined ${rule}.`
+      `You declined a goal: ${rule}.`
     );
     expect(line({ kind: GoalEventKind.Retired, at })).toBe(
-      `A person whose account was deleted retired ${rule}.`
+      `A person whose account was deleted retired a goal: ${rule}.`
     );
     expect(line({ kind: GoalEventKind.Replaced, subjectId: VIEWER, at })).toBe(
-      `You set a next step after ${rule}.`
+      `You set a next step after a goal: ${rule}.`
     );
   });
 
@@ -495,7 +505,7 @@ describe("what the page states for a goal", () => {
     const goal = makeGoal({ dueOn: "2027-03-01" });
     expect(
       recordLine(goal, { kind: GoalEventKind.Reached, at: "2026-11-14T09:00:00Z" }, VIEWER)
-    ).toBe("Reached at least 60%.");
+    ).toBe("Reached a goal: At least 60%.");
   });
 
   it("states a proposal: who proposed it, the goal, its days and when", () => {
@@ -518,7 +528,7 @@ describe("what the page states for a goal", () => {
     });
 
     expect(proposalLine(proposal, VIEWER)).toBe(
-      "Dr. Lena Ortiz proposed a goal for Time above consensus range, over 180 mg/dL. The goal is at most 25% by Apr 1, 2027, for the last 14 days. Proposed Nov 27, 2026."
+      "Dr. Lena Ortiz proposed a goal for Time above consensus range, over 180 mg/dL. Goal: At most 25% by Apr 1, 2027, for the last 14 days. Proposed Nov 27, 2026."
     );
     expect(proposalLine(proposal, CLINICIAN)).toMatch(/^You proposed a goal for /);
   });
@@ -582,10 +592,10 @@ describe("what the page states for a goal", () => {
     });
 
     expect(proposalLine(step, VIEWER)).toBe(
-      "Dr. Lena Ortiz proposed the next step of the goal for CV (at most 36%). The next step is at most 33%, for the last 14 days. Proposed Nov 27, 2026."
+      "Dr. Lena Ortiz proposed the next step of the goal for CV (At most 36%). Next step: At most 33%, for the last 14 days. Proposed Nov 27, 2026."
     );
     expect(acceptStepLine(step)).toBe(
-      "The goal in force (at most 36%) moves to Past goals. Its record stays."
+      "The goal in force (At most 36%) moves to Past goals. Its record stays."
     );
     expect(setStepLine({ unit: "%", comparison: GoalComparison.AtMost, value: 36 })).toBe(
       acceptStepLine(step)
@@ -604,7 +614,7 @@ describe("what the page states for a goal", () => {
     });
 
     expect(proposalLine(step, CLINICIAN)).toMatch(
-      /^You proposed the next step of the goal for CV\. The next step is at most 33%, /
+      /^You proposed the next step of the goal for CV\. Next step: At most 33%, /
     );
     expect(acceptStepLine(step)).toBe("The goal in force moves to Past goals. Its record stays.");
   });
@@ -657,16 +667,16 @@ describe("what the page states for a goal", () => {
   });
 
   it("says the bar and its pin for a screen reader, with a judgement only where the page states one", () => {
-    expect(pinLabel(makeGoal())).toBe("54%. Goal: at least 60%. Not met.");
+    expect(pinLabel(makeGoal())).toBe("54%. Goal: At least 60%. Not met.");
     expect(
       pinLabel(
         makeGoal({ progress: makeProgress({ outcome: GoalOutcome.Met, met: true, value: 64 }) })
       )
-    ).toBe("64%. Goal: at least 60%. Met.");
+    ).toBe("64%. Goal: At least 60%. Met.");
     expect(
       pinLabel(makeGoal({ progress: makeProgress({ outcome: GoalOutcome.TooLittleData }) }))
-    ).toBe("54%. Goal: at least 60%.");
-    expect(pinLabel(makeGoal({ progress: undefined }))).toBe("Goal: at least 60%.");
+    ).toBe("54%. Goal: At least 60%.");
+    expect(pinLabel(makeGoal({ progress: undefined }))).toBe("Goal: At least 60%.");
   });
 });
 

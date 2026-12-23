@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Security;
@@ -88,6 +89,7 @@ public static class DatabaseInitializationExtensions
                 .CommandTimeout((int)TimeSpan.FromHours(1).TotalSeconds)
                 .UseNocturneMigrations());
         optionsBuilder.AddInterceptors(interceptor);
+        optionsBuilder.LogLocksOutOfOrder(logger);
         if (lockRetry is not null)
         {
             optionsBuilder.AddInterceptors(new LockTimeoutTransactionInterceptor(lockRetry));
@@ -502,7 +504,7 @@ public static class DatabaseInitializationExtensions
 
         // Resolve tenant-scoped table names from the EF model (built offline, no connection).
         var optionsBuilder = new DbContextOptionsBuilder<NocturneDbContext>();
-        optionsBuilder.UseNpgsql(dataSource);
+        optionsBuilder.UseNpgsql(dataSource).LogLocksOutOfOrder(logger);
         using var context = new NocturneDbContext(optionsBuilder.Options);
         var tables = ShareRlsPolicy.TenantScopedTableNames(context.Model);
 
@@ -649,7 +651,7 @@ public static class DatabaseInitializationExtensions
         await using var dataSource = new NpgsqlDataSourceBuilder(migratorConnectionString).Build();
 
         var optionsBuilder = new DbContextOptionsBuilder<NocturneDbContext>();
-        optionsBuilder.UseNpgsql(dataSource);
+        optionsBuilder.UseNpgsql(dataSource).LogLocksOutOfOrder(logger);
         using var context = new NocturneDbContext(optionsBuilder.Options);
         var tables = ShareRlsPolicy.TenantScopedTableNames(context.Model);
 
@@ -739,7 +741,7 @@ public static class DatabaseInitializationExtensions
         {
             await using var dataSource = new NpgsqlDataSourceBuilder(migratorConnectionString).Build();
             var optionsBuilder = new DbContextOptionsBuilder<NocturneDbContext>();
-            optionsBuilder.UseNpgsql(dataSource);
+            optionsBuilder.UseNpgsql(dataSource).LogLocksOutOfOrder(logger);
             NocturneDbContext Open() => new(optionsBuilder.Options);
 
             var sweep = await MembershipReasons.RecomputeDueAsync(
@@ -781,46 +783,37 @@ public static class DatabaseInitializationExtensions
     }
 
     /// <summary>
-    /// Marks any background job record still in a live state as Interrupted. A connector cursor
-    /// reset job runs on a detached in-process task that dies with the process, so a row left in a
-    /// live state at startup can only be an orphan from a previous run. A job the job ledger runs
-    /// is resumed instead and has no table here.
-    /// Each job table is paired with the live state names its owning enum defines.
-    /// Without this sweep, an operator polling such a job sees "Running" forever.
-    /// Relies on the API running as one process: an instance booting while another has a job
-    /// running would mark that job Interrupted. A rollout never overlaps two (the Helm chart's
-    /// <c>Recreate</c> strategy), but a drain or eviction starts the replacement while the old pod
-    /// is still shutting down, for up to its termination grace period. A start under
-    /// <see cref="StartupMigrations.Verify"/>, which is made to serve beside the previous version,
-    /// does not call it.
+    /// Ends as Interrupted each live connector cursor reset an older version stored at least
+    /// <paramref name="olderThan"/> ago. That version ran a reset on an in-process task that died with
+    /// the process, and stored no request, so nothing can run it again. A record with a request is the
+    /// job ledger's to resume, and is left alone whichever process runs it.
     /// </summary>
-    public static async Task MarkInterruptedJobsAsync(
+    public static async Task MarkInterruptedResetJobsAsync(
         string migratorConnectionString,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> liveStatesByTable,
+        TimeSpan olderThan,
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
         await using var dataSource = new NpgsqlDataSourceBuilder(migratorConnectionString).Build();
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
 
-        var total = 0;
-        foreach (var (table, liveStates) in liveStatesByTable)
-        {
-            await using var command = connection.CreateCommand();
-            command.CommandText =
-                $"""
-                 UPDATE {table}
-                 SET state = 'Interrupted',
-                     completed_at = now(),
-                     error_message = 'The API restarted while this job was running; re-run it to finish the work.'
-                 WHERE state = ANY(@liveStates)
-                 """;
-            command.Parameters.AddWithValue("liveStates", liveStates.ToArray());
-            total += await command.ExecuteNonQueryAsync(cancellationToken);
-        }
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            """
+            UPDATE connector_reset_jobs
+            SET state = @interrupted, completed_at = now(), error_message = @message
+            WHERE request_json IS NULL
+              AND state = ANY(@liveStates)
+              AND coalesce(started_at, created_at) <= now() - @olderThan
+            """;
+        command.Parameters.AddWithValue("interrupted", nameof(ConnectorResetJobState.Interrupted));
+        command.Parameters.AddWithValue("message", ConnectorResetJobStates.InterruptedMessage);
+        command.Parameters.AddWithValue("liveStates", ConnectorResetJobStates.LiveNames.ToArray());
+        command.Parameters.AddWithValue("olderThan", olderThan);
+        var total = await command.ExecuteNonQueryAsync(cancellationToken);
 
         if (total > 0)
-            logger.LogWarning("Marked {Count} orphaned background job records as Interrupted", total);
+            logger.LogWarning("Marked {Count} orphaned connector reset jobs as Interrupted", total);
     }
 
     /// <summary>

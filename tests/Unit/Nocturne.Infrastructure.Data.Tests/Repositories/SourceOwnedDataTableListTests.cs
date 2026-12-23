@@ -45,7 +45,7 @@ public class SourceOwnedDataTableListTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private SourceOwnedDataRepository Repository() =>
-        new(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), User(), _changes.Object);
+        new(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), User(), Mock.Of<IStatusOverrideKeeper>(), _changes.Object);
 
     private NocturneDbContext Context() => _db.CreateContext(_tenant);
 

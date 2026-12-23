@@ -1,5 +1,7 @@
+using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.LoopAnalysis;
 
@@ -15,10 +17,8 @@ public sealed record EventResponseInputs
     /// <summary>The spans whose starts anchor events, and the data exclusions glucose never qualifies under.</summary>
     public LoopAnalysisMaskSources Sources { get; init; } = new();
 
-    public IReadOnlyList<long> SensorStarts { get; init; } = [];
-
-    /// <summary>Site, cannula and pod changes and pod activations; read only when a cohort asks for site changes.</summary>
-    public IReadOnlyList<long> SiteChanges { get; init; } = [];
+    /// <summary>The device events of any kind; read only when a cohort asks for sensor starts or site changes.</summary>
+    public IReadOnlyList<DeviceEvent> DeviceEvents { get; init; } = [];
 
     /// <summary>Sleep sessions; read only when a cohort asks for sleep starts or wake-ups.</summary>
     public IReadOnlyList<MillsInterval> SleepSessions { get; init; } = [];
@@ -453,14 +453,14 @@ public static class EventResponseCalculator
             {
                 EventAnchorKind.Meal => EventAnchors.Meals(carbs),
                 EventAnchorKind.CorrectionBolus => EventAnchors.CorrectionBoluses(series.Insulin.Doses, carbs),
-                EventAnchorKind.SensorStart => EventAnchors.SensorStarts(inputs.SensorStarts),
+                EventAnchorKind.SensorStart => Changes(LegacyConsumableKind.Sensor, kind),
                 EventAnchorKind.ExerciseStart => EventAnchors.Starts(sources.Exercise, kind),
                 EventAnchorKind.OverrideStart => EventAnchors.Starts(sources.Overrides, kind),
                 EventAnchorKind.TemporaryTargetStart => EventAnchors.Starts(sources.TemporaryTargets, kind),
                 EventAnchorKind.UnannouncedRise => Rises().Anchors,
                 EventAnchorKind.LowStart => Excursions().Lows,
                 EventAnchorKind.HighStart => Excursions().Highs,
-                EventAnchorKind.SiteChange => EventAnchors.Merged(inputs.SiteChanges, EventAnchorKind.SiteChange),
+                EventAnchorKind.SiteChange => Changes(LegacyConsumableKind.Site, kind),
                 EventAnchorKind.SleepStart => EventAnchors.Starts(inputs.SleepSessions, kind),
                 EventAnchorKind.Wake => [.. inputs.SleepSessions.Select(s => s.End).Distinct().Order().Select(m => new EventAnchor(m, kind))],
                 EventAnchorKind.LowTreatment => EventAnchors.LowTreatments(DayConditions.Lows(series.Readings), carbs),
@@ -469,6 +469,13 @@ public static class EventResponseCalculator
                 _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
             };
         }
+
+        /// <summary>
+        /// One anchor per change, at its first record: a sensor's insertion, not the start logged once it has
+        /// warmed up, since <see cref="EventEpisode.SensorWarmUpMs"/> is measured from the insertion.
+        /// </summary>
+        private List<EventAnchor> Changes(LegacyConsumableKind device, EventAnchorKind kind) =>
+            [.. DeviceChanges.Of(device, inputs.DeviceEvents).Select(m => new EventAnchor(m, kind))];
 
         private (List<EventAnchor> Lows, List<EventAnchor> Highs)? _excursions;
 

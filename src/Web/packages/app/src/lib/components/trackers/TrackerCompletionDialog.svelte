@@ -32,7 +32,7 @@
   let {
     open = $bindable(false),
     instanceId,
-    instanceName = "tracker",
+    instanceName,
     category,
     definitionId,
     defaultCompletedAt,
@@ -187,7 +187,13 @@
 <Dialog.Root bind:open>
   <Dialog.Content data-testid="tracker-completion-dialog">
     <Dialog.Header>
-      <Dialog.Title>Complete {instanceName}</Dialog.Title>
+      <Dialog.Title>
+        {#if instanceName}
+          Complete {instanceName}
+        {:else}
+          Complete tracker
+        {/if}
+      </Dialog.Title>
       <Dialog.Description>
         Mark this tracker as complete with an optional reason and notes.
       </Dialog.Description>
@@ -215,14 +221,18 @@
         <TextareaAutosize
           id="completionNotes"
           bind:value={completionNotes}
-          placeholder="e.g., Sensor error E2 on day 8"
+          placeholder="For example, sensor error E2 on day 8"
         />
       </div>
       {#if definitionId}
         <div class="flex items-center gap-2">
           <Checkbox id="startAnother" bind:checked={startAnother} />
           <Label for="startAnother" variant="option" class="cursor-pointer">
-            Start another {instanceName} after completion
+            {#if instanceName}
+              Start another {instanceName} after completion
+            {:else}
+              Start another tracker after completion
+            {/if}
           </Label>
         </div>
       {/if}

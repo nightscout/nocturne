@@ -4,8 +4,32 @@ import { describe, it, expect } from "vitest";
 import SkippedRecordsNote from "./SkippedRecordsNote.svelte";
 
 describe("SkippedRecordsNote", () => {
+  it("names each basal program it could not read, and says what is in use", async () => {
+    await render(SkippedRecordsNote, {
+      unreadableBasalPrograms: [
+        { name: "Weekday", keepsEarlierVersion: true },
+        { name: "Sick", keepsEarlierVersion: false },
+      ],
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          'basal program "Weekday" and did not update it. The last version that Nocturne could read stays in use.'
+        )
+      )
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          'basal program "Sick" and has no earlier version of it. There is no basal rate for this program.'
+        )
+      )
+      .toBeVisible();
+  });
+
   it("writes one deleted, unsupported and refused record in the singular", async () => {
-    render(SkippedRecordsNote, { deleted: 1, unsupported: 1, refused: 1 });
+    await render(SkippedRecordsNote, { deleted: 1, unsupported: 1, refused: 1 });
 
     await expect
       .element(page.getByText("1 record was not added again because you had deleted it."))
@@ -23,7 +47,7 @@ describe("SkippedRecordsNote", () => {
   });
 
   it("writes several records in the plural", async () => {
-    render(SkippedRecordsNote, { deleted: 2, unsupported: 3, refused: 12 });
+    await render(SkippedRecordsNote, { deleted: 2, unsupported: 3, refused: 12 });
 
     await expect
       .element(page.getByText("2 records were not added again because you had deleted them."))
@@ -40,8 +64,42 @@ describe("SkippedRecordsNote", () => {
       .toBeVisible();
   });
 
+  it("writes one dose with no insulin and no carbs in the singular, and several in the plural", async () => {
+    const { rerender } = await render(SkippedRecordsNote, { emptyDoses: 1 });
+
+    await expect
+      .element(page.getByText("1 dose was not added because it has no insulin and no carbs."))
+      .toBeVisible();
+
+    await rerender({ emptyDoses: 4 });
+    await expect
+      .element(page.getByText("4 doses were not added because they have no insulin and no carbs."))
+      .toBeVisible();
+  });
+
+  it("writes one dose left out of an import in the singular, and several in the plural", async () => {
+    const { rerender } = await render(SkippedRecordsNote, { dosesNotTaken: 1 });
+
+    await expect
+      .element(
+        page.getByText(
+          "1 dose was left out because Nocturne could not read the amount from Nightscout."
+        )
+      )
+      .toBeVisible();
+
+    await rerender({ dosesNotTaken: 4 });
+    await expect
+      .element(
+        page.getByText(
+          "4 doses were left out because Nocturne could not read the amounts from Nightscout."
+        )
+      )
+      .toBeVisible();
+  });
+
   it("writes one record held by another source in the singular", async () => {
-    render(SkippedRecordsNote, { heldByAnotherSource: 1 });
+    await render(SkippedRecordsNote, { heldByAnotherSource: 1 });
 
     await expect
       .element(
@@ -52,8 +110,29 @@ describe("SkippedRecordsNote", () => {
       .toBeVisible();
   });
 
+  it("writes one dose a sync could not read in the singular, and several in the plural", async () => {
+    const { rerender } = await render(SkippedRecordsNote, { dosesUnreadable: 1 });
+
+    await expect
+      .element(
+        page.getByText(
+          "1 dose was not added or updated because Nocturne could not read the amount. If Nocturne already has an amount for it, that amount does not change."
+        )
+      )
+      .toBeVisible();
+
+    await rerender({ dosesUnreadable: 3 });
+    await expect
+      .element(
+        page.getByText(
+          "3 doses were not added or updated because Nocturne could not read the amounts. If Nocturne already has an amount for a dose, that amount does not change."
+        )
+      )
+      .toBeVisible();
+  });
+
   it("writes several records held by another source in the plural", async () => {
-    render(SkippedRecordsNote, { heldByAnotherSource: 2 });
+    await render(SkippedRecordsNote, { heldByAnotherSource: 2 });
 
     await expect
       .element(
@@ -64,8 +143,27 @@ describe("SkippedRecordsNote", () => {
       .toBeVisible();
   });
 
+  it("writes records with no time in the singular and the plural", async () => {
+    await render(SkippedRecordsNote, { undated: 1 });
+    await expect
+      .element(page.getByText("1 record was not added because it has no date or time."))
+      .toBeVisible();
+
+    await render(SkippedRecordsNote, { undated: 4 });
+    await expect
+      .element(page.getByText("4 records were not added because they have no date or time."))
+      .toBeVisible();
+  });
+
+  it("writes nothing about time when no record is undated", async () => {
+    await render(SkippedRecordsNote, { deleted: 1, undated: 0 });
+
+    await expect.element(page.getByText(/had deleted it/)).toBeVisible();
+    await expect.element(page.getByText(/no date or time/)).not.toBeInTheDocument();
+  });
+
   it("writes nothing about another source when no record is held", async () => {
-    render(SkippedRecordsNote, { deleted: 1, heldByAnotherSource: 0 });
+    await render(SkippedRecordsNote, { deleted: 1, heldByAnotherSource: 0 });
 
     await expect.element(page.getByText(/had deleted it/)).toBeVisible();
     await expect.element(page.getByText(/another source/)).not.toBeInTheDocument();

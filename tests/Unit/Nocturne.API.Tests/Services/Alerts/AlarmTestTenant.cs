@@ -90,7 +90,9 @@ internal sealed class AlarmTestTenant
         bool inHysteresis = false,
         string? suppressionReason = null,
         bool ruleEnabled = true,
-        Guid? tenantId = null)
+        Guid? tenantId = null,
+        AlertConditionType conditionType = AlertConditionType.Threshold,
+        RuleScopeClass scopeClass = RuleScopeClass.Undirected)
     {
         var tenant = tenantId ?? Tenant;
         await using var db = TestDbContextFactory.CreateInMemoryContext(_dbName);
@@ -101,7 +103,8 @@ internal sealed class AlarmTestTenant
             TenantId = tenant,
             Name = name,
             Severity = severity,
-            ConditionType = AlertConditionType.Threshold,
+            ConditionType = conditionType,
+            ScopeClass = scopeClass,
             IsEnabled = ruleEnabled,
         };
         var started = triggeredAt ?? Now.AddMinutes(-30);
@@ -145,14 +148,14 @@ internal sealed class AlarmTestTenant
         await db.SaveChangesAsync();
     }
 
-    public async Task MuteAsync(Guid excursionId)
+    public async Task MuteAsync(Guid excursionId, Guid? subjectId = null)
     {
         await using var db = await Contexts.CreateDbContextAsync();
         db.AlertExcursionMutes.Add(new AlertExcursionMuteEntity
         {
             Id = Guid.NewGuid(),
             TenantId = Tenant,
-            SubjectId = Guid.NewGuid(),
+            SubjectId = subjectId ?? Guid.NewGuid(),
             AlertExcursionId = excursionId,
             CreatedAt = Now,
         });

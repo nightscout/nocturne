@@ -142,7 +142,7 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
                 row["totalInsulin"] = ScaledRounding.Round(d.TotalInsulin, 1);
                 row["totalBolus"] = ScaledRounding.Round(d.TotalBolus, 1);
                 row["totalBasal"] = ScaledRounding.Round(d.TotalBasal, 1);
-                row[GlucoseStatisticsDataset.BasalEstimatedField.Name] = read.Card.IsBasalEstimated;
+                row[GlucoseStatisticsDataset.BasalEstimatedField.Name] = d.IsBasalEstimated;
                 row["totalCarbs"] = ScaledRounding.Round(d.TotalCarbs, 0);
             }
             return (IReadOnlyDictionary<string, object?>)row;

@@ -4,12 +4,24 @@
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
   import { ENTRY_CATEGORIES } from "#lib/constants/entry-categories.js";
-  import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
+  import {
+    Card,
+    CardAction,
+    CardContent,
+    CardHeader,
+    CardTitle,
+  } from "#lib/components/ui/card/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
-  import { EmptyState, ReadFailed } from "#lib/components/shared/index.js";
+  import {
+    EmptyState,
+    ReadFailed,
+    ReadGapNote,
+    ReadPending,
+  } from "#lib/components/shared/index.js";
   import { time } from "#lib/utils/formatting.js";
   import { entryDetails, entryLabel } from "#lib/utils/entry-summary.svelte.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { DAY_MS } from "#lib/stores/initial-reads.js";
 
   interface ComponentProps {
     entries?: EntryRecord[];
@@ -25,9 +37,19 @@
     subtitle = "Last 24 hours",
   }: ComponentProps = $props();
 
+  const LISTS = ["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const;
+
   const realtimeStore = getRealtimeStore();
 
   const displayEntries = $derived((entries ?? realtimeStore.recentEntries).slice(0, maxEntries));
+
+  // A full card lists nothing older than its last row, so an earlier gap hides nothing from it.
+  const listedSince = $derived(
+    displayEntries.length < maxEntries
+      ? realtimeStore.nowMinute - DAY_MS
+      : (displayEntries.at(-1)?.data.mills ?? 0)
+  );
+  const lacksEntries = $derived(!entries && realtimeStore.lacksRowsSince(listedSince, ...LISTS));
 
   let selectedEntry = $state<EntryRecord | null>(null);
   let correlatedRecords = $state<EntryRecord[]>([]);
@@ -55,6 +77,9 @@
     <CardHeader class="px-3 @md:px-6">
       <CardTitle>{title}</CardTitle>
       <p class="text-sm text-muted-foreground">{subtitle}</p>
+      {#if lacksEntries && displayEntries.length > 0}
+        <CardAction><ReadGapNote /></CardAction>
+      {/if}
     </CardHeader>
     <CardContent class="px-3 @md:px-6">
       {#if displayEntries.length > 0}
@@ -82,7 +107,7 @@
                     <div class="font-medium">
                       {entryLabel(entry)}
                       {#if entryDetails(entry)}
-                        <span class="text-muted-foreground"> - {entryDetails(entry)}</span>
+                        <span class="text-muted-foreground">- {entryDetails(entry)}</span>
                       {/if}
                     </div>
                     <div class="text-sm text-muted-foreground">
@@ -97,11 +122,10 @@
             </li>
           {/each}
         </ul>
-      {:else if !entries && realtimeStore.readFailed("boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents")}
-        <ReadFailed
-          compact
-          message="Could not load the recent entries. Reload the page to try again."
-        />
+      {:else if !entries && realtimeStore.readFailed(...LISTS)}
+        <ReadFailed compact message="Could not load the recent entries." />
+      {:else if !entries && realtimeStore.awaitsFirstRead(...LISTS)}
+        <ReadPending />
       {:else}
         <EmptyState art="clock" size="compact" title="No recent entries" />
       {/if}

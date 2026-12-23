@@ -13,8 +13,12 @@
     typedPercent,
   } from "./format.js";
   import { getGlucoseChartContext } from "./context.svelte.js";
-  import { hasReading } from "./marker-hover.js";
-  import { bgCheckTooltipRow, fluidTooltipRow, invalidReadingTooltipRow } from "./tooltip-rows.js";
+  import {
+    bgCheckTooltipRow,
+    fluidTooltipRow,
+    glucoseTooltipRow,
+    invalidReadingTooltipRow,
+  } from "./tooltip-rows.js";
   import { isBasalAdjusted } from "./view/basal-presentation.js";
   import type { GlucosePoint } from "./view/chart-data-view.svelte.js";
 
@@ -98,10 +102,10 @@
     {@const activeBasalDelivery = findActiveBasalDelivery(data.time)}
     {@const nearbyBolus = findNearbyBolus(data.time)}
     {@const nearbyCarbs = findNearbyCarbs(data.time)}
+    {@const glucoseRow = glucoseTooltipRow(ctx, data)}
     {@const bgCheckRow = bgCheckTooltipRow(ctx, data.time)}
     {@const fluidRow = fluidTooltipRow(ctx, data.time)}
     {@const invalidRow = invalidReadingTooltipRow(ctx, data)}
-    {@const hoveredInvalid = ctx.view.finders.isInvalidReading(data)}
     {@const nearbyDeviceEvent = findNearbyDeviceEvent(data.time)}
     {@const nearbySystemEvent = findNearbySystemEvent(data.time)}
 
@@ -111,11 +115,11 @@
       class="text-popover-foreground border-b border-border pb-1 mb-1 text-sm font-semibold"
     />
     <Tooltip.List>
-      {#if hasReading(data) && !hoveredInvalid}
+      {#if glucoseRow}
         <Tooltip.Item
-          label={labels.glucose}
-          value={`${glucoseText(data.sgv, ctx.glucoseUnits, ctx.format.locale)} ${glucoseUnitLabel(ctx.glucoseUnits)}`}
-          color="var(--glucose-in-range)"
+          label={glucoseRow.label}
+          value={glucoseRow.value}
+          color={glucoseRow.color}
           class="text-popover-foreground font-bold"
         />
       {/if}
@@ -161,7 +165,7 @@
       {/if}
       {#if showDeviceEvents && nearbyDeviceEvent}
         <Tooltip.Item
-          label={nearbyDeviceEvent.eventType}
+          label={nearbyDeviceEvent.eventType && labels.deviceEvent(nearbyDeviceEvent.eventType)}
           value={nearbyDeviceEvent.notes || ""}
           color={nearbyDeviceEvent.color}
           class="font-medium"
@@ -183,7 +187,13 @@
         />
       {/if}
       {#if showBasal && (activeBasal || activeBasalDelivery || activeTempBasal)}
-        {#if activeBasal}
+        {#if activeBasal?.origin === BasalDeliveryOrigin.Unknown}
+          <Tooltip.Item
+            label={labels.basal}
+            value={labels.noBasalSchedule}
+            color="var(--insulin-basal-unknown)"
+          />
+        {:else if activeBasal}
           {@const isAdjusted = isBasalAdjusted(
             activeBasal.origin,
             activeBasal.rate,
@@ -201,9 +211,11 @@
             label={basalLabel}
             value={activeBasal.rate}
             format="decimal"
-            color={isAdjusted || activeBasal.origin === BasalDeliveryOrigin.Suspended
-              ? "var(--insulin-temp-basal)"
-              : "var(--insulin-basal)"}
+            color={
+              isAdjusted || activeBasal.origin === BasalDeliveryOrigin.Suspended
+                ? "var(--insulin-temp-basal)"
+                : "var(--insulin-basal)"
+            }
             class={cn(
               staleBasalData && data.time >= staleBasalData.start ? "text-warning font-bold" : ""
             )}
@@ -233,9 +245,11 @@
             label={basalLabel}
             value={activeBasalDelivery.rate ?? 0}
             format="decimal"
-            color={isAdjusted || activeBasalDelivery.origin === BasalDeliveryOrigin.Suspended
-              ? "var(--insulin-temp-basal)"
-              : "var(--insulin-basal)"}
+            color={
+              isAdjusted || activeBasalDelivery.origin === BasalDeliveryOrigin.Suspended
+                ? "var(--insulin-temp-basal)"
+                : "var(--insulin-basal)"
+            }
             class={cn(
               staleBasalData && data.time >= staleBasalData.start ? "text-warning font-bold" : ""
             )}
@@ -247,19 +261,20 @@
             format="decimal"
             color="var(--insulin-temp-basal)"
           />
-          {#if activeTempBasal.percent != null}
-            <Tooltip.Item
-              label={labels.percent}
-              value={typedPercent(activeTempBasal.percent, ctx.format.locale)}
-              color="var(--muted-foreground)"
-            />
-          {/if}
+        {/if}
+        {#if activeTempBasal?.percent != null}
+          <!-- With no known rate the basal above is the schedule's, which the percentage does not describe. -->
+          <Tooltip.Item
+            label={activeTempBasal.rate != null ? labels.percent : labels.tempBasal}
+            value={typedPercent(activeTempBasal.percent, ctx.format.locale)}
+            color="var(--muted-foreground)"
+          />
         {/if}
       {/if}
       {#if showPumpModes && activePumpMode}
         <Tooltip.Item
           label={labels.pumpMode}
-          value={activePumpMode.state}
+          value={activePumpMode.state && labels.spanState(activePumpMode.state)}
           color={activePumpMode.color}
           class="font-medium"
         />
@@ -268,9 +283,9 @@
         {@const value = targetValue(activeTemporaryTarget.low, activeTemporaryTarget.high)}
         <Tooltip.Item
           label={labels.temporaryTarget}
-          value={activeTemporaryTarget.reason
-            ? `${value} · ${activeTemporaryTarget.reason}`
-            : value}
+          value={
+            activeTemporaryTarget.reason ? `${value} · ${activeTemporaryTarget.reason}` : value
+          }
           color="var(--foreground)"
           class="font-medium"
         />
@@ -278,7 +293,7 @@
       {#if showOverrideSpans && activeOverride}
         <Tooltip.Item
           label={labels.override}
-          value={activeOverride.state}
+          value={activeOverride.state && labels.spanState(activeOverride.state)}
           color={activeOverride.color}
           class="font-medium"
         />
@@ -293,8 +308,12 @@
       {#if showActivitySpans}
         {#each activeActivities as activity (activity.id)}
           <Tooltip.Item
-            label={activity.kind === ChartSpanKind.Sleep ? labels.sleep : (activity.category ?? "")}
-            value={activity.state}
+            label={
+              activity.kind === ChartSpanKind.Sleep
+                ? labels.sleep
+                : activity.category && labels.spanCategory(activity.category)
+            }
+            value={activity.state && labels.spanState(activity.state)}
             color={activity.color}
             class="font-medium"
           />
@@ -302,7 +321,7 @@
       {/if}
       {#if showAlarms && nearbySystemEvent}
         <Tooltip.Item
-          label={nearbySystemEvent.eventType}
+          label={nearbySystemEvent.eventType && labels.systemEvent(nearbySystemEvent.eventType)}
           value={nearbySystemEvent.description || nearbySystemEvent.code || ""}
           color={nearbySystemEvent.color}
           class="font-medium"

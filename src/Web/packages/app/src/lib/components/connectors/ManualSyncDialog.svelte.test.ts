@@ -7,11 +7,11 @@ import type { SyncProgressEvent } from "#lib/websocket/types.js";
 
 import ManualSyncDialog from "./ManualSyncDialog.svelte";
 
-function renderDialog(
+async function renderDialog(
   manualSyncResults: Record<string, SyncResult> | null,
   isManualSyncing = false
 ) {
-  render(ManualSyncDialog, {
+  await render(ManualSyncDialog, {
     props: {
       open: true,
       isManualSyncing,
@@ -25,7 +25,7 @@ function renderDialog(
 
 describe("ManualSyncDialog", () => {
   it("names each connector, and falls back to the id it has no name for", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: { success: true },
       libre: { success: true },
     });
@@ -37,13 +37,13 @@ describe("ManualSyncDialog", () => {
   });
 
   it("titles a running sync as running", async () => {
-    renderDialog(null, true);
+    await renderDialog(null, true);
 
     await expect.element(page.getByRole("heading", { name: "Syncing connectors" })).toBeVisible();
   });
 
   it("shows each connector's server-measured duration", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: { success: true, durationMs: 1250 },
       libre: { success: true, durationMs: 80 },
     });
@@ -54,7 +54,7 @@ describe("ManualSyncDialog", () => {
   });
 
   it("shows no duration for a connector the server did not time", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: {
         success: false,
         reason: ConnectorSyncReason.SignInFailed,
@@ -70,7 +70,7 @@ describe("ManualSyncDialog", () => {
   });
 
   it("reports a partial outcome with the failed connector's message", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: { success: true, durationMs: 900 },
       libre: { success: false, reason: ConnectorSyncReason.RequestRefused, durationMs: 40 },
     });
@@ -87,7 +87,7 @@ describe("ManualSyncDialog", () => {
   });
 
   it("reports the count a failed sync still landed", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: {
         success: false,
         reason: ConnectorSyncReason.PublishFailed,
@@ -103,7 +103,7 @@ describe("ManualSyncDialog", () => {
   });
 
   it("reports a zero count for a failed sync that landed nothing", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: {
         success: false,
         reason: ConnectorSyncReason.FetchFailed,
@@ -116,7 +116,7 @@ describe("ManualSyncDialog", () => {
   });
 
   it("reports the count a successful sync landed", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: { success: true, errors: [], itemsSynced: { Glucose: 288 } },
     });
 
@@ -124,7 +124,7 @@ describe("ManualSyncDialog", () => {
   });
 
   it("words a count of one in the singular", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: { success: true, itemsSynced: { Glucose: 1 } },
     });
 
@@ -132,7 +132,7 @@ describe("ManualSyncDialog", () => {
   });
 
   it("reports the count of each connector on its own line", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: { success: true, itemsSynced: { Glucose: 288 } },
       libre: { success: true, itemsSynced: { Glucose: 5 } },
     });
@@ -142,7 +142,7 @@ describe("ManualSyncDialog", () => {
   });
 
   it("states no count for a result that carries none", async () => {
-    renderDialog({ dexcom: { success: true } });
+    await renderDialog({ dexcom: { success: true } });
 
     await expect.element(page.getByText("Dexcom Share")).toBeVisible();
     await expect.element(page.getByText(/items? synced/)).not.toBeInTheDocument();
@@ -151,7 +151,7 @@ describe("ManualSyncDialog", () => {
   // A re-sync of records the user deleted fetches them and writes none. Showing only the
   // fetched count would present that as a clean success.
   it("says how many records were skipped because the user had deleted them", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: {
         success: true,
         itemsSynced: { Glucose: 4210 },
@@ -164,7 +164,7 @@ describe("ManualSyncDialog", () => {
 
   // A refused record was answered but not stored; without the count the sync reads as clean.
   it("says how many records could not be stored and where they are kept", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: {
         success: true,
         itemsSynced: { Boluses: 40 },
@@ -177,7 +177,7 @@ describe("ManualSyncDialog", () => {
   });
 
   it("says how many records the source holds in a form Nocturne could not read", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: {
         success: true,
         itemsSynced: { Food: 12 },
@@ -190,8 +190,24 @@ describe("ManualSyncDialog", () => {
       .toBeVisible();
   });
 
+  it("says how many doses were not taken because the source's amount could not be read", async () => {
+    await renderDialog({
+      dexcom: {
+        success: true,
+        itemsSynced: { Boluses: 12 },
+        dosesUnreadable: 1,
+      },
+    });
+
+    await expect
+      .element(
+        page.getByText(/1 dose was not added or updated because Nocturne could not read the amount/)
+      )
+      .toBeVisible();
+  });
+
   it("says how many records another source holds", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: {
         success: true,
         itemsSynced: { StateSpans: 10 },
@@ -209,7 +225,7 @@ describe("ManualSyncDialog", () => {
   });
 
   it("mentions no other source when no record is held", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: {
         success: true,
         itemsSynced: { StateSpans: 10 },
@@ -222,7 +238,7 @@ describe("ManualSyncDialog", () => {
   });
 
   it("mentions no skipped records when nothing was skipped", async () => {
-    renderDialog({
+    await renderDialog({
       dexcom: {
         success: true,
         itemsSynced: { Glucose: 288 },
@@ -237,7 +253,7 @@ describe("ManualSyncDialog", () => {
   });
 
   it("says there is nothing to sync when no connectors ran", async () => {
-    renderDialog({});
+    await renderDialog({});
 
     await expect.element(page.getByText("Nothing to sync")).toBeVisible();
   });
@@ -259,11 +275,11 @@ function progress(
   };
 }
 
-function renderRunning(
+async function renderRunning(
   connectorIds: string[],
   syncProgressByConnector: Record<string, SyncProgressEvent>
 ) {
-  render(ManualSyncDialog, {
+  await render(ManualSyncDialog, {
     props: {
       open: true,
       isManualSyncing: true,
@@ -277,7 +293,7 @@ function renderRunning(
 
 describe("ManualSyncDialog progress", () => {
   it("shows only the connector the person started while another syncs", async () => {
-    renderRunning(["dexcom"], {
+    await renderRunning(["dexcom"], {
       dexcom: progress("dexcom", "Authenticating"),
       libre: progress("libre", "FetchingData"),
     });
@@ -289,20 +305,20 @@ describe("ManualSyncDialog progress", () => {
   });
 
   it("shows one line per connector, each with its own phase", async () => {
-    renderRunning(["dexcom", "libre"], {
+    await renderRunning(["dexcom", "libre"], {
       dexcom: progress("dexcom", "SyncComplete", SyncPhase.Completed),
       libre: progress("libre", "Authenticating"),
     });
 
     const lines = page.getByRole("list", { name: "Sync progress" }).getByRole("listitem");
-    await expect.element(lines.nth(0)).toHaveTextContent("Dexcom Share");
-    await expect.element(lines.nth(0)).toHaveTextContent("Sync complete");
-    await expect.element(lines.nth(1)).toHaveTextContent("Libre");
-    await expect.element(lines.nth(1)).toHaveTextContent("Authenticating...");
+    await expect.element(lines.nth(0)).toMatchTextContent("Dexcom Share");
+    await expect.element(lines.nth(0)).toMatchTextContent("Sync complete");
+    await expect.element(lines.nth(1)).toMatchTextContent("Libre");
+    await expect.element(lines.nth(1)).toMatchTextContent("Authenticating...");
   });
 
   it("keeps a finished connector's line after its progress is cleared", async () => {
-    const { rerender } = render(ManualSyncDialog, {
+    const { rerender } = await render(ManualSyncDialog, {
       props: {
         open: true,
         isManualSyncing: true,
@@ -325,14 +341,14 @@ describe("ManualSyncDialog progress", () => {
   });
 
   it("says a started connector with no progress yet is waiting", async () => {
-    renderRunning(["dexcom"], {});
+    await renderRunning(["dexcom"], {});
 
     await expect.element(page.getByText("Waiting...")).toBeVisible();
   });
 
   it("shows a connector as waiting when its only event is from an earlier run", async () => {
     const old = progress("libre", "SyncComplete", SyncPhase.Completed);
-    render(ManualSyncDialog, {
+    await render(ManualSyncDialog, {
       props: {
         open: true,
         isManualSyncing: true,
@@ -345,13 +361,13 @@ describe("ManualSyncDialog progress", () => {
     });
 
     const lines = page.getByRole("list", { name: "Sync progress" }).getByRole("listitem");
-    await expect.element(lines.nth(1)).toHaveTextContent("Waiting...");
-    await expect.element(lines.nth(1)).not.toHaveTextContent("Sync complete");
+    await expect.element(lines.nth(1)).toMatchTextContent("Waiting...");
+    await expect.element(lines.nth(1)).not.toMatchTextContent("Sync complete");
   });
 
   it("drops what an earlier run showed when a new run starts", async () => {
     const first = progress("libre", "SyncComplete", SyncPhase.Completed);
-    const { rerender } = render(ManualSyncDialog, {
+    const { rerender } = await render(ManualSyncDialog, {
       props: {
         open: true,
         isManualSyncing: true,
@@ -376,13 +392,13 @@ describe("ManualSyncDialog progress", () => {
   });
 
   it("marks a finished line with its outcome and a running line as running", async () => {
-    renderRunning(["dexcom", "libre"], {
+    await renderRunning(["dexcom", "libre"], {
       dexcom: progress("dexcom", "SyncComplete", SyncPhase.Completed),
       libre: progress("libre", "Authenticating"),
     });
 
     const lines = page.getByRole("list", { name: "Sync progress" }).getByRole("listitem");
-    await expect.element(lines.nth(1)).toHaveTextContent("Authenticating...");
+    await expect.element(lines.nth(1)).toMatchTextContent("Authenticating...");
     expect(lines.nth(0).element().querySelector(".animate-spin")).toBeNull();
     expect(lines.nth(1).element().querySelector(".animate-spin")).not.toBeNull();
   });

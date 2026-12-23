@@ -1,0 +1,57 @@
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+
+namespace Nocturne.API.Services.Treatments;
+
+/// <summary>A write that linked records as copies, or wrote over some.</summary>
+/// <param name="Linked">The rows it hid, whether it wrote them or only replaced them as the row shown, and those it inserted into a stored group.</param>
+/// <param name="Inserted">The rows it inserted.</param>
+/// <param name="Updated">The stored rows it wrote over.</param>
+/// <param name="Unshown">
+/// The rows that name a treatment it wrote and that reads did not show it as. The write reports a row as hidden only
+/// when it changed that row, so one of these may be a copy it left as it was.
+/// </param>
+internal sealed record CopyWrite(
+    LinkedCopies Linked, IReadOnlySet<Guid> Inserted, IReadOnlySet<Guid> Updated, ILookup<Type, Guid> Unshown);
+
+/// <summary>A stored row and the model it holds.</summary>
+internal readonly record struct StoredTreatmentRow(Type Model, Guid Id);
+
+/// <summary>A treatment as reads serve it after a write, and whether a client that held what reads served before holds none under its id.</summary>
+internal sealed record ServedChange(Treatment Served, bool Created);
+
+/// <summary>What a <see cref="CopyWrite"/> changed of the treatments reads serve, for the duplicate groups that were read.</summary>
+/// <param name="Records">
+/// The rows whose treatments <paramref name="Changes"/> speaks for. A written treatment named by one of them
+/// that has no change there is served as it was.
+/// </param>
+/// <param name="Changes">The treatments to tell a client of; one may be named twice.</param>
+/// <param name="Untold">
+/// The rows the write inserted into a stored group that <paramref name="Changes"/> does not tell of: the writer's
+/// history clamp hides its other records, or clients hold it under an id reads no longer serve it under. The records
+/// written beside such a row are still to be told of.
+/// </param>
+internal sealed record ServedCopies(
+    IReadOnlySet<Guid> Records, IReadOnlyList<ServedChange> Changes, IReadOnlySet<Guid> Untold);
+
+/// <summary>What a write changed of the treatments stored records are served as (<see cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>).</summary>
+/// <param name="Changes">
+/// The treatments served otherwise since: under an id nothing was served under before, or as other records. One led
+/// by a record that joined a stored duplicate group is left out, as clients may hold that group under another id
+/// (<see cref="ServedCopies"/>), unless the write also deleted a record of that group.
+/// </param>
+/// <param name="Removed">The treatments served before under an id nothing is served under now, marked deleted.</param>
+/// <param name="Served">The ids of the treatments served now that hold a record the write could change.</param>
+internal sealed record ServedReshape(
+    IReadOnlyList<ServedChange> Changes, IReadOnlyList<Treatment> Removed, IReadOnlySet<string> Served)
+{
+    public static ServedReshape None { get; } = new([], [], new HashSet<string>());
+}
+
+/// <summary>What reads serve for the treatments a write stored.</summary>
+/// <param name="Served">The treatment served for each, in order, or <c>null</c> when reads serve nothing for it.</param>
+/// <param name="BesideCopies">
+/// The temp basals among them, by row, that are a hidden copy or start close enough to one to be its duplicate. One
+/// is read back by its own row, so <paramref name="Served"/> shows it apart from its duplicate group.
+/// </param>
+internal sealed record TreatmentReadBack(IReadOnlyList<Treatment?> Served, IReadOnlySet<Guid> BesideCopies);

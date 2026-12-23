@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 
 namespace Nocturne.API.Tests.Services.Auth;
@@ -175,17 +176,14 @@ public class RefreshTokenServiceTests
         // Assert
         result.Should().Be("new-token");
 
-        // Rotation is claimed atomically with the successor (not via the unconditional RevokeAsync).
+        // Rotation is claimed atomically with the successor.
         _repository.Verify(r => r.TryRotateAsync(
             oldTokenId,
             It.Is<RefreshTokenRecord>(rec =>
                 rec.TokenHash == "hash-new" &&
                 rec.SubjectId == _subjectId),
             default));
-        _repository.Verify(
-            r => r.RevokeAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>(), default),
-            Times.Never);
-        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), default), Times.Never);
+        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), It.IsAny<SignInProof?>(), default), Times.Never);
 
         // The successor is published for the grace window so concurrent requests still
         // carrying the old cookie can converge on the same token.
@@ -252,9 +250,37 @@ public class RefreshTokenServiceTests
             .Should().ThrowAsync<TokenRotationRaceException>();
 
         // No second successor is created (no fork) and no session-wide revocation happens.
-        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), default), Times.Never);
+        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), It.IsAny<SignInProof?>(), default), Times.Never);
         _repository.Verify(
             r => r.RevokeAllForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), default),
+            Times.Never);
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RotateRefreshTokenAsync_SessionEndedBeforeTheClaim_ReturnsNullAndEndsNothing(bool rowKept)
+    {
+        var oldTokenId = Guid.CreateVersion7();
+        _jwtService.Setup(j => j.HashRefreshToken("old-token")).Returns("hash-old");
+        _jwtService.Setup(j => j.GenerateRefreshToken()).Returns("new-token");
+        _jwtService.Setup(j => j.HashRefreshToken("new-token")).Returns("hash-new");
+        _repository.SetupSequence(r => r.FindByHashAsync("hash-old", default))
+            .ReturnsAsync(MakeRecord(id: oldTokenId, oidcSessionId: "session-abc"))
+            .ReturnsAsync(rowKept
+                ? MakeRecord(id: oldTokenId, revokedAt: DateTime.UtcNow, oidcSessionId: "session-abc")
+                : null);
+        _repository.Setup(r => r.TryRotateAsync(oldTokenId, It.IsAny<RefreshTokenRecord>(), default))
+            .ReturnsAsync(false);
+
+        (await CreateService().RotateRefreshTokenAsync("old-token")).Should().BeNull();
+
+        _repository.Verify(
+            r => r.RevokeAllForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), default),
+            Times.Never);
+        _repository.Verify(
+            r => r.RevokeSessionForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), default),
             Times.Never);
     }
 
@@ -278,7 +304,8 @@ public class RefreshTokenServiceTests
         await service.RotateRefreshTokenAsync("stolen");
 
         // Assert — only the affected session's chain is revoked, not every session the subject has.
-        _repository.Verify(r => r.RevokeByOidcSessionAsync(
+        _repository.Verify(r => r.RevokeSessionForSubjectAsync(
+            _subjectId,
             "session-abc",
             "Token reuse detected",
             default));
@@ -312,7 +339,7 @@ public class RefreshTokenServiceTests
             "Token reuse detected",
             default));
         _repository.Verify(
-            r => r.RevokeByOidcSessionAsync(It.IsAny<string>(), It.IsAny<string>(), default),
+            r => r.RevokeSessionForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), default),
             Times.Never);
     }
 
@@ -390,12 +417,12 @@ public class RefreshTokenServiceTests
         result.Should().Be("winners-token");
 
         // No fork, no revocation: the existing successor is replayed, not re-rotated.
-        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), default), Times.Never);
+        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), It.IsAny<SignInProof?>(), default), Times.Never);
         _repository.Verify(
             r => r.RevokeAllForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), default),
             Times.Never);
         _repository.Verify(
-            r => r.RevokeByOidcSessionAsync(It.IsAny<string>(), It.IsAny<string>(), default),
+            r => r.RevokeSessionForSubjectAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), default),
             Times.Never);
     }
 
@@ -430,7 +457,7 @@ public class RefreshTokenServiceTests
 
         // Assert — converges on the winner's token instead of throwing.
         result.Should().Be("winners-token");
-        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), default), Times.Never);
+        _repository.Verify(r => r.CreateAsync(It.IsAny<RefreshTokenRecord>(), It.IsAny<SignInProof?>(), default), Times.Never);
     }
 
     [Theory]
@@ -498,28 +525,6 @@ public class RefreshTokenServiceTests
         _successorCache.Verify(
             c => c.GetAsync(It.IsAny<string>(), default),
             Times.Never);
-    }
-
-    #endregion
-
-    #region PruneExpiredRefreshTokensAsync
-
-    [Fact]
-    [Trait("Category", "Unit")]
-    public async Task PruneExpiredRefreshTokensAsync_DefaultCutoff_Uses30Days()
-    {
-        // Arrange
-        var before = DateTime.UtcNow.AddDays(-30);
-
-        var service = CreateService();
-
-        // Act
-        await service.PruneExpiredRefreshTokensAsync(null);
-
-        // Assert — cutoff should be approximately 30 days ago
-        _repository.Verify(r => r.PruneExpiredAsync(
-            It.Is<DateTime>(d => d >= before.AddSeconds(-5) && d <= before.AddSeconds(5)),
-            default));
     }
 
     #endregion

@@ -79,7 +79,7 @@ public class ClampedSyncUpsertLostCommitPostgresTests(ClampedSyncUpsertLostCommi
     }
 
     private static SensorGlucoseRepository Repository(INocturneDbContextFactory contexts, IRecordChangePublisher? changes) =>
-        new(contexts, new Mock<IDuplicateLinker>().Object, new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance, changes);
+        new(contexts, new Mock<IDuplicateLinker>().Object, new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System, changes);
 
     /// <summary>
     /// A reading on the first stream just before the clamp's edge and one on the second at the end of the

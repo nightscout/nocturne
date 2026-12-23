@@ -157,8 +157,9 @@ public class AdminNotifiesMessage
     public List<AdminNotification> Notifies { get; set; } = new();
 
     /// <summary>
-    /// Total count of notifications
+    /// Total count of notifications, sent as 0 when there are none
     /// </summary>
     [JsonPropertyName("notifyCount")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public int NotifyCount { get; set; }
 }

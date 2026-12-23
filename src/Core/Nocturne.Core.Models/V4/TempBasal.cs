@@ -102,9 +102,9 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
     public DateTime ModifiedAt { get; set; }
 
     /// <summary>
-    /// Temporary basal rate in units per hour. Null only for a temp set by <see cref="Percent"/>
-    /// whose rate is unknown: none was uploaded and no schedule was in force at its start. Its
-    /// delivery is unknown, not zero.
+    /// Temporary basal rate in units per hour. Null when the rate is unknown: a temp set by
+    /// <see cref="Percent"/> with no uploaded rate and no schedule in force at its start, or one uploaded with a
+    /// length and no rate, or with a rate or length that could not be read. Its delivery is unknown, not zero.
     /// </summary>
     public double? Rate { get; set; }
 
@@ -120,6 +120,14 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
     /// the schedule in force at its start.
     /// </summary>
     public double? Percent { get; set; }
+
+    /// <summary>
+    /// The percentage a temp basal was set to on the pump, where the pump and not the percentage says what was
+    /// delivered. It has the scale of <see cref="Percent"/> (-50 is half, -100 is no delivery) but no reader works
+    /// a rate out of it, because what the pump takes it of is not known: <see cref="Rate"/> is the rate the pump
+    /// reported, or null when it reported none.
+    /// </summary>
+    public double? ReportedPercent { get; set; }
 
     /// <summary>
     /// Whether Nocturne resolved <see cref="Rate"/> from <see cref="Percent"/> against the schedule,

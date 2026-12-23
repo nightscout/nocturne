@@ -7,13 +7,16 @@ const store = vi.hoisted(() => {
   return {
     currentBG: 123,
     currentEntry: { mills: now, sgv: 123 },
-    bgDelta: 4,
     direction: "Flat",
     lastUpdated: now,
     now,
     timeSinceReading: "2m ago",
     connectionUnavailable: false,
     glucoseFailed: false,
+    glucosePending: false,
+    awaitsFirstRead(...lists: string[]) {
+      return this.glucosePending && lists.includes("glucose");
+    },
     readFailed(...lists: string[]) {
       return this.glucoseFailed && lists.includes("glucose");
     },
@@ -32,10 +35,11 @@ describe("CommandPaletteVitals", () => {
     store.currentBG = 123;
     store.connectionUnavailable = false;
     store.glucoseFailed = false;
+    store.glucosePending = false;
   });
 
   it("shows the time since the last reading while connected", async () => {
-    render(CommandPaletteVitals);
+    await render(CommandPaletteVitals);
 
     await expect.element(page.getByText("123")).toBeVisible();
     await expect.element(page.getByText("2m ago")).toBeVisible();
@@ -44,16 +48,26 @@ describe("CommandPaletteVitals", () => {
   it("says the connection failed in place of the reading age", async () => {
     store.connectionUnavailable = true;
 
-    render(CommandPaletteVitals);
+    await render(CommandPaletteVitals);
 
     await expect.element(page.getByText("Connection error")).toBeVisible();
     expect(page.getByText("2m ago").elements()).toHaveLength(0);
   });
 
+  it("does not say there is no data while the first read is under way", async () => {
+    store.currentBG = 0;
+    store.glucosePending = true;
+
+    await render(CommandPaletteVitals);
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText("No data").elements()).toHaveLength(0);
+  });
+
   it("says there is no data before the first reading", async () => {
     store.currentBG = 0;
 
-    render(CommandPaletteVitals);
+    await render(CommandPaletteVitals);
 
     await expect.element(page.getByText("No data")).toBeVisible();
   });
@@ -62,7 +76,7 @@ describe("CommandPaletteVitals", () => {
     store.currentBG = 0;
     store.glucoseFailed = true;
 
-    render(CommandPaletteVitals);
+    await render(CommandPaletteVitals);
 
     await expect.element(page.getByText("Could not load the glucose readings.")).toBeVisible();
     expect(page.getByText("No data").elements()).toHaveLength(0);

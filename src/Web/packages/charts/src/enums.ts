@@ -9,6 +9,8 @@ export const BasalDeliveryOrigin = {
   Manual: "Manual",
   Suspended: "Suspended",
   Inferred: "Inferred",
+  /** No rate is known: a gap in the basal series, not a delivery. */
+  Unknown: "Unknown",
 } as const;
 export type BasalDeliveryOrigin = (typeof BasalDeliveryOrigin)[keyof typeof BasalDeliveryOrigin];
 
@@ -78,15 +80,13 @@ export const DeviceEventType = {
 } as const;
 export type DeviceEventType = (typeof DeviceEventType)[keyof typeof DeviceEventType];
 
-/** The legacy Nightscout event-type strings a device event may still carry. */
-export const NightscoutDeviceEventType = {
-  SiteChange: "Site Change",
-  SensorStart: "Sensor Start",
-  SensorChange: "Sensor Change",
-  SensorStop: "Sensor Stop",
-  PumpBatteryChange: "Pump Battery Change",
-  InsulinChange: "Insulin Change",
+export const LegacyConsumableKind = {
+  Sensor: "Sensor",
+  Site: "Site",
+  Reservoir: "Reservoir",
+  PumpBattery: "PumpBattery",
 } as const;
+export type LegacyConsumableKind = (typeof LegacyConsumableKind)[keyof typeof LegacyConsumableKind];
 
 export const TrackerCategory = {
   Consumable: "Consumable",
@@ -112,6 +112,7 @@ export const StateSpanCategory = {
   DataExclusion: "DataExclusion",
   TemporaryTarget: "TemporaryTarget",
   Motion: "Motion",
+  LoopSuspension: "LoopSuspension",
 } as const;
 export type StateSpanCategory = (typeof StateSpanCategory)[keyof typeof StateSpanCategory];
 
@@ -143,6 +144,19 @@ export const PumpModeState = {
   Off: "Off",
 } as const;
 export type PumpModeState = (typeof PumpModeState)[keyof typeof PumpModeState];
+
+/**
+ * The states the server names a drawn span with: a pump mode, an override's, or a sleep session's.
+ * A span may also carry its source's own words.
+ */
+export const ChartSpanState = {
+  ...PumpModeState,
+  Custom: "Custom",
+  Nap: "Nap",
+  Rest: "Rest",
+  Unknown: "Unknown",
+} as const;
+export type ChartSpanState = (typeof ChartSpanState)[keyof typeof ChartSpanState];
 
 /** How a chart draws predictions: a cone over every curve, every curve as a line, or one curve. */
 export const PredictionDisplayMode = {
@@ -192,6 +206,7 @@ export const CHART_COLORS = [
   "insulin-basal",
   "insulin-temp-basal",
   "insulin-scheduled-basal",
+  "insulin-basal-unknown",
   "carbs",
   "pump-mode-automatic",
   "pump-mode-limited",

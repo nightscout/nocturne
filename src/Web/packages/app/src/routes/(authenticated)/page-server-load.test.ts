@@ -1,10 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
-const { renderPlotSnapshot } = vi.hoisted(() => ({
+const { renderPlotSnapshot, summary } = vi.hoisted(() => ({
   renderPlotSnapshot: vi.fn(() => "<svg></svg>"),
+  summary: { reads: 0, error: null as Error | null, pending: false, answer: null as object | null },
+}));
+vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
+  getSummary: () => {
+    summary.reads++;
+    if (summary.pending) return pendingQuery();
+    return summary.error
+      ? remoteQueryError(summary.error)
+      : remoteQuery(() => summary.answer ?? { current: { mills: 1_000, sgv: 104 } });
+  },
 }));
 vi.mock("#lib/server/plot-snapshot.js", () => ({ renderPlotSnapshot, hasPlotSize: () => true }));
 
+const { ApiException } = await import("@nocturne/api-client");
 const { load } = await import("./+page.server");
 const { load: layoutLoad } = await import("../+layout.server");
 
@@ -13,13 +25,20 @@ type LoadEvent = Parameters<typeof load>[0];
 const cookies = { get: () => undefined };
 const getUISettings = vi.fn(async () => ({ features: { display: { focusHours: 6 } } }));
 const getStatus = vi.fn(async () => ({ available: true }));
-const settingsClients = { uiSettings: { getUISettings }, predictions: { getStatus } };
+const periods = { today: {}, lastDay: { entryCount: 288 }, last90Days: { entryCount: 9 } };
+const getMultiPeriodStatistics = vi.fn(async (): Promise<typeof periods> => periods);
+const settingsClients = {
+  uiSettings: { getUISettings },
+  predictions: { getStatus },
+  statistics: { getMultiPeriodStatistics },
+};
 
 function runLoad(
   getDashboardChartData: ReturnType<typeof vi.fn>,
   isAuthenticated = true,
   isDataRequest = false,
-  viewer: { isShareHost?: boolean; isGuestSession?: boolean } = {}
+  viewer: { isShareHost?: boolean; isGuestSession?: boolean } = {},
+  preferences?: string
 ) {
   vi.stubEnv("BASE_DOMAIN", "nocturne.run");
   return load({
@@ -33,13 +52,20 @@ function runLoad(
       headers: { host: "sleepy.nocturne.run" },
     }),
     parent: async () => ({ tenantless: false, baseDomain: "nocturne.run", dashboardSlugs: [] }),
-    cookies,
+    cookies: preferences
+      ? { get: (name: string) => (name === "nocturne-prefs" ? preferences : undefined) }
+      : cookies,
     isDataRequest,
   } as unknown as LoadEvent) as Promise<{
     plotSnapshot: string | null;
     initialUiSettings: unknown;
     initialPredictionsAvailable: boolean | null;
-    streamed: { historicalChartData: Promise<unknown> };
+    firstReading: { sgv: number } | null;
+    firstSummary: { current: unknown } | null;
+    servedAt: number | null;
+    initialChartData: unknown;
+    streamedChartData: Promise<unknown> | null;
+    statistics: unknown;
   }>;
 }
 
@@ -96,6 +122,183 @@ describe("dashboard page load", () => {
     renderPlotSnapshot.mockClear();
     getUISettings.mockClear();
     getStatus.mockClear();
+    getMultiPeriodStatistics.mockClear();
+    summary.reads = 0;
+    summary.error = null;
+    summary.pending = false;
+    summary.answer = null;
+  });
+
+  it("hands a document the current reading", async () => {
+    const data = await runLoad(vi.fn().mockResolvedValue({}));
+
+    expect(data.firstReading).toMatchObject({ sgv: 104 });
+  });
+
+  it("hands a document the summary the reading came with, for the pills", async () => {
+    const data = await runLoad(vi.fn().mockResolvedValue({}));
+
+    expect(data.firstSummary).toMatchObject({ current: { sgv: 104 } });
+  });
+
+  it("does not hold the page back for a chart slower than the reading", async () => {
+    let answer: (data: object) => void = () => {};
+    const data = await runLoad(vi.fn(() => new Promise((resolve) => (answer = resolve))));
+    expect(data.initialChartData).toBeNull();
+    expect(data.plotSnapshot).toBeNull();
+
+    answer({});
+
+    expect(await data.streamedChartData).toMatchObject({ glucoseData: [] });
+  });
+
+  it("dates a document that shows a summary, with or without a reading", async () => {
+    summary.answer = { iob: 2 };
+    const data = await runLoad(vi.fn().mockResolvedValue({}));
+
+    expect(data.firstReading).toBeNull();
+    expect(data.firstSummary).toEqual({ iob: 2 });
+    expect(data.servedAt).toBeCloseTo(Date.now(), -4);
+  });
+
+  it("does not hold the page back for settings that are slow to come", async () => {
+    vi.useFakeTimers();
+    getUISettings.mockImplementationOnce(() => new Promise(() => {}));
+    try {
+      const loading = runLoad(vi.fn().mockResolvedValue({}));
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect(await loading).toMatchObject({
+        initialUiSettings: null,
+        initialPredictionsAvailable: true,
+        plotSnapshot: null,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the settings when only the prediction status is slow", async () => {
+    vi.useFakeTimers();
+    getStatus.mockImplementationOnce(() => new Promise(() => {}));
+    try {
+      const loading = runLoad(vi.fn().mockResolvedValue({}));
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect(await loading).toMatchObject({
+        initialUiSettings: { features: { display: { focusHours: 6 } } },
+        initialPredictionsAvailable: null,
+        plotSnapshot: null,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["a guest", false, { isGuestSession: true }],
+    ["a share host", false, { isShareHost: true }],
+    ["a client navigation's data request", true, {}],
+  ])("reads no statistics for %s", async (_name, isDataRequest, viewer) => {
+    const data = await runLoad(vi.fn().mockResolvedValue({}), true, isDataRequest, viewer);
+
+    expect(data.statistics).toBeNull();
+    expect(getMultiPeriodStatistics).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [403, 0],
+    [500, 1],
+  ])("logs a statistics read refused with %i %i times", async (status, times) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    getMultiPeriodStatistics.mockRejectedValueOnce(
+      new ApiException("refused", status, "", {}, undefined)
+    );
+
+    expect((await runLoad(vi.fn().mockResolvedValue({}))).statistics).toBeNull();
+    expect(log).toHaveBeenCalledTimes(times);
+    log.mockRestore();
+  });
+
+  it("waits for the chart where there is no reading to show", async () => {
+    let answer: (data: object) => void = () => {};
+    const loading = runLoad(
+      vi.fn(() => new Promise((resolve) => (answer = resolve))),
+      true,
+      false,
+      { isShareHost: true }
+    );
+    setTimeout(() => answer({}), 20);
+    const data = await loading;
+
+    expect(data.initialChartData).not.toBeNull();
+    expect(data.streamedChartData).toBeNull();
+  });
+
+  it("hands the statistics tiles the periods they show", async () => {
+    const data = await runLoad(vi.fn().mockResolvedValue({}));
+
+    expect(data.statistics).toEqual({
+      lastDay: { entryCount: 288 },
+      last90Days: { entryCount: 9 },
+    });
+  });
+
+  it("sends statistics slower than the reading behind the page", async () => {
+    let answer: (value: typeof periods) => void = () => {};
+    getMultiPeriodStatistics.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve))
+    );
+    const data = await runLoad(vi.fn().mockResolvedValue({}));
+    expect(data.statistics).toBeInstanceOf(Promise);
+
+    answer(periods);
+
+    expect(await data.statistics).toMatchObject({ lastDay: { entryCount: 288 } });
+  });
+
+  it.each([
+    ["a grid without a tile that shows them", { dashboardTopWidgets: ["clock"] }],
+    ["the Nightscout theme, which has no grid", { colorTheme: "nightscout" }],
+  ])("reads no statistics for %s", async (_name, preferences) => {
+    const prefs = encodeURIComponent(JSON.stringify(preferences));
+    const data = await runLoad(vi.fn().mockResolvedValue({}), true, false, {}, prefs);
+
+    expect(data.statistics).toBeNull();
+    expect(getMultiPeriodStatistics).not.toHaveBeenCalled();
+  });
+
+  it("still loads the page when the current reading cannot be read", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    summary.error = new Error("no glucose.read");
+
+    const data = await runLoad(vi.fn().mockResolvedValue({}));
+
+    expect(data.firstReading).toBeNull();
+    expect(data.plotSnapshot).toBe("<svg></svg>");
+  });
+
+  it("does not hold the page back for a current reading that is slow to come", async () => {
+    vi.useFakeTimers();
+    summary.pending = true;
+    try {
+      const loading = runLoad(vi.fn().mockResolvedValue({}));
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect((await loading).firstReading).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["a share host", false, { isShareHost: true }],
+    ["a client navigation's data request", true, {}],
+  ])("does not read the current reading for %s", async (_name, isDataRequest, viewer) => {
+    const data = await runLoad(vi.fn().mockResolvedValue({}), true, isDataRequest, viewer);
+
+    expect(data.firstReading).toBeNull();
+    expect(summary.reads).toBe(0);
   });
 
   it("hands a document the tenant's chart settings and draws the snapshot with them", async () => {
@@ -157,14 +360,15 @@ describe("dashboard page load", () => {
     expect(getMyTenants).toHaveBeenCalledWith(true);
   });
 
-  it("asks for both chart windows without the heart-rate and step series", async () => {
+  it("asks once for 48 hours of chart data, without the heart-rate and step series", async () => {
     const getDashboardChartData = vi.fn().mockResolvedValue({});
 
-    const data = await runLoad(getDashboardChartData);
-    await data.streamed.historicalChartData;
+    await runLoad(getDashboardChartData);
 
-    expect(getDashboardChartData).toHaveBeenCalledTimes(2);
-    for (const call of getDashboardChartData.mock.calls) expect(call[3]).toBe(false);
+    expect(getDashboardChartData).toHaveBeenCalledOnce();
+    const [start, end, , healthSeries] = getDashboardChartData.mock.calls[0];
+    expect(end - start).toBe(48 * 60 * 60 * 1000);
+    expect(healthSeries).toBe(false);
   });
 
   it("does not rerun the layout loads through parent() on a tenant host", async () => {
@@ -195,17 +399,5 @@ describe("dashboard page load", () => {
     await runLoad(getDashboardChartData, false);
 
     expect(getDashboardChartData).not.toHaveBeenCalled();
-  });
-
-  it("starts the historical window before the initial window resolves", async () => {
-    const releases: ((value: unknown) => void)[] = [];
-    const getDashboardChartData = vi.fn(() => new Promise((resolve) => releases.push(resolve)));
-
-    const pending = runLoad(getDashboardChartData);
-    await vi.waitFor(() => expect(getDashboardChartData).toHaveBeenCalledTimes(2), {
-      timeout: 500,
-    });
-    for (const release of releases) release({});
-    await pending;
   });
 });

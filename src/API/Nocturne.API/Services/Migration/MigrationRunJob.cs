@@ -22,7 +22,7 @@ internal sealed class MigrationRunJob(IMigrationJobService migrations) : ISchedu
     public int MaxConcurrency => 3;
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct) =>
-        run.Tenant is { } tenant && await migrations.RunSliceAsync(tenant, ct)
+        await migrations.RunSliceAsync(run.RequiredTenant, ct)
             ? JobOutcome.Resume(cursor: null, run.StartedAt)
             : JobOutcome.Done;
 }

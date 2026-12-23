@@ -14,7 +14,7 @@ export default {
           note: "Seeing a specialist? Make them a guest link. They can look at your data with no account.",
         },
         {
-          do: [{ type: 'input[placeholder^="e.g., Dr. Smith"]', text: "Dr. Smith" }],
+          do: [{ type: "#guest-label", text: "Dr. Smith" }],
           note: "Say who it is for.",
         },
         {

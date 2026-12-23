@@ -188,7 +188,7 @@ public class RecordDatasetTests
                 new TenantClockResolver(Therapy.Object, new CategoryReadContext(), new ShareClockDouble(Therapy.Object), NullLogger<TenantClockResolver>.Instance),
                 TargetRangeResolvers.Over(Profiles.Object, TargetRanges.Object),
                 new InsulinDeliveryReader(Boluses.Object, Carbs.Object, Temps.Object, Injections.Object, MockStateSpans.Empty().Object,
-                    MockBasalSegments.None().Object, statistics, time),
+                    MockBasalSegments.None().Object, statistics, new CategoryReadContext(), time),
                 NullLogger<RangeAnalyticsReader>.Instance);
         }
 
@@ -410,6 +410,82 @@ public class RecordDatasetTests
         new() { Timestamp = from + 1_800_000, Rate = 1.5, ScheduledRate = 0.8, Origin = BasalDeliveryOrigin.Algorithm },
         new() { Timestamp = from + 3_600_000, Rate = 0, ScheduledRate = 0.8, Origin = BasalDeliveryOrigin.Algorithm },
     ];
+
+    private static async Task<ReportLayerResult> BasalLayer(Harness harness, List<BasalPoint> series, string? grid = null)
+    {
+        harness.Chart.Setup(c => c.GetBasalSeriesAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(series);
+        var (runner, context, _) = harness.Arrange(Scope.TreatmentsRead, Scope.TherapyRead);
+        return (await runner.RunAsync(Spec($$"""
+            { "version": 1, "range": { "hours": 6 }, "panels": [ { "kind": "chart"{{grid}}, "tracks": [ { "layers": [ { "dataset": { "name": "basal_delivery" }, "mark": "line" } ] } ] } ] }
+            """), context, CancellationToken.None)).Panels.Single().Tracks[0].Layers[0];
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(", \"grid\": 60")]
+    public async Task Basal_delivery_gives_a_gap_as_no_rate_and_leaves_it_out_of_the_extremes(string? grid)
+    {
+        var from = Now.AddHours(-6).ToUnixTimeMilliseconds();
+        const long hour = 3_600_000;
+
+        var layer = await BasalLayer(new Harness(),
+        [
+            new() { Timestamp = from, Rate = 0.8, ScheduledRate = 0.8, Origin = BasalDeliveryOrigin.Inferred },
+            new() { Timestamp = from + hour, Origin = BasalDeliveryOrigin.Unknown },
+            new() { Timestamp = from + 3 * hour, Rate = 1.5, Origin = BasalDeliveryOrigin.Algorithm },
+        ], grid);
+
+        layer.Rows.Select(r => r["delivered"]).Should().Equal(0.8, null, 1.5);
+        layer.Summary.Should().Contain("Delivered rate from 0.8 to 1.5 U/h.")
+            .And.Contain("Unknown marks time with no basal schedule and no pump record.");
+        layer.Summary.Should().Contain("Rate changes: 2.");
+        layer.Facts.Single(f => f.Label == "Lowest delivered").Value.Should().Be("0.8");
+    }
+
+    [Fact]
+    public async Task A_figure_derived_from_basal_delivery_holds_no_rate_across_a_gap()
+    {
+        var harness = new Harness();
+        var from = Now.AddHours(-6).ToUnixTimeMilliseconds();
+        const long hour = 3_600_000;
+        harness.Chart.Setup(c => c.GetBasalSeriesAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new() { Timestamp = from, Rate = 0.8, Origin = BasalDeliveryOrigin.Algorithm },
+            new() { Timestamp = from + 2 * hour, Origin = BasalDeliveryOrigin.Unknown },
+            new() { Timestamp = from + 5 * hour, Rate = 1.5, Origin = BasalDeliveryOrigin.Algorithm },
+        ]);
+        var (runner, context, _) = harness.Arrange(Scope.TreatmentsRead);
+
+        var layer = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 6 }, "panels": [ { "kind": "chart", "grid": 60, "tracks": [ { "layers": [
+                { "derived": { "op": "rolling_mean", "minutes": 60, "a": { "dataset": { "name": "basal_delivery" }, "field": "delivered" } } } ] } ] } ] }
+            """), context, CancellationToken.None)).Panels.Single().Tracks[0].Layers[0];
+
+        var y = layer.Bindings.Y!.Single();
+        layer.Rows.Where(r => r[y] is not null).Select(r => (double)r[y]!).Should().Equal(0.8, 0.8, 1.5);
+    }
+
+    [Fact]
+    public async Task Basal_delivery_with_no_known_rate_has_no_basal_records()
+    {
+        var layer = await BasalLayer(new Harness(), [new() { Timestamp = Now.AddHours(-6).ToUnixTimeMilliseconds(), Origin = BasalDeliveryOrigin.Unknown }]);
+
+        layer.Rows.Should().BeEmpty();
+        layer.Summary.Should().Contain("No basal records in this period.");
+    }
+
+    [Fact]
+    public void Basal_delivery_thinned_keeps_the_change_that_starts_or_ends_a_gap_inside_a_slot()
+    {
+        const long minute = 60_000;
+        BasalPoint At(long minutes, double? rate) => new() { Timestamp = minutes * minute, Rate = rate };
+        var steady = Enumerable.Range(0, BasalDeliveryDataset.Budget).Select(i => At(100 + i, 1.0));
+
+        var kept = BasalDeliveryDataset.Thin([At(0, 0.8), At(2, 0.9), At(4, null), At(20, null), At(25, 1.1), .. steady], 0, 10);
+
+        kept.Take(4).Select(p => (p.Timestamp / minute, p.Rate)).Should().Equal((0, 0.8), (4, null), (20, null), (25, 1.1));
+        kept.Skip(4).Should().HaveCount(BasalDeliveryDataset.Budget / 10);
+    }
 
     [Fact]
     public async Task Basal_delivery_reads_the_dashboards_basal_series_over_the_panel_range()
@@ -1021,8 +1097,8 @@ public class RecordDatasetTests
 
         (field.Name, field.Label, field.Kind, field.Scope, field.OnRequest)
             .Should().Be(("basalEstimated", "Basal not exact", ReportFieldKind.Category, Scope.TreatmentsRead, true));
-        field.Description.Should().StartWith("true when the basal insulin may be less than the pump delivered:")
-            .And.EndWith("so the schedule is not counted.");
+        field.Description.Should().StartWith("true when the basal insulin is not exact:")
+            .And.EndWith("where the pump reported nothing.");
         new DailySummaryDataset().Fields.Select(f => f.Name).Should().Contain("basalEstimated");
         DailySummaryDataset.TreatmentFields.Should().BeEquivalentTo(
             new DailySummaryDataset().Fields.Where(f => f.Scope == Scope.TreatmentsRead).Select(f => f.Name));
@@ -1069,7 +1145,7 @@ public class RecordDatasetTests
         harness.WithBasalSchedule(1.0);
         harness.Injections.Setup(i => i.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
                 It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new BasalInjection { Timestamp = Now.AddHours(-30).UtcDateTime, Units = 20 }]);
+            .ReturnsAsync([.. new[] { -54, -30 }.Select(h => new BasalInjection { Timestamp = Now.AddHours(h).UtcDateTime, Units = 20 })]);
         var (runner, context, readLog) = harness.Arrange(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead);
 
         var row = (await runner.RunAsync(Spec("""
@@ -1077,7 +1153,7 @@ public class RecordDatasetTests
               { "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles", "bindings": { "columns": ["tdd", "basalEstimated"] } } ] }
             """), context, CancellationToken.None)).Panels.Single().Rows.Single();
 
-        row["tdd"].Should().Be(15.0, "10 U of bolus and the 20 U injection, over two days");
+        row["tdd"].Should().Be(15.0, "10 U of bolus and the 20 U injection of the period, over two days");
         row["basalEstimated"].Should().Be(false);
         harness.BasalScheduleReads.Should().Be(0);
         readLog.Datasets.Should().NotContain("profiles");
@@ -1157,8 +1233,9 @@ public class RecordDatasetTests
         var from = Now.AddDays(-14).UtcDateTime;
         var analysis = await harness.RangeAnalytics().ReadAsync(from, Now.UtcDateTime, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
         var reader = context.Services.GetRequiredService<InsulinDeliveryReader>();
-        var insulin = reader.Calculate(
-            await reader.ReadDeliveryRecordsAsync(from, Now.UtcDateTime, CancellationToken.None), from, Now.UtcDateTime);
+        var records = await reader.ReadDeliveryRecordsAsync(from, Now.UtcDateTime, CancellationToken.None);
+        var basal = await reader.DeliverAsync(records.Insulin.Basal, from, Now.UtcDateTime, BasalScheduleAccess.NotReadable, CancellationToken.None);
+        var insulin = reader.Calculate(records, basal, from, Now.UtcDateTime);
         var period = new PeriodComparisonCalculator.PeriodFigures(analysis, insulin);
         var compared = PeriodComparisonCalculator.Build(period, period, GlucoseUnit.MgDl).Metrics.ToDictionary(m => m.Metric);
 

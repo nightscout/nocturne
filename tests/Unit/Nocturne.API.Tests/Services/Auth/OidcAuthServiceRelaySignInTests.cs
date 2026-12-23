@@ -312,7 +312,7 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
         _subjects.Verify(
             s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<OidcAccountName?>(), It.IsAny<string?>()),
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()),
             Times.Never);
 
     /// <summary>The broker's token endpoint: records the form and the Authorization header it was sent, and answers the ID token.</summary>

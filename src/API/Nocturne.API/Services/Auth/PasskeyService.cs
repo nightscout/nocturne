@@ -32,6 +32,7 @@ public class PasskeyService : IPasskeyService
 
     /// <summary>Why an assertion by a credential whose holder is not a member of the tenant is refused.</summary>
     internal const string OwnerNotAMemberMessage = "Credential owner is not a member of this tenant.";
+    internal const string RemovedDuringSignInMessage = "Credential was removed during the sign-in.";
 
     private readonly IPasskeyCredentialRepository _passkeys;
     private readonly ISpentPasskeyChallengeRepository _spentChallenges;
@@ -369,7 +370,7 @@ public class PasskeyService : IPasskeyService
             "Passkey assertion completed for subject {SubjectId} in tenant {TenantId}",
             subject.Id, tenantId);
 
-        return new PasskeyAssertionResult(subject.Id, subject.Username ?? subject.Name, subject.Name);
+        return new PasskeyAssertionResult(subject.Id, subject.Username ?? subject.Name, subject.Name, stored.Credential.Id);
     }
 
     public async Task<List<PasskeyCredentialInfo>> GetCredentialsAsync(Guid subjectId)
@@ -378,16 +379,6 @@ public class PasskeyService : IPasskeyService
         return credentials
             .Select(c => new PasskeyCredentialInfo(c.Id, c.Label, c.CreatedAt, c.LastUsedAt, c.AaGuid))
             .ToList();
-    }
-
-    public async Task RemoveCredentialAsync(Guid credentialId, Guid subjectId, Guid tenantId)
-    {
-        if (!await _passkeys.RemoveAsync(credentialId, subjectId, CancellationToken.None))
-            throw new InvalidOperationException("Credential not found.");
-
-        _logger.LogInformation(
-            "Passkey credential {CredentialId} removed for subject {SubjectId} in tenant {TenantId}",
-            credentialId, subjectId, tenantId);
     }
 
     public Task<int> GetCredentialCountAsync(Guid subjectId, Guid tenantId) =>

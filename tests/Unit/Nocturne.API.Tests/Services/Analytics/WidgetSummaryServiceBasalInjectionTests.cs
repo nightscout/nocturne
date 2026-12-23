@@ -2,7 +2,9 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.Infrastructure;
@@ -10,7 +12,6 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Widget;
@@ -69,13 +70,15 @@ public class WidgetSummaryServiceBasalInjectionTests
         var trackers = new Mock<ITrackerRepository>();
         trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
 
+        var delivery = InsulinDeliveryReaders.Over(_tempBasals.Object, _injections.Object, time);
         var service = new WidgetSummaryService(
             entries.Object,
+            Mock.Of<ICanonicalGlucoseService>(),
             TestIobCobReader.Empty(),
-            InsulinDeliveryReaders.Over(_tempBasals.Object, _injections.Object, time),
-            Mock.Of<IApsSnapshotRepository>(),
+            delivery,
+            CurrentBasalReaders.Over(delivery),
             trackers.Object,
-            Mock.Of<INotificationV1Service>(),
+            Mock.Of<IEngineAlarmRelay>(),
             Mock.Of<IGlucoseStatusClassifier>(),
             Mock.Of<IAlertRepository>(),
             Mock.Of<ICategoryReadContext>(),

@@ -40,13 +40,11 @@ public partial class TeamAccessEndPostgresTests
         new TenantMembershipRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off),
         new MemberInviteRepository(Contexts(site.Tenant, actor)),
         new SubjectRepository(Contexts(site.Tenant, actor), AccountLinkRoutes.Off, time: TimeProvider.System),
-        Contexts(site.Tenant, actor),
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
         new FakeTimeProvider(new DateTimeOffset(Now)),
         NullLogger<MemberInviteService>.Instance,
-        AccountLinkRoutes.Off,
-        new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
+        TestDirectMembership.Build(Contexts(site.Tenant, actor), new FakeTimeProvider(new DateTimeOffset(Now))));
 
     private MembershipRequestService Requests(Site site, Guid actor) => new(
         new TenantRepository(Contexts(site.Tenant, actor)),
@@ -61,7 +59,7 @@ public partial class TeamAccessEndPostgresTests
         new FakeTimeProvider(new DateTimeOffset(Now)),
         NullLogger<MembershipRequestService>.Instance,
         AccountLinkRoutes.Off,
-        new GrantRevocationService(NewSessions(), new MemoryCache(new MemoryCacheOptions())), InertTeamStaff.Announcer());
+        TestDirectMembership.Build(Contexts(site.Tenant, actor), new FakeTimeProvider(new DateTimeOffset(Now))));
 
     private async Task<Guid> OwnerRoleAsync(Site site) =>
         (await Members(site.Tenant).FindRoleIdBySlugAsync(site.Tenant, RoleSeeds.Owner, Ct))!.Value;
@@ -73,7 +71,7 @@ public partial class TeamAccessEndPostgresTests
     private async Task<Guid> SecondOwnerAsync(Site site)
     {
         var owner = await NewSubjectAsync("second-owner");
-        (await Tenants(site, site.Owner).AddMemberAsync(site.Tenant, owner, [await OwnerRoleAsync(site)], ct: Ct)).Should().BeTrue();
+        (await Tenants(site, site.Owner).AddMemberAsync(site.Tenant, owner, [await OwnerRoleAsync(site)], caller: null, ct: Ct)).Should().BeTrue();
         return owner;
     }
 
@@ -101,7 +99,7 @@ public partial class TeamAccessEndPostgresTests
         Members(site.Tenant).CreateRequestAsync(new NewMembershipRequest(site.Tenant, subject, null, Now), Ct);
 
     private async Task<OwnerGuardedChange> ReplaceRolesAsync(Site site, Guid actor, Guid subject, Guid removed, Guid added) =>
-        await Tenants(site, actor).ReplaceMemberRolesAsync(site.Tenant, await MemberIdAsync(site, subject), [removed], [added], Ct);
+        await Tenants(site, actor).ReplaceMemberRolesAsync(site.Tenant, await MemberIdAsync(site, subject), [removed], [added], allows: null, Ct);
 
     /// <summary>The subject's membership holds only its direct reason and is the sum of it.</summary>
     private async Task HoldsOnlyTheDirectReasonAsync(Site site, Guid subject)
@@ -191,7 +189,7 @@ public partial class TeamAccessEndPostgresTests
                 break;
             case Owning.Request:
                 (await Requests(site, site.Owner).ApproveRequestAsync(
-                        await RequestAsync(site, staff), site.Tenant, [ownerRole], site.Owner, [Scope.FullAccess], accessEndsAt: null, ct: Ct))
+                        await RequestAsync(site, staff), site.Tenant, [ownerRole], site.Owner, [Scope.FullAccess], accessEndsAt: null, caller: null, ct: Ct))
                     .Success.Should().BeTrue();
                 break;
         }
@@ -215,7 +213,7 @@ public partial class TeamAccessEndPostgresTests
         await JoinStaffAsync(team, owner);
         await HoldsOnlyTheDirectReasonAsync(site, owner);
 
-        (await Tenants(site, site.Owner).RemoveMemberAsync(site.Tenant, owner, Ct)).Ok.Should().BeTrue();
+        (await Tenants(site, site.Owner).RemoveMemberAsync(site.Tenant, owner, allows: null, caller: null, Ct)).Ok.Should().BeTrue();
 
         (await KindsAsync(site, owner)).Should().Equal($"{MembershipReasonKind.Team}:{access}");
         await HoldsTeamReasonAsync(site, owner, access);
@@ -326,7 +324,7 @@ public partial class TeamAccessEndPostgresTests
         DecideMembershipRequestResult? approved = null;
 
         Func<Task> approve = async () => approved = await Requests(site, site.Owner).ApproveRequestAsync(
-            request, site.Tenant, [ownerRole], site.Owner, [Scope.FullAccess], accessEndsAt: null, ct: Ct);
+            request, site.Tenant, [ownerRole], site.Owner, [Scope.FullAccess], accessEndsAt: null, caller: null, ct: Ct);
         Func<Task> delete = () => Deletion(subject).DeleteAsync(subject, false, Ct);
         if (approveFirst)
             await RaceAsync(site, subject, approve, delete);

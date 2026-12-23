@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nocturne.API.Configuration;
 using Nocturne.Core.Models;
+using static Nocturne.Core.Models.DeviceStatusJson;
 
 namespace Nocturne.API.Services.Profiles;
 
@@ -79,7 +80,7 @@ internal static class DeviceStatusProperties
                 continue;
             loop["moment"] = IsoTimestamp.FromUnixMilliseconds(moment);
 
-            if (loop["enacted"] is JsonObject enacted && Moment(enacted["timestamp"]) is { } enactedMoment)
+            if (loop["enacted"] is JsonObject enacted && LoopEnactedMoment(enacted) is { } enactedMoment)
             {
                 enacted["moment"] = IsoTimestamp.FromUnixMilliseconds(enactedMoment);
                 if (lastEnacted is null || enactedMoment > lastEnactedMoment)
@@ -126,9 +127,7 @@ internal static class DeviceStatusProperties
     {
         var (symbol, code, label) =
             loop is null ? ("⚠", "warning", "Warning")
-            : Truthy(loop["failureReason"])
-                || (loop["enacted"] is JsonObject enacted && !Truthy(enacted["received"]))
-                ? ("x", "error", "Error")
+            : LoopFailure(loop) is not null ? ("x", "error", "Error")
             : loop["enacted"] is not null && Moment(loop["timestamp"]) > recent ? ("⌁", "enacted", "Enacted")
             : loop["recommendedTempBasal"] is JsonObject recommended && Moment(recommended["timestamp"]) > recent
                 // NIGHTSCOUT-COMPAT: Nightscout's spelling.
@@ -168,9 +167,7 @@ internal static class DeviceStatusProperties
 
             var enactedNode = openAps["enacted"] as JsonObject;
             var received = Truthy(enactedNode?["recieved"]) || Truthy(enactedNode?["received"]);
-            var commandMoment = enactedNode is not null && Truthy(enactedNode["timestamp"])
-                ? Moment(Truthy(enactedNode["mills"]) ? enactedNode["mills"] : enactedNode["timestamp"])
-                : null;
+            var commandMoment = enactedNode is null ? null : OpenApsEnactedMoment(enactedNode);
             var enactedMoment = received ? commandMoment : null;
             var notEnactedMoment = received ? null : commandMoment;
             var suggestedNode = openAps["suggested"] as JsonObject;
@@ -501,27 +498,4 @@ internal static class DeviceStatusProperties
     private static IEnumerable<JsonObject> Recent(List<JsonObject> documents, string key, long now, long window) =>
         documents.Where(d =>
             d.ContainsKey(key) && Moment(d["mills"]) is { } mills && mills <= now && mills >= now - window);
-
-    private static long? Moment(JsonNode? value)
-    {
-        if (value is not JsonValue json)
-            return null;
-        if (json.TryGetValue(out long mills))
-            return mills;
-        if (json.TryGetValue(out double fractional))
-            return (long)fractional;
-        return json.TryGetValue(out string? text) && UploaderTimestamp.TryParse(text, out var time)
-            ? time.ToUnixTimeMilliseconds()
-            : null;
-    }
-
-    private static bool Truthy(JsonNode? value) =>
-        value switch
-        {
-            null => false,
-            JsonValue v when v.TryGetValue(out bool b) => b,
-            JsonValue v when v.TryGetValue(out double d) => d != 0 && !double.IsNaN(d),
-            JsonValue v when v.TryGetValue(out string? s) => !string.IsNullOrEmpty(s),
-            _ => true,
-        };
 }

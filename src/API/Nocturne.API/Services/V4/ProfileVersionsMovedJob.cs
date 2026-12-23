@@ -25,7 +25,7 @@ internal sealed class ProfileVersionsMovedJob(ILogger<ProfileVersionsMovedJob> l
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        var tenantId = run.Tenant!.TenantId;
+        var tenantId = run.RequiredTenant.TenantId;
         await run.Services.GetRequiredService<ITempBasalRateReresolver>().AfterProfilesChangedAsync(ct);
         await run.Services.GetRequiredService<ITenantCache>().RemoveTenantAsync(tenantId, ct);
         logger.LogInformation(

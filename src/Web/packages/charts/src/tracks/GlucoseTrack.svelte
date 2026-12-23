@@ -12,14 +12,20 @@
   import { getGlucoseChartContext } from "../context.svelte.js";
   import type { GlucosePoint } from "../view/chart-data-view.svelte.js";
   import { glucoseText, glucoseTickText } from "../format.js";
-  import { isDrawn, loneRunPoints, withRunBreaks } from "../view/glucose-runs.js";
+  import { glucoseMarks, isDrawn, pointsFit } from "../view/glucose-runs.js";
   import {
     distinctRangeStops,
     getGlucoseColor,
     getGlucoseColorContinuous,
+    glucoseColoring,
     type GlucoseRangePalette,
   } from "../colors.js";
-  import { lineStopsFor, fillStopsFor, areaY0Accessor } from "../view/glucose-gradient-stops.js";
+  import {
+    areaY0Accessor,
+    drawnAreaMode,
+    fillStopsFor,
+    lineStopsFor,
+  } from "../view/glucose-gradient-stops.js";
   import { AreaMode, LineColorMode } from "../enums.js";
 
   /**
@@ -38,6 +44,9 @@
    *   `"single"` mode using that colour.
    * - `areaOpacity` (default 0.5): top of the vertical opacity fade; the fill always fades to
    *   transparent at the chart bottom.
+   *
+   * While the thresholds are not known all of these give way: the readings draw in one neutral
+   * colour, with no deviation area.
    */
   interface Props {
     showAxis?: boolean;
@@ -104,41 +113,43 @@
     return series.slice(start, bisectTime.right(series, to) + 2);
   }
   const drawnData = $derived(inView(glucoseData));
-  const lineData = $derived(withRunBreaks(drawnData));
   const drawnInvalid = $derived(inView(ctx.view.invalidGlucoseData));
   const glucoseScale = $derived(ctx.layout.glucose.scale);
   const glucoseAxisScale = $derived(ctx.layout.glucose.axisScale);
   const thresholds = $derived(ctx.view.thresholds);
 
-  // Only show points when density is reasonable (less than 0.5 points per pixel)
-  const pointDensity = $derived(glucoseData.length / chartCtx.width);
-  const effectiveShowPoints = $derived(showPoints ?? pointDensity < 0.5);
-  // A run of one reading has no line or area, so it stays a point wherever points are hidden.
-  const pointData = $derived(
-    effectiveShowPoints ? drawnData : showLine ? loneRunPoints(drawnData) : []
+  const effectiveShowPoints = $derived(showPoints ?? pointsFit(glucoseData.length, chartCtx.width));
+  const marks = $derived(glucoseMarks(drawnData, effectiveShowPoints));
+  const lineData = $derived(marks.line);
+  const pointData = $derived(effectiveShowPoints || showLine ? marks.dots : []);
+
+  const line = $derived(glucoseColoring({ mode: lineColorMode, color: lineColor }, thresholds));
+  const points = $derived(
+    glucoseColoring(
+      {
+        mode: pointColorMode ?? (pointColor !== undefined ? LineColorMode.Single : lineColorMode),
+        color: pointColor ?? lineColor,
+      },
+      thresholds
+    )
   );
 
-  const effectivePointMode = $derived(
-    pointColorMode ?? (pointColor !== undefined ? LineColorMode.Single : lineColorMode)
-  );
-  const effectivePointColor = $derived(pointColor ?? lineColor);
-
-  const y0 = $derived(areaMode === AreaMode.Off ? undefined : areaY0Accessor(areaMode, thresholds));
+  const area = $derived(drawnAreaMode(areaMode, thresholds));
+  const y0 = $derived(area === AreaMode.Off ? undefined : areaY0Accessor(area, thresholds));
 
   const rangeStops = $derived(
     distinctRangeStops(rangePalette ?? ctx.rangePalette ?? "theme", thresholds)
   );
 
   const lineStops = $derived(
-    lineStopsFor(lineColorMode, thresholds, glucoseAxisScale, chartCtx.height, rangeStops)
+    lineStopsFor(line.mode, thresholds, glucoseAxisScale, chartCtx.height, rangeStops)
   );
 
-  const fillStops = $derived(fillStopsFor(areaMode, lineStops, lineColor, areaOpacity));
+  const fillStops = $derived(fillStopsFor(area, lineStops, line.color, areaOpacity));
 
   function pointFill(sgv: number): string {
-    if (effectivePointMode === LineColorMode.Single) return effectivePointColor;
-    if (effectivePointMode === LineColorMode.Continuous)
-      return getGlucoseColorContinuous(sgv, rangeStops);
+    if (points.mode === LineColorMode.Single) return points.color;
+    if (points.mode === LineColorMode.Continuous) return getGlucoseColorContinuous(sgv, rangeStops);
     return getGlucoseColor(sgv, thresholds);
   }
 
@@ -170,7 +181,7 @@
 {/if}
 
 {#snippet splineOrArea(stroke: string)}
-  {#if areaMode === AreaMode.Off}
+  {#if area === AreaMode.Off}
     <Spline
       data={lineData}
       x={(d) => d.time}
@@ -208,8 +219,8 @@
 <ChartClipPath>
   {#if !showLine}
     <!-- Points only. -->
-  {:else if lineColorMode === LineColorMode.Single}
-    {@render splineOrArea(lineColor)}
+  {:else if line.mode === LineColorMode.Single}
+    {@render splineOrArea(line.color)}
   {:else}
     <!-- A percentage extent resolves against the whole SVG, padding included,
          so pin it to the plot area the stops were computed against. -->

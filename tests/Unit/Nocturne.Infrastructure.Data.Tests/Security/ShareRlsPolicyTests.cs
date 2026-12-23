@@ -9,6 +9,23 @@ namespace Nocturne.Infrastructure.Data.Tests.Security;
 [Trait("Category", "Unit")]
 public class ShareRlsPolicyTests
 {
+    // IS [NOT] DISTINCT FROM keeps each test non-null when its GUC is unset: a share is clamped unless it
+    // has full history (fail-closed), anything else only when history_clamped says so (fail-open).
+    private const string NotShare =
+        "(SELECT CASE WHEN current_setting('app.is_share', true) IS DISTINCT FROM 'true' THEN true END) IS NOT NULL";
+
+    private const string Unclamped =
+        "(SELECT CASE WHEN NOT ((current_setting('app.is_share', true) IS NOT DISTINCT FROM 'true'" +
+        " AND current_setting('app.share_full_history', true) IS DISTINCT FROM 'true')" +
+        " OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true') THEN true END) IS NOT NULL";
+
+    private static string NotShareOrGranted(string scope) =>
+        "(SELECT CASE WHEN current_setting('app.is_share', true) IS DISTINCT FROM 'true'" +
+        $" OR {Granted(scope)} THEN true END) IS NOT NULL";
+
+    private static string Granted(string scope) =>
+        $"'{scope}' = ANY(string_to_array(current_setting('app.visible_categories', true), ','))";
+
     private static IModel Model()
     {
         using var ctx = OfflineDbContext.Create();
@@ -65,19 +82,10 @@ public class ShareRlsPolicyTests
         var sql = ShareRlsPolicy.BuildPolicySql("boluses", Scope.TreatmentsRead, "timestamp");
 
         // The recency conjunct sits beside the category gate rather than inside its share branch,
-        // so it can narrow a non-share connection too. A share is clamped unless it has full
-        // history (fail-closed); anything else only when history_clamped says so (fail-open).
-        // IS [NOT] DISTINCT FROM keeps each test non-null when its GUC is unset, so an unset
-        // history_clamped cannot hide a row from an unclamped member.
-        const string expected =
-            "USING ((current_setting('app.is_share', true) IS DISTINCT FROM 'true'" +
-            " OR 'treatments.read' = ANY(string_to_array(current_setting('app.visible_categories', true), ',')))" +
-            " AND (\"timestamp\" >= now() - interval '24 hours'" +
-            " OR NOT ((current_setting('app.is_share', true) IS NOT DISTINCT FROM 'true'" +
-            " AND current_setting('app.share_full_history', true) IS DISTINCT FROM 'true')" +
-            " OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true')));";
-
-        sql.Should().Contain(expected);
+        // so it can narrow a non-share connection too.
+        sql.Should().Contain(
+            $"USING ({NotShareOrGranted(Scope.TreatmentsRead)}" +
+            $" AND ({Unclamped} OR \"timestamp\" >= now() - interval '24 hours'));");
     }
 
     [Fact]
@@ -96,11 +104,8 @@ public class ShareRlsPolicyTests
         var sql = ShareRlsPolicy.BuildPolicySql("state_spans", null, spanEndColumn: "end_timestamp");
 
         sql.Should().Contain(
-            "USING (current_setting('app.is_share', true) IS DISTINCT FROM 'true'" +
-            " AND ((\"end_timestamp\" IS NULL OR \"end_timestamp\" >= now() - interval '24 hours')" +
-            " OR NOT ((current_setting('app.is_share', true) IS NOT DISTINCT FROM 'true'" +
-            " AND current_setting('app.share_full_history', true) IS DISTINCT FROM 'true')" +
-            " OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true')));");
+            $"USING ({NotShare}" +
+            $" AND ({Unclamped} OR (\"end_timestamp\" IS NULL OR \"end_timestamp\" >= now() - interval '24 hours')));");
         sql.Should().NotContain("visible_categories");
     }
 
@@ -110,12 +115,9 @@ public class ShareRlsPolicyTests
         var sql = ShareRlsPolicy.BuildPolicySql("dnd_windows", null, spanEndColumn: "ends_at", spanEarlyEndColumn: "cleared_at");
 
         sql.Should().Contain(
-            "USING (current_setting('app.is_share', true) IS DISTINCT FROM 'true'" +
-            " AND (((\"ends_at\" IS NULL OR \"ends_at\" >= now() - interval '24 hours')" +
-            " AND (\"cleared_at\" IS NULL OR \"cleared_at\" >= now() - interval '24 hours'))" +
-            " OR NOT ((current_setting('app.is_share', true) IS NOT DISTINCT FROM 'true'" +
-            " AND current_setting('app.share_full_history', true) IS DISTINCT FROM 'true')" +
-            " OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true')));");
+            $"USING ({NotShare}" +
+            $" AND ({Unclamped} OR ((\"ends_at\" IS NULL OR \"ends_at\" >= now() - interval '24 hours')" +
+            " AND (\"cleared_at\" IS NULL OR \"cleared_at\" >= now() - interval '24 hours'))));");
         ShareDataCategories.SpanEndColumnFor("dnd_windows").Should().Be("ends_at");
         ShareDataCategories.SpanEarlyEndColumnFor("dnd_windows").Should().Be("cleared_at");
     }
@@ -128,11 +130,9 @@ public class ShareRlsPolicyTests
             sharedRows: new SharedRows("category", StateSpanCategory.DataExclusion, Scope.GlucoseRead));
 
         sql.Should().Contain(
-            "USING ((current_setting('app.is_share', true) IS DISTINCT FROM 'true'" +
-            " OR (\"category\" = 'DataExclusion'" +
-            " AND 'glucose.read' = ANY(string_to_array(current_setting('app.visible_categories', true), ','))))" +
-            " AND ((\"end_timestamp\" IS NULL OR \"end_timestamp\" >= now() - interval '24 hours')" +
-            " OR NOT (");
+            $"USING (({NotShare} OR (\"category\" = 'DataExclusion'" +
+            $" AND (SELECT CASE WHEN {Granted(Scope.GlucoseRead)} THEN true END) IS NOT NULL))" +
+            $" AND ({Unclamped} OR (\"end_timestamp\" IS NULL OR \"end_timestamp\" >= now() - interval '24 hours')));");
     }
 
     [Fact]
@@ -167,11 +167,8 @@ public class ShareRlsPolicyTests
             "compression_low_suggestions", null, "end_mills", recencyIsUnixMillis: true);
 
         sql.Should().Contain(
-            "USING (current_setting('app.is_share', true) IS DISTINCT FROM 'true'" +
-            " AND (\"end_mills\" >= (extract(epoch from now() - interval '24 hours') * 1000)::bigint" +
-            " OR NOT ((current_setting('app.is_share', true) IS NOT DISTINCT FROM 'true'" +
-            " AND current_setting('app.share_full_history', true) IS DISTINCT FROM 'true')" +
-            " OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true')));");
+            $"USING ({NotShare}" +
+            $" AND ({Unclamped} OR \"end_mills\" >= (extract(epoch from now() - interval '24 hours') * 1000)::bigint));");
     }
 
     [Fact]
@@ -190,11 +187,8 @@ public class ShareRlsPolicyTests
             parentRecencyColumn: "timestamp");
 
         sql.Should().Contain(
-            "USING (current_setting('app.is_share', true) IS DISTINCT FROM 'true'" +
-            " AND (NOT ((current_setting('app.is_share', true) IS NOT DISTINCT FROM 'true'" +
-            " AND current_setting('app.share_full_history', true) IS DISTINCT FROM 'true')" +
-            " OR current_setting('app.history_clamped', true) IS NOT DISTINCT FROM 'true')" +
-            " OR EXISTS (SELECT 1 FROM carb_intakes p WHERE p.tenant_id = treatment_foods.tenant_id AND p.id = treatment_foods.\"carb_intake_id\"" +
+            $"USING ({NotShare}" +
+            $" AND ({Unclamped} OR EXISTS (SELECT 1 FROM carb_intakes p WHERE p.tenant_id = treatment_foods.tenant_id AND p.id = treatment_foods.\"carb_intake_id\"" +
             " AND p.\"timestamp\" >= now() - interval '24 hours')));");
         sql.Should().NotContain("visible_categories");
     }
@@ -219,8 +213,8 @@ public class ShareRlsPolicyTests
             openSpanBound: new OpenSpanBound("created_at", 7));
 
         sql.Should().Contain(
-            " AND (((\"archived_at\" IS NULL AND \"created_at\" >= now() - interval '7 days')" +
-            " OR \"archived_at\" >= now() - interval '24 hours') OR NOT (");
+            $" AND ({Unclamped} OR ((\"archived_at\" IS NULL AND \"created_at\" >= now() - interval '7 days')" +
+            " OR \"archived_at\" >= now() - interval '24 hours')));");
     }
 
     [Fact]

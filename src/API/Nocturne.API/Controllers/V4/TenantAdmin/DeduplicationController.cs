@@ -141,7 +141,6 @@ public class DeduplicationController : ControllerBase
 
     /// <inheritdoc cref="IDeduplicationAdmin.GetLinkedRecordsAsync"/>
     [HttpGet("records/{recordType}/{recordId}/sources")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(LinkedRecordsResponse), 200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]

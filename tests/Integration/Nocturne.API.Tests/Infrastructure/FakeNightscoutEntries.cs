@@ -9,7 +9,8 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// <summary>
 /// The entries collection of a cgm-remote-monitor instance: a find bounds `date` in Unix
 /// milliseconds, `find[_id]` of a 24-hex value matches that ObjectId and any other value is a 500,
-/// and reads serve newest `date` first and honour `count`.
+/// `find[_id][$in]` matches string ids and so none of these documents, `find[identifier]` (equal to, or
+/// `[$in]`) matches that field, and reads serve newest `date` first and honour `count`.
 /// </summary>
 internal sealed class FakeNightscoutEntries : HttpMessageHandler
 {
@@ -57,12 +58,18 @@ internal sealed class FakeNightscoutEntries : HttpMessageHandler
         if (id is not null && !ObjectIdShape.IsMatch(id))
             return Task.FromResult(Json(HttpStatusCode.InternalServerError, new JsonObject()));
 
+        if (find.Keys.Any(k => k.StartsWith("find[_id][$in]", StringComparison.Ordinal)))
+            return Task.FromResult(Json(HttpStatusCode.OK, new JsonArray()));
+
+        string[] identifiers = [.. find.Where(p => p.Key.StartsWith("find[identifier]", StringComparison.Ordinal)).Select(p => p.Value)];
+
         long? Bound(string op) => find.TryGetValue($"find[date][{op}]", out var v) ? long.Parse(v, CultureInfo.InvariantCulture) : null;
         var (gte, lte, gt, lt) = (Bound("$gte"), Bound("$lte"), Bound("$gt"), Bound("$lt"));
         var count = find.TryGetValue("count", out var c) ? int.Parse(c, CultureInfo.InvariantCulture) : 10;
 
         var found = _documents
             .Where(d => id is null || (string)d["_id"]! == id)
+            .Where(d => identifiers.Length == 0 || identifiers.Contains((string?)d["identifier"]))
             .Where(d =>
             {
                 var date = (long)d["date"]!;

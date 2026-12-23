@@ -47,6 +47,7 @@ public class NightscoutPullGuardTests
         // These record what was sent, and announce nothing.
         typeof(IWriteBackSends),
         typeof(IWriteBackSentRecords),
+        typeof(IWriteBackSentKeys),
         typeof(IDecomposedEntryKeys),
         typeof(IDecomposedActivityKeys),
     ];
@@ -101,6 +102,7 @@ public class NightscoutPullGuardTests
         $"{nameof(IGlucosePublisher)}.{nameof(IGlucosePublisher.GetLatestSensorGlucoseTimestampAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetLatestTreatmentTimestampAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetStoredTreatmentIdsAsync)}",
+        $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetKeptDosesAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetOpenSpanTreatmentsAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetStoredCarbIntakeIdsAsync)}",
         $"{nameof(IDevicePublisher)}.{nameof(IDevicePublisher.GetLatestDeviceStatusTimestampAsync)}",

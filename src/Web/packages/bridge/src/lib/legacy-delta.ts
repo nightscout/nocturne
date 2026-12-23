@@ -27,6 +27,19 @@ export type StorageEventType = 'create' | 'update' | 'delete';
 export const BEYOND_CLOCK_SKEW_FIELD = 'beyondClockSkew';
 
 /**
+ * The field of an entry that names its stored record, by which the web app orders readings of one
+ * time. Classic and v3 clients receive the entry without it, as Nightscout has none.
+ */
+const RECORD_ID_FIELD = 'recordId';
+
+/** `event` as a classic or v3 client receives it. */
+export function compatibleEvent(event: Payload): Payload {
+  if (stringField(event, 'colName') !== 'entries' || !isRecord(event.doc) || !(RECORD_ID_FIELD in event.doc)) return event;
+  const { [RECORD_ID_FIELD]: _recordId, ...doc } = event.doc;
+  return { ...event, doc };
+}
+
+/**
  * Each API broadcast category's v1 collection. A V4 category answers to the same read scope as
  * the v1 collection it is listed with (`RealtimeCategories.GoverningScopes` in the API), so a
  * credential holds both or neither.
@@ -107,6 +120,22 @@ function byMills(a: Payload, b: Payload): number {
 /** v1 documents read from the API, shaped and ordered as upstream's ddata holds them under `key`. */
 export function ddataDocuments(key: DeltaKey, docs: readonly unknown[]): Payload[] {
   return docs.filter(isRecord).map((doc) => ddataDocument(key, doc)).sort(byMills);
+}
+
+/** The collections the API's full data lists newest first and upstream's oldest first. */
+const NEWEST_FIRST_FROM_API: readonly DeltaKey[] = ['sgvs', 'mbgs', 'cals', 'treatments'];
+
+/**
+ * The API's full data with its records ordered as upstream's: a client takes the last reading as the newest.
+ * Records of one time are reversed too.
+ */
+export function oldestFirst(data: Payload): Payload {
+  const ordered = { ...data };
+  for (const key of NEWEST_FIRST_FROM_API) {
+    const records = data[key];
+    if (Array.isArray(records)) ordered[key] = records.filter(isRecord).reverse().sort(byMills);
+  }
+  return ordered;
 }
 
 interface DeltaEntry {

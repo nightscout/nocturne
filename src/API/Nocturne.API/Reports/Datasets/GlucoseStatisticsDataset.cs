@@ -138,13 +138,14 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     ];
 
     /// <summary>
-    /// Says the basal behind the insulin figures of a row may be less than the pump delivered, so they are not exact.
+    /// Says the basal behind the insulin figures of a row is not exact (<see cref="DeliveredBasal.IsEstimated"/>).
     /// A row has it with each of them; a panel shows it only by name.
     /// </summary>
     internal static readonly ReportField BasalEstimatedField = new(
         "basalEstimated", "Basal not exact", ReportFieldKind.Category, null,
-        "true when the basal insulin may be less than the pump delivered: some time has no basal schedule to count, "
-        + "or the token does not read therapy settings, so the schedule is not counted.",
+        "true when the basal insulin is not exact: some time has no known basal, basal injections and a pump are both "
+        + "in the period, or basal injections cover it and none was given in it. A token that does not read therapy "
+        + "settings has no known basal where the pump reported nothing.",
         Scope.TreatmentsRead)
     {
         OnRequest = true,

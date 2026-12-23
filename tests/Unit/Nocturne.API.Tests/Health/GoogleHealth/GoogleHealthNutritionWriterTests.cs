@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Health.GoogleHealth;
+using Nocturne.API.Services.V4;
 using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
@@ -12,6 +13,7 @@ using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Health;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -31,7 +33,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     private NocturneDbContext _db = null!;
     private readonly Mock<IMealMatchingService> _matching = new();
     /// <summary>A person's request: the writer's own writes must still be the system's.</summary>
-    private readonly AuditContext _audit = new() { SubjectId = Guid.CreateVersion7(), AuthType = "session" };
+    private readonly AuditContext _audit = new() { SubjectId = Guid.CreateVersion7(), AuthType = nameof(AuthType.SessionCookie) };
 
     /// <summary>Two days after the meals unless a test moves it, so no log is imported as it was eaten.</summary>
     private readonly Clock _time = new() { Now = Morning.AddDays(2) };
@@ -122,11 +124,14 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         new(_db.AsFactory(), Mock.Of<IDuplicateLinker>(), _audit, NullLogger<CarbIntakeRepository>.Instance);
 
     /// <summary>A person attributes the carb entry to a bolus, sets its absorption time and corrects its carbs.</summary>
-    private Task PersonEditsAsync(Guid intakeId, Guid bolus, double carbs) =>
-        _db.CarbIntakes.Where(c => c.Id == intakeId).ExecuteUpdateAsync(set => set
-            .SetProperty(c => c.CorrelationId, bolus)
-            .SetProperty(c => c.AbsorptionTime, 180)
-            .SetProperty(c => c.Carbs, carbs));
+    private async Task PersonEditsAsync(Guid intakeId, Guid bolus, double carbs)
+    {
+        var intake = (await Intakes().GetByIdAsync(intakeId))!;
+        (intake.CorrelationId, intake.AbsorptionTime, intake.Carbs) = (bolus, 180, carbs);
+        _db.ChangeTracker.Clear();
+        await Intakes().UpdateAsync(intakeId, intake, WriteOrigin.Live);
+        _db.ChangeTracker.Clear();
+    }
 
     [Fact]
     public async Task A_log_with_no_serving_has_no_serving_description()
@@ -219,7 +224,12 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         await PersonEditsAsync(porridge.Id, bolus, carbs: 35);
         var added = new TreatmentFoodEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _db.TenantId, CarbIntakeId = porridge.Id, Portions = 1, Carbs = 5, Note = "Honey",
+            Id = Guid.CreateVersion7(),
+            TenantId = _db.TenantId,
+            CarbIntakeId = porridge.Id,
+            Portions = 1,
+            Carbs = 5,
+            Note = "Honey",
         };
         _db.TreatmentFoods.Add(added);
         await _db.SaveChangesAsync();
@@ -287,7 +297,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_edit_in_Google_replaces_the_carbs_it_changed_and_keeps_the_bolus_a_person_attributed()
+    public async Task An_edit_in_Google_changes_what_no_person_changed_and_keeps_the_carbs_and_the_bolus_a_person_set()
     {
         var writer = Writer();
         await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
@@ -299,7 +309,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         await writer.WriteAsync(edited, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
 
         var kept = await _db.CarbIntakes.AsNoTracking().SingleAsync(c => c.Id == porridge.Id);
-        (kept.CorrelationId, kept.AbsorptionTime, kept.Carbs, kept.Timestamp).Should().Be((bolus, 180, 50d, Morning.AddMinutes(5).UtcDateTime));
+        (kept.CorrelationId, kept.AbsorptionTime, kept.Carbs, kept.Timestamp).Should().Be((bolus, 180, 35d, Morning.AddMinutes(5).UtcDateTime));
         (await _db.TreatmentFoods.AsNoTracking().SingleAsync(l => l.CarbIntakeId == porridge.Id)).Carbs.Should().Be(50);
     }
 
@@ -479,6 +489,40 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         (held.Id == served.Id, held.SyncIdentifier!.EndsWith(FoodLogCarbs.HeldSuffix), held.Carbs).Should().Be((false, true, 30d));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_held_copy_of_a_served_entry_a_person_edited_keeps_their_carbs_when_Google_changes_them(bool heldByTheEdit)
+    {
+        var writer = Writer();
+        _time.Now = Morning.AddMinutes(5);
+        await writer.WriteAsync(Day[..1], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        var served = (await Intakes().GetByIdAsync((await IntakesAsync()).Single().Id))!;
+        served.Carbs = 30;
+        if (heldByTheEdit)
+        {
+            var factory = _db.AsFactory();
+            var holds = new FoodLogCarbHolds(
+                Intakes(), new TreatmentFoodRepository(factory),
+                new ConnectorFoodEntryRepository(factory, NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System), _audit);
+            await holds.HoldAsync((await Intakes().GetByIdAsync(served.Id))!, served, WriteOrigin.Live, default);
+        }
+        else
+        {
+            await Intakes().UpdateAsync(served.Id, served, WriteOrigin.Live);
+        }
+
+        _db.ChangeTracker.Clear();
+        GoogleHealthNutritionLog[] changed = [Log("a", Morning.AddMinutes(5), "BREAKFAST", "Porridge", 55)];
+        await writer.WriteAsync(changed, asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        await writer.WriteAsync(
+            [Log("a", Morning.AddMinutes(9), "BREAKFAST", "Porridge", 60)], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+
+        var held = (await IntakesAsync()).Single();
+        (held.SyncIdentifier!.EndsWith(FoodLogCarbs.HeldSuffix), held.Carbs, held.Timestamp)
+            .Should().Be((true, 30d, Morning.AddMinutes(9).UtcDateTime));
+    }
+
     [Fact]
     public async Task A_served_log_deleted_in_Google_deletes_its_carb_entry()
     {
@@ -531,7 +575,11 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         await writer.WriteAsync(Day, asCarbs: true, toLoops: true, WriteOrigin.Backfill, default);
         var pump = new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _db.TenantId, Timestamp = Morning.UtcDateTime, Carbs = 40, DataSource = "loop",
+            Id = Guid.CreateVersion7(),
+            TenantId = _db.TenantId,
+            Timestamp = Morning.UtcDateTime,
+            Carbs = 40,
+            DataSource = "loop",
         };
         _db.CarbIntakes.Add(pump);
         await _db.SaveChangesAsync();
@@ -566,10 +614,9 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         await writer.SwitchAsync(asCarbs: false, default);
 
         var audit = await _db.MutationAuditLog.AsNoTracking().Where(a => a.EntityType == "CarbIntake").ToListAsync();
-        var summary = audit.Should().ContainSingle("the deletes are the system's, and only the switch is the person's").Subject;
-        summary.Action.Should().Be("bulk_delete");
-        summary.ActorSubjectId.Should().Be(_audit.SubjectId);
-        summary.ChangesJson.Should().Contain("3");
+        audit.Should().HaveCount(2).And.OnlyContain(a => a.Action == "bulk_delete" && a.ChangesJson!.Contains("\"count\":3"));
+        audit.Should().ContainSingle(a => a.ActorSubjectId == _audit.SubjectId, "only the switch is the person's");
+        audit.Should().ContainSingle(a => a.ActorSubjectId == null, "the deletes are the system's");
         (await _db.CarbIntakes.IgnoreQueryFilters().AsNoTracking()
                 .Select(c => EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty)).ToListAsync())
             .Should().OnlyContain(byUser => !byUser, "a switch back to carbs writes the entries again");

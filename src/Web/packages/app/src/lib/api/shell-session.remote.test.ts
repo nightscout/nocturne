@@ -12,6 +12,7 @@ vi.mock("$app/server", async () =>
 );
 
 const { getShellSession } = await import("./shell-session.remote");
+const { getStatus } = await import("./generated/status.generated.remote");
 
 function api(
   overrides: { permissions?: () => Promise<unknown>; status?: () => Promise<unknown> } = {}
@@ -116,13 +117,17 @@ describe("getShellSession", () => {
     ["a 500", { status: 500 }],
     ["a 502", { status: 502 }],
     ["a 503", { status: 503 }],
-    ["a 410, which the generated query does not map and answers as a 500", { status: 410 }],
+    ["a 410, which the shell keeps as an outage on purpose", { status: 410 }],
+    ["a 422, which the shell keeps as an outage on purpose", { status: 422 }],
   ])(
     "rejects on a share host whose status lookup hit %s, rather than reporting the link revoked",
     async (_name, failure) => {
       locals = shareLocals(async () => Promise.reject(failure));
 
-      await expect(rejectionStatus(() => getShellSession())).resolves.toBe(503);
+      await expect(getShellSession()).rejects.toMatchObject({
+        status: 503,
+        body: { message: "Session unavailable" },
+      });
     }
   );
 
@@ -166,5 +171,21 @@ describe("getShellSession", () => {
     };
 
     await expect(getShellSession()).resolves.toMatchObject({ scopes: [] });
+  });
+});
+
+describe("the generated share-status query the shell reads", () => {
+  it("answers a 410 from the API with its own status, and does not log it", async () => {
+    locals = shareLocals(async () => Promise.reject({ status: 410 }));
+
+    await expect(rejectionStatus(() => getStatus())).resolves.toBe(410);
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it("answers a 503 from the API as a 500, and logs it", async () => {
+    locals = shareLocals(async () => Promise.reject({ status: 503 }));
+
+    await expect(rejectionStatus(() => getStatus())).resolves.toBe(500);
+    expect(consoleError).toHaveBeenCalledOnce();
   });
 });

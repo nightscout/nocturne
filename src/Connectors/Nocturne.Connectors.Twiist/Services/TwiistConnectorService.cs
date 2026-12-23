@@ -11,6 +11,7 @@ using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Connectors.Twiist.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Twiist.Services;
 
@@ -87,10 +88,11 @@ public class TwiistConnectorService
 
         try
         {
-            var (pwdId, resolveError) = await ResolvePatientIdAsync(config, session, cancellationToken);
+            var (pwdId, reason, resolveError) = await ResolvePatientIdAsync(config, session, cancellationToken);
             if (pwdId == null)
             {
                 result.Success = false;
+                result.Reason = reason;
                 result.Errors.Add(resolveError!);
                 return result;
             }
@@ -100,10 +102,11 @@ public class TwiistConnectorService
             {
                 _logger.LogWarning("[{Source}] Twiist returned empty package for PWD {PwdId}",
                     ConnectorSource, pwdId);
-                result.Success = false;
-                result.Errors.Add(
+                RecordFetchFailure(
+                    result,
                     "Connected to Twiist, but no data was returned for the followed patient. " +
-                    "If this persists, confirm the Twiist app is set up and sharing data.");
+                    "If this persists, confirm the Twiist app is set up and sharing data.",
+                    package is null ? RequestFailure : ConnectorSyncReason.FetchFailed);
                 return result;
             }
 
@@ -194,28 +197,42 @@ public class TwiistConnectorService
             .Concat(_tempBasalMapper.MapSuspensions(status.InsulinHistory))
             .ToList();
 
-        await PublishRecordTypeAsync(result, activeTypes,
-            tempBasals, config, cancellationToken);
+        var resumedAt = _tempBasalMapper.LoneResume(status.InsulinHistory);
+        var positionOf = _tempBasalMapper.PositionReader(status.InsulinHistory);
+
+        // Every package holds the last hours again, so an interval first read without a scheduled rate can still get
+        // its rate, and a suspension first read while it ran its end.
+        await PublishRecordTypeAsync(result, activeTypes, tempBasals, config, cancellationToken,
+            publish: Recorrecting
+                ? null
+                : async (publisher, spans, source, origin, token) =>
+                {
+                    var completed = await publisher.Treatments.CompleteTempBasalsAsync(
+                        spans, source, origin, token, resumedAt);
+                    return await publisher.Treatments.PublishTempBasalsAsync(
+                        spans, source, origin, token, positionOf: positionOf) && completed;
+                });
     }
 
     /// <summary>
     /// Resolves the PWD id to follow. Uses the configured id when present (advanced override),
-    /// otherwise auto-discovers it from the follower overviews endpoint. Returns an instructive
-    /// error message (for the connector health state) when no single patient can be determined.
+    /// otherwise auto-discovers it from the follower overviews endpoint. When no
+    /// single patient can be determined, returns the reason the web app words and the detail for the log.
     /// </summary>
-    private async Task<(string? PwdId, string? Error)> ResolvePatientIdAsync(
+    private async Task<(string? PwdId, ConnectorSyncReason? Reason, string? Error)> ResolvePatientIdAsync(
         TwiistConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(config.PatientId))
-            return (config.PatientId, null);
+            return (config.PatientId, null, null);
 
         var overviews = await FetchOverviewsAsync(config, session, cancellationToken);
 
         if (overviews == null)
-            return (null, "Could not reach Twiist. Nocturne will try again at the next sync.");
+            return (null, RequestFailure,
+                "Could not reach Twiist. Nocturne will try again at the next sync.");
 
         if (overviews.Count == 0)
-            return (null,
+            return (null, ConnectorSyncReason.TwiistFollowsNobody,
                 "Connected to Twiist, but this account is not following anyone. In the Twiist app, " +
                 "share data with this account (or sign in with the account the data is shared with), then sync again.");
 
@@ -224,16 +241,16 @@ public class TwiistConnectorService
         if (withId.Count == 1)
         {
             _logger.LogInformation("[{Source}] Auto-discovered Twiist patient from overviews", ConnectorSource);
-            return (withId[0].PwdId, null);
+            return (withId[0].PwdId, null, null);
         }
 
         if (withId.Count == 0)
-            return (null,
+            return (null, ConnectorSyncReason.FetchFailed,
                 "Connected to Twiist, but no shared patient id was returned. Confirm data sharing is active in the Twiist app, then sync again.");
 
         // More than one followed patient: we can't pick automatically.
         var names = string.Join(", ", withId.Select(o => o.PwdNickname ?? o.PwdId));
-        return (null,
+        return (null, ConnectorSyncReason.TwiistFollowsSeveral,
             $"This Twiist account follows multiple people ({names}). Following more than one person isn't supported yet.");
     }
 

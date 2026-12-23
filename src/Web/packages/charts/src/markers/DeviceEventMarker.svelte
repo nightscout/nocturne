@@ -1,12 +1,13 @@
 <script lang="ts">
   import DeviceEventIcon from "../icons/DeviceEventIcon.svelte";
-  import type { DeviceEventType } from "../enums.js";
+  import type { DeviceEventType, LegacyConsumableKind } from "../enums.js";
   import { getGlucoseChartContext, markerInk } from "../context.svelte.js";
 
   interface Props {
     xPos: number;
     yPos: number;
     eventType?: DeviceEventType;
+    renewal?: LegacyConsumableKind;
     color: string;
     treatmentId?: string;
     /** Inferred from a warm-up gap rather than recorded; drawn with a dashed ring. */
@@ -18,6 +19,7 @@
     xPos,
     yPos,
     eventType,
+    renewal,
     color,
     treatmentId,
     isInferred = false,
@@ -53,7 +55,7 @@
   <!-- Icon using foreignObject to embed Lucide component -->
   <foreignObject x="-10" y="-10" width="20" height="20">
     <div class="flex items-center justify-center w-full h-full">
-      <DeviceEventIcon {eventType} size={16} color={ink} />
+      <DeviceEventIcon {eventType} {renewal} size={16} color={ink} />
     </div>
   </foreignObject>
 </g>

@@ -31,8 +31,8 @@ const START_RETRY_MAX_MS = 60_000;
  */
 const MISSING_PLATFORM_RETRY_MAX_MS = 15 * 60_000;
 /**
- * Longer than a command's usual run and a background delivery's {@link BOT_WAIT_MS} wait plus a slow
- * send, so work that holds a replaced bot finishes.
+ * Longer than a command's usual run and a background delivery's {@link BOT_WAIT_MS} wait plus a
+ * slow send, so work that holds a replaced bot finishes.
  */
 const REPLACED_BOT_GRACE_MS = 60_000;
 const HEARTBEAT_MS = 60_000;

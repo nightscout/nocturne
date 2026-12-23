@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -24,10 +25,10 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
     /// <remarks>
     /// Reads with the history clamp lifted, as <see cref="V4RepositoryBase{TModel,TEntity}.GetHeldLegacyIdsAsync"/> does.
     /// </remarks>
-    public async Task<IReadOnlySet<string>> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct)
+    public async Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct)
     {
         if (legacyIds.Count == 0)
-            return RecreationBlocks<string>.None.Held;
+            return RecreationBlocks<string>.None.ToHeldLegacyIds();
 
         await using var db = await contexts.CreateAsync(ct);
         var ids = LegacyIdCase.LookupForms(legacyIds);
@@ -35,11 +36,12 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
             token => Rows(db)
                 .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
                 .WhereBlocksSpanRecreation()
-                .Select(s => s.LegacyId!)
+                .Select(s => new { Key = s.LegacyId!, Live = s.DeletedAt == null })
                 .ToListAsync(token),
             ct);
-        held.AddRange(await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, ids, ct));
-        return held.ToHashSet(StringComparer.Ordinal);
+        var blocks = await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, ids, ct);
+        return RecreationBlocks<string>.From([.. held.Select(s => (s.Key, s.Live)), .. blocks.Select(key => (key, false))])
+            .ToHeldLegacyIds();
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync" />

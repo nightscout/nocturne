@@ -234,7 +234,9 @@
                   }
                 }
               >
-                {#each WINDOW_DAYS.filter((d) => d === 1 || d <= Math.ceil(rangeDays)) as days (days)}
+                {#each
+                  WINDOW_DAYS.filter((d) => d === 1 || d <= Math.ceil(rangeDays)) as days (days)
+                }
                   <ToggleGroup.Item value={days.toString()}>
                     {days}d
                     <span class="sr-only">, {daysText(days)}</span>
@@ -267,9 +269,8 @@
 
         {#if mode === "timeline"}
           <p class="text-sm text-muted-foreground tabular-nums">
-            {formatMediumDateTime(new Date(stageWindow[0]))} – {formatMediumDateTime(
-              new Date(stageWindow[1])
-            )}
+            {formatMediumDateTime(new Date(stageWindow[0]))} –
+            {formatMediumDateTime(new Date(stageWindow[1]))}
           </p>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <div class="flex flex-wrap gap-2">

@@ -15,8 +15,8 @@
   let { variant = "default" }: Props = $props();
 
   const ctx = getGlucoseChartContext();
-  const targetLow = $derived(ctx.view.thresholds.targetLow);
-  const targetHigh = $derived(ctx.view.thresholds.targetHigh);
+  const targetLow = $derived(ctx.view.thresholds?.targetLow);
+  const targetHigh = $derived(ctx.view.thresholds?.targetHigh);
 
   const NIGHTSCOUT_RULE = {
     urgent: "stroke-(--ns-rule-urgent)",
@@ -33,7 +33,7 @@
 {:else}
   <!-- Fixed clinical in-range band boundaries. -->
   <ThresholdRule level="high" class="stroke-glucose-high/50 print:stroke-foreground/60" />
-  <ThresholdRule level="low" class="stroke-glucose-very-low/50 print:stroke-foreground/60" />
+  <ThresholdRule level="low" class="stroke-glucose-low/50 print:stroke-foreground/60" />
 
   <!-- Personal target (from the active profile), drawn distinctly. A point
      target (low === high) renders as a single line. -->

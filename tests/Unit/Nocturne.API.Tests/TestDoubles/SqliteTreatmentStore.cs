@@ -11,10 +11,11 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.TestDoubles;
 
-/// <summary>A <see cref="TreatmentPublisher"/> over the real temp basal, carb intake and blood glucose check repositories, on SQLite.</summary>
+/// <summary>A <see cref="TreatmentPublisher"/> over the real bolus, temp basal, carb intake and blood glucose check repositories, on SQLite.</summary>
 internal sealed class SqliteTreatmentStore : IDisposable
 {
     private readonly SqliteTestDatabase _db =
@@ -28,13 +29,20 @@ internal sealed class SqliteTreatmentStore : IDisposable
         var audit = new SystemAuditContext();
         var basalRates = new Mock<IBasalRateResolver>();
         basalRates.Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Func<long, double?>)(_ => null));
+            .Returns(async (long _, long _, CancellationToken _) =>
+            {
+                if (WhileSettling is { } act)
+                    await act();
+                return (Func<long, double?>)(_ => null);
+            });
+        TempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, Changes);
         Publisher = new TreatmentPublisher(
             Mock.Of<ITreatmentService>(),
             TestLegacyRepositories.Of(
-                carbIntakes: new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance),
-                bgChecks: new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance),
-                tempBasals: new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance)),
+                boluses: new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, Changes),
+                carbIntakes: new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, Changes),
+                bgChecks: new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, Changes),
+                tempBasals: TempBasals),
             Mock.Of<IBasalInjectionRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
             basalRates.Object,
@@ -49,6 +57,14 @@ internal sealed class SqliteTreatmentStore : IDisposable
     public NocturneDbContext Context { get; }
 
     public TreatmentPublisher Publisher { get; }
+
+    public TempBasalRepository TempBasals { get; }
+
+    /// <summary>What the temp basal writes announced.</summary>
+    public RecordingRecordChanges Changes { get; } = new();
+
+    /// <summary>Runs while the publisher looks up the scheduled rates of spans it is about to write.</summary>
+    public Func<Task>? WhileSettling { get; set; }
 
     public void Dispose()
     {

@@ -72,16 +72,16 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
                 .ToListAsync(token),
             ct);
         var hidden = await HiddenAsync(ctx, rows, ct);
-        return [.. rows.Select(e => new StoredCarbIntake(ToDomain(e), hidden.Contains(e)))];
+        return [.. rows.Select(e => new StoredCarbIntake(ToDomain(e), hidden.Contains(e), e.WriterGrantId))];
     }
 
     /// <inheritdoc />
     /// <remarks>
     /// Finds and saves the rows with the history clamp lifted, as an upsert matching a hidden row by its key
-    /// does (<see cref="V4RepositoryBase{TModel,TEntity}.AsSent"/>). Every half is answered as updated, since
-    /// telling the writer a row it cannot read equals its upload would reveal the row.
+    /// does (<see cref="V4RepositoryBase{TModel,TEntity}.AsSent"/>). A hidden half is always answered as updated,
+    /// since telling the writer a row it cannot read equals its upload would reveal the row.
     /// </remarks>
-    public async Task<BulkWrite<CarbIntake>> UpdateHiddenMealHalvesAsync(
+    public async Task<BulkWrite<CarbIntake>> UpdateMealHalvesAsync(
         IReadOnlyList<(Guid Id, CarbIntake Sent)> halves, WriteOrigin origin, CancellationToken ct = default)
     {
         if (halves.Count == 0)
@@ -93,8 +93,9 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         var stored = (await ctx.WriteWithHistoryClampLiftedAsync(
                 token => ctx.CarbIntakes.Where(e => ids.Contains(e.Id)).ToListAsync(token), ct))
             .ToDictionary(e => e.Id);
+        var hidden = await HiddenAsync(ctx, stored.Values, ct);
 
-        List<CarbIntake> answered = [], changed = [], vacated = [];
+        List<CarbIntake> updated = [], unchanged = [], changed = [], vacated = [];
         foreach (var (id, sent) in halves)
         {
             if (!stored.TryGetValue(id, out var entity))
@@ -102,12 +103,12 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
 
             var before = ToDomain(entity);
             var (legacyId, correlationId) = (entity.LegacyId, entity.CorrelationId);
-            entity.EditKeepingSyncKey(() => ApplyUpdate(entity, sent));
+            WriteOnto(entity, () => entity.EditKeepingSyncKey(() => ApplyUpdate(entity, sent)));
             entity.LegacyId = string.IsNullOrEmpty(legacyId) ? sent.LegacyId : legacyId;
             entity.CorrelationId = correlationId;
             V4RecordTables.CutRecordTimes(ctx.Entry(entity));
-            var answer = AsSent(ToEntity(sent), entity);
-            answered.Add(answer);
+            var answer = hidden.Contains(entity) ? AsSent(ToEntity(sent), entity) : ToDomain(entity);
+            (hidden.Contains(entity) || !NocturneDbContext.WritesNothing(ctx.Entry(entity)) ? updated : unchanged).Add(answer);
             if (!HasMaterialChange(ctx, entity))
                 continue;
             changed.Add(answer);
@@ -116,10 +117,10 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
 
         await ctx.WriteWithHistoryClampLiftedAsync(token => ctx.SaveChangesAsync(token), ct);
         if (changed.Count > 0)
-            await RaiseBroadcastAsync([], changed, [], origin, ct, vacated: vacated);
-        else if (answered.Count > 0)
+            await RaiseBroadcastAsync([], changed, [], origin, ct, vacated: vacated, hidden: HiddenCopies(stored.Values));
+        else if (updated.Count > 0)
             await ReportWrittenAsync();
-        return new BulkWrite<CarbIntake>(answered, 0) { Updated = answered };
+        return new BulkWrite<CarbIntake>([.. updated, .. unchanged], 0) { Updated = updated, Unchanged = unchanged };
     }
 
     /// <summary>

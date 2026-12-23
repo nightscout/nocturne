@@ -140,7 +140,8 @@
           <Card.Header class="text-center pb-3">
             <Card.Title class="text-sm">Scan to connect</Card.Title>
             <Card.Description>
-              Scan this QR code with your phone's camera to open {app ? app.name : ""} and start the connection.
+              Scan this QR code with your phone's camera to open {app ? app.name : ""} and start the
+              connection.
             </Card.Description>
           </Card.Header>
           <Card.Content class="flex flex-col items-center gap-4">
@@ -166,8 +167,8 @@
           <Card.Header class="pb-3">
             <Card.Title class="text-sm">Enter authorization code</Card.Title>
             <Card.Description>
-              After scanning, {app ? app.name : ""} will show an 8-character code. Enter it here to approve
-              the connection.
+              After scanning, {app ? app.name : ""} will show an 8-character code. Enter it here to
+              approve the connection.
             </Card.Description>
           </Card.Header>
         {/if}
@@ -190,8 +191,8 @@
               <div>
                 <p class="font-medium text-success">Receiving data</p>
                 <p class="text-sm text-muted-foreground">
-                  {app ? app.name : ""} is sending data. {ds.entriesLast24h ?? 0} entries in the last
-                  24 hours.
+                  {app ? app.name : ""} is sending data. {ds.entriesLast24h ?? 0} entries in the
+                  last 24 hours.
                 </p>
               </div>
             </Card.Content>
@@ -221,7 +222,11 @@
         <Card.Header class="pb-3">
           <Card.Title class="text-sm">Connection details</Card.Title>
           <Card.Description>
-            Enter these values in {app ? app.name : "your app"}'s Nightscout settings.
+            {#if app}
+              Enter these values in {app.name}'s Nightscout settings.
+            {:else}
+              Enter these values in your app's Nightscout settings.
+            {/if}
           </Card.Description>
         </Card.Header>
         <Card.Content class="space-y-4">
@@ -296,8 +301,8 @@
             <div>
               <p class="font-medium text-success">Receiving data</p>
               <p class="text-sm text-muted-foreground">
-                {app ? app.name : ""} is sending data. {ds.entriesLast24h ?? 0} entries in the last 24
-                hours.
+                {app ? app.name : ""} is sending data. {ds.entriesLast24h ?? 0} entries in the last
+                24 hours.
               </p>
             </div>
           </Card.Content>
@@ -313,8 +318,13 @@
             <div>
               <p class="font-medium">Waiting for data</p>
               <p class="text-sm text-muted-foreground">
-                Configure {app ? app.name : "your app"} with the details above, then this page will update
-                when data arrives.
+                {#if app}
+                  Configure {app.name} with the details above, then this page will update when data
+                  arrives.
+                {:else}
+                  Configure your app with the details above, then this page will update when data
+                  arrives.
+                {/if}
               </p>
             </div>
           </Card.Content>

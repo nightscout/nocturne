@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
@@ -10,7 +9,6 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -47,8 +45,7 @@ public class MembershipRequestService : IMembershipRequestService
     private readonly TimeProvider _time;
     private readonly ILogger<MembershipRequestService> _logger;
     private readonly IAccountLinkRoute _linkRoute;
-    private readonly GrantRevocationService _grantRevocation;
-    private readonly TeamStaffAnnouncer _teamStaff;
+    private readonly DirectMembership _directMembership;
 
     public MembershipRequestService(
         ITenantRepository tenants,
@@ -61,8 +58,7 @@ public class MembershipRequestService : IMembershipRequestService
         TimeProvider timeProvider,
         ILogger<MembershipRequestService> logger,
         IAccountLinkRoute linkRoute,
-        GrantRevocationService grantRevocation,
-        TeamStaffAnnouncer teamStaff)
+        DirectMembership directMembership)
     {
         _tenants = tenants ?? throw new ArgumentNullException(nameof(tenants));
         _members = members ?? throw new ArgumentNullException(nameof(members));
@@ -74,8 +70,7 @@ public class MembershipRequestService : IMembershipRequestService
         _time = timeProvider;
         _logger = logger;
         _linkRoute = linkRoute;
-        _grantRevocation = grantRevocation ?? throw new ArgumentNullException(nameof(grantRevocation));
-        _teamStaff = teamStaff;
+        _directMembership = directMembership ?? throw new ArgumentNullException(nameof(directMembership));
     }
 
     /// <inheritdoc />
@@ -142,6 +137,7 @@ public class MembershipRequestService : IMembershipRequestService
         Guid requestId, Guid tenantId, List<Guid> roleIds,
         Guid decidedBySubjectId, IReadOnlyCollection<string> granterScopes,
         DateTime? accessEndsAt,
+        CallerStanding? caller,
         bool limitTo24Hours = false,
         CancellationToken ct = default)
     {
@@ -168,87 +164,61 @@ public class MembershipRequestService : IMembershipRequestService
         if (request.Status != MembershipRequestRecord.Pending)
             return NoLongerPending;
 
-        DecideMembershipRequestResult? refusal = null;
-        IReadOnlyList<OAuthGrantRecord> revoked = [];
         var activated = false;
-        var failed = await AccessRequestUsername.RetryAsync<DecideMembershipRequestResult?>(async () =>
+        DirectJoin join;
+        try
         {
-            await using var unit = await DbUnitOfWork.OpenForTenantAsync(_contexts, tenantId, ct);
-            var members = new TenantMembershipRepository(unit, _linkRoute);
-            var subjects = new SubjectRepository(unit, _linkRoute, _time);
-            try
-            {
-                await unit.CommitAsync(async token =>
+            join = await AccessRequestUsername.RetryAsync(() => _directMembership.JoinAsync(
+                tenantId, request.SubjectId,
+                async (writers, requester, token) =>
                 {
                     activated = false;
                     string? username = null;
-                    await TenantMembershipRepository.LockOwnerChangeAsync(unit, tenantId, request.SubjectId, token);
-                    switch (await subjects.GetAsync(request.SubjectId, token))
+                    if (requester is { ApprovalStatus: nameof(ApprovalStatus.Pending), IsActive: false })
                     {
-                        case null:
-                            throw new RefusedCommitException<DecideMembershipRequestResult>(RequesterGone);
-                        case { ApprovalStatus: nameof(ApprovalStatus.Pending), IsActive: false } pending:
-                            username = await AccessRequestUsername.ChooseAsync(members, tenantId, pending, token);
-                            await subjects.UpdateAsync(
-                                request.SubjectId, SubjectEdit.AccessApproved with { Username = username }, token);
-                            activated = true;
-                            break;
-                        case { IsActive: false }:
-                            throw new RefusedCommitException<DecideMembershipRequestResult>(RequesterInactive);
+                        username = await AccessRequestUsername.ChooseAsync(writers.Members, tenantId, requester, token);
+                        await writers.Accounts.UpdateAsync(
+                            request.SubjectId, SubjectEdit.AccessApproved with { Username = username }, token);
+                        activated = true;
+                    }
+                    else if (!requester.IsActive)
+                    {
+                        throw new RefusedCommitException<DecideMembershipRequestResult>(RequesterInactive);
                     }
 
-                    revoked = await MembershipRemoval.ReplaceEndedAsync(
-                            unit, members, _grantRevocation, tenantId, request.SubjectId, _time.GetUtcNow().UtcDateTime, token)
-                        ?? throw new RefusedCommitException<DecideMembershipRequestResult>(AlreadyAMember);
-
-                    if (request.SubjectId == decidedBySubjectId
-                        && await members.FindMemberAsync(tenantId, request.SubjectId, token) is { DirectReason: null })
-                        throw new RefusedCommitException<DecideMembershipRequestResult>(OwnRequest);
-
-                    if (!await members.AddDirectMemberAsync(
-                            new NewTenantMember(
-                                tenantId, request.SubjectId, roleIds, Username: username, LimitTo24Hours: limitTo24Hours,
-                                AccessEndsAt: accessEndsAt)
-                            { How = MembershipJoinHow.Request, By = decidedBySubjectId },
-                            _time.GetUtcNow().UtcDateTime,
-                            token))
-                        throw new RefusedCommitException<DecideMembershipRequestResult>(AlreadyAMember);
-
-                    if (!await members.DecideRequestAsync(
+                    return new NewTenantMember(
+                        tenantId, request.SubjectId, roleIds, Username: username, LimitTo24Hours: limitTo24Hours,
+                        AccessEndsAt: accessEndsAt) { How = MembershipJoinHow.Request, By = decidedBySubjectId };
+                },
+                async (writers, token) =>
+                {
+                    if (!await writers.Members.DecideRequestAsync(
                             tenantId, requestId,
                             new MembershipRequestDecision(MembershipRequestRecord.Approved, decidedBySubjectId, _time.GetUtcNow().UtcDateTime, roleIds),
                             token))
                         throw new RefusedCommitException<DecideMembershipRequestResult>(NoLongerPending);
+                },
+                caller,
+                ct));
+        }
+        catch (RefusedCommitException<DecideMembershipRequestResult> refused)
+        {
+            return refused.Refusal;
+        }
 
-                    await unit.Context.SaveChangesAsync(token);
-                    revoked = [.. revoked, .. await TeamReasonWrites.SyncOwnerChangeAsync(
-                        unit, _grantRevocation, tenantId, request.SubjectId, _time.GetUtcNow().UtcDateTime, token)];
-                }, ct);
-            }
-            catch (RefusedCommitException<DecideMembershipRequestResult> refused)
-            {
-                refusal = refused.Refusal;
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                return RequesterGone;
-            }
-            catch (DbUpdateException ex) when (ex.IsUniqueViolation() && !ex.IsMemberUsernameViolation())
-            {
+        switch (join)
+        {
+            case DirectJoin.Joined:
+                break;
+            case DirectJoin.AlreadyMember:
                 return AlreadyAMember;
-            }
-
-            return null;
-        });
-
-        if (failed is not null)
-            return failed;
-
-        if (refusal is not null)
-            return refusal;
-
-        _grantRevocation.EvictSessions(revoked);
-        await _teamStaff.RecountOwnerChangeAsync(tenantId, request.SubjectId);
+            case DirectJoin.SubjectGone:
+                return RequesterGone;
+            case DirectJoin.OwnAdmission:
+                return OwnRequest;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(join), join, null);
+        }
 
         _logger.LogInformation(
             "MembershipRequestAudit: {Event} request_id={RequestId} tenant_id={TenantId} subject_id={SubjectId} decided_by={DecidedBy}",

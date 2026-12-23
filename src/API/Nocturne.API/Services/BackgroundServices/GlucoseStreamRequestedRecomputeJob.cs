@@ -27,7 +27,7 @@ internal sealed class GlucoseStreamRequestedRecomputeJob : IScheduledJob
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        await run.Services.GetRequiredService<ISensorGlucoseRepository>().RecomputeStreamsAsync(stampPromoted: true, ct);
+        await GlucoseStreamWalk.RunAsync(run, stampPromoted: true, ct);
         return JobOutcome.Done;
     }
 }

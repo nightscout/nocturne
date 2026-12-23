@@ -41,8 +41,9 @@ public class TandemAuthTokenProviderRetryTests
         handler.LoginCalls.Should().Be(2, "a transport failure is worth exactly one more attempt");
     }
 
+    /// <summary>Unverified: no recorded Tandem answer to a wrong password is known.</summary>
     [Fact]
-    public async Task GetValidTokenAsync_DoesNotRetry_WhenTandemRejectsTheCredentialsWith401()
+    public async Task GetValidTokenAsync_DoesNotRetry_WhenTandemRejectsTheCredentialsWith401_Unverified()
     {
         var handler = new TandemLoginHandler { LoginStatus = HttpStatusCode.Unauthorized };
 
@@ -53,17 +54,18 @@ public class TandemAuthTokenProviderRetryTests
     }
 
     /// <summary>
-    ///     Tandem's own bad-credentials answer: HTTP 200 carrying a non-SUCCESS status in the body.
+    ///     Unverified: that a 200 with a status other than SUCCESS is how Tandem refuses a password is
+    ///     read off the check an open-source client makes, and the status here is invented.
     /// </summary>
     [Fact]
-    public async Task GetValidTokenAsync_DoesNotRetry_WhenLoginStatusIsNotSuccess()
+    public async Task GetValidTokenAsync_DoesNotRetry_WhenLoginStatusIsNotSuccess_Unverified()
     {
         var handler = new TandemLoginHandler { LoginBodyStatus = "INVALID_CREDENTIALS" };
 
         var token = await AuthenticateAsync(handler);
 
         token.Should().BeNull();
-        handler.LoginCalls.Should().Be(1, "a non-SUCCESS login body is a rejected credential");
+        handler.LoginCalls.Should().Be(1, "a non-SUCCESS login body is final");
     }
 
     /// <summary>
@@ -165,7 +167,7 @@ public class TandemAuthTokenProviderRetryTests
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.Forbidden)]
-    public async Task Sync_LoginRefused_ReportsTheProvidersSignInReason(HttpStatusCode refusal)
+    public async Task Sync_LoginRefused_ReportsTheProvidersSignInReason_Unverified(HttpStatusCode refusal)
     {
         var result = await SyncAsync(new TandemLoginHandler { LoginStatus = refusal });
 
@@ -174,7 +176,7 @@ public class TandemAuthTokenProviderRetryTests
     }
 
     [Fact]
-    public async Task Sync_LoginBodyIsNotSuccess_ReportsTheProvidersSignInReason()
+    public async Task Sync_LoginBodyIsNotSuccess_ReportsTheProvidersSignInReason_Unverified()
     {
         var result = await SyncAsync(new TandemLoginHandler { LoginBodyStatus = "INVALID_CREDENTIALS" });
 

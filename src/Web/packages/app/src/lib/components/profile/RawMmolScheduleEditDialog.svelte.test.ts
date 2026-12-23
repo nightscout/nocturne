@@ -64,7 +64,7 @@ describe("RawMmolScheduleEditDialog", () => {
   });
 
   it("shows the stored values in the stored unit for a mmol display tenant", async () => {
-    render(RawMmolScheduleEditDialog, { item: isf, open: true });
+    await render(RawMmolScheduleEditDialog, { item: isf, open: true });
 
     await expect.element(page.getByText("mg/dL/U").first()).toBeVisible();
     await expect.element(page.getByRole("spinbutton").first()).toHaveValue(3.5);
@@ -72,7 +72,7 @@ describe("RawMmolScheduleEditDialog", () => {
   });
 
   it("sends an unedited block back exactly as stored", async () => {
-    render(RawMmolScheduleEditDialog, { item: isf, open: true });
+    await render(RawMmolScheduleEditDialog, { item: isf, open: true });
 
     await page.getByRole("button", { name: "Save" }).click();
 
@@ -86,7 +86,7 @@ describe("RawMmolScheduleEditDialog", () => {
   });
 
   it("sends unedited target blocks back exactly as stored", async () => {
-    render(RawMmolScheduleEditDialog, { item: target, open: true });
+    await render(RawMmolScheduleEditDialog, { item: target, open: true });
 
     await page.getByRole("button", { name: "Save" }).click();
 

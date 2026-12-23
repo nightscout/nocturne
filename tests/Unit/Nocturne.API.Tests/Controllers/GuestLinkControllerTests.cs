@@ -187,7 +187,8 @@ public class GuestLinkControllerTests : IDisposable
         service
             .Setup(s => s.CreateGuestLinkAsync(
                 _subjectId, new CredentialMaker(_subjectId, null, ReadAsMember: true), "Removed", It.IsAny<string>(),
-                It.IsAny<IReadOnlySet<string>>(), It.IsAny<IEnumerable<string>?>(), false, It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlySet<string>>(), It.Is<CallerStanding?>(c => c!.SubjectId == _subjectId),
+                It.IsAny<IEnumerable<string>?>(), false, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new MemberAccessChangedException());
         var controller = new GuestLinkController(service.Object, _handler) { ControllerContext = _controller.ControllerContext };
 

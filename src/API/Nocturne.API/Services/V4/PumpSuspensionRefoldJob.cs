@@ -34,7 +34,7 @@ internal abstract class PumpSuspensionRefoldJob(ILogger logger, int inputsPerRun
             store, run.Services.GetRequiredService<IDeviceStatusService>(), first.Start, PumpFoldSpans.Suspensions, ct);
         logger.LogInformation(
             "{Job} rebuilds the suspensions of tenant {TenantId} from {From}, for span {SpanId} starting {Start}",
-            Name, run.Tenant!.TenantId, start, first.Id, first.Start);
+            Name, run.RequiredTenant.TenantId, start, first.Id, first.Start);
         return JobOutcome.Resume(new JobCursor(Page: PumpModeSpanRefold.WholeMinutes(start)), run.StartedAt);
     }
 }

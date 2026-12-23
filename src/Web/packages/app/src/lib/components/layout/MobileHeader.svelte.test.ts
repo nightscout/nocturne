@@ -9,7 +9,6 @@ const store = vi.hoisted(() => {
   return {
     currentBG: 123,
     currentEntry: { mills: now, sgv: 123 },
-    bgDelta: 4,
     direction: "Flat",
     lastUpdated: now,
     now,
@@ -27,7 +26,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
 }));
 
 const summary = vi.hoisted(() => ({
-  current: undefined as { mills: number; status: string } | undefined,
+  current: undefined as { mills: number; sgv: number; status: string } | undefined,
 }));
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
@@ -52,7 +51,7 @@ describe("MobileHeader", () => {
     store.currentEntry = null as never;
     store.glucoseFailed = true;
 
-    render(Harness);
+    await render(Harness);
 
     await expect
       .element(page.getByText("Could not load the glucose readings."))
@@ -64,7 +63,7 @@ describe("MobileHeader", () => {
     store.currentBG = 0;
     store.currentEntry = { mills: store.now, sgv: 0 };
 
-    render(Harness);
+    await render(Harness);
 
     await expect.element(page.getByText("No glucose reading")).toBeInTheDocument();
     await expect.element(page.getByText("—", { exact: true })).toBeVisible();
@@ -72,7 +71,7 @@ describe("MobileHeader", () => {
   });
 
   it("shows the current reading", async () => {
-    render(Harness);
+    await render(Harness);
 
     await expect.element(page.getByText("123", { exact: true })).toBeVisible();
     expect(page.getByText("Connection error").elements()).toHaveLength(0);
@@ -85,12 +84,12 @@ describe("MobileHeader", () => {
   ])(
     "speaks the reading, its direction in words and its %s range, and shows no range text",
     async (status, label) => {
-      summary.current = { mills: store.now, status };
-      render(Harness);
+      summary.current = { ...store.currentEntry, status };
+      await render(Harness);
 
       await expect
         .element(page.getByRole("status"))
-        .toHaveTextContent(`123 mg/dL, trend stable, ${label}`);
+        .toMatchTextContent(`123 mg/dL, trend stable, ${label}`);
       await expect.element(page.getByText("123", { exact: true })).toBeVisible();
       expect(page.getByText(label, { exact: true }).elements()).toHaveLength(0);
     }
@@ -99,7 +98,7 @@ describe("MobileHeader", () => {
   it("says the connection failed in place of the reading age", async () => {
     store.connectionUnavailable = true;
 
-    render(Harness);
+    await render(Harness);
 
     await expect.element(page.getByText("Connection error")).toBeVisible();
   });

@@ -53,7 +53,7 @@ public class BatchResendMatchesSingleTests : IDisposable
     public async Task Entry_BatchResend_UpdatesSensorMeterAndCalibrationRows()
     {
         var decomposer = EntryDecomposerDoubles.Build(
-            sensorGlucose: new SensorGlucoseRepository(_factory, _dedup, _audit, NullLogger<SensorGlucoseRepository>.Instance),
+            sensorGlucose: new SensorGlucoseRepository(_factory, _dedup, _audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System),
             meterGlucose: new MeterGlucoseRepository(_factory, _audit, NullLogger<MeterGlucoseRepository>.Instance),
             calibration: new CalibrationRepository(_factory, _audit, NullLogger<CalibrationRepository>.Instance),
             audit: _audit);

@@ -266,7 +266,7 @@ public sealed class GoogleHealthConnectorService(
                     config, session.AccessToken!, active, window.From, window.To, tenantId, result, WriteOrigin.Backfill, cancellationToken);
                 if (coversConfiguredTypes)
                     await PersistWatermarkAsync(window.To, cancellationToken);
-                return Complete(result, missingConsent);
+                return await CompleteAsync(result, missingConsent, cancellationToken);
             }
 
             var liveFrom = await LiveFromAsync(now, cancellationToken);
@@ -320,7 +320,7 @@ public sealed class GoogleHealthConnectorService(
                 if (justCompletedBackfill && !string.IsNullOrWhiteSpace(config.ImportFrom))
                     await ConsumeImportFromAsync(cancellationToken);
             }
-            return Complete(result, missingConsent);
+            return await CompleteAsync(result, missingConsent, cancellationToken);
         }
         catch (OperationCanceledException ex) when (!CallerCancellation.IsTimeout(ex, cancellationToken))
         {
@@ -337,7 +337,8 @@ public sealed class GoogleHealthConnectorService(
             if (error.RequiresReconnect)
                 await sessions.ClearAsync(removeAccount: false, subject: null,
                     revoke: error.Message == "client_changed", cancellationToken);
-            return Fail(result, error.Message, error.DataType is null ? null : [error.DataType]);
+            return await FailAsync(
+                result, error.Message, error.DataType is null ? null : [error.DataType], cancellationToken);
         }
         catch (Exception ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
@@ -345,7 +346,7 @@ public sealed class GoogleHealthConnectorService(
             logger.LogError(ex,
                 "Unexpected Google Health import failure for tenant {TenantId}; diagnostic {DiagnosticId}. Message: {ExceptionMessage}",
                 tenantId, diagnosticId, ex.Message);
-            return Fail(result, "internal_sync");
+            return await FailAsync(result, "internal_sync", dataTypes: null, cancellationToken);
         }
         finally
         {
@@ -367,6 +368,7 @@ public sealed class GoogleHealthConnectorService(
             DateTimeOffset? logsTo = null)
     {
         var previousCounts = result.ItemsSynced.ToDictionary();
+        var previousUnreadable = result.ItemsUnreadable;
         try
         {
             return await sessions.WithAccessTokenAsync(config, accessToken, async token =>
@@ -397,6 +399,7 @@ public sealed class GoogleHealthConnectorService(
         {
             result.ItemsSynced.Clear();
             foreach (var (type, count) in previousCounts) result.ItemsSynced[type] = count;
+            result.ItemsUnreadable = previousUnreadable;
         }
     }
 
@@ -640,24 +643,55 @@ public sealed class GoogleHealthConnectorService(
             : throw new GoogleHealthException("unsupported_type")] =
             result.ItemsSynced.GetValueOrDefault(dataType) + count;
 
-    private static SyncResult Complete(SyncResult result, IReadOnlyCollection<string>? missingConsent = null)
+    private async Task<SyncResult> CompleteAsync(
+        SyncResult result, IReadOnlyCollection<string> missingConsent, CancellationToken ct)
     {
-        result.Success = true;
-        if (missingConsent is { Count: > 0 })
+        Complete(result);
+        if (missingConsent.Count > 0)
         {
             result.Message = GoogleHealthErrorCode.Detail("partial_consent", missingConsent);
             result.Reason = ConnectorSyncReason.GoogleHealthPartialConsent;
+            await KeepFailedTypesAsync(ConnectorSyncReason.GoogleHealthPartialConsent, missingConsent, ct);
         }
         return result;
     }
 
-    private static SyncResult Fail(SyncResult result, string code, IEnumerable<string>? dataTypes = null)
+    private static SyncResult Complete(SyncResult result)
+    {
+        result.Success = true;
+        return result;
+    }
+
+    /// <remarks>
+    ///     Bounded, and takes every failure of the write: it runs while the run reports another one, which
+    ///     it must neither hold up nor replace.
+    /// </remarks>
+    private async Task KeepFailedTypesAsync(
+        ConnectorSyncReason reason, IEnumerable<string>? dataTypes, CancellationToken ct)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30), Clock);
+        using var write = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+        try
+        {
+            await SetVendorStateAsync(
+                GoogleHealthState.FailedTypes, GoogleHealthFailedTypes.Of(reason, dataTypes), write.Token);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
+        {
+            logger.LogWarning(ex, "Could not keep the data types a Google Health failure names");
+        }
+    }
+
+    private async Task<SyncResult> FailAsync(
+        SyncResult result, string code, IEnumerable<string>? dataTypes, CancellationToken ct)
     {
         var detail = GoogleHealthErrorCode.Detail(code, dataTypes);
         result.Success = false;
         result.Message = detail;
-        result.Reason = GoogleHealthErrorCode.ReasonOf(code) ?? ConnectorSyncReason.Failed;
+        var reason = GoogleHealthErrorCode.ReasonOf(code) ?? ConnectorSyncReason.Failed;
+        result.Reason = reason;
         result.Errors.Add(detail);
+        await KeepFailedTypesAsync(reason, dataTypes, ct);
         return result;
     }
 
@@ -678,7 +712,7 @@ public static class GoogleHealthServiceKeys
 
 /// <summary>
 /// The Google Health import codes (<c>GoogleHealthException.Message</c>) as
-/// <see cref="ConnectorSyncReason"/> members, and the data types a failure names.
+/// <see cref="ConnectorSyncReason"/> members, and the log detail of a failure.
 /// </summary>
 public static class GoogleHealthErrorCode
 {
@@ -705,30 +739,17 @@ public static class GoogleHealthErrorCode
         return Regex.Replace(name, "(?<!^)([A-Z])", "_$1").ToLowerInvariant();
     }
 
-    /// <summary>The detail a failure stores beside its reason: the code, then the data types it names.</summary>
+    /// <summary>The detail a failure stores for logs: the code, then the data types it names.</summary>
     public static string Detail(string code, IEnumerable<string>? dataTypes = null)
     {
-        var types = dataTypes?
-            .Where(type => GoogleHealthClient.SupportedTypes.Contains(type, StringComparer.Ordinal))
-            .Distinct(StringComparer.Ordinal)
-            .ToArray() ?? [];
+        var types = Supported(dataTypes);
         return types.Length == 0 ? code : $"{code}:{string.Join(',', types)}";
     }
 
-    /// <returns>The supported data types <see cref="Detail"/> named.</returns>
-    public static string[] DataTypes(string? detail)
-    {
-        if (detail is null)
-            return [];
-
-        var separator = detail.IndexOf(':');
-        if (separator < 0)
-            return [];
-
-        return detail[(separator + 1)..]
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+    /// <returns>The data types of <paramref name="dataTypes"/> the import supports, each once.</returns>
+    internal static string[] Supported(IEnumerable<string>? dataTypes) =>
+        dataTypes?
             .Where(type => GoogleHealthClient.SupportedTypes.Contains(type, StringComparer.Ordinal))
             .Distinct(StringComparer.Ordinal)
-            .ToArray();
-    }
+            .ToArray() ?? [];
 }

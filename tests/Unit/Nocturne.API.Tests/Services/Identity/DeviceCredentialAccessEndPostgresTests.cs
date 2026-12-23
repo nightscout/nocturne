@@ -321,7 +321,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 
     private async Task<OwnerGuardedChange> SetEndAsync(Seeded seeded, DateTime? end, INocturneDbContextFactory? contexts = null) =>
         await Service(contexts ?? seeded.Contexts, Sessions())
-            .SetMemberAccessEndAsync(seeded.Tenant, await MemberIdAsync(seeded), end, Now.UtcDateTime);
+            .SetMemberAccessEndAsync(seeded.Tenant, await MemberIdAsync(seeded), end, Now.UtcDateTime, allows: null);
 
     [Fact]
     public async Task SettingAnEndDateCapsTheMakersDeviceCredentialsAndAuditsEachCap()
@@ -459,10 +459,8 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
     private async Task RemoveAsync(Seeded seeded)
     {
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(seeded.Contexts, seeded.Tenant);
-        var members = new TenantMembershipRepository(unit, AccountLinkRoutes.Off);
-        var member = (await members.FindMemberAsync(seeded.Tenant, seeded.Maker, CancellationToken.None))!;
         var (outcome, _) = await unit.CommitAsync(ct =>
-            MembershipRemoval.StageAsync(unit, members, Revocation(Sessions()), seeded.Tenant, member, MembershipEndHow.Removed, Now.UtcDateTime, ct));
+            MembershipRemovals.StageAsync(unit, Revocation(Sessions()), seeded.Tenant, seeded.Maker, Now.UtcDateTime, ct));
         outcome.Should().Be(OwnerGuardedChange.Changed);
     }
 
@@ -1105,7 +1103,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
 
     /// <summary>
     /// Lowers the end of <paramref name="subject"/>, the maker unless named, to <paramref name="lowered"/> and caps
-    /// what they made, as <see cref="TenantService.SetMemberAccessEndAsync"/> does, on a unit whose transaction is
+    /// what they made, as <see cref="TenantService.ChangeMemberAsync"/> does, on a unit whose transaction is
     /// left open: a cap that has read what they made and not yet committed (<see cref="CommitHeldAsync"/>). The
     /// tenant's device subject is made first, so a mint that waits waits on the cap's locks.
     /// </summary>
@@ -1134,11 +1132,8 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             await db.DeviceSubjectOf(seeded.Tenant);
         var removal = DbUnitOfWork.Own(Context(seeded.Tenant));
         await removal.Context.Database.BeginTransactionAsync();
-        var members = new TenantMembershipRepository(removal, AccountLinkRoutes.Off);
-        var member = (await members.FindMemberAsync(seeded.Tenant, seeded.Maker, CancellationToken.None))!;
-        (await MembershipRemoval.StageAsync(
-                removal, members, Revocation(Sessions()), seeded.Tenant, member, MembershipEndHow.Removed, Now.UtcDateTime,
-                CancellationToken.None))
+        (await MembershipRemovals.StageAsync(
+                removal, Revocation(Sessions()), seeded.Tenant, seeded.Maker, Now.UtcDateTime, CancellationToken.None))
             .Outcome.Should().Be(OwnerGuardedChange.Changed);
         return removal;
     }

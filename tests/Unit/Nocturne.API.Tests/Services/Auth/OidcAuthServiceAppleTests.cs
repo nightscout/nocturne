@@ -75,6 +75,7 @@ public class OidcAuthServiceAppleTests
                 It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>(),
             It.IsAny<OidcAccountName?>(), It.IsAny<string?>()))
             .ReturnsAsync(subject);
+        _subjects.Setup(s => s.FindOidcIdentityIdAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(Guid.CreateVersion7());
         _subjects.Setup(s => s.GetSubjectByIdAsync(subject.Id)).ReturnsAsync(subject);
         _subjects.Setup(s => s.GetSubjectPermissionsAsync(It.IsAny<Guid>())).ReturnsAsync([]);
         _subjects.Setup(s => s.GetSubjectRolesAsync(It.IsAny<Guid>())).ReturnsAsync([]);
@@ -158,7 +159,8 @@ public class OidcAuthServiceAppleTests
         query["code"].Should().Be("the-code");
         query["state"].Should().Be(request.State);
         query["provider_user"].Should().NotBeNullOrEmpty();
-        query["provider_user"].Should().NotContain("Ada", "the name travels protected");
+        // The last name: the protected text is random letters, which spell a name as short as the first now and then.
+        query["provider_user"].Should().NotContain("Lovelace", "the name travels protected");
     }
 
     [Fact]
@@ -274,7 +276,7 @@ public class OidcAuthServiceAppleTests
             .Setup(t => t.GetSecondFactorRequirementAsync(It.IsAny<Guid>(), It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
         _totp
-            .Setup(t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>()))
+            .Setup(t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInFactor>()))
             .ReturnsAsync("step-up");
         var request = await _service.GenerateAuthorizationUrlAsync(ProviderId);
         _tokenEndpoint.Respond(IdToken(request.Nonce!), refreshToken: "apple-refresh");
@@ -295,7 +297,8 @@ public class OidcAuthServiceAppleTests
         var subjectId = Guid.NewGuid();
         _subjects
             .Setup(s => s.AttachOidcIdentityAsync(
-                subjectId, ProviderId, "001234.apple-user", Issuer, It.IsAny<string?>(), It.IsAny<bool>()))
+                subjectId, ProviderId, "001234.apple-user", Issuer, It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()))
             .ReturnsAsync((OidcLinkOutcome.Created, (Guid?)Guid.NewGuid()));
         var request = await _service.GenerateRecoveryLinkAuthorizationUrlAsync(ProviderId, subjectId);
         _tokenEndpoint.Respond(IdToken(request.Nonce!), refreshToken: "apple-refresh");

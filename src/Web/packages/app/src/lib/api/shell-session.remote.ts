@@ -1,7 +1,7 @@
 import { query, getRequestEvent } from "$app/server";
 import { error } from "@sveltejs/kit";
 import { getStatus } from "#lib/api/generated/status.generated.remote.js";
-import { isApiOutage } from "#lib/server/api-outage.js";
+import { errorStatus } from "#lib/forms/submit-error.js";
 import { readPermissions } from "#lib/server/resolve-permissions.js";
 
 /**
@@ -19,9 +19,9 @@ export const getShellSession = query(async () => {
   if (locals.sessionUnreadable) error(503, "Session unavailable");
 
   try {
-    const [permissions, status] = await Promise.all([
+    const [permissions, shareLinkLive] = await Promise.all([
       readPermissions(locals),
-      locals.isShareHost ? readShareStatus() : null,
+      locals.isShareHost ? readShareLinkLive() : true,
     ]);
 
     return {
@@ -30,19 +30,23 @@ export const getShellSession = query(async () => {
       limitTo24Hours: permissions.limitTo24Hours ?? false,
       isGuestSession: locals.isGuestSession ?? false,
       guestExpiresAt: locals.guestExpiresAt ?? null,
-      shareLinkLive: status === null ? true : status.anonymousReadAccess === true,
+      shareLinkLive,
     };
-  } catch (e) {
-    if (isApiOutage(e)) error(503, "Session unavailable");
-    throw e;
+  } catch {
+    error(503, "Session unavailable");
   }
 });
 
-async function readShareStatus() {
+/** The statuses the generated arms name; any other 4xx is kept an outage, not a revoked link. */
+const SHARE_STATUS_REFUSALS: ReadonlySet<number | undefined> = new Set([
+  400, 401, 403, 404, 409, 429,
+]);
+
+async function readShareLinkLive(): Promise<boolean> {
   try {
-    return await getStatus();
+    return (await getStatus()).anonymousReadAccess === true;
   } catch (e) {
-    if (isApiOutage(e)) throw e;
-    return { anonymousReadAccess: false };
+    if (SHARE_STATUS_REFUSALS.has(errorStatus(e))) return false;
+    throw e;
   }
 }

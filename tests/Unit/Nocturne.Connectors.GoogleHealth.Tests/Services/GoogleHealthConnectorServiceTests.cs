@@ -627,6 +627,8 @@ public class GoogleHealthConnectorServiceTests
         Assert.True(result.Success);
         Assert.StartsWith("partial_consent", result.Message);
         Assert.Equal(ConnectorSyncReason.GoogleHealthPartialConsent, result.Reason);
+        Assert.Equal(["steps"], GoogleHealthFailedTypes.Read(
+            fixture.State.Vendor[GoogleHealthState.FailedTypes], ConnectorSyncReason.GoogleHealthPartialConsent));
         Assert.True(fixture.State.Resume.ContainsKey(GoogleHealthState.LastSyncedTo));
         Assert.True(fixture.State.Resume.ContainsKey(GoogleHealthState.BackfillCursor));
     }
@@ -920,6 +922,7 @@ public class GoogleHealthConnectorServiceTests
         {
             fixture!.State.WriteHook = async token =>
             {
+                fixture.State.WriteHook = null;
                 saveStarted.TrySetResult(token);
                 await Task.Delay(Timeout.Infinite, token);
             };
@@ -937,6 +940,61 @@ public class GoogleHealthConnectorServiceTests
         Assert.True(cleanupToken.IsCancellationRequested);
         Assert.False(result.Success);
         Assert.False(fixture.State.Vendor.ContainsKey(GoogleHealthState.BackfillChunkDays));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_store_that_cannot_keep_the_failed_types_leaves_the_sync_failing_for_its_own_reason(bool stalls)
+    {
+        var clock = new FakeTimeProvider(Now);
+        Fixture? fixture = null;
+        var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}""")
+            : FailAndBreakTheStore(), clock);
+        HttpResponseMessage FailAndBreakTheStore()
+        {
+            fixture!.State.WriteHook = async token =>
+            {
+                writing.TrySetResult();
+                if (!stalls)
+                    throw new InvalidCastException("defect");
+                await Task.Delay(Timeout.Infinite, token);
+            };
+            return new HttpResponseMessage(HttpStatusCode.Forbidden);
+        }
+
+        var sync = fixture.Service.SyncDataAsync(fixture.Configuration(), CancellationToken.None);
+        await writing.Task.WaitAsync(Eventually.DefaultPatience);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        var result = await sync.WaitAsync(Eventually.DefaultPatience);
+
+        Assert.False(result.Success);
+        Assert.Equal(ConnectorSyncReason.GoogleHealthPermissionDenied, result.Reason);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failure_keeps_the_data_type_it_names_and_drops_the_one_before(bool namesNone)
+    {
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath != "/token"
+            ? new HttpResponseMessage(HttpStatusCode.Forbidden)
+            : namesNone
+                ? new HttpResponseMessage(HttpStatusCode.BadRequest)
+                : Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}"""));
+        fixture.State.Vendor[GoogleHealthState.FailedTypes] =
+            GoogleHealthFailedTypes.Of(ConnectorSyncReason.GoogleHealthPermissionDenied, ["steps"])!;
+
+        var result = await fixture.Service.SyncDataAsync(fixture.Configuration(), CancellationToken.None);
+
+        Assert.False(result.Success);
+        if (namesNone)
+            Assert.False(fixture.State.Vendor.ContainsKey(GoogleHealthState.FailedTypes));
+        else
+            Assert.Equal(["weight"], GoogleHealthFailedTypes.Read(
+                fixture.State.Vendor[GoogleHealthState.FailedTypes], result.Reason));
     }
 
     [Theory]
@@ -1540,6 +1598,35 @@ public class GoogleHealthConnectorServiceTests
         Assert.True(fixture.ImportFromWasConsumed);
         Assert.Contains(windows, window => window.To - window.From > TimeSpan.FromDays(1));
         Assert.True(windows.Count(window => window.To - window.From <= TimeSpan.FromDays(1)) >= 4);
+    }
+
+    [Fact]
+    public async Task An_unreadable_log_is_counted_once_when_the_token_is_rejected_after_it_was_read()
+    {
+        var scopes = $"{GoogleHealthClient.MetricsScope} {GoogleHealthClient.NutritionScope}";
+        var reads = 0;
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
+            ? Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"scope":"{{scopes}}"}""")
+            : ++reads == 2
+                ? new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("{}") }
+                : Json("""{"dataPoints":[{"name":"users/me/dataTypes/log/dataPoints/a"}]}"""));
+        fixture.SetSession("refresh", scopes);
+        var config = fixture.Configuration();
+        config.SyncFood = true;
+        config.SyncHydration = true;
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest
+            {
+                From = new DateTime(2025, 1, 15, 12, 0, 0, DateTimeKind.Utc),
+                To = new DateTime(2025, 1, 16, 12, 0, 0, DateTimeKind.Utc),
+                DataTypes = [SyncDataType.Food, SyncDataType.Hydration],
+            },
+            config, default);
+
+        Assert.True(result.Success);
+        Assert.Equal(4, reads);
+        Assert.Equal(2, result.ItemsUnreadable);
     }
 
     [Theory]

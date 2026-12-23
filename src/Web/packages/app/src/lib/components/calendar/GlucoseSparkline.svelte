@@ -17,19 +17,20 @@
   import { ChartAreaMode, ChartColorMode, type ChartThresholdsDto } from "@nocturne/api-client";
   import { resolveChartThresholds } from "@nocturne/charts/core";
   import { tenantChartThresholds } from "#lib/stores/realtime-store.svelte.js";
+  import type { SparklineEntry } from "#lib/components/calendar/sparkline-entry.js";
   import { hourLabel } from "#lib/utils/formatting.js";
 
   interface Props {
-    /** Glucose entries for the day: { mills, mgdl } */
-    entries: Array<{ mills: number; mgdl: number }>;
+    /** Glucose entries for the day */
+    entries: SparklineEntry[];
     /**
      * The calendar day in Unix milliseconds: its start and its exclusive end, the next local
      * midnight
      */
     day?: { startMills: number; endMills: number };
     /**
-     * Overrides the realtime store's tenant thresholds; the glucose cut-points fall back to the
-     * shared set when neither is present.
+     * Overrides the realtime store's tenant thresholds. While neither is known the trace draws in
+     * one neutral colour, with no range and no threshold lines.
      */
     thresholds?: ChartThresholdsDto | null;
     /**
@@ -63,7 +64,7 @@
   const glucoseData = $derived(
     entries
       .filter((e) => e.mgdl > 0)
-      .map((e) => ({ time: new Date(e.mills), sgv: e.mgdl, color: "" }))
+      .map((e) => ({ time: new Date(e.mills), sgv: e.mgdl, startsRun: e.startsRun, color: "" }))
       .sort((a, b) => a.time.getTime() - b.time.getTime())
   );
 
@@ -97,7 +98,7 @@
   const glucoseYMax = $derived(
     ceiling !== undefined
       ? ceiling
-      : glucoseAxisMax(highestGlucose(glucoseData.map((p) => p.sgv)), thresholds.veryHigh)
+      : glucoseAxisMax(highestGlucose(glucoseData.map((p) => p.sgv)), thresholds?.veryHigh)
   );
 
   const layout = $derived(
@@ -139,15 +140,17 @@
       xScale={scaleTime()}
       {xDomain}
       yDomain={[0, glucoseYMax]}
-      padding={detailed
-        ? { top: 8, bottom: 20, left: 32, right: 8 }
-        : { top: 1, bottom: 1, left: 1, right: 1 }}
+      padding={
+        detailed
+          ? { top: 8, bottom: 20, left: 32, right: 8 }
+          : { top: 1, bottom: 1, left: 1, right: 1 }
+      }
     >
       {#snippet children({ context })}
         {((chartHeight = context.height), "")}
         <Svg>
           {#if chartHeight > 0}
-            {#if rangeBand}
+            {#if rangeBand && thresholds}
               {@const top = context.yScale(layout.glucose.scale(thresholds.high))}
               <Rect
                 x={0}

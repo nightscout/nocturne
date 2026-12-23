@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -162,6 +163,50 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
             (await KeptAsync(table, other)).Should().BeNull();
         _statements.Sql.Should().Contain(s => s.Contains("pg_advisory_xact_lock", StringComparison.Ordinal),
             "two sends of one record would otherwise each write over what the other added");
+    }
+
+    public static TheoryData<string> KeyedTables => ["sgv", "mbg", "cal", "span", "heart rate", "steps", "sleep"];
+
+    [Theory]
+    [MemberData(nameof(KeyedTables))]
+    public async Task A_record_upstream_accepted_a_send_of_is_named_by_the_key_it_went_under(string table)
+    {
+        // A heart rate and a step count keep an ObjectId of their own and nothing else.
+        var uuid = table is "heart rate" or "steps" ? "65a1b2c3d4e5f60718293a4b" : "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
+        var (named, inUuid, own) = (Row(table, "named"), Row(table, uuid), Row(table, null));
+        var (never, refused, deleted) = (Row(table, "never"), Row(table, "refused"), Row(table, "deleted"));
+        foreach (var row in (IWriteBackFingerprinted[])[named, inUuid, own, deleted])
+            row.WriteBackSentFingerprint = Sent;
+        refused.WriteBackSentFingerprint = WriteBackFingerprint.Sending(null, [Sent], Now, Replaced);
+        ((ISoftDeletable)deleted).DeletedAt = Now.UtcDateTime;
+        await StoreAsync(named, inUuid, own, never, refused, deleted);
+        var keys = (IWriteBackSentKeys)Keys(table);
+
+        (await keys.GetSentKeysAsync(["named", uuid.Contains('-') ? uuid.ToUpperInvariant() : uuid, own.Id.ToString(), "never", "refused", "deleted"]))
+            .Should().BeEquivalentTo(["named", uuid, own.Id.ToString()]);
+        (await keys.GetSentKeysAsync([named.Id.ToString()])).Should().Equal(["named"], "a V4 delete names the row, and upstream its legacy id");
+    }
+
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("mbg")]
+    [InlineData("cal")]
+    [InlineData("span")]
+    [InlineData("heart rate")]
+    [InlineData("steps")]
+    public async Task A_record_the_Nightscout_connector_pulled_has_no_key_to_delete(string table)
+    {
+        var row = Row(table, "pulled");
+        row.WriteBackSentFingerprint = Sent;
+        await StoreAsync(row);
+        await using (var db = Context())
+        {
+            db.Attach(row);
+            db.Entry(row).Property(table == "span" ? "Source" : "DataSource").CurrentValue = DataSources.NightscoutConnector;
+            await db.SaveChangesAsync();
+        }
+
+        (await ((IWriteBackSentKeys)Keys(table)).GetSentKeysAsync(["pulled"])).Should().BeEmpty();
     }
 
     /// <summary>An uploader may send a uuid in upper case, and the row stores it in lower case.</summary>
@@ -425,5 +470,69 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
 
         static async Task<SleepSession?> Upsert(SleepSessionRepository repository, SleepSession session) =>
             await repository.UpsertSessionAsync(session);
+    }
+
+    private static NoteEntity Note(string legacyId) =>
+        new() { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Text = "note", LegacyId = legacyId };
+
+    private static LegacyIdHandover Handover(IWriteBackFingerprinted bolus, string from, string to) =>
+        new(typeof(Nocturne.Core.Models.V4.Bolus), bolus.Id, from, to);
+
+    /// <summary>
+    /// A stamp of the record a row leaves is under way when the row is handed over. It commits first, so what it
+    /// writes on the row is cleared with the rest.
+    /// </summary>
+    [Fact]
+    public async Task A_row_handed_over_while_a_stamp_is_under_way_keeps_nothing_the_stamp_writes()
+    {
+        var row = Row("bolus", "old");
+        await StoreAsync(row, Note("old"));
+
+        Task<IReadOnlySet<Guid>> handOver;
+        await using (var stamp = Context())
+        {
+            await using var transaction = await stamp.Database.BeginTransactionAsync();
+            await WriteBackSentStamp.LockAsync(stamp, CancellationToken.None);
+            await stamp.Boluses.Where(b => b.Id == row.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(b => b.WriteBackSentFingerprint, Sent));
+            handOver = new DecomposedTreatmentKeys(Contexts(), _time).HandOverAsync([Handover(row, "old", "new")]);
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            await transaction.CommitAsync();
+        }
+
+        (await handOver).Should().Equal(row.Id);
+        (await KeptAsync("bolus", row)).Should().BeNull();
+    }
+
+    /// <summary>
+    /// Another writer stores a row under a new id between the read and the save. The row that was to take that id
+    /// stays, and the other row is handed over, unless its id is taken in the same way before the second save.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_new_id_taken_before_the_save_leaves_its_row_under_the_old_id(int taken)
+    {
+        var (first, second) = (Row("bolus", "old-1"), Row("bolus", "old-2"));
+        await StoreAsync(first, second, Note("old-1"), Note("old-2"));
+        var stored = 0;
+        var rival = new BeforeStatement(BeforeStatement.WriteOf("boluses"), taken, async () =>
+        {
+            var row = (BolusEntity)Row("bolus", $"new-{++stored}");
+            row.TenantId = _tenant;
+            await using var db = Context();
+            db.Add(row);
+            await db.SaveChangesAsync();
+        }, readers: true);
+        var keys = new DecomposedTreatmentKeys(new SuppliedContextFactory(() => Context(rival)), _time);
+
+        var moved = await keys.HandOverAsync([Handover(first, "old-1", "new-1"), Handover(second, "old-2", "new-2")]);
+
+        rival.Fired.Should().Be(taken);
+        moved.Should().BeEquivalentTo(taken == 1 ? [second.Id] : Array.Empty<Guid>());
+        await using var check = Context();
+        var ids = await check.Boluses.AsNoTracking().ToDictionaryAsync(b => b.Id, b => b.LegacyId);
+        ids[first.Id].Should().Be("old-1");
+        ids[second.Id].Should().Be(taken == 1 ? "new-2" : "old-2");
     }
 }

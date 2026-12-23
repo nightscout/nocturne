@@ -49,21 +49,6 @@ public class DuplicateFlagAuditJobTests
         outcome.Should().Be(JobOutcome.Resume(null, Now + TimeSpan.FromDays(1)));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_run_with_no_tenant_finishes_with_or_without_drift(bool drifted)
-    {
-        if (drifted)
-            Audits(new DuplicateFlagDrift(RecordType.SensorGlucose, 1, 0, 1));
-        else
-            Audits();
-
-        var outcome = await RunAsync(active: true, tenant: false);
-
-        outcome.Should().Be(JobOutcome.Resume(null, Now + DuplicateFlagAuditJob.Interval));
-    }
-
     /// <summary>An inactive tenant's row is left to the scheduler, which does not claim it.</summary>
     [Fact]
     public void An_inactive_tenants_row_is_not_claimed() =>
@@ -81,10 +66,10 @@ public class DuplicateFlagAuditJobTests
     private void Audits(params DuplicateFlagDrift[] drift) =>
         _dedup.Setup(d => d.AuditDuplicateFlagsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(drift);
 
-    private async Task<JobOutcome> RunAsync(bool active, bool tenant = true)
+    private async Task<JobOutcome> RunAsync(bool active)
     {
         await using var services = new ServiceCollection().AddSingleton(_dedup.Object).BuildServiceProvider();
-        var context = tenant ? new TenantContext(Guid.CreateVersion7(), "t", "T", active, IsDemo: false) : null;
+        var context = new TenantContext(Guid.CreateVersion7(), "t", "T", active, IsDemo: false);
         return await new DuplicateFlagAuditJob(_logger)
             .RunAsync(new JobRun(context, null, 0, services, Now), CancellationToken.None);
     }

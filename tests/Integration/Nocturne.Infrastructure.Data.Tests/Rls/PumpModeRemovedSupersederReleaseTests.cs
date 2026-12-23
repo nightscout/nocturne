@@ -322,7 +322,8 @@ public class PumpModeRemovedSupersederReleaseTests : IAsyncLifetime
         return new DemoDataPurgeRepository(
             scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>(),
             TimeProvider.System,
-            Mock.Of<IServiceScopeFactory>());
+            Mock.Of<IServiceScopeFactory>(),
+            Mock.Of<IStatusOverrideKeeper>());
     }
 
     private StateSpanRepository Repository(AsyncServiceScope scope)

@@ -71,7 +71,6 @@ public class PendingIdentityLinkService
     private readonly ISubjectRepository _subjects;
     private readonly ISubjectService _subjectService;
     private readonly IOidcProviderService _providers;
-    private readonly IAuthAuditService _audit;
     private readonly SignInMethodAddedNotifier _notifier;
     private readonly IDataProtector _protector;
     private readonly TimeProvider _time;
@@ -82,7 +81,6 @@ public class PendingIdentityLinkService
         ISubjectRepository subjects,
         ISubjectService subjectService,
         IOidcProviderService providers,
-        IAuthAuditService audit,
         SignInMethodAddedNotifier notifier,
         IDataProtectionProvider dataProtectionProvider,
         TimeProvider time,
@@ -92,7 +90,6 @@ public class PendingIdentityLinkService
         _subjects = subjects;
         _subjectService = subjectService;
         _providers = providers;
-        _audit = audit;
         _notifier = notifier;
         _protector = dataProtectionProvider.CreateProtector("Nocturne.Oidc.PendingIdentityLink");
         _time = time;
@@ -154,22 +151,19 @@ public class PendingIdentityLinkService
             : null;
 
     /// <summary>
-    /// Adds the offered identity to the account it was offered to, records
-    /// <see cref="AuthAuditEventType.OidcIdentityLinked"/> and tells the account's address. A caller
+    /// Adds the offered identity to the account it was offered to and tells the account's address. A caller
     /// that is not that account, or names another offer than the one the token holds, changes nothing.
     /// </summary>
     /// <remarks>
     /// Takes no cancellation token: a caller that hangs up once the identity is stored must not stop
-    /// the audit row and the notice that follow it.
+    /// the notice that follows it.
     /// </remarks>
     /// <param name="token">The token from <see cref="OfferAsync"/>.</param>
     /// <param name="offerId">The offer the person was shown.</param>
     /// <param name="subjectId">The account whose own sign-in answers.</param>
     /// <param name="tenant">The tenant of the request's host; null on one that resolves none.</param>
-    /// <param name="ipAddress">The request's address, for the audit row.</param>
-    /// <param name="userAgent">The request's agent, for the audit row.</param>
     public virtual async Task<IdentityOfferAnswer> AddAsync(
-        string token, Guid offerId, Guid subjectId, TenantContext? tenant, string? ipAddress, string? userAgent)
+        string token, Guid offerId, Guid subjectId, TenantContext? tenant)
     {
         var open = await ReadOpenAsync(token, tenant?.TenantId, CancellationToken.None);
         if (open is null || !open.IsAnsweredBy(offerId, subjectId)
@@ -178,20 +172,12 @@ public class PendingIdentityLinkService
 
         var (link, provider) = (open.Link, open.Provider);
         var (outcome, identityId) = await _subjectService.AttachOidcIdentityAsync(
-            subjectId, provider.Id, link.OidcSubjectId, link.Issuer, link.Email, emailVerified: true, link.AccountName);
+            subjectId, provider.Id, link.OidcSubjectId, link.Issuer, link.Email, emailVerified: true, link.AccountName,
+            audit: new OidcLinkAudit(Method: OidcIdentityAuditMethod.EmailMatch));
         if (outcome is OidcLinkOutcome.AlreadyLinkedToOther)
             return IdentityOfferAnswer.HeldByAnother;
         if (outcome is OidcLinkOutcome.AlreadyLinkedToSelf)
             return IdentityOfferAnswer.Added;
-
-        await _audit.LogAsync(AuthAuditEventType.OidcIdentityLinked, subjectId, success: true,
-            ipAddress: ipAddress, userAgent: userAgent,
-            detailsJson: JsonSerializer.Serialize(new
-            {
-                identityId,
-                providerId = provider.Id,
-                method = "email_match",
-            }));
 
         _logger.LogInformation(
             "OIDC identity {IdentityId} added to subject {SubjectId}, who was offered it by a confirmed-address match",

@@ -85,6 +85,6 @@ internal abstract class LegacyIdCaseBackfillJobBase(ILogger logger, LegacyIdCase
 
         logger.LogInformation(
             "Lower-cased {Lowered} uuid legacy ids, soft-deleted {Retired} rows another row held the id of in another case and merged {Merged} recreation blocks for tenant {TenantId}",
-            lowered, retired, merged, run.Tenant!.TenantId);
+            lowered, retired, merged, run.RequiredTenant.TenantId);
     }
 }

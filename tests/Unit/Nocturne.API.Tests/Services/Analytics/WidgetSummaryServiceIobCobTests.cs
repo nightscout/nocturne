@@ -1,13 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
@@ -152,7 +153,7 @@ public class WidgetSummaryServiceIobCobTests
     {
         var reader = new Mock<IIobCobReader>();
         reader
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("boom"));
 
         var summary = await NewService(reader.Object).GetSummaryAsync();
@@ -175,7 +176,7 @@ public class WidgetSummaryServiceIobCobTests
     {
         var reader = new Mock<IIobCobReader>();
         reader
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(reading);
         return NewService(reader.Object).GetSummaryAsync();
     }
@@ -196,11 +197,12 @@ public class WidgetSummaryServiceIobCobTests
 
         return new WidgetSummaryService(
             entries.Object,
+            Mock.Of<ICanonicalGlucoseService>(),
             iobCobReader,
             InsulinDeliveryReaders.Over(),
-            Mock.Of<IApsSnapshotRepository>(),
+            CurrentBasalReaders.Over(InsulinDeliveryReaders.Over()),
             trackers.Object,
-            Mock.Of<INotificationV1Service>(),
+            Mock.Of<IEngineAlarmRelay>(),
             new GlucoseStatusClassifier(
                 new ConfigurationBuilder().Build(), NullLogger<GlucoseStatusClassifier>.Instance),
             new AlertRepository(contextFactory.Object.AsNocturneFactory()),

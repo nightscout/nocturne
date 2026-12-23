@@ -5,6 +5,7 @@ import type {
   MissingTherapySetting,
   ChartSpanKind,
   DeviceEventType,
+  LegacyConsumableKind,
   MealPeriod,
   StateSpanCategory,
   SystemEventCategory,
@@ -32,7 +33,8 @@ export interface TimeSeriesPointDto {
 
 export interface BasalPointDto {
   timestamp?: number;
-  rate?: number;
+  /** Absent where no basal rate is known, which the chart draws as a gap. */
+  rate?: number | undefined;
   scheduledRate?: number | undefined;
   origin?: BasalDeliveryOrigin;
   fillColor?: ChartColor;
@@ -45,6 +47,7 @@ export interface GlucosePointDto {
   direction?: string | undefined;
   dataSource?: string | undefined;
   startsRun?: boolean;
+  outsideSensorRange?: string | undefined;
 }
 
 export interface BolusMarkerDto {
@@ -72,6 +75,7 @@ export interface DeviceEventMarkerDto {
   notes?: string | undefined;
   treatmentId?: string | undefined;
   color?: ChartColor;
+  renewal?: LegacyConsumableKind | undefined;
   isInferred?: boolean;
 }
 

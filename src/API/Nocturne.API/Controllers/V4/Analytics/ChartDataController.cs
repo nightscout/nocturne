@@ -139,7 +139,6 @@ public class ChartDataController : ControllerBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Spans that overlap the window, unclipped: one that began before it is returned whole.</returns>
     [HttpGet("basal-delivery-spans")]
-    [RemoteQuery]
     [RequireScope(Scope.TreatmentsRead)]
     [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Client)]
     [ProducesResponseType(typeof(List<BasalDeliverySpanDto>), StatusCodes.Status200OK)]

@@ -78,7 +78,9 @@ internal abstract class ConnectorPublisherBase
     /// <paramref name="records"/> are purified (<see cref="Purify{TRecord}"/>) before <paramref name="beforeWrite"/> runs.
     /// <paramref name="beforeWrite"/> runs inside the system audit scope: a preparation step that
     /// writes (an auto-created insulin, a reconcile of the source's window) is attributed to the sync,
-    /// and a user-attributed delete would permanently block re-import.
+    /// and a user-attributed delete would permanently block re-import. <paramref name="afterWrite"/> runs in the same scope
+    /// on what the write returned, the rows it found unchanged among them; a store failure in it fails the publish, so
+    /// the connector sends the batch again.
     /// </summary>
     protected async Task<bool> PublishAsync<TRecord>(
         IEnumerable<TRecord> records,
@@ -86,7 +88,8 @@ internal abstract class ConnectorPublisherBase
         string source,
         WriteOrigin origin,
         CancellationToken ct,
-        Func<List<TRecord>, Task>? beforeWrite = null)
+        Func<List<TRecord>, Task>? beforeWrite = null,
+        Func<BulkWrite<TRecord>, Task>? afterWrite = null)
     {
         var recordType = typeof(TRecord).Name;
         var recordList = records.ToList();
@@ -103,6 +106,8 @@ internal abstract class ConnectorPublisherBase
 
                 var written = await repository.BulkCreateAsync(recordList, origin, ct);
                 _skips.AddSkippedDeleted(written.SkippedDeleted);
+                if (afterWrite is not null)
+                    await afterWrite(written);
             }
 
             Logger.LogDebug(
@@ -119,10 +124,14 @@ internal abstract class ConnectorPublisherBase
     /// <summary>
     /// Moves each live row of <paramref name="source"/> that a record of <paramref name="records"/> names
     /// by legacy id by <paramref name="redate"/> (<see cref="StoredRedate"/>), under the same system
-    /// attribution as <see cref="PublishAsync"/>, and writes it with <see cref="StoredRedate.WriteAsync"/>.
-    /// It never inserts or restores a row. <paramref name="beforeWrite"/> runs on the moved rows before any
-    /// is written.
+    /// attribution as <see cref="PublishAsync"/>. <paramref name="beforeWrite"/> runs on the moved rows
+    /// before any is written. They are written newest first, <see cref="StoredRedate.WriteChunk"/> to a
+    /// transaction, so a run that stops leaves the older rows for the next one.
     /// </summary>
+    /// <remarks>
+    /// A batch upsert inserts a row it does not find live, and the id of a system-deleted row then fails the
+    /// whole batch. So each batch leaves out the rows deleted since they were read, and those stay deleted.
+    /// </remarks>
     protected async Task<bool> RedateAsync<TRecord>(
         IEnumerable<TRecord> records,
         ILegacyKeyedRepository<TRecord> repository,
@@ -140,11 +149,19 @@ internal abstract class ConnectorPublisherBase
             {
                 moved.AddRange((await StoredRedate.ReadAsync(repository, wanted.Keys, source, ct))
                     .Where(pair => redate(pair.Value, wanted[pair.Key]))
-                    .Select(pair => pair.Value));
+                    .Select(pair => pair.Value)
+                    .OrderByDescending(row => row.Timestamp));
                 if (moved.Count == 0)
                     return true;
 
-                await StoredRedate.WriteAsync(repository, moved, beforeWrite, CancellationToken.None, ct);
+                if (beforeWrite is not null)
+                    await beforeWrite(moved, ct);
+                foreach (var rows in moved.Chunk(StoredRedate.WriteChunk))
+                {
+                    var live = (await StoredRedate.ReadAsync(repository, rows.Select(row => row.LegacyId!), source, ct))
+                        .Values.Select(row => row.Id).ToHashSet();
+                    await repository.BulkUpsertAsync(rows.Where(row => live.Contains(row.Id)), WriteOrigin.Backfill, ct);
+                }
             }
 
             Logger.LogInformation(

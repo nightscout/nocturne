@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Helpers;
@@ -515,6 +514,24 @@ public class ChartDataServiceTests
             result[3].EventType.Should().Be(DeviceEventType.TransmitterSensorInsert);
             result[3].Color.Should().Be(ChartColor.MutedForeground);
         }
+
+        [Theory]
+        [InlineData(DeviceEventType.PodChange, LegacyConsumableKind.Site)]
+        [InlineData(DeviceEventType.SensorChange, LegacyConsumableKind.Sensor)]
+        [InlineData(DeviceEventType.ReservoirChange, LegacyConsumableKind.Reservoir)]
+        [InlineData(DeviceEventType.PumpBatteryChange, LegacyConsumableKind.PumpBattery)]
+        [InlineData(DeviceEventType.SensorStop, null)]
+        public void DeviceEvent_CarriesWhatItRenews(DeviceEventType kind, LegacyConsumableKind? renewal)
+        {
+            var deviceEvents = new List<DeviceEvent>
+            {
+                new() { EventType = kind, Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(TestMills).UtcDateTime },
+            };
+
+            var result = ChartDataService.BuildDeviceEventMarkers(deviceEvents);
+
+            result.Should().ContainSingle().Which.Renewal.Should().Be(renewal);
+        }
     }
 
     #endregion
@@ -1023,170 +1040,6 @@ public class ChartDataServiceTests
 
     #endregion
 
-    #region ExtractBasalDeliveryMetadata Tests
-
-    public class ExtractBasalDeliveryMetadataTests
-    {
-        [Fact]
-        public void NoMetadata_ReturnsDefaultRateAndScheduled()
-        {
-            var span = new StateSpan { Metadata = null };
-
-            var (rate, origin) = ChartDataService.ExtractBasalDeliveryMetadata(span, 1.0);
-
-            rate.Should().Be(1.0);
-            origin.Should().Be(BasalDeliveryOrigin.Scheduled);
-        }
-
-        [Fact]
-        public void EmptyMetadata_ReturnsDefaultRateAndScheduled()
-        {
-            var span = new StateSpan { Metadata = new Dictionary<string, object>() };
-
-            var (rate, origin) = ChartDataService.ExtractBasalDeliveryMetadata(span, 1.0);
-
-            rate.Should().Be(1.0);
-            origin.Should().Be(BasalDeliveryOrigin.Scheduled);
-        }
-
-        [Fact]
-        public void DoubleRate_ExtractsCorrectly()
-        {
-            var span = new StateSpan
-            {
-                Metadata = new Dictionary<string, object> { ["rate"] = 0.8 },
-            };
-
-            var (rate, _) = ChartDataService.ExtractBasalDeliveryMetadata(span, 1.0);
-
-            rate.Should().Be(0.8);
-        }
-
-        [Fact]
-        public void JsonElementRate_ExtractsCorrectly()
-        {
-            var rateElement = JsonSerializer.SerializeToElement(0.65);
-            var span = new StateSpan
-            {
-                Metadata = new Dictionary<string, object> { ["rate"] = rateElement },
-            };
-
-            var (rate, _) = ChartDataService.ExtractBasalDeliveryMetadata(span, 1.0);
-
-            rate.Should().Be(0.65);
-        }
-
-        [Fact]
-        public void StringOrigin_Algorithm()
-        {
-            var span = new StateSpan
-            {
-                Metadata = new Dictionary<string, object> { ["origin"] = "Algorithm" },
-            };
-
-            var (_, origin) = ChartDataService.ExtractBasalDeliveryMetadata(span, 1.0);
-
-            origin.Should().Be(BasalDeliveryOrigin.Algorithm);
-        }
-
-        [Fact]
-        public void StringOrigin_Manual()
-        {
-            var span = new StateSpan
-            {
-                Metadata = new Dictionary<string, object> { ["origin"] = "Manual" },
-            };
-
-            var (_, origin) = ChartDataService.ExtractBasalDeliveryMetadata(span, 1.0);
-
-            origin.Should().Be(BasalDeliveryOrigin.Manual);
-        }
-
-        [Fact]
-        public void StringOrigin_Suspended()
-        {
-            var span = new StateSpan
-            {
-                Metadata = new Dictionary<string, object> { ["origin"] = "Suspended" },
-            };
-
-            var (_, origin) = ChartDataService.ExtractBasalDeliveryMetadata(span, 1.0);
-
-            origin.Should().Be(BasalDeliveryOrigin.Suspended);
-        }
-
-        [Fact]
-        public void StringOrigin_Scheduled_IsDefault()
-        {
-            var span = new StateSpan
-            {
-                Metadata = new Dictionary<string, object> { ["origin"] = "Scheduled" },
-            };
-
-            var (_, origin) = ChartDataService.ExtractBasalDeliveryMetadata(span, 1.0);
-
-            origin.Should().Be(BasalDeliveryOrigin.Scheduled);
-        }
-
-        [Fact]
-        public void StringOrigin_Unknown_DefaultsToScheduled()
-        {
-            var span = new StateSpan
-            {
-                Metadata = new Dictionary<string, object> { ["origin"] = "SomethingElse" },
-            };
-
-            var (_, origin) = ChartDataService.ExtractBasalDeliveryMetadata(span, 1.0);
-
-            origin.Should().Be(BasalDeliveryOrigin.Scheduled);
-        }
-
-        [Fact]
-        public void JsonElementOrigin_ExtractsCorrectly()
-        {
-            var originElement = JsonSerializer.SerializeToElement("Algorithm");
-            var span = new StateSpan
-            {
-                Metadata = new Dictionary<string, object> { ["origin"] = originElement },
-            };
-
-            var (_, origin) = ChartDataService.ExtractBasalDeliveryMetadata(span, 1.0);
-
-            origin.Should().Be(BasalDeliveryOrigin.Algorithm);
-        }
-
-        [Fact]
-        public void BothRateAndOrigin_ExtractedTogether()
-        {
-            var span = new StateSpan
-            {
-                Metadata = new Dictionary<string, object> { ["rate"] = 0.5, ["origin"] = "Manual" },
-            };
-
-            var (rate, origin) = ChartDataService.ExtractBasalDeliveryMetadata(span, 1.0);
-
-            rate.Should().Be(0.5);
-            origin.Should().Be(BasalDeliveryOrigin.Manual);
-        }
-
-        [Fact]
-        public void CaseInsensitiveOrigin()
-        {
-            var span = new StateSpan
-            {
-                Metadata = new Dictionary<string, object> { ["origin"] = "ALGORITHM" },
-            };
-
-            var (_, origin) = ChartDataService.ExtractBasalDeliveryMetadata(span, 1.0);
-
-            origin.Should().Be(BasalDeliveryOrigin.Algorithm);
-        }
-    }
-
-    #endregion
-
-
-
     #region ChartColorMapper Tests
 
     public class ChartColorMapperTests
@@ -1450,6 +1303,14 @@ public class ChartDataServiceTests
         }
 
         [Fact]
+        public void APumpClockAheadOfItsUploadDatesFromTheUpload()
+        {
+            var status = Pump(Now - 120 * Minute, Iso(Now + 60 * Minute));
+
+            ChartDataService.LastPumpSyncMills([], status).Should().Be(Now - 120 * Minute);
+        }
+
+        [Fact]
         public void AStatusWithoutAPumpClockDatesFromItsUpload()
         {
             ChartDataService.LastPumpSyncMills([], Pump(Now - Minute, null)).Should().Be(Now - Minute);
@@ -1665,9 +1526,7 @@ public class ChartDataServiceTests
             var series = await Service(repository.Object, TimeProvider.System).GetBasalSeriesAsync(Start, End);
 
             requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(Start - 32 * 60 * Minute).UtcDateTime);
-            series.Should().ContainSingle();
-            series[0].Timestamp.Should().Be(Start);
-            series[0].Rate.Should().BeApproximately(0.4, 0.001);
+            series.Select(p => (p.Timestamp, p.Rate)).Should().Equal((Start, 0.4), (Start + 10 * Minute, null));
         }
 
         [Fact]
@@ -1794,7 +1653,7 @@ public class ChartDataServiceTests
                 .GetBasalSeriesWithAxisAsync(Start, End);
 
             response.MaxBasalRate.Should().Be(0);
-            response.Points.Should().BeEmpty();
+            response.Points.Should().OnlyContain(p => p.Rate == null);
         }
 
         [Fact]
@@ -1920,6 +1779,31 @@ public class ChartDataServiceTests
 
             ChartDataService.MapTempBasalSpans([tempBasal]).Should().HaveCount(bands);
         }
+
+        [Theory]
+        [InlineData(null, -50.0, 0.4, 50.0)]
+        [InlineData(null, -50.0, null, 50.0)]
+        [InlineData(20.0, null, 1.2, 120.0)]
+        public void A_temp_set_as_a_percentage_carries_it_as_the_pump_shows_it_beside_its_rate(
+            double? percent, double? reportedPercent, double? rate, double shown)
+        {
+            var metadata = ChartDataService.MapTempBasalSpans([new TempBasal
+            {
+                StartTimestamp = new DateTime(2026, 8, 1, 12, 0, 0, DateTimeKind.Utc),
+                Rate = rate,
+                Percent = percent,
+                ReportedPercent = reportedPercent,
+                Origin = TempBasalOrigin.Manual,
+            }]).Single().Metadata!;
+
+            metadata["percent"].Should().Be(shown);
+            metadata.GetValueOrDefault("rate").Should().Be(rate);
+        }
+
+        [Fact]
+        public void A_temp_set_as_a_rate_carries_no_percentage() =>
+            ChartDataService.MapTempBasalSpans([new TempBasal { Rate = 1.2, Origin = TempBasalOrigin.Manual }])
+                .Single().Metadata.Should().BeNull();
 
         [Fact]
         public void A_split_records_later_piece_has_the_same_id_in_every_window_that_holds_it()

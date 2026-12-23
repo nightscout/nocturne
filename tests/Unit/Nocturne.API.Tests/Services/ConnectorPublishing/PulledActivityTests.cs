@@ -106,6 +106,7 @@ public class PulledActivityTests : IDisposable
             keys,
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
+            Mock.Of<IBasalScheduleRepository>(),
             audit,
             _skips,
             Mock.Of<IDocumentProcessingService>(),
@@ -175,14 +176,34 @@ public class PulledActivityTests : IDisposable
         Writes().Should().ContainSingle();
     }
 
+    /// <summary>The recent path is what a catch-up hands an activity it found outside its window to.</summary>
+    [Fact]
+    public async Task APulledActivityTheSourceMovedByWeeks_KeepsItsRow_AndTakesItsNewTime()
+    {
+        await PullAsync(30);
+        var before = await StoredAsync();
+
+        var moved = Activity("act-1", 30, Source);
+        moved.CreatedAt = "2026-02-08T09:00:00.000Z";
+        (await _publisher.PublishRecentActivityAsync([moved], Source, WriteOrigin.Live)).Should().Be(1);
+
+        var after = await StoredAsync();
+        after.Id.Should().Be(before.Id);
+        after.StartTimestamp.Should().Be(new DateTime(2026, 2, 8, 9, 0, 0, DateTimeKind.Utc));
+        Minutes(after).Should().Be(30);
+        Writes().Should().BeEmpty();
+    }
+
     /// <summary>
-    /// A Nightscout import stores an activity that names no source, uploader or app with no source, which the
+    /// A Nightscout import stores an activity that names no source with none, whoever entered it, which the
     /// connector claims when it sends the activity, so the connector's edits and deletes reach it.
     /// </summary>
-    [Fact]
-    public async Task AnImportedActivityWithNoSource_IsClaimedByThePull_FollowsAnUpstreamEdit_AndGoesWithAnUpstreamDelete()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("xdrip")]
+    public async Task AnImportedActivityWithNoSource_IsClaimedByThePull_FollowsAnUpstreamEdit_AndGoesWithAnUpstreamDelete(string? enteredBy)
     {
-        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null)], WriteOrigin.Backfill);
+        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null, enteredBy)], WriteOrigin.Backfill);
         (await StoredAsync()).Source.Should().BeNull();
 
         await PullAsync(30);
@@ -202,10 +223,12 @@ public class PulledActivityTests : IDisposable
     /// Write-back sent the activity, so Nightscout serves it under the <c>enteredBy</c> a client is served for an
     /// activity no uploader named, which names no one who sent it to Nocturne.
     /// </summary>
-    [Fact]
-    public async Task AnActivityWithNoSourceThatWriteBackSent_TakesAnUpstreamEdit_AndKeepsNoSource()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("xdrip")]
+    public async Task AnActivityWithNoSourceThatWriteBackSent_TakesAnUpstreamEdit_AndKeepsNoSource(string? enteredBy)
     {
-        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null)], WriteOrigin.Live);
+        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null, enteredBy)], WriteOrigin.Live);
         Writes().Should().ContainSingle();
 
         await _publisher.PublishActivityAsync(
@@ -214,6 +237,45 @@ public class PulledActivityTests : IDisposable
         var stored = await StoredAsync();
         (Minutes(stored), stored.Source).Should().Be((45, null));
     }
+
+    [Fact]
+    public async Task AWriteThatOnlyNamesWhoEnteredIt_LeavesTheStoredSource()
+    {
+        await PullAsync(30);
+
+        await _activities.UpdateActivityAsync("act-1", Activity("act-1", 40, source: null, enteredBy: "xdrip"), WriteOrigin.Live);
+        var updated = await StoredAsync();
+        await _activities.CreateActivitiesAsync([Activity("act-1", 50, source: null, enteredBy: "xdrip")], WriteOrigin.Live);
+        var sentAgain = await StoredAsync();
+
+        (Minutes(updated), updated.Source).Should().Be((40, Source));
+        (Minutes(sentAgain), sentAgain.Source).Should().Be((50, Source));
+    }
+
+    /// <summary>
+    /// An edit or a second send replaces the whole document, as in Nightscout, so a name it leaves out is gone.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AWriteWithNoName_RemovesTheStoredName_AndIsServedAsUnsourced(bool update)
+    {
+        await _activities.CreateActivitiesAsync([Activity("act-1", 30, source: null, enteredBy: "xdrip")], WriteOrigin.Live);
+        (await ServedAsync()).EnteredBy.Should().Be("xdrip");
+
+        var unnamed = Activity("act-1", 40, source: null);
+        if (update)
+            await _activities.UpdateActivityAsync("act-1", unnamed, WriteOrigin.Live);
+        else
+            await _activities.CreateActivitiesAsync([unnamed], WriteOrigin.Live);
+
+        var served = await ServedAsync();
+        (served.Duration, served.EnteredBy, served.DataSource)
+            .Should().Be((40, ActivityStateSpanMapper.UnsourcedEnteredBy, null));
+    }
+
+    private async Task<Activity> ServedAsync() =>
+        (await _activities.GetStoredActivitiesAsync("act-1")).Should().ContainSingle().Subject;
 
     private List<RecordedRequest> Writes() => [.. _upstream.Requests.Where(r => r.Method != HttpMethod.Get)];
 

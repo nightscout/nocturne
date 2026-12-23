@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Constants;
@@ -11,7 +12,7 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// <summary>
 /// Serializer options that keep a record's identity across a write-back round trip, in both
 /// directions: <see cref="Options"/> for what write-back sends, <see cref="ReadOptions"/> for what
-/// the connector pulls back.
+/// is read back (<see cref="NightscoutDocumentReader{T}"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -50,6 +51,7 @@ internal static class UpstreamIdentityJson
 {
     private const string IdentifierName = "identifier";
     private const string IdName = "_id";
+    private const string EntryRecordIdName = "recordId";
 
     public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web)
     {
@@ -120,7 +122,8 @@ internal static class UpstreamIdentityJson
     /// <summary>
     /// <see cref="JsonDefaults.CaseInsensitive"/>, plus an upstream document's <c>identifier</c>
     /// read into <see cref="ProcessableDocumentBase.UpstreamIdentifier"/>, where the models would
-    /// otherwise drop it as a read-only alias of their id, and a treatment's insulin read as
+    /// otherwise drop it as a read-only alias of their id, and one that is not text read as none, since it
+    /// names no record. A treatment's insulin is read as
     /// <see cref="TreatmentWriteBackJson.ReadInsulinAsSent"/> reads it.
     /// </summary>
     public static JsonSerializerOptions ReadOptions { get; } = new(JsonDefaults.CaseInsensitive)
@@ -139,6 +142,9 @@ internal static class UpstreamIdentityJson
         var identifier = IdentifierProperty(info);
         identifier.CustomConverter = null;
         identifier.Get = document => ((ProcessableDocumentBase)document).Id;
+
+        if (typeof(Entry).IsAssignableFrom(info.Type))
+            info.Properties.Single(p => p.Name == EntryRecordIdName).ShouldSerialize = (_, _) => false;
 
         var id = info.Properties.FirstOrDefault(p => p.Name == IdName);
         if (typeof(Treatment).IsAssignableFrom(info.Type))
@@ -193,9 +199,24 @@ internal static class UpstreamIdentityJson
             return;
 
         var identifier = IdentifierProperty(info);
-        identifier.CustomConverter = null;
+        identifier.CustomConverter = new TextOrNone();
         identifier.Get = document => ((ProcessableDocumentBase)document).UpstreamIdentifier;
         identifier.Set = (document, value) => ((ProcessableDocumentBase)document).UpstreamIdentifier = value as string;
+    }
+
+    private sealed class TextOrNone : JsonConverter<string>
+    {
+        public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.String)
+                return reader.GetString();
+
+            reader.Skip();
+            return null;
+        }
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value);
     }
 
     /// <summary>The type's <c>identifier</c> property, added where the model declares none.</summary>

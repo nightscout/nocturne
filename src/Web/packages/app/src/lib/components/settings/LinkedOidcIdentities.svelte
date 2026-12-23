@@ -254,11 +254,13 @@
               class="shrink-0"
               aria-label={`Remove ${methodName(identity)}`}
               disabled={!canRemove || identity.keptForOwnerSignIn || isRemoving === identity.id}
-              title={!canRemove
-                ? "This is your only sign-in method."
-                : identity.keptForOwnerSignIn
-                  ? "Add a passkey before you remove this sign-in method."
-                  : undefined}
+              title={
+                !canRemove
+                  ? "This is your only sign-in method."
+                  : identity.keptForOwnerSignIn
+                    ? "Add a passkey before you remove this sign-in method."
+                    : undefined
+              }
               onclick={() => confirmRemove(identity)}
             >
               {#if isRemoving === identity.id}
@@ -290,13 +292,13 @@
     <Dialog.Header>
       <Dialog.Title>Remove sign-in method</Dialog.Title>
       <Dialog.Description>
-        {#if removeTargetAccount}
-          Are you sure you want to remove the {removeTarget ? methodName(removeTarget) : "linked"} sign-in
-          method for
+        {#if removeTarget && removeTargetAccount}
+          Are you sure you want to remove the {methodName(removeTarget)} sign-in method for
           <ProviderAccountName name={removeTargetAccount} />?
+        {:else if removeTarget}
+          Are you sure you want to remove the {methodName(removeTarget)} sign-in method?
         {:else}
-          Are you sure you want to remove the {removeTarget ? methodName(removeTarget) : "linked"} sign-in
-          method?
+          Are you sure you want to remove the linked sign-in method?
         {/if}
         You will no longer be able to sign in with this sign-in method.
       </Dialog.Description>
@@ -330,9 +332,9 @@
             variant="outline"
             class="w-full justify-start"
             disabled={provider.isNocturneRelay && relayLinkBlocked}
-            aria-describedby={provider.isNocturneRelay && relayLinkBlocked
-              ? relayBlockedNoteId
-              : undefined}
+            aria-describedby={
+              provider.isNocturneRelay && relayLinkBlocked ? relayBlockedNoteId : undefined
+            }
             onclick={() => pickProvider(provider)}
           >
             <Link2 class="mr-2 h-4 w-4" />

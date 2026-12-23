@@ -26,7 +26,7 @@ async function sheetOpened() {
 
 describe("ReportsFilterSidebar", () => {
   it("seeds the default range's preset and dates from the resolved range", async () => {
-    render(Harness);
+    await render(Harness);
 
     const preset = page.getByRole("button", { name: "14 Days" });
     await expect.element(preset.first()).toBeVisible();
@@ -39,7 +39,7 @@ describe("ReportsFilterSidebar", () => {
   });
 
   it("seeds an explicit custom range and selects no preset", async () => {
-    render(Harness, {
+    await render(Harness, {
       props: { customFrom: "2026-01-01", customTo: "2026-01-10" },
     });
 
@@ -52,7 +52,7 @@ describe("ReportsFilterSidebar", () => {
 
   it("shows a report's filters below the range, starting them on open and writing them on Apply", async () => {
     const log: string[] = [];
-    render(Harness, { props: { extensionLog: log } });
+    await render(Harness, { props: { extensionLog: log } });
 
     await expect.element(page.getByLabelText("Report filter", { exact: true })).toBeVisible();
     expect(log).toEqual(["begin"]);
@@ -64,7 +64,7 @@ describe("ReportsFilterSidebar", () => {
 
   it("clears a report's filters on Reset", async () => {
     const log: string[] = [];
-    render(Harness, { props: { extensionLog: log } });
+    await render(Harness, { props: { extensionLog: log } });
 
     await sheetOpened();
     await page.getByRole("button", { name: "Reset" }).click();
@@ -72,7 +72,7 @@ describe("ReportsFilterSidebar", () => {
   });
 
   it("refuses to apply a custom range longer than the API limit", async () => {
-    render(Harness, {
+    await render(Harness, {
       props: { customFrom: "2025-01-01", customTo: "2026-01-02" },
     });
 
@@ -81,7 +81,7 @@ describe("ReportsFilterSidebar", () => {
   });
 
   it("applies a custom range of exactly the API limit", async () => {
-    render(Harness, {
+    await render(Harness, {
       props: { customFrom: "2025-01-01", customTo: "2026-01-01" },
     });
 

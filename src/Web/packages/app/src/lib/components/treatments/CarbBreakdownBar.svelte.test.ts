@@ -12,7 +12,10 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("CarbBreakdownBar wash", () => {
   it("coalesces chart mutation bursts and follows the final attributed extent", async () => {
-    const { container } = render(CarbBreakdownBar, { totalCarbs: 40, foods: [food("oats", 10)] });
+    const { container } = await render(CarbBreakdownBar, {
+      totalCarbs: 40,
+      foods: [food("oats", 10)],
+    });
     await expect.poll(() => wash(container)).not.toBeNull();
     const attributed = [...container.querySelectorAll("rect")].find(
       (rect) => rect.getAttribute("fill") === "oklch(0.765 0.177 163.223)"
@@ -33,7 +36,7 @@ describe("CarbBreakdownBar wash", () => {
       .toBeLessThan(1);
   });
   it("keeps the wash backing canvas inside the attributed extent", async () => {
-    const { container } = render(CarbBreakdownBar, {
+    const { container } = await render(CarbBreakdownBar, {
       totalCarbs: 40,
       foods: [food("oats", 10), food("milk", 5)],
     });
@@ -54,7 +57,7 @@ describe("CarbBreakdownBar wash", () => {
   });
 
   it("covers exactly the attributed bars", async () => {
-    const { container } = render(CarbBreakdownBar, {
+    const { container } = await render(CarbBreakdownBar, {
       totalCarbs: 40,
       foods: [food("oats", 10), food("milk", 5)],
     });
@@ -76,7 +79,7 @@ describe("CarbBreakdownBar wash", () => {
   });
 
   it("paints no wash when nothing is attributed", async () => {
-    const { container } = render(CarbBreakdownBar, { totalCarbs: 40, foods: [] });
+    const { container } = await render(CarbBreakdownBar, { totalCarbs: 40, foods: [] });
 
     await expect.poll(() => container.querySelectorAll("rect").length).toBeGreaterThan(0);
     expect(wash(container)).toBeNull();

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.Core.Contracts.Auth;
 
@@ -14,9 +15,13 @@ public interface ITotpService
     Task<TotpSetupResult> GenerateSetupAsync(Guid subjectId, string username);
 
     /// <summary>Verifies a TOTP code against the pending setup challenge and registers the credential.</summary>
+    /// <param name="code">The code the authenticator shows.</param>
+    /// <param name="label">The name the person gives the authenticator.</param>
+    /// <param name="challengeToken">The challenge <see cref="GenerateSetupAsync"/> returned.</param>
+    /// <param name="expectedSubjectId">The subject completing the setup. A challenge made for another subject is refused.</param>
     /// <exception cref="TotpSetupException">The code or the challenge token was refused; the
     /// exception names which check refused it.</exception>
-    Task<TotpCredentialResult> CompleteSetupAsync(string code, string label, string challengeToken);
+    Task<TotpCredentialResult> CompleteSetupAsync(string code, string label, string challengeToken, Guid expectedSubjectId);
 
     /// <summary>
     /// Mints a short-lived single-use token recording that a primary factor (passkey or linked
@@ -34,7 +39,8 @@ public interface ITotpService
     /// that resolves no tenant. The token is redeemable only on the same host.</param>
     /// <param name="admittedByInvite">Whether the primary factor admitted a non-member of
     /// <paramref name="tenantId"/> because the sign-in carried a valid invite.</param>
-    Task<string> CreateStepUpTokenAsync(Guid subjectId, Guid? tenantId, bool admittedByInvite);
+    /// <param name="primary">The primary factor just verified, which the session after the code needs too.</param>
+    Task<string> CreateStepUpTokenAsync(Guid subjectId, Guid? tenantId, bool admittedByInvite, SignInFactor primary);
 
     /// <summary>
     /// Verifies a TOTP code for the subject a step-up token was minted for and returns that subject,
@@ -100,8 +106,11 @@ public record TotpCredentialResult(Guid CredentialId, Guid SubjectId);
 /// <param name="TenantId">The tenant the step-up token was bound to when minted, or null for a host
 /// that resolves no tenant.</param>
 /// <param name="AdmittedByInvite">Whether the primary factor admitted a non-member on an invite.</param>
+/// <param name="Primary">The primary factor the step-up token was minted for.</param>
+/// <param name="AuthenticatorId">The authenticator whose code was accepted.</param>
 public record TotpLoginResult(
-    Guid SubjectId, string Username, string DisplayName, Guid? TenantId, bool AdmittedByInvite);
+    Guid SubjectId, string Username, string DisplayName, Guid? TenantId, bool AdmittedByInvite,
+    SignInFactor Primary, Guid AuthenticatorId);
 
 /// <summary>Summary information about a registered TOTP credential.</summary>
 /// <param name="Id">The credential's ID.</param>
@@ -120,7 +129,10 @@ public enum TotpSetupFailure
     /// <summary>The submitted code did not match the secret the challenge carries.</summary>
     InvalidCode,
 
-    /// <summary>The challenge token could not be decrypted or read — tampered, or from another key ring.</summary>
+    /// <summary>
+    /// The challenge token could not be decrypted or read (tampered, or from another key ring), or it was
+    /// made for a subject other than the one completing the setup.
+    /// </summary>
     ChallengeUnreadable,
 
     /// <summary>The challenge token was readable but past its expiry.</summary>

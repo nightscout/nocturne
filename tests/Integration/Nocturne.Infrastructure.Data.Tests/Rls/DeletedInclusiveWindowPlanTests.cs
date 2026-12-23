@@ -109,7 +109,7 @@ public class DeletedInclusiveWindowPlanTests(RlsCompletenessFixture fx)
                 .GetIncludingDeletedAsync(null, null, source: null, Limit, descending: true)).Select(r => r.Deleted)],
             "calibrations" => [.. (await new CalibrationRepository(factory, audit, NullLogger<CalibrationRepository>.Instance)
                 .GetIncludingDeletedAsync(null, null, source: null, Limit, descending: true)).Select(r => r.Deleted)],
-            "sensor_glucose" => [.. (await new SensorGlucoseRepository(factory, linker, audit, NullLogger<SensorGlucoseRepository>.Instance)
+            "sensor_glucose" => [.. (await new SensorGlucoseRepository(factory, linker, audit, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System)
                 .GetForEntriesIncludingDeletedAsync(
                     null, null, source: null, Limit, offset: 0, descending: true, orderByValue: false, GlucoseStreams.Canonical))
                 .Select(r => r.Deleted)],

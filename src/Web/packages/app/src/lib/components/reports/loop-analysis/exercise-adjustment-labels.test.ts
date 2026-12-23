@@ -14,11 +14,18 @@ describe("exerciseDefinition", () => {
     expect(exerciseDefinition({})).toBe(sourcesOnly);
   });
 
-  it("counts the marked temporary targets and overrides, and leaves out a kind with none marked", () => {
-    expect(exerciseDefinition({ markedTemporaryTargets: 1, markedOverrides: 0 })).toMatch(
-      /^Exercise is the time of exercise records from connected apps and devices, overrides with an exercise word in the name,? and 1 marked temporary target\.$/
-    );
-  });
+  it.each([
+    [1, 0, "and 1 marked temporary target"],
+    [0, 2, "and 2 marked overrides"],
+    [3, 1, "3 marked temporary targets, and 1 marked override"],
+  ])(
+    "counts %d marked temporary targets and %d marked overrides, and leaves out a kind with none",
+    (markedTemporaryTargets, markedOverrides, marks) => {
+      expect(exerciseDefinition({ markedTemporaryTargets, markedOverrides })).toBe(
+        `Exercise is the time of exercise records from connected apps and devices, overrides with an exercise word in the name, ${marks}.`
+      );
+    }
+  );
 
   it("says how many overrides named like exercise are cleared", () => {
     expect(exerciseDefinition({ clearedOverrides: 2 })).toMatch(

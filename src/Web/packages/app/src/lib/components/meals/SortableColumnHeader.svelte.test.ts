@@ -5,7 +5,7 @@ import SortableColumnHeader from "./SortableColumnHeader.svelte";
 
 describe("SortableColumnHeader", () => {
   it("renders the column label", async () => {
-    render(SortableColumnHeader, {
+    await render(SortableColumnHeader, {
       label: "Date",
       column: "date",
       sortColumn: "name",
@@ -19,7 +19,7 @@ describe("SortableColumnHeader", () => {
   it("calls onSort with column name when clicked", async () => {
     const on_sort = vi.fn();
 
-    render(SortableColumnHeader, {
+    await render(SortableColumnHeader, {
       label: "Date",
       column: "date",
       sortColumn: "name",
@@ -32,7 +32,7 @@ describe("SortableColumnHeader", () => {
   });
 
   it("shows neutral sort icon when not the active column", async () => {
-    render(SortableColumnHeader, {
+    await render(SortableColumnHeader, {
       label: "Carbs",
       column: "carbs",
       sortColumn: "date",
@@ -45,7 +45,7 @@ describe("SortableColumnHeader", () => {
   });
 
   it("renders when it is the active sort column ascending", async () => {
-    render(SortableColumnHeader, {
+    await render(SortableColumnHeader, {
       label: "Date",
       column: "date",
       sortColumn: "date",
@@ -57,7 +57,7 @@ describe("SortableColumnHeader", () => {
   });
 
   it("renders when it is the active sort column descending", async () => {
-    render(SortableColumnHeader, {
+    await render(SortableColumnHeader, {
       label: "Date",
       column: "date",
       sortColumn: "date",

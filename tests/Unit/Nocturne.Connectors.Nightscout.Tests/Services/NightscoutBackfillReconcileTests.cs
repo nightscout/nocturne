@@ -238,7 +238,7 @@ public class NightscoutBackfillReconcileTests
         var result = await harness.SyncAsync(SyncDataType.Glucose);
 
         result.Success.Should().BeTrue();
-        harness.Lookups.Should().Equal(NewId, GoneId);
+        harness.Lookups.Should().Equal([NewId, GoneId, NewId], "the served id is compared before a delete");
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([GoneId]);
         harness.DeletedFrom.Should().Equal("nightscout-connector");
     }
@@ -281,6 +281,20 @@ public class NightscoutBackfillReconcileTests
 
         await harness.SyncAsync(SyncDataType.Glucose);
 
+        harness.Lookups.Should().BeEmpty();
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>The source holds it, so its stored row is not missing though the document could not be read.</summary>
+    [Fact]
+    public async Task An_entry_that_cannot_be_read_is_not_missing()
+    {
+        var harness = FullReconcileWithAGoneEntry(
+            moved: $$"""{"_id":"{{GoneId}}","type":"sgv","sgv":120,"date":{{new DateTimeOffset(Now.AddDays(-2)).ToUnixTimeMilliseconds()}},"created_at":[]}""");
+
+        var result = await harness.SyncAsync(SyncDataType.Glucose);
+
+        result.ItemsUnreadable.Should().Be(1);
         harness.Lookups.Should().BeEmpty();
         harness.Deleted.Should().BeEmpty();
     }
@@ -608,7 +622,7 @@ public class NightscoutBackfillReconcileTests
         var result = await harness.SyncAsync(SyncDataType.Activity);
 
         result.Success.Should().BeTrue();
-        harness.Lookups.Should().Equal(NewId, GoneId);
+        harness.Lookups.Should().Equal([NewId, GoneId, NewId], "the served id is compared before a delete");
         harness.LookupUrls.Should().OnlyContain(u => !u.Contains("find[created_at]", StringComparison.Ordinal),
             "an activity's stored time can come from its timestamp, so the lookup by id is not bounded by created_at");
         harness.DeletedActivities.Should().ContainSingle().Which.Should().BeEquivalentTo([GoneId]);
@@ -652,6 +666,20 @@ public class NightscoutBackfillReconcileTests
 
         await harness.SyncAsync(SyncDataType.Activity);
 
+        harness.Lookups.Should().BeEmpty();
+        harness.DeletedActivities.Should().BeEmpty();
+    }
+
+    /// <summary>The source holds it, so its stored row is not missing though the document could not be read.</summary>
+    [Fact]
+    public async Task An_activity_that_cannot_be_read_is_not_missing()
+    {
+        var harness = FullReconcileWithAGoneActivity(
+            moved: Workout(GoneId, Now.AddDays(-2)).Replace("\"type\":\"exercise\"", "\"type\":[]"));
+
+        var result = await harness.SyncAsync(SyncDataType.Activity);
+
+        result.ItemsUnreadable.Should().Be(1);
         harness.Lookups.Should().BeEmpty();
         harness.DeletedActivities.Should().BeEmpty();
     }
@@ -910,6 +938,13 @@ public class NightscoutBackfillReconcileTests
                         found ? $"[{(isActivity ? Workout(id, Now) : Sgv(id, Now))}]" : "[]", Encoding.UTF8, "application/json"),
                 });
             }
+
+            // The searches of every date before a delete: every id a harness holds is found before them.
+            if (Regex.IsMatch(url, @"/api/v1/(entries|activity)\.json\?.*find\[(_id|identifier)\]\[\$in\]"))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+                });
 
             var byIdentifier = Regex.Match(url, @"/api/v1/(entries|activity)\.json\?.*find\[identifier\]=(.+)$");
             if (byIdentifier.Success)

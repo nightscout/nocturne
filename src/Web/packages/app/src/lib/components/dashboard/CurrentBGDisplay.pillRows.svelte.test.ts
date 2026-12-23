@@ -11,14 +11,13 @@ import type {
   COBPillData,
   IOBPillData,
   LoopPillData,
-  PillInfoItem,
 } from "#lib/types/status-pills.js";
 
 const now = Date.UTC(2026, 5, 14, 9, 30, 0);
+const NO_PILLS = { cob: null, basal: null, iob: null, loop: null, cobMissingSettings: [] };
 const store = reactiveFields({
   currentBG: 123,
   currentEntry: { mills: now, sgv: 123 },
-  bgDelta: 4,
   lastUpdated: now,
   now,
   isConnected: true,
@@ -28,9 +27,10 @@ const store = reactiveFields({
   trackerInstances: [] as unknown[],
   trackerDefinitions: [] as unknown[],
   legacyFallbacks: [] as unknown[],
-  pillsData: { cob: null, basal: null, iob: null, loop: null } as Record<string, unknown>,
+  pills: { ...NO_PILLS } as Record<string, unknown>,
   currentReservoir: null as number | null,
   currentLinkBatteryVoltage: null as number | null,
+  pumpValuesMills: Date.now() as number | null,
   isReady: false,
   readFailed: () => false,
 });
@@ -39,6 +39,7 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   getRealtimeStore: () => store,
   tryGetRealtimeStore: () => store,
 }));
+vi.mock("#lib/stores/status-pills.svelte.js", () => ({ statusPills: () => store.pills }));
 vi.mock("#lib/api/ui-settings.remote.js", () => ({
   getUiSettings: () => remoteQuery(() => ({ features: { trackerPills: { enabled: false } } })),
 }));
@@ -59,24 +60,12 @@ const serverRows = (value: string | null) => {
   appPage.data.pillRows = parsePillRows(value);
 };
 
-const pill = { info: [] as PillInfoItem[], level: "none" as const };
 const arrived = {
-  cob: { ...pill, cob: 12, display: "12g" } satisfies COBPillData,
-  basal: {
-    ...pill,
-    totalBasal: 0.9,
-    scheduledBasal: 0.9,
-    isTempBasal: false,
-    isComboActive: false,
-    display: "0.90U/h",
-  } satisfies BasalPillData,
-  iob: { ...pill, iob: 1.25, display: "1.25U" } satisfies IOBPillData,
-  loop: {
-    ...pill,
-    status: "enacted",
-    symbol: "⌁",
-    display: "Enacted",
-  } satisfies LoopPillData,
+  ...NO_PILLS,
+  cob: { display: "12g" } satisfies COBPillData,
+  basal: { display: "0.90U/h", scheduledBasal: 0.9 } satisfies BasalPillData,
+  iob: { display: "1.25U" } satisfies IOBPillData,
+  loop: { status: "enacted", level: "none" } satisfies LoopPillData,
 };
 
 const pillsHeight = () => page.getByTestId("status-pills").element().getBoundingClientRect().height;
@@ -84,7 +73,7 @@ const pillsHeight = () => page.getByTestId("status-pills").element().getBounding
 const arrive = async () => {
   store.isReady = true;
   store.currentReservoir = 120;
-  store.pillsData = arrived;
+  store.pills = arrived;
   await expect.element(page.getByTestId("status-pills").getByText("Reservoir")).toBeVisible();
 };
 
@@ -95,7 +84,7 @@ describe("CurrentBGDisplay pill rows", () => {
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
     clearStoredRows();
     serverRows(null);
-    store.pillsData = { cob: null, basal: null, iob: null, loop: null };
+    store.pills = NO_PILLS;
     store.currentReservoir = null;
     store.isReady = false;
   });
@@ -111,7 +100,7 @@ describe("CurrentBGDisplay pill rows", () => {
 
   it("records the rows the loaded pills filled, not the placeholders' one", async () => {
     await page.viewport(WIDTH, 900);
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
     await settle();
 
     expect(storedRows()).toBeNull();
@@ -124,7 +113,7 @@ describe("CurrentBGDisplay pill rows", () => {
   it("holds the remembered rows through the placeholders until the pills arrive", async () => {
     await page.viewport(WIDTH, 900);
     serverRows("2.1");
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
     const before = pillsHeight();
     await settle();
 
@@ -140,7 +129,7 @@ describe("CurrentBGDisplay pill rows", () => {
   it("reserves at most four rows however many are stored", async () => {
     await page.viewport(WIDTH, 900);
     serverRows("9.1");
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     expect(pillsHeight()).toBe((4 * 2.75 + 3 * 0.25) * rem);
@@ -150,7 +139,7 @@ describe("CurrentBGDisplay pill rows", () => {
     await page.viewport(1600, 900);
     document.cookie = `${PILL_ROWS_COOKIE}=2.1; Path=/`;
     serverRows("2.1");
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     await arrive();
 

@@ -39,11 +39,21 @@ public enum ExcursionTransitionType
 /// settles (<see cref="IAlertRepository.SettleTransitionAsync"/>). A close without one leaves its
 /// work owed for the sweep.
 /// </param>
+/// <param name="Renotify">The open alert to send again after this evaluation; null for none.</param>
 public record ExcursionTransition(
     ExcursionTransitionType Type,
     Guid? ExcursionId = null,
     ExcursionCloseReason? CloseReason = null,
-    DateTime? OwedAt = null);
+    DateTime? OwedAt = null,
+    OwedRenotification? Renotify = null);
+
+/// <summary>
+/// An alert to send again because a long gap ended its acknowledgement
+/// (docs/alerts/engine-semantics.md §6.5.8).
+/// </summary>
+/// <param name="InstanceId">The excursion's instance that is sent.</param>
+/// <param name="At">When the send was recorded as owed, which the caller sends it at and settles.</param>
+public sealed record OwedRenotification(Guid InstanceId, DateTime At);
 
 /// <summary>
 /// Tracks the state-machine lifecycle of glucose excursions for a single

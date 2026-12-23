@@ -25,6 +25,10 @@ public record DataSourceStats(
     Dictionary<string, int> TypeBreakdownLast24Hours
 )
 {
+    /// <summary>The statistics of a data source with no rows.</summary>
+    public static DataSourceStats Empty(string dataSource) =>
+        new(dataSource, 0, 0, null, null, 0, 0, null, null, 0, 0, null, null, [], []);
+
     /// <summary>
     /// Total items across all tables (legacy + V4) from this data source.
     /// Uses TypeBreakdown which already combines legacy and V4 counts.
