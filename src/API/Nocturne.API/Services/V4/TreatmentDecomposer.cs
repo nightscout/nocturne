@@ -1349,11 +1349,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var writer = new AuditContext();
         writer.CopyFrom(_auditContext);
         if (!clamped)
-            return await DropAsync(drop, writer, origin, ct);
+            return await DropAsync(drop, writer, namesRows: true, origin, ct);
 
         await using var job = TenantJobScope.Open(
             _services, _services.GetRequiredService<ITenantAccessor>().Context, ReclassifiedActor);
-        return await ActivatorUtilities.CreateInstance<TreatmentDecomposer>(job.ServiceProvider).DropAsync(drop, writer, origin, ct);
+        return await ActivatorUtilities.CreateInstance<TreatmentDecomposer>(job.ServiceProvider).DropAsync(
+            drop, writer, namesRows: false, origin, ct);
     }
 
     /// <summary>
@@ -1686,9 +1687,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// Removes <paramref name="drop"/> in one transaction and settles after its commit, as the context this
-    /// decomposer opens reads. The meal carbs are removed as <paramref name="writer"/>.
+    /// decomposer opens reads. The meal carbs are removed as <paramref name="writer"/>. The announcement holds the
+    /// removed records only when <paramref name="namesRows"/>, and otherwise the tables that lost rows.
     /// </summary>
-    private async Task<HashSet<string>> DropAsync(Drop drop, IAuditContext writer, WriteOrigin origin, CancellationToken ct)
+    private async Task<HashSet<string>> DropAsync(
+        Drop drop, IAuditContext writer, bool namesRows, WriteOrigin origin, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
         string[] spanDrops = drop.SpansRead || drop.Spans.Count == 0
@@ -1701,6 +1704,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             removed = await db.ExecuteInTransactionJudgedByCommitAsync(
                 token => DropRowsAsync(db, drop, spanDrops, writer, token), standsWithoutCheck: _ => false, ct: ct);
 
+        if (!namesRows)
+            removed = removed with { Tables = [.. removed.Tables.Select(t => t with { Deleted = [], Shown = [] })] };
         await SettleAfterDeleteAsync(removed, announce: true, react: origin == WriteOrigin.Live, origin, ct);
         return [.. drop.Tables.Values.SelectMany(ids => ids).Concat(spanDrops)
             .Concat(drop.MealCarbs.Keys).Concat(drop.UnkeyedMealCarbs.Keys)];
