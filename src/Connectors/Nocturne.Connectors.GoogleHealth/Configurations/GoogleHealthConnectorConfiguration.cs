@@ -11,6 +11,7 @@ namespace Nocturne.Connectors.GoogleHealth.Configurations;
     nameof(ConnectSource.GoogleHealth), DataSources.GoogleHealthConnector, "google-health",
     ConnectorCategory.Sync, "Import health and fitness data from Google Health", "Google Health",
     Manufacturer = null, Relay = false,
+    LegacyEnvironmentPrefix = "GOOGLEHEALTH",
     SupportsHistoricalSync = true,
     SupportsManualSync = true,
     SupportedDataTypes = [

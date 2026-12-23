@@ -103,8 +103,16 @@ public class ConfiguredNumberTests
     }
 
     [Fact]
-    public void AnEnvironmentVariableOfATypeNoVariableSetsIsNotRefused() =>
-        Bound(("CONNECT_TEST_GLUCOSE_PROCESSING", "Rough")).Refused.Should().BeEmpty();
+    public void AnOptionInAnEnvironmentVariableIsReadByNameOrRefused()
+    {
+        var (read, refused) = Bound(("CONNECT_TEST_GLUCOSE_PROCESSING", "unsmoothed"));
+        read.GlucoseProcessing.Should().Be(GlucoseProcessing.Unsmoothed);
+        refused.Should().BeEmpty();
+
+        var (kept, refusedOption) = Bound(("CONNECT_TEST_GLUCOSE_PROCESSING", "Rough"));
+        kept.GlucoseProcessing.Should().Be(GlucoseProcessing.Smoothed);
+        refusedOption.Should().Equal("CONNECT_TEST_GLUCOSE_PROCESSING");
+    }
 
     [Fact]
     public void ARefusedTextOfTheConnectorLeavesTheSharedSetting()

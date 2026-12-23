@@ -122,7 +122,7 @@ public static class ConfigurationExtensions
             var type = property.PropertyType;
             if (type == typeof(string))
                 property.SetValue(config, ConnectorConfigurationBinder.Bound(property, text));
-            else if (type == typeof(int) || type == typeof(bool) || type == typeof(double))
+            else if (type == typeof(int) || type == typeof(bool) || type == typeof(double) || type.IsEnum)
             {
                 if (ConnectorSettingText.TryRead(type, text, out var value))
                     property.SetValue(config, value);
@@ -249,13 +249,12 @@ public static class ConfigurationExtensions
                 "TimezoneOffset",
                 configuration["TimezoneOffset"]);
 
-            // Derive connector prefix for environment variables (e.g., "DEXCOM", "LIBRE")
-            var connectorPrefix = connectorName.ToUpperInvariant()
-                .Replace("LINKUP", "")  // LibreLinkUp -> LIBRE
-                .Replace(" ", "_");
-
-            // Bind connector-specific environment variables using [ConnectorProperty] attribute
-            BindFromConnectorProperties(configuration, settings, connectorPrefix);
+            // The later one wins
+            var registration = ConnectorRegistrationAttribute.Find(config.GetType());
+            if (registration?.LegacyEnvironmentPrefix is { } legacyPrefix)
+                BindFromConnectorProperties(configuration, settings, legacyPrefix);
+            BindFromConnectorProperties(
+                configuration, settings, registration?.EnvironmentPrefix ?? connectorName.ToUpperInvariant());
 
             // Also support legacy [EnvironmentVariable] attribute
             BindEnvironmentVariables(configuration, settings);
