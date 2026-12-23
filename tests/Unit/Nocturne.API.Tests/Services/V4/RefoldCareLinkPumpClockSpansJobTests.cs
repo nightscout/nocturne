@@ -51,6 +51,9 @@ public class RefoldCareLinkPumpClockSpansJobTests
             .Callback((IReadOnlyDictionary<string, DateTime> opened, WriteOrigin _, PumpFoldSpans spans, CancellationToken _) =>
                 _calls.Add($"carry {string.Join(",", opened.Keys.Order(StringComparer.Ordinal))} {spans}"))
             .ReturnsAsync(0);
+        _store.Setup(s => s.CarryPumpModeSpansFromAsync(It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<PumpFoldSpans>(), It.IsAny<CancellationToken>()))
+            .Callback((DateTime from, WriteOrigin _, PumpFoldSpans spans, CancellationToken _) => _calls.Add($"carry from {from:HH:mm} {spans}"))
+            .ReturnsAsync(0);
         _store.Setup(s => s.KeepPumpModeSpanEndsAsync(It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), It.IsAny<PumpFoldSpans>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .Callback((DateTime from, WriteOrigin _, PumpFoldSpans spans, bool moved, CancellationToken _) =>
                 _calls.Add($"ends {from:HH:mm} {spans}{(moved ? " moved" : "")}"))
@@ -205,6 +208,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
         _calls.Should().Equal(
             $"statuses {PumpFoldSpans.SuspensionsAndLoopModes}",
             $"carry {keys} {PumpFoldSpans.SuspensionsAndLoopModes}",
+            $"carry from 09:00 {PumpFoldSpans.SuspensionsAndLoopModes}",
             $"ends 09:00 {PumpFoldSpans.SuspensionsAndLoopModes} moved");
     }
 

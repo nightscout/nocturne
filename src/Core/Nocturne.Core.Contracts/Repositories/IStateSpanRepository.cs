@@ -306,7 +306,8 @@ public interface IStateSpanRepository
     /// Writes what a rebuild's fold made, all of it or none: <paramref name="changed"/> as
     /// <see cref="UpdateStateSpansAsync"/> writes them, then <paramref name="opened"/> as <see cref="BulkUpsertAsync"/>
     /// does, each given what its replaced row held (<see cref="CarryPumpModeSpansAsync"/>) and dated
-    /// <see cref="StateSpan.CreatedAt"/>, the arrival the fold gave it.
+    /// <see cref="StateSpan.CreatedAt"/>, the arrival the fold gave it. A span opened under a key that has a live span
+    /// keeps the metadata of that span, save the keys the fold sets: a fold run again opens an open suspension again.
     /// </summary>
     /// <param name="changed">The stored spans the fold changed.</param>
     /// <param name="opened">The spans the fold opened.</param>
@@ -326,7 +327,7 @@ public interface IStateSpanRepository
     /// the arrival of the record that opened it, and each metadata key the span lacks. A span dated no later than
     /// that arrival has been carried, and is left as it is, so what a person removed from it since stays removed.
     /// The deleted row is the latest the system deleted under the key, with those before it while the later one
-    /// was itself never carried.
+    /// was itself never carried and the one before it is not dated before the record arrived.
     /// </summary>
     /// <remarks>
     /// A span folded again is a new row, which the store dates when it is written, and the pump-mode clock
@@ -340,6 +341,22 @@ public interface IStateSpanRepository
     /// <returns>The number of spans written.</returns>
     Task<int> CarryPumpModeSpansAsync(
         IReadOnlyDictionary<string, DateTime> opened,
+        WriteOrigin origin,
+        PumpFoldSpans spans = PumpFoldSpans.Suspensions,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="CarryPumpModeSpansAsync"/> for every live span a record dated from <paramref name="from"/> on opened:
+    /// a rebuild carries the spans of each upload as it folds it, and an upload that arrives meanwhile can open the span
+    /// of a record already folded.
+    /// </summary>
+    /// <param name="from">The start of the window <see cref="ResetPumpModeSpansAsync"/> reset.</param>
+    /// <param name="spans">The spans it reset.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>How many spans it changed.</returns>
+    Task<int> CarryPumpModeSpansFromAsync(
+        DateTime from,
         WriteOrigin origin,
         PumpFoldSpans spans = PumpFoldSpans.Suspensions,
         CancellationToken cancellationToken = default);

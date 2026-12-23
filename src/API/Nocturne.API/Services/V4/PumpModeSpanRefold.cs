@@ -24,7 +24,8 @@ namespace Nocturne.API.Services.V4;
 /// (<see cref="IStateSpanRepository.GetPumpModeWindowStartAsync"/>) and no span in it was opened by a
 /// record dated before it (<see cref="IDeviceStatusService.PumpSuspensionWindowStartAsync"/>).</para>
 /// <para>One run resets the window, each run after folds the next uploads holding a page of records, and
-/// the last keeps the ends of the rows replaced. The cursor holds the window's start in whole minutes since
+/// the last carries what an upload that arrived meanwhile left uncarried
+/// (<see cref="IStateSpanRepository.CarryPumpModeSpansFromAsync"/>) and keeps the ends of the rows replaced. The cursor holds the window's start in whole minutes since
 /// the Unix epoch (<see cref="JobCursor.Page"/>) and when the server stored the last upload folded
 /// (<see cref="JobCursor.At"/>): unset until the reset, and <see cref="ResetDone"/> after it. A run that
 /// throws, is cancelled or loses its lease is run again from the same cursor, so the uploads it folded are
@@ -195,6 +196,7 @@ internal static class PumpModeSpanRefold
         if (more)
             return JobOutcome.Resume(new JobCursor(At: new DateTimeOffset(StoredAt(inputs[^1])), Page: startMinute), run.StartedAt);
 
+        await store.CarryPumpModeSpansFromAsync(from, WriteOrigin.Backfill, spans, ct);
         await store.KeepPumpModeSpanEndsAsync(from, WriteOrigin.Backfill, spans, moveEndsWithStarts, ct);
         return JobOutcome.Done;
     }
@@ -233,7 +235,8 @@ internal static class PumpModeSpanRefold
     /// <summary>
     /// The keys of every span the records of <paramref name="upload"/> can open, with its arrival. The fold carries the
     /// spans it opens itself. One an upload that arrived since the reset opened is stored when the rebuild comes to
-    /// its record, which then opens nothing, and its replaced row is still to be carried.
+    /// its record, which then opens nothing, and its replaced row is still to be carried, before the uploads after it
+    /// are folded against its arrival.
     /// </summary>
     private static Dictionary<string, DateTime> OwnKeys(List<Input> upload, PumpFoldSpans spans) =>
         upload.SelectMany(i => KeysOf(i, spans).Select(key => (Key: key, i.Record.ArrivedAt)))

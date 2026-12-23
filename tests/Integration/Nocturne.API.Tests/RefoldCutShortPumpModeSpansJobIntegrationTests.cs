@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Runtime.ExceptionServices;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -639,7 +638,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
     /// </summary>
     /// <remarks>
     /// The second run finds: after the reset, no span and the rows it replaced; after a fold, the spans of the uploads
-    /// folded so far with what they carry; after the last carry, every span; after the ends are kept, a finished rebuild
+    /// folded so far with what they carry; after either carry, every span; after the ends are kept, a finished rebuild
     /// whose cursor is still that of the page.
     /// </remarks>
     [Theory]
@@ -649,6 +648,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
     [InlineData(nameof(ITreatmentService.ReplayPumpSuspensionsAsync), 3, 1)]
     [InlineData(nameof(ITreatmentService.ReplayPumpSuspensionsAsync), 4, 1)]
     [InlineData(nameof(IStateSpanRepository.CarryPumpModeSpansAsync), 4, 1)]
+    [InlineData(nameof(IStateSpanRepository.CarryPumpModeSpansFromAsync), 1, 1)]
     [InlineData(nameof(IStateSpanRepository.KeepPumpModeSpanEndsAsync), 1, 1)]
     public async Task A_rebuild_stopped_after_a_transaction_and_run_again_makes_what_one_run_makes(
         string step, int call, int expectedResets)
@@ -668,25 +668,76 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
 
     /// <summary>
     /// What a person changed on a rebuilt span between two runs, and what they removed from it, stay as they left them.
+    /// The span at the start is still open when the run stops, so the second run opens it again over its stored row; the
+    /// one at 90 minutes has its end.
     /// </summary>
-    [Fact]
-    public async Task An_edit_between_two_runs_is_not_overwritten_by_what_the_rebuild_carries()
+    [Theory]
+    [InlineData(0, 1, "metadata", "site change", "left")]
+    [InlineData(0, 1, """(metadata - 'side') || '{"note": "changed"}'::jsonb""", "changed", null)]
+    [InlineData(0, 1, "NULL", null, null)]
+    [InlineData(90, 4, """(metadata - 'side') || '{"note": "changed"}'::jsonb""", "changed", null)]
+    [InlineData(90, 4, "NULL", null, null)]
+    public async Task What_a_person_left_on_a_span_between_two_runs_is_not_overwritten(
+        int minutes, int foldsBeforeTheStop, string metadata, string? note, string? side)
     {
         var tenant = await CutHistoryAsync();
+        var start = Cut0.AddMinutes(minutes);
+        await SetMetadataAsync(tenant, start, NoteAndSide);
 
-        await StopAfterAsync(tenant, nameof(ITreatmentService.ReplayPumpSuspensionsAsync), 4, between: async () =>
-        {
-            await using var conn = await OpenPostgresAsync();
-            (await conn.ExecuteAsync(
-                """
-                UPDATE state_spans SET metadata = (metadata - 'side') || '{"note": "changed"}'::jsonb
-                WHERE tenant_id = @tenant AND category = 'PumpMode' AND deleted_at IS NULL AND start_timestamp = @start
-                """,
-                ("tenant", tenant.TenantId), ("start", Cut0.AddMinutes(90)))).Should().Be(1);
-        });
+        await StopAfterAsync(
+            tenant, nameof(ITreatmentService.ReplayPumpSuspensionsAsync), foldsBeforeTheStop,
+            between: () => SetMetadataAsync(tenant, start, metadata));
 
-        (await CarriedAsync(tenant))[1].Should().Be(
-            new CarriedRow(Cut0.AddMinutes(90), Cut0.AddMinutes(120), Cut0.AddMinutes(122), "changed", null));
+        var span = (await CarriedAsync(tenant)).Single(s => s.Start == start);
+        (span.Note, span.Side).Should().Be((note, side));
+        span.CreatedAt.Should().Be(Cut0.AddMinutes(minutes == 0 ? 1 : 122));
+    }
+
+    /// <summary>
+    /// A suspension with no stored resume, which a person ended and put a note on, is open until the last step of the
+    /// rebuild. A run stopped before that step or after it leaves the end, the note and the arrival to the second run.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(ITreatmentService.ReplayPumpSuspensionsAsync))]
+    [InlineData(nameof(IStateSpanRepository.CarryPumpModeSpansFromAsync))]
+    [InlineData(nameof(IStateSpanRepository.KeepPumpModeSpanEndsAsync))]
+    public async Task A_treatment_suspension_a_person_ended_keeps_its_end_and_note_when_the_rebuild_stops(string step)
+    {
+        var tenant = await NewTenantAsync();
+        await StoreTreatmentsAsync(tenant, PumpEvent("first", "Pump Suspend", Cut0));
+        await ArriveAsync(tenant, "first", Cut0.AddMinutes(1));
+        await ShapeAsync(tenant, Cut0, end: Cut0.AddMinutes(30));
+        await SetMetadataAsync(tenant, Cut0, NoteAndSide);
+
+        await StopAfterAsync(tenant, step, 1);
+
+        (await CarriedAsync(tenant)).Should().Equal(
+            new CarriedRow(Cut0, Cut0.AddMinutes(30), Cut0.AddMinutes(1), "site change", "left"));
+    }
+
+    /// <summary>
+    /// A resume that arrives once the rebuild has passed the record of the covered suspend opens that suspend's span,
+    /// which no upload still to fold names. The rebuild carries it before it keeps the ends.
+    /// </summary>
+    [Fact]
+    public async Task A_span_an_upload_opens_for_a_record_already_folded_is_carried()
+    {
+        var tenant = await CutHistoryAsync();
+        var folds = 0;
+
+        var (_, failedFrom) = await RunJobFailingOnceAsync(
+            tenant, method => method.Name == nameof(ITreatmentService.ReplayPumpSuspensionsAsync) && ++folds == 4,
+            inputsPerRun: 1, from: CutWindow, between: async () =>
+            {
+                await StoreTreatmentsAsync(tenant, PumpEvent("between", "Pump Resume", Cut0.AddMinutes(61)));
+                (await CarriedAsync(tenant)).Should().Contain(
+                    s => s.Start == Cut0.AddMinutes(90) && s.Note == null, "the upload opened it without its note");
+            });
+
+        failedFrom!.At.Should().Be(new DateTimeOffset(Cut0.AddMinutes(122)), "the covered suspend is behind the cursor");
+        (await CarriedAsync(tenant)).Should().Equal(
+            new CarriedRow(Cut0, Cut0.AddMinutes(60), Cut0.AddMinutes(1), null, null),
+            new CarriedRow(Cut0.AddMinutes(90), Cut0.AddMinutes(120), Cut0.AddMinutes(122), "site change", "left"));
     }
 
     /// <summary>
@@ -726,19 +777,26 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
         await ArriveAsync(tenant, "ends", Cut0.AddMinutes(121));
         await ArriveAsync(tenant, "covered", Cut0.AddMinutes(122));
         await ArriveAsync(tenant, "late", Cut0.AddMinutes(123));
-        await using var conn = await OpenPostgresAsync();
-        (await conn.ExecuteAsync(
-            """
-            UPDATE state_spans
-            SET metadata = coalesce(metadata, '{}'::jsonb) || '{"note": "site change", "side": "left"}'::jsonb
-            WHERE tenant_id = @tenant AND category = 'PumpMode' AND deleted_at IS NULL AND start_timestamp = @start
-            """,
-            ("tenant", tenant.TenantId), ("start", Cut0.AddMinutes(90)))).Should().Be(1);
+        await SetMetadataAsync(tenant, Cut0.AddMinutes(90), NoteAndSide);
         return tenant;
     }
 
+    private const string NoteAndSide = """coalesce(metadata, '{}'::jsonb) || '{"note": "site change", "side": "left"}'::jsonb""";
+
+    /// <summary>Sets the metadata of the live suspension starting at <paramref name="start"/> to the SQL <paramref name="expression"/>.</summary>
+    private async Task SetMetadataAsync(TenantContext tenant, DateTime start, string expression)
+    {
+        await using var conn = await OpenPostgresAsync();
+        (await conn.ExecuteAsync(
+            $"""
+            UPDATE state_spans SET metadata = {expression}
+            WHERE tenant_id = @tenant AND category = 'PumpMode' AND deleted_at IS NULL AND start_timestamp = @start
+            """,
+            ("tenant", tenant.TenantId), ("start", start))).Should().Be(1);
+    }
+
     /// <summary>
-    /// The rebuild of <see cref="CutHistoryAsync"/>, stopped once call <paramref name="call"/> of
+    /// The rebuild from <see cref="CutWindow"/>, stopped once call <paramref name="call"/> of
     /// <paramref name="step"/> has committed, and run again after <paramref name="between"/>.
     /// </summary>
     /// <returns>How many resets were made.</returns>
@@ -892,53 +950,12 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
         RunToDoneAsync(
             new RefoldCutShortPumpModeSpansJob(NullLogger<RefoldCutShortPumpModeSpansJob>.Instance, inputsPerRun), tenant, cursor);
 
-    /// <summary>
-    /// The job as the scheduler runs it, from <paramref name="from"/>, with the first call <paramref name="failsAt"/>
-    /// picks out of the span store, the status service or the treatment service thrown once in place of the call, or the
-    /// first <paramref name="stopsAfter"/> picks thrown once the call has finished, and the run it threw in retried from
-    /// the same cursor after <paramref name="between"/>.
-    /// </summary>
-    /// <returns>How many resets were made, and the cursor of the run that threw.</returns>
-    private async Task<(int Resets, JobCursor? FailedFrom)> RunJobFailingOnceAsync(
+    private Task<(int Resets, JobCursor? FailedFrom)> RunJobFailingOnceAsync(
         TenantContext tenant, Func<MethodInfo, bool> failsAt, int inputsPerRun = PumpModeSpanRefold.InputsPerRun,
-        Func<MethodInfo, bool>? stopsAfter = null, JobCursor? from = null, Func<Task>? between = null)
-    {
-        var job = new RefoldCutShortPumpModeSpansJob(NullLogger<RefoldCutShortPumpModeSpansJob>.Instance, inputsPerRun);
-        var (resets, thrown) = (0, false);
-        var cursor = from;
-        JobCursor? failedFrom = null;
-        while (true)
-        {
-            await using var scope = TenantJobScope.Open(Fixture.Services, tenant, JobScheduler.AuditEndpointOf(JobName));
-            var services = new Intercepting(scope.ServiceProvider, method =>
-            {
-                if (method.Name == nameof(IStateSpanRepository.ResetPumpModeSpansAsync))
-                    resets++;
-                return !thrown && failsAt(method);
-            }, method => !thrown && stopsAfter?.Invoke(method) == true);
-            try
-            {
-                var outcome = await job.RunAsync(
-                    new JobRun(tenant, cursor, thrown ? 1 : 0, services, DateTimeOffset.UtcNow), default);
-                if (outcome is not JobOutcome.Resumed resumed)
-                {
-                    outcome.Should().Be(JobOutcome.Done);
-                    break;
-                }
-
-                cursor = resumed.Cursor;
-            }
-            catch (InvalidOperationException) when (!thrown)
-            {
-                (thrown, failedFrom) = (true, cursor);
-                if (between is not null)
-                    await between();
-            }
-        }
-
-        thrown.Should().BeTrue("the run fails once");
-        return (resets, failedFrom);
-    }
+        Func<MethodInfo, bool>? stopsAfter = null, JobCursor? from = null, Func<Task>? between = null) =>
+        RunFailingOnceAsync(
+            new RefoldCutShortPumpModeSpansJob(NullLogger<RefoldCutShortPumpModeSpansJob>.Instance, inputsPerRun), tenant, failsAt,
+            stopsAfter, from, between);
 
     private async Task NoteAsync(TenantContext tenant, DateTime start)
     {
@@ -1035,57 +1052,4 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
         ReadSpansAsync(tenant, liveOnly: true, "AND category <> 'PumpMode'");
 
     private Task<List<SpanRow>> AllSpansAsync(TenantContext tenant) => ReadSpansAsync(tenant, liveOnly: true);
-
-    /// <summary>
-    /// A run's services, whose span store, status service and treatment service tell <paramref name="fail"/> of each
-    /// call first and fail the calls it returns true for, and throw once a call <paramref name="stop"/> returns true for
-    /// has finished.
-    /// </summary>
-    private sealed class Intercepting(IServiceProvider inner, Func<MethodInfo, bool> fail, Func<MethodInfo, bool> stop) : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => inner.GetService(serviceType) switch
-        {
-            IStateSpanRepository store when serviceType == typeof(IStateSpanRepository) => Failing<IStateSpanRepository>.Wrap(store, fail, stop),
-            IDeviceStatusService statuses when serviceType == typeof(IDeviceStatusService) => Failing<IDeviceStatusService>.Wrap(statuses, fail, stop),
-            ITreatmentService treatments when serviceType == typeof(ITreatmentService) => Failing<ITreatmentService>.Wrap(treatments, fail, stop),
-            var service => service,
-        };
-    }
-
-    public class Failing<T> : DispatchProxy where T : class
-    {
-        private T _inner = null!;
-        private Func<MethodInfo, bool> _fail = null!;
-        private Func<MethodInfo, bool> _stop = null!;
-
-        public static T Wrap(T inner, Func<MethodInfo, bool> fail, Func<MethodInfo, bool> stop)
-        {
-            var proxy = Create<T, Failing<T>>();
-            var failing = (Failing<T>)(object)proxy;
-            failing._inner = inner;
-            failing._fail = fail;
-            failing._stop = stop;
-            return proxy;
-        }
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            if (_fail(targetMethod!))
-                throw new InvalidOperationException($"{targetMethod!.Name} fails once");
-            try
-            {
-                if (!_stop(targetMethod!))
-                    return targetMethod!.Invoke(_inner, args);
-            }
-            catch (TargetInvocationException ex) when (ex.InnerException is not null)
-            {
-                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
-                throw;
-            }
-
-            // Off the caller's synchronization context, which the wait holds.
-            Task.Run(() => (Task)targetMethod!.Invoke(_inner, args)!).GetAwaiter().GetResult();
-            throw new InvalidOperationException($"The run stops after {targetMethod!.Name}");
-        }
-    }
 }

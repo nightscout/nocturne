@@ -268,6 +268,46 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : PumpModeRefoldInt
         (await CreatedAtAsync(tenant, manual.Id)).Should().Be(M1.AddSeconds(30), "the span reads as arriving with its snapshot");
     }
 
+    /// <summary>
+    /// The rebuild after a clock correction, stopped once a transaction committed and run again: the loop-mode span and
+    /// the suspension each keep the note and the arrival, and the suspension, whose resume was deleted, the end its
+    /// replaced row had, moved once.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(IStateSpanRepository.ResetPumpModeSpansAsync), 1)]
+    [InlineData(nameof(IDeviceStatusService.ReplayPumpModesAsync), 1)]
+    [InlineData(nameof(IDeviceStatusService.ReplayPumpModesAsync), 2)]
+    [InlineData(nameof(IDeviceStatusService.ReplayPumpModesAsync), 3)]
+    [InlineData(nameof(IStateSpanRepository.CarryPumpModeSpansFromAsync), 1)]
+    [InlineData(nameof(IStateSpanRepository.KeepPumpModeSpanEndsAsync), 1)]
+    public async Task A_rebuild_of_status_spans_stopped_and_run_again_keeps_notes_arrivals_and_moved_ends(string step, int call)
+    {
+        var manualAt = A1.AddMinutes(5);
+        var tenant = await StoreAsync(
+            TimeSpan.FromHours(1),
+            ("a1", A1, Automatic, false), ("m1", manualAt, Manual, false), ("s1", S1, Manual, true), ("r1", R1, Manual, false));
+        foreach (var span in (await PumpModeSpansAsync(tenant)).Where(s => s.State != Automatic))
+            await NoteAsync(tenant, span.Id);
+        await using (var conn = await OpenPostgresAsync())
+        {
+            (await conn.ExecuteAsync(
+                "UPDATE pump_snapshots SET deleted_at = now() WHERE tenant_id = @tenant AND timestamp = @at",
+                ("tenant", tenant.TenantId), ("at", R1))).Should().Be(1);
+        }
+
+        var calls = 0;
+        await RunFailingOnceAsync(Job(), tenant, _ => false, stopsAfter: method => method.Name == step && ++calls == call);
+
+        var spans = await PumpModeSpansAsync(tenant);
+        spans.Select(s => (s.State, s.Start, s.End)).Should().Equal(
+            (Automatic, A1, manualAt), (Manual, manualAt, (DateTime?)null), (Suspended, S1, R1));
+        foreach (var (span, noted) in spans.Zip(new[] { false, true, true }))
+        {
+            (await NoteOfAsync(tenant, span.Id)).Should().Be(noted ? "site change" : null);
+            (await CreatedAtAsync(tenant, span.Id)).Should().Be(span.Start.AddSeconds(30));
+        }
+    }
+
     [Fact]
     public async Task While_the_cut_short_rebuild_has_still_to_run_the_job_waits_and_writes_nothing()
     {
@@ -370,6 +410,7 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : PumpModeRefoldInt
             await statuses.ReplayPumpModesAsync([record.Id], WriteOrigin.Live, rebuilt: spans);
         }
 
+        await store.CarryPumpModeSpansFromAsync(from, WriteOrigin.Live, spans);
         await store.KeepPumpModeSpanEndsAsync(from, WriteOrigin.Live, spans, moveWithStart: true);
     }
 

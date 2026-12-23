@@ -41,6 +41,9 @@ public class RefoldCutShortPumpModeSpansJobTests
             .Callback((IReadOnlyDictionary<string, DateTime> opened, WriteOrigin _, PumpFoldSpans _, CancellationToken _) =>
                 _calls.Add($"carry {string.Join(",", opened.Keys)}"))
             .ReturnsAsync(0);
+        _store.Setup(s => s.CarryPumpModeSpansFromAsync(It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), PumpFoldSpans.Suspensions, It.IsAny<CancellationToken>()))
+            .Callback((DateTime from, WriteOrigin _, PumpFoldSpans _, CancellationToken _) => _calls.Add($"carry from {from:HH:mm}"))
+            .ReturnsAsync(0);
         _store.Setup(s => s.KeepPumpModeSpanEndsAsync(It.IsAny<DateTime>(), It.IsAny<WriteOrigin>(), PumpFoldSpans.Suspensions, false, It.IsAny<CancellationToken>()))
             .Callback((DateTime from, WriteOrigin _, PumpFoldSpans _, bool _, CancellationToken _) => _calls.Add($"ends {from:HH:mm}"))
             .ReturnsAsync(0);
@@ -121,6 +124,7 @@ public class RefoldCutShortPumpModeSpansJobTests
             "treatments t1", $"carry {PumpSuspensionSpanKeys.OfTreatment("t1")}",
             "statuses s2,s2b", $"carry {Key("s2")},{Key("s2b")}",
             "statuses s3", $"carry {Key("s3")}",
+            $"carry from {From:HH:mm}",
             $"ends {From:HH:mm}");
     }
 
@@ -246,7 +250,7 @@ public class RefoldCutShortPumpModeSpansJobTests
 
         (await RunAsync(Window(storedThrough: 1))).Should().Be(JobOutcome.Done);
 
-        _calls.Should().Equal($"ends {From:HH:mm}");
+        _calls.Should().Equal($"carry from {From:HH:mm}", $"ends {From:HH:mm}");
     }
 
     private string Key(string name) => PumpSuspensionSpanKeys.OfStatus(_names.Single(n => n.Value == name).Key);
