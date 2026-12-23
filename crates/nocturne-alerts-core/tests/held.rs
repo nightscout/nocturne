@@ -600,6 +600,198 @@ fn a_decision_ahead_within_the_tolerance_starts_the_hold_once_unreported() {
     }
 }
 
+/// Two pump modes, and an override that the auto-resolve tree reads, start ahead
+/// of the clock: each fact is reported once, by its furthest instant, wherever in the
+/// rule it is read.
+#[test]
+fn every_anchor_ahead_is_reported_by_its_furthest_instant() {
+    let t0 = base();
+    let mode = |mode: &str| {
+        json!({ "type": "pump_state",
+            "pump_state": { "mode": mode, "is_active": true, "for_minutes": 30 } })
+    };
+    let wire: WireRule = serde_json::from_value(json!({
+        "id": RULE_ID,
+        "condition_type": "composite",
+        "condition_params": { SCHEMA_VERSION: CURRENT_SCHEMA, "operator": "or",
+            "conditions": [mode("Sleep"), mode("Exercise"),
+                { "type": "threshold", "threshold": { "operator": "<", "value": 70 } }] },
+        "auto_resolve_enabled": true,
+        "auto_resolve_params": { SCHEMA_VERSION: CURRENT_SCHEMA, "type": "override_active",
+            "override_active": { "is_active": true, "for_minutes": 30 } },
+    }))
+    .unwrap();
+    let rule = Rule::try_from(wire).unwrap();
+    let ahead = |minutes| t0 + TimeDelta::minutes(minutes);
+    for (sleep, exercise) in [(20, 45), (45, 20)] {
+        let ctx: SensorContext = serde_json::from_value(json!({
+            "latest_value": 60,
+            "latest_timestamp": t0,
+            "active_pump_modes": [
+                { "mode": "Sleep", "started_at": ahead(sleep) },
+                { "mode": "Exercise", "started_at": ahead(exercise) },
+            ],
+            "active_override": { "started_at": ahead(10) },
+        }))
+        .unwrap();
+        let e = evaluate_rule(&rule, &ctx, t0, &mut EngineState::new(), false)
+            .evaluation
+            .unwrap();
+        assert_eq!(
+            e.clock_anomaly.iter().collect::<Vec<_>>(),
+            [
+                (ClockAnchor::ActiveOverride, TimeDelta::minutes(10)),
+                (ClockAnchor::ActivePumpModes, TimeDelta::minutes(45)),
+            ]
+        );
+    }
+}
+
+/// A hold that began ahead of the clock is reported, and reaches no bound.
+#[test]
+fn a_hold_ahead_of_the_clock_is_reported() {
+    let t0 = base();
+    let since = t0 + TimeDelta::minutes(30);
+    let mut state = restored(TrackerState {
+        state: TrackerStateKind::Active,
+        active_excursion: Some(1),
+        last_excursion: 1,
+        updated_at: since,
+        hysteresis_started_at: None,
+        awaiting_rearm: false,
+        held_since: Some(since),
+        lifecycle: Default::default(),
+    });
+    let e = evaluate_rule(
+        &low_rule(),
+        &SensorContext::default(),
+        t0,
+        &mut state,
+        false,
+    )
+    .evaluation
+    .unwrap();
+    assert!(!e.held_too_long);
+    assert!(
+        e.clock_anomaly
+            .iter()
+            .any(|a| a == (ClockAnchor::HeldSince, TimeDelta::minutes(30)))
+    );
+}
+
+/// Suspended since 11:45, first told at 12:20 after a held evaluation at
+/// 12:00: nothing said that it was not suspended, so the run is 35 minutes old.
+#[test]
+fn a_run_that_only_a_hold_preceded_starts_where_its_fact_did() {
+    let suspended_for = |minutes: i64| {
+        json!({ "type": "sustained", "sustained": { "minutes": minutes,
+            "child": { "type": "pump_suspended", "pump_suspended": { "is_active": true } } } })
+    };
+    let ctx = |iob: i64, since: Option<i64>| -> SensorContext {
+        serde_json::from_value(json!({
+            "iob_units": iob,
+            "has_ever_pump_snapshot": since.is_some(),
+            "active_pump_suspension":
+                since.map(|m| json!({ "started_at": base() + TimeDelta::minutes(m) })),
+        }))
+        .unwrap()
+    };
+    let opened = |rule: &Rule, held: &SensorContext, told: &SensorContext| {
+        let mut state = EngineState::new();
+        let first = evaluate_rule(rule, held, base(), &mut state, false)
+            .evaluation
+            .unwrap();
+        assert!(first.root.is_unknown());
+        let now = base() + TimeDelta::minutes(20);
+        let e = evaluate_rule(rule, told, now, &mut state, false)
+            .evaluation
+            .unwrap();
+        e.transition.kind == TransitionType::ExcursionOpened
+    };
+    let mut body = suspended_for(30);
+    let enabled = |mut rule: Rule| {
+        rule.enabled_at = Some(base() - TimeDelta::hours(1));
+        rule
+    };
+    let alone = enabled(rule("sustained", body["sustained"].take()));
+    assert!(opened(&alone, &ctx(1, None), &ctx(1, Some(-15))));
+
+    // A sibling run was seen not true at 12:00, so the rule had been judged, and
+    // the run of the suspension starts now, at 12:20.
+    let beside = enabled(rule(
+        "composite",
+        json!({ "operator": "or", "conditions": [
+            { "type": "sustained", "sustained": { "minutes": 30,
+                "child": { "type": "iob", "iob": { "operator": ">", "value": 5 } } } },
+            suspended_for(30),
+        ] }),
+    ));
+    assert!(!opened(&beside, &ctx(1, None), &ctx(1, Some(-15))));
+}
+
+/// The rule is reported blind 24 hours after it went blind, whatever closed its
+/// excursion in between.
+#[test]
+fn a_close_during_a_hold_does_not_restart_it() {
+    let t0 = base();
+    let rule = low_rule();
+    let mut state = restored(TrackerState {
+        state: TrackerStateKind::Active,
+        active_excursion: Some(1),
+        last_excursion: 1,
+        updated_at: t0,
+        hysteresis_started_at: None,
+        awaiting_rearm: false,
+        held_since: Some(t0),
+        lifecycle: Default::default(),
+    });
+    let _ = state
+        .tracker
+        .force_close(RULE_ID, CloseReason::Manual, t0 + TimeDelta::hours(6));
+    let mut held = |after: TimeDelta| {
+        evaluate_rule(
+            &rule,
+            &SensorContext::default(),
+            t0 + after,
+            &mut state,
+            false,
+        )
+        .evaluation
+        .unwrap()
+        .held_too_long
+    };
+    assert!(!held(TimeDelta::hours(7)));
+    assert!(held(HOLD_BOUND));
+}
+
+/// An auto-resolved rule waits for its re-arm through a hold of any length,
+/// so the same standing condition is not a new alert after it.
+#[test]
+fn a_hold_past_its_bound_keeps_a_rule_waiting_for_its_rearm() {
+    let t0 = base();
+    let mut state = restored(TrackerState {
+        state: TrackerStateKind::Idle,
+        active_excursion: None,
+        last_excursion: 1,
+        updated_at: t0,
+        hysteresis_started_at: None,
+        awaiting_rearm: true,
+        held_since: Some(t0),
+        lifecycle: Default::default(),
+    });
+    let e = evaluate_rule(
+        &low_rule(),
+        &SensorContext::default(),
+        t0 + HOLD_BOUND,
+        &mut state,
+        false,
+    )
+    .evaluation
+    .unwrap();
+    assert!(e.held_too_long);
+    assert!(e.tracker.unwrap().awaiting_rearm);
+}
+
 /// A stored state an older engine wrote after a hold began: `updated_at`
 /// later than `held_since`, in any state that engine can leave (an active or
 /// idle rule, or a hysteresis it began before the stale bound).

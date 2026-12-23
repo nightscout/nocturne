@@ -727,6 +727,10 @@ fn validation_rejects_time_windows_that_never_open() {
         at_leaf("time_of_day", &[Reason::InvalidTime("from")])
     );
     assert_eq!(
+        issues_of("time_of_day", json!({ "from": "+9:30", "to": "17:00" })),
+        at_leaf("time_of_day", &[Reason::InvalidTime("from")])
+    );
+    assert_eq!(
         issues_of("time_of_day", json!({ "from": "09:00", "to": "24:00" })),
         at_leaf("time_of_day", &[Reason::InvalidTime("to")])
     );
@@ -1427,4 +1431,22 @@ fn no_snooze_conditions_read_as_an_empty_composite_naming_schema_2() {
         validate_node(&tree, SNOOZE_ROOT),
         vec![issue(SNOOZE_ROOT, Reason::ListEmpty("conditions"))]
     );
+}
+
+/// Only a tree's root names its schema: inside a payload it is a field like
+/// any other the engine does not know.
+#[test]
+fn a_schema_version_inside_a_payload_is_an_unknown_field() {
+    let limit = json!({ "operator": "<",
+        "value_from": { "fact": "target_low", "schema_version": 2 } });
+    let count = json!({ "window_minutes": 30,
+        "reading": { "operator": "<", "value": 70 },
+        "count": { "operator": ">=", "value": 2, "schema_version": 2 } });
+    for (kind, payload) in [("threshold", limit), ("glucose_count", count)] {
+        let codes: Vec<&str> = issues_of(kind, payload)
+            .iter()
+            .map(|e| e.reason.code())
+            .collect();
+        assert_eq!(codes, ["unknown_field"], "{kind}");
+    }
 }
