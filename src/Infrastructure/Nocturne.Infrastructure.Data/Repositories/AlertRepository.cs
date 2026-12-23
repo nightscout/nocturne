@@ -648,7 +648,7 @@ public class AlertRepository : IAlertRepository
         return await context.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
             var ended = await context.AlertExcursions.OfCondition()
-                .Where(e => e.Id == excursionId && e.SilencedAt == silencedSince
+                .Where(e => e.Id == excursionId && e.EndedAt == null && e.SilencedAt == silencedSince
                             && (at == null || e.HysteresisStartedAt == hysteresisStartedAt))
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, (DateTime?)null), token);
             if (ended == 0)

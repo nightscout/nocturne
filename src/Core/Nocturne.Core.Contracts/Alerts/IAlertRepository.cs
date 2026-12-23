@@ -186,7 +186,7 @@ public interface IAlertRepository
     /// <summary>
     /// Ends the silence of <paramref name="excursionId"/> while it still holds the value
     /// <paramref name="silencedSince"/> the engine read, so of two releases of one silence only one
-    /// ends it, with the event of its end at <paramref name="endedAt"/> on the alarm's timeline. With
+    /// ends it, and only while the excursion is open, with the event of its end at <paramref name="endedAt"/> on the alarm's timeline. With
     /// <paramref name="renotifyAt"/>, the same write records it as the start of the
     /// latest send of the excursion's unresolved instances (<c>renotified_at</c>) and holds its
     /// opening owed, as <see cref="EndLapsedSnoozeAsync"/> does, and only while the excursion still
@@ -335,7 +335,7 @@ public interface IAlertRepository
     /// The mark stands until the instance is sent: each write that records a re-notification
     /// (<see cref="RecordRepeatAsync"/>, <see cref="EndLapsedSnoozeAsync"/> and
     /// <see cref="EndSilenceAsync"/> with a <c>renotifyAt</c>) clears it. A re-notification Do Not
-    /// Disturb covers is not recorded, so it leaves the mark. The one after a long gap is recorded before
+    /// Disturb covers is not recorded, so it leaves the mark, and marks an instance never sent. The one after a long gap is recorded before
     /// Do Not Disturb is read, and marks the instance again when it is covered.
     /// <para>
     /// Does nothing to an instance with a delivery row: its dispatch may have reached a channel, and

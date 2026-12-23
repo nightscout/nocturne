@@ -170,10 +170,8 @@ public class ExcursionTrackerSeamTests
         f.Repository.Excursions[opened.ExcursionId!.Value].EndedAt.Should().Be(T0.AddMinutes(5));
         f.State.Should().BeEquivalentTo(new
         {
-            State = "idle",
-            ActiveExcursionId = (Guid?)null,
-            HysteresisStartedAt = (DateTime?)null,
-            UpdatedAt = T0.AddMinutes(5),
+            State = "idle", ActiveExcursionId = (Guid?)null,
+            HysteresisStartedAt = (DateTime?)null, UpdatedAt = T0.AddMinutes(5),
         });
     }
 
@@ -197,9 +195,7 @@ public class ExcursionTrackerSeamTests
 
         f.State.Should().BeEquivalentTo(new
         {
-            State = "hysteresis",
-            HysteresisStartedAt = (DateTime?)T0.AddMinutes(10),
-            UpdatedAt = T0.AddMinutes(10),
+            State = "hysteresis", HysteresisStartedAt = (DateTime?)T0.AddMinutes(10), UpdatedAt = T0.AddMinutes(10),
             ActiveExcursionId = opened.ExcursionId,
         });
     }
@@ -226,10 +222,8 @@ public class ExcursionTrackerSeamTests
             new ExcursionTransition(ExcursionTransitionType.HysteresisStarted, opened.ExcursionId));
         f.State.Should().BeEquivalentTo(new
         {
-            State = "hysteresis",
-            ActiveExcursionId = opened.ExcursionId,
-            HysteresisStartedAt = (DateTime?)T0.AddMinutes(1),
-            AwaitingRearm = false,
+            State = "hysteresis", ActiveExcursionId = opened.ExcursionId,
+            HysteresisStartedAt = (DateTime?)T0.AddMinutes(1), AwaitingRearm = false,
         });
 
         f.Repository.States[RuleId] = Unknown(null);
@@ -271,9 +265,7 @@ public class ExcursionTrackerSeamTests
         f.Repository.Excursions[first.ExcursionId!.Value].EndedAt.Should().Be(T0.AddMinutes(1));
         f.State.Should().BeEquivalentTo(new
         {
-            State = "idle",
-            ActiveExcursionId = (Guid?)null,
-            UpdatedAt = T0.AddMinutes(1),
+            State = "idle", ActiveExcursionId = (Guid?)null, UpdatedAt = T0.AddMinutes(1),
             AwaitingRearm = reason == ExcursionCloseReason.AutoResolve,
         });
 

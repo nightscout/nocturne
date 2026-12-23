@@ -98,7 +98,7 @@ describe("SupersedesSection", () => {
     await expect.element(checkbox).toBeDisabled();
     await expect
       .element(checkbox)
-      .toHaveAccessibleDescription("That alert is more severe than this alert. It always sends.");
+      .toHaveAccessibleDescription("That alert is more severe than this alert. This alert cannot replace it.");
     await expect.element(page.getByRole("checkbox", { name: "Low", exact: true })).toBeEnabled();
 
     await view.rerender({ severity: AlertRuleSeverity.Critical });

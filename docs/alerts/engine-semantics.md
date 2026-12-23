@@ -1948,8 +1948,10 @@ open rule supersedes it, directly or transitively: the rule is reached from an o
   silences nothing. A rule it would have silenced then meets Do Not Disturb itself: it is sent when it
   gets through, and muted when it does not.
 
-An open rule that was acknowledged or snoozed still silences, since a person answered it. So does one
-that was sent before Do Not Disturb began, since a person was told.
+An open rule that is not muted still silences when it was acknowledged or snoozed, since a person
+answered it, and when it was sent before Do Not Disturb began, since a person was told. The engine
+knows no channels, so an open rule whose channels do not work silences a rule no more severe than
+itself, and so does a rule in hysteresis that was itself silent, until it resumes or closes.
 
 The host never decides silence. It sends the data, `supersession`: every rule's stored `supersedes`,
 keyed by the rule that declares it; `severities`, the severity of each rule; `open`, the rules with an
@@ -1959,10 +1961,11 @@ compared with none. The engine reads a rule that no open rule reaches as not sil
 rule that silences: of several, the one the fewest steps away, then the most severe, then the lowest
 id (`superseded_by` in the response of `evaluate`, `tracker_process` and `tracker_act`).
 
-Validation refuses a save that lets a rule supersede a more severe one, directly or through other
-rules, whether the save changes the relation or the severity of either rule. A pair stored before the
-rule existed stays in the store, does not stop an edit that leaves it, and silences nothing, so the
-more severe alert it held silent is released by the next check.
+Validation refuses an edit that lets a rule supersede a more severe one, directly or through other
+rules, whether it changes the relation or the severity of either rule. A severity that the host sets
+itself (a tracker's threshold, a setup preset on an adopted rule) is not refused. A pair stored that way,
+or before this check existed, stays in the store, does not stop an edit that leaves it, and silences
+nothing, so the more severe alert it held silent is released by the next check.
 
 Validation keeps cycles out of the store, and the engine does not rely on it. A rule is silent only
 when an open rule reaches it and it does not reach that open rule back: the rules of one cycle (one
@@ -2002,7 +2005,8 @@ not sent twice. A `snooze_lapsed` may carry the same `supersession`: a lapse tha
 while the rule is silent is `snooze_ended` with `quiet` `superseded` and records
 `silenced_since`, so its release re-notifies; a lapse that re-notifies clears `silenced_since`.
 
-**Host.** While an alert is silent nothing is sent for it: its opening is settled without a send,
+**Host.** A release or a lapse that Do Not Disturb covers sends nothing, and mutes an alert that was
+never sent. While an alert is silent nothing is sent for it: its opening is settled without a send,
 a lapse ends quietly, its pending deliveries expire and its alarm clears. It stays in the active
 lists, marked silent. A host runs the `supersession` action for each open excursion of a rule that
 another rule supersedes, and for each that is silent, whenever the open set may have changed or a

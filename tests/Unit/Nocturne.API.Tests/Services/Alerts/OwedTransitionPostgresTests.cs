@@ -1749,6 +1749,51 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         (await tenant.SilencedAtAsync(excursion)).Should().Be(Opened, "the resume releases it");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_release_Do_Not_Disturb_covers_mutes_only_an_alert_that_was_never_sent(bool openedSilent)
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning);
+        var higher = await tenant.HigherRuleAsync();
+        var excursion = await tenant.OpenAsync(silent: openedSilent);
+        var process = tenant.Process();
+        await tenant.HandleOpenedAsync(process, excursion);
+        await tenant.CheckSupersessionAsync(process);
+        tenant.Dnd = new HashSet<DndScope> { DndScope.All };
+        await tenant.EndAsync(higher);
+
+        await tenant.CheckSupersessionAsync(process);
+
+        (await tenant.SilencedAtAsync(excursion)).Should().BeNull();
+        tenant.Sends.Should().Be(openedSilent ? 0 : 1);
+        (await tenant.Repository().GetSupersessionAsync(CancellationToken.None)).Muted
+            .Should().BeEquivalentTo(openedSilent ? [tenant.Rule.Id] : Array.Empty<Guid>());
+    }
+
+    [Fact]
+    public async Task A_release_that_a_close_overtook_sends_nothing_and_records_no_end()
+    {
+        var tenant = await SeedAsync();
+        var higher = await tenant.HigherRuleAsync();
+        var excursion = await tenant.OpenAsync(silent: true);
+        await tenant.HandleOpenedAsync(tenant.Process(), excursion);
+        await tenant.EndAsync(higher);
+        var checking = tenant.Hooked();
+        checking.BeforeEndSilence = async () =>
+        {
+            checking.BeforeEndSilence = null;
+            await tenant.EndAsync(excursion);
+        };
+
+        await tenant.CheckSupersessionAsync(tenant.Process(checking));
+
+        tenant.Sends.Should().Be(0);
+        await using var db = tenant.Context();
+        (await db.AlertExcursionEvents.Where(e => e.AlertExcursionId == excursion).Select(e => e.Kind).ToListAsync())
+            .Should().Equal(AlertExcursionEventKind.Superseded);
+    }
+
     /// <summary>
     /// A re-notification dies once it is sent, with its excursion still open, and the sweep re-runs
     /// the opening it holds owed.

@@ -83,7 +83,7 @@
               </p>
             {:else if moreSevere}
               <p id="supersedes-{id}-blocked" class="text-xs text-muted-foreground">
-                That alert is more severe than this alert. It always sends.
+                That alert is more severe than this alert. This alert cannot replace it.
               </p>
             {/if}
           </div>

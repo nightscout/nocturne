@@ -119,7 +119,8 @@ public static class RuleGraph
 /// <summary>
 /// The severity rule of the <c>supersedes</c> relation: a rule never supersedes a more severe one,
 /// directly or through other rules (docs/alerts/engine-semantics.md §6.5.6). The engine ignores a
-/// stored relation that breaks it, and no save makes one.
+/// stored relation that breaks it. No edit of a rule makes one; a severity that follows a tracker's
+/// threshold, or that a setup preset gives an adopted rule, can.
 /// </summary>
 public static class SupersedesSeverity
 {

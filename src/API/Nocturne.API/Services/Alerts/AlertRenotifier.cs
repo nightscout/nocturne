@@ -24,9 +24,11 @@ namespace Nocturne.API.Services.Alerts;
 /// the channels of the members who did not mute. An excursion that ended while
 /// the alert was sent has its close owed again before the opening is settled, so the sweep finishes
 /// a run that dies between; the caller runs that close
-/// (<see cref="IExcursionResolutionHandler.CloseAgainIfEndedAsync"/>). A <c>recorded</c> send has cleared the
-/// instance's suppression already, so one that Do Not Disturb covers marks it again, or every alarm
-/// that sounds would take it up.
+/// (<see cref="IExcursionResolutionHandler.CloseAgainIfEndedAsync"/>). A quiet that ends under Do Not
+/// Disturb marks an instance no channel has had, such as one that opened silent, as suppressed, or every
+/// alarm that sounds would take it up and its rule would silence others (docs/alerts/engine-semantics.md
+/// §6.5.6). A <c>recorded</c> send has cleared the mark already, so it is marked before its opening is
+/// settled; any other is marked only once this run ended the quiet, since the run that won may send it.
 /// </remarks>
 internal sealed class AlertRenotifier(
     ITenantAccessor tenantAccessor,
@@ -95,9 +97,11 @@ internal sealed class AlertRenotifier(
             logger.LogInformation(
                 "DND (scope {Scope}) covers rule {RuleName}; alert instance {InstanceId} is not re-notified",
                 scope, rule.Name, instanceId);
+            var reason = DndSuppressionGate.SuppressionReason(scope);
             if (recorded)
-                await repository.MarkInstanceSuppressedAsync(instanceId, DndSuppressionGate.SuppressionReason(scope), ct);
-            await end(null);
+                await repository.MarkInstanceSuppressedAsync(instanceId, reason, ct);
+            if (await end(null) != QuietEnd.Lost && !recorded)
+                await repository.MarkInstanceSuppressedAsync(instanceId, reason, ct);
             return Renotification.NotSent;
         }
 

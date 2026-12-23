@@ -140,9 +140,9 @@ describe("timelineEntryText", () => {
         entry({ ...system, kind: AlertTimelineEntryKind.Superseded, supersededBy: "Urgent low" })
       )
     ).toBe('Silenced because "Urgent low" was active');
-    expect(
-      timelineEntryText(entry({ ...system, kind: AlertTimelineEntryKind.Superseded }))
-    ).toBe("Silenced because an alert that replaces this one was active");
+    expect(timelineEntryText(entry({ ...system, kind: AlertTimelineEntryKind.Superseded }))).toBe(
+      "Silenced because an alert that replaces this one was active"
+    );
     expect(
       timelineEntryText(entry({ ...system, kind: AlertTimelineEntryKind.SupersessionEnded }))
     ).toBe("The silence ended. The alert was still active.");
