@@ -32,10 +32,12 @@ WORKDIR /opt/nocturne/web/packages/app
 # /baseline holds that API, the settings template it reads, and its .NET when this app has no
 # runtime of that major version. It is empty over the base image.
 FROM ${BASELINE_APP} AS baseline-app
+ARG BASELINE_APP
+ARG BUILD_FROM
 COPY --from=api /usr/share/dotnet/shared/Microsoft.AspNetCore.App /tmp/runtimes
 RUN set -eux; \
     install -d /baseline; \
-    [ -d /opt/nocturne/api ] || exit 0; \
+    [ "$BASELINE_APP" != "$BUILD_FROM" ] || exit 0; \
     mv /opt/nocturne/api /baseline/api; \
     install -d /baseline/settings; \
     cp /usr/share/nocturne/api.env /usr/share/nocturne/secrets /usr/share/nocturne/variables /baseline/settings/; \

@@ -109,6 +109,7 @@ async Task<int> Squash(string floor, string release)
     Console.WriteLine($"[squash] Deleted {replaced.Count} files up to {floor}.");
     Console.WriteLine($"[squash] Wrote {timestamp}_Baseline (.cs, .Designer.cs, .sql: {dump.Length / 1024} KB) for {release}.");
     Console.WriteLine("[squash] Next: dotnet run scripts/squash-migrations.cs -- verify");
+    Console.WriteLine("[squash] Then: dotnet run scripts/publish-release.cs, since the Home Assistant app carries the API of the baseline's release");
     return 0;
 }
 

@@ -115,7 +115,7 @@ The Docker Compose bundles (`deploy/docker-compose/`, `deploy/portainer/`) are t
 
 The install scripts under `deploy/install/`, `deploy/oracle-cloud/` and `deploy/proxmox/` are generated the same way, by the `install-scripts` publish step (`InstallScriptPublisher`). Edit their sources in `src/Aspire/Nocturne.Aspire.Host/install/`, never the copies in `deploy/`. `install.sh` is the installer for any Linux server; `oracle-cloud-install.sh` and `proxmox-install.sh` embed it whole, run it on the instance or in the container, and source it for the shared checks and messages. The secrets `install.sh` generates are the AppHost's secret parameters that carry publish metadata.
 
-`deploy/home-assistant/` is the Home Assistant app repository, written by the `home-assistant-app` publish step (`HomeAssistantAppPublisher`). Its sources are in `src/Aspire/Nocturne.Aspire.Host/home-assistant/`. The step adds `rootfs/usr/share/nocturne/` from the published compose file: every service's environment, the gateway's routes as Caddy routes, the Postgres settings and the generated secrets. A compose change the single-container app cannot reproduce fails the publish. The app store offers only the newest release, so the image also carries the API of the release the database baseline names, and `baseline-release` runs its `migrate` first on a database from before that release; an app that skipped one release upgrades, one that skipped more is still refused.
+`deploy/home-assistant/` is the Home Assistant app repository, written by the `home-assistant-app` publish step (`HomeAssistantAppPublisher`). Its sources are in `src/Aspire/Nocturne.Aspire.Host/home-assistant/`. The step adds `rootfs/usr/share/nocturne/` from the published compose file: every service's environment, the gateway's routes as Caddy routes, the Postgres settings and the generated secrets. A compose change the single-container app cannot reproduce fails the publish. The app store offers only the newest release, so the image also carries the API of the release the database baseline names (none while that release is older than the app itself, as v0.3.0 is), and `baseline-release` runs its `migrate` first on a database from before that release; an app that skipped one release upgrades, one that skipped more is still refused.
 
 The sources of both hold no copy of a fact the AppHost declares. A fact they share with it (the image repository, the proxy port, the Postgres major version, the domain pattern) is a `@@NAME@@` that the publisher fills from `PublishedStack`, which the AppHost also declares the stack with; the web image's environment, its import check and the pnpm version that installs its production dependencies are read from `Dockerfile.web`. A placeholder without a value fails the publish.
 
@@ -278,7 +278,8 @@ squash `main` to N's last migration, so N+1 upgrades from N or later; never squa
 to a migration only `main` has, since an instance on the release has to hold the id
 the baseline reuses. N+1's release notes state that minimum. An instance that
 cannot finish N's migrations cannot be rescued by a later release either: the fix
-has to ship as a patch release of N.
+has to ship as a patch release of N. When a patch of N repairs its migrations, `<vN>` below is
+that patch: the refusal names it, and the Home Assistant app carries its API.
 
 ```bash
 dotnet run scripts/squash-migrations.cs -- squash <last-migration-id-of-N> <vN>

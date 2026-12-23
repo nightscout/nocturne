@@ -6,7 +6,7 @@ set -euo pipefail
 
 readonly CARRIED=/opt/nocturne/baseline
 # Holds the release while its migrate runs. The baseline is recorded before the release's data
-# passes run, so a run stopped between the two would otherwise look finished.
+# passes run, so a run that was killed between the two would otherwise look finished.
 readonly UNFINISHED=/data/baseline-unfinished
 
 read -r BASELINE RELEASE < /usr/share/nocturne/baseline
@@ -33,7 +33,7 @@ needed() {
 }
 
 migrate() {
-  echo "The database is from a release older than $RELEASE. Running the migrations of $RELEASE first, then this version starts."
+  echo "The database is from a release older than $RELEASE. Running the migrations of $RELEASE before this version starts."
   printf '%s\n' "$RELEASE" > "$UNFINISHED"
 
   local settings=() dotnet=/usr/share/dotnet child status=0
@@ -52,6 +52,13 @@ migrate() {
     wait "$child" || status=$?
   done
 
+  # A run that ended by itself at the baseline left only passes it could not finish. The API serves
+  # with those left, and would never start here if they were waited for.
+  if (( status != 0 && status < 128 )) && ! predates_baseline; then
+    rm -f "$UNFINISHED"
+    echo "The migrations of $RELEASE are applied, but some of its work did not finish. The lines above name it. This version starts."
+    exit 0
+  fi
   if (( status != 0 )); then
     echo "The migrations of $RELEASE did not finish. The lines above say why. Nocturne tries again."
     exit "$status"
