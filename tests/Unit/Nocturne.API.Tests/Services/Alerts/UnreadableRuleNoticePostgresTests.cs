@@ -536,7 +536,7 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
     [Theory]
     [InlineData("severity", "normal", "tracker_age", "normal", AlertRuleReviewReasons.SeverityUnrecognized, null)]
     [InlineData("condition_type", "tracker_age_legacy", "tracker_age_legacy", "warning", AlertRuleReviewReasons.ConditionTypeUnrecognized, null)]
-    [InlineData("severity", "normal", "tracker_age", "normal", AlertRuleReviewReasons.ConditionDurationRounded, AlertRuleReviewReasons.ConditionDurationRounded)]
+    [InlineData("severity", "normal", "tracker_age", "normal", AlertRuleReviewReasons.ConditionDurationRounded + "," + AlertRuleReviewReasons.SeverityUnrecognized, AlertRuleReviewReasons.ConditionDurationRounded)]
     public async Task A_tracker_disable_of_a_rule_holding_a_value_no_member_has_stores_the_reason_and_keeps_the_value(
         string column, string unreadable, string conditionType, string severity, string reason, string? storedReason)
     {

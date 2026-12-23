@@ -69,7 +69,7 @@ public sealed record AlertChannelSecret(
 /// A stored <see cref="AlertRule"/>, enabled or not, with what the rule editor reads beside its
 /// evaluated fields.
 /// </summary>
-/// <param name="ReviewReason">The stored review reason, one of <see cref="AlertRuleReviewReasons"/>, or null.</param>
+/// <param name="ReviewReason">The review reasons as stored (<see cref="AlertRuleReviewReasons.Stored"/>), or null.</param>
 /// <param name="Channels">The rule's channels in <see cref="AlertRuleChannelSnapshot.SortOrder"/>.</param>
 /// <param name="Unreadable">The columns <see cref="Rule"/> shows a stand-in for.</param>
 public sealed record AlertRuleRecord(
@@ -83,20 +83,13 @@ public sealed record AlertRuleRecord(
 {
     /// <summary>
     /// Every review reason the rule's owner is shown: one for each stand-in <see cref="Rule"/> shows,
-    /// then the stored one. The owner's save clears them all, so none may be left out.
+    /// then the stored ones. The owner's save clears them all, so none may be left out.
     /// </summary>
     public IReadOnlyList<string> ShownReviewReasons =>
-        [.. StandInReviewReasons(Unreadable).Concat(ReviewReason is { } stored ? [stored] : []).Distinct()];
-
-    /// <summary>
-    /// The reason a data repair gives a rule it stores a stand-in for: the condition type's, else
-    /// the severity's, as the column holds one.
-    /// </summary>
-    internal static string? StandInReviewReason(AlertRuleUnreadableValues standIns) =>
-        StandInReviewReasons(standIns).FirstOrDefault();
+        [.. StandInReviewReasons(Unreadable).Concat(AlertRuleReviewReasons.Read(ReviewReason)).Distinct()];
 
     /// <summary>The reason for each of <paramref name="standIns"/>. No reason names a scope class.</summary>
-    private static IEnumerable<string> StandInReviewReasons(AlertRuleUnreadableValues standIns)
+    internal static IEnumerable<string> StandInReviewReasons(AlertRuleUnreadableValues standIns)
     {
         if (standIns.HasFlag(AlertRuleUnreadableValues.ConditionType))
             yield return AlertRuleReviewReasons.ConditionTypeUnrecognized;

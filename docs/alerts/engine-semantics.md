@@ -182,7 +182,9 @@ an issue of the body with the reason `not_found` on `alert_id`. The host leaves 
 evaluation (§7), and it can only be made to fire by an edit, so it is treated as a body that cannot be
 evaluated: its recipients are sent the `unevaluable` notice for that version of the body, the rule's
 stored problems list it, and it does not count as covering lows. A save that leaves the rule on, and the
-toggle that turns it on, are refused with a 400; a save that leaves it off is not. A delete takes the
+toggle or setup save that turns it on, are refused with a 400; a save that leaves it off is not. Only the
+body is read this way: an auto-resolve or snooze tree that names a rule that is gone is evaluated with
+that rule not firing (§3). A delete takes the
 lock those writes check under, so it cannot land between the check and the save. A rule that reads one
 that is only turned off is left out of evaluation too, and is not reported.
 

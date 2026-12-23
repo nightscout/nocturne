@@ -1174,7 +1174,8 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
     {
         var run = await SeedAsync();
         AlertRuleSnapshot Reads(Guid target) => run.Rule(
-            $$"""{"schema_version":2,"alert_id":"{{target}}","state":"firing"}""") with { ConditionType = AlertConditionType.AlertState };
+            $$"""{"schema_version":2,"alert_id":"{{target}}","state":"firing"}""") with
+        { ConditionType = AlertConditionType.AlertState };
         var chained = Reads(Guid.CreateVersion7());
 
         await run.CheckAsync(run.Process(), Enabled(chained), CancellationToken.None);
@@ -1195,10 +1196,16 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         var run = await SeedAsync();
         await run.SetEnabledAsync(run.OtherRuleId, false);
         AlertRuleSnapshot Reads(Guid target) => run.Rule(
-            $$"""{"schema_version":2,"alert_id":"{{target}}","state":"firing"}""") with { ConditionType = AlertConditionType.AlertState };
+            $$"""{"schema_version":2,"alert_id":"{{target}}","state":"firing"}""") with
+        { ConditionType = AlertConditionType.AlertState };
 
         foreach (var target in new[] { run.OtherRuleId, run.RuleId })
             await run.CheckAsync(run.Process(), Enabled(Reads(target)), CancellationToken.None);
+        var unreadable = new UnreadableAlertRule(
+            run.OtherRuleId, "Legacy", "legacy_type", Valid, "warning", AlertRuleSeverity.Warning,
+            "undirected", RuleScopeClass.Undirected, false);
+        await run.SetEnabledAsync(run.OtherRuleId, true);
+        await run.CheckAsync(run.Process(), new EnabledAlertRules([Reads(run.OtherRuleId)], [unreadable]), CancellationToken.None);
 
         run.VerifySent(Times.Never());
         (await run.StandingAsync()).Should().BeEmpty();

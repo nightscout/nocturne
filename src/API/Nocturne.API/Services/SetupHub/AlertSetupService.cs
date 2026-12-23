@@ -183,6 +183,7 @@ public class AlertSetupService(
                 throw new InputRefusedException(RelayChannelRequirements.NonRelayFirstDetail);
         }
 
+        var tenantRules = (await db.AlertRules.AsNoTracking().Select(r => r.Id).ToListAsync(ct)).ToHashSet();
         foreach (var kind in Enum.GetValues<StarterAlertKind>())
         {
             var (_, _, @operator, defaultMgdl) = StarterAlertRules.Of(kind);
@@ -228,6 +229,12 @@ public class AlertSetupService(
 
             var throughDnd = StarterAlertRules.ThroughDnd(kind, routing);
             var ruleId = rule.Rule.Id;
+            // One already on is left on, and its owner is told by its notice: refusing it would keep
+            // the other rules' channels from being saved.
+            if (enabled && !rule.IsEnabled
+                && RuleReferenceResolver.MissingTargets(ruleId, rule.Rule.ConditionType, conditionParams, tenantRules).Count > 0)
+                throw new InputRefusedException(
+                    $"The alert \"{rule.Rule.Name}\" uses an alert rule that does not exist. Edit its conditions before you turn it on.");
             if (rule.IsEnabled != enabled || !ConditionTreeEquality.Same(rule.Rule.ConditionParams, conditionParams))
                 rearmed.Add(ruleId);
             if (rule.IsEnabled && !enabled)
@@ -463,11 +470,11 @@ public class AlertSetupService(
 
     private async Task<AlertRouting> RoutingAsync(NocturneDbContext db, CancellationToken ct) =>
         (await tenants.GetAsync(db.TenantId, ct))?.PatientRelationship switch
-            {
-                PatientRelationship.Helper => AlertRouting.LeftForRecipient,
-                PatientRelationship.Caregiver => AlertRouting.ToYouAsCaregiver,
-                _ => AlertRouting.ToYou,
-            };
+        {
+            PatientRelationship.Helper => AlertRouting.LeftForRecipient,
+            PatientRelationship.Caregiver => AlertRouting.ToYouAsCaregiver,
+            _ => AlertRouting.ToYou,
+        };
 
     private async Task<string> UnitsAsync(Guid callerId, CancellationToken ct)
     {

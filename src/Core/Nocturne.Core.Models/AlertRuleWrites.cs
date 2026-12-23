@@ -12,7 +12,7 @@ namespace Nocturne.Core.Models;
 /// so an edit that leaves the tree alone is not a new condition version.
 /// </param>
 /// <param name="ReviewReason">
-/// One of <see cref="AlertRuleReviewReasons"/>, or null. The rule editor's save passes null, which
+/// The reasons as <see cref="AlertRuleReviewReasons.Stored"/> writes them, or null. The rule editor's save passes null, which
 /// clears it. What a whole write stores is <see cref="ReviewReasonToStore"/>.
 /// </param>
 /// <param name="Supersedes">
@@ -65,16 +65,17 @@ public sealed record AlertRuleWrite(
     };
 
     /// <summary>
-    /// <see cref="ReviewReason"/>, else the reason the owner is shown
-    /// (<see cref="AlertRuleRecord.StandInReviewReason"/>) for the <see cref="KeptStandIns"/>, so a
+    /// The reasons in <see cref="ReviewReason"/>, and the reason the owner is shown for each of the
+    /// <see cref="KeptStandIns"/> (<see cref="AlertRuleRecord.StandInReviewReasons"/>), so a
     /// write that keeps a stand-in does not store it silently. A reason that names a column this
     /// write replaces the stand-in of is not kept: the column now holds a member. A sync cannot be
     /// told apart from one that sets the stand-in's value on purpose (a tracker severity that maps to
     /// critical): that also stores the reason, which the owner's next save clears.
     /// </summary>
-    public string? ReviewReasonToStore => ReviewReason is { } reason && CopiedStandIns?.Replaces(this, reason) != true
-        ? reason
-        : AlertRuleRecord.StandInReviewReason(KeptStandIns);
+    public string? ReviewReasonToStore => AlertRuleReviewReasons.Stored(
+        AlertRuleReviewReasons.Read(ReviewReason)
+            .Where(reason => CopiedStandIns?.Replaces(this, reason) != true)
+            .Concat(AlertRuleRecord.StandInReviewReasons(KeptStandIns)));
 
     /// <summary>The columns <see cref="Of"/> copied a stand-in for that this write still carries.</summary>
     public AlertRuleUnreadableValues KeptStandIns => CopiedStandIns?.KeptBy(this) ?? AlertRuleUnreadableValues.None;
@@ -106,14 +107,8 @@ public sealed record AlertRuleWrite(
                 : AlertRuleUnreadableValues.None);
 
         /// <summary>Whether <paramref name="reason"/> is the stand-in reason of a column <paramref name="write"/> replaces.</summary>
-        public bool Replaces(AlertRuleWrite write, string reason)
-        {
-            var replaced = Columns & ~KeptBy(write);
-            return (replaced.HasFlag(AlertRuleUnreadableValues.ConditionType)
-                    && reason == AlertRuleRecord.StandInReviewReason(AlertRuleUnreadableValues.ConditionType))
-                || (replaced.HasFlag(AlertRuleUnreadableValues.Severity)
-                    && reason == AlertRuleRecord.StandInReviewReason(AlertRuleUnreadableValues.Severity));
-        }
+        public bool Replaces(AlertRuleWrite write, string reason) =>
+            AlertRuleRecord.StandInReviewReasons(Columns & ~KeptBy(write)).Contains(reason);
     }
 }
 

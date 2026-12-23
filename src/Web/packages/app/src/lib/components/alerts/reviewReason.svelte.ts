@@ -42,8 +42,9 @@ function reviewText(reason: string): ReviewText {
 }
 
 /**
- * What to tell the reader about a rule an update changed or turned off (the rule's `reviewReasons`),
- * or `null` when none did. What to do about it is only for a reader who can change the rule.
+ * What to tell the reader about a rule an update changed or turned off (the rule's
+ * `reviewReasons`), or `null` when none did. What to do about it is only for a reader who can
+ * change the rule.
  */
 export function reviewReasonsMessage(
   reasons: string[] | undefined,

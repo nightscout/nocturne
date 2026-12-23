@@ -24,8 +24,8 @@ using Xunit;
 namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
 
 /// <summary>
-/// What a save does to the rows other rows name: a channel sent back keeps its row, and no write leaves
-/// a rule turned on that reads a rule that is gone.
+/// What a save does to the rows other rows name: a channel sent back keeps its row, and the rule editor
+/// turns on no rule that reads a rule that is gone.
 /// </summary>
 [Trait("Category", "Integration")]
 public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostgresTests.Database database)
@@ -41,7 +41,7 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
 
     private SuppliedContextFactory Contexts(Guid tenant) => new(() => Context(tenant));
 
-    private async Task<(AlertRulesController Controller, Guid Tenant)> CreateAsync()
+    private async Task<(AlertRulesController Controller, Guid Tenant)> CreateAsync(FirstTransactionFault? fault = null)
     {
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
@@ -50,7 +50,9 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
             await conn.SeedTenantAsync(tenant, $"save-{tenant:N}", "save-test");
         }
 
-        var contexts = Contexts(tenant);
+        var contexts = fault is null ? Contexts(tenant) : new SuppliedContextFactory(() => TestContexts.Context(
+            database.AppConnectionString, tenant,
+            npgsql: o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)), interceptors: [fault]));
         var alerts = new AlertRepository(contexts);
         var accessor = SettableTenantAccessor.Resolved(tenant);
         var controller = new AlertRulesController(
@@ -83,13 +85,13 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
 
     private static UpdateAlertRuleRequest Request(
         AlertConditionType type, string body, bool enabled = true, List<CreateAlertRuleChannelRequest>? channels = null) => new()
-    {
-        Name = "Low",
-        ConditionType = type,
-        ConditionParams = JsonSerializer.Deserialize<JsonElement>(body),
-        IsEnabled = enabled,
-        Channels = channels,
-    };
+        {
+            Name = "Low",
+            ConditionType = type,
+            ConditionParams = JsonSerializer.Deserialize<JsonElement>(body),
+            IsEnabled = enabled,
+            Channels = channels,
+        };
 
     private async Task<bool?> EnabledAsync(Guid tenant, Guid rule)
     {
@@ -122,8 +124,11 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
             var webhook = await db.AlertRuleChannels.SingleAsync(c => c.ChannelType == ChannelType.Webhook);
             db.AlertInvites.Add(new AlertInviteEntity
             {
-                TenantId = tenant, CreatedBy = Guid.NewGuid(), Token = Guid.NewGuid().ToString("N"),
-                AlertRuleChannelId = webhook.Id, ExpiresAt = DateTime.UtcNow.AddDays(1),
+                TenantId = tenant,
+                CreatedBy = Guid.NewGuid(),
+                Token = Guid.NewGuid().ToString("N"),
+                AlertRuleChannelId = webhook.Id,
+                ExpiresAt = DateTime.UtcNow.AddDays(1),
             });
             await db.SaveChangesAsync();
         }
@@ -287,6 +292,34 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
 
         ShouldNameTheMissingRule(result.Result);
         (await EnabledAsync(tenant, reader)).Should().BeFalse();
+    }
+
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_toggle_whose_commit_lands_but_reports_failure_is_not_flipped_back(bool enabled)
+    {
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+        var (controller, tenant) = await CreateAsync(fault);
+        var rule = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body, enabled);
+
+        (await controller.ToggleRule(rule, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+
+        fault.Fired.Should().BeTrue();
+        (await EnabledAsync(tenant, rule)).Should().Be(!enabled);
+    }
+
+    [NativeFact]
+    public async Task A_delete_whose_commit_lands_but_reports_failure_is_answered_as_done()
+    {
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+        var (controller, tenant) = await CreateAsync(fault);
+        var rule = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body);
+
+        (await controller.DeleteRule(rule, CancellationToken.None)).Should().BeOfType<NoContentResult>();
+
+        fault.Fired.Should().BeTrue();
+        (await EnabledAsync(tenant, rule)).Should().BeNull();
     }
 
     [NativeFact]

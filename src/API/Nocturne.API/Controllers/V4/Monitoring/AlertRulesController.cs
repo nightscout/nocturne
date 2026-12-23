@@ -493,7 +493,10 @@ public class AlertRulesController : ControllerBase
                 return NotFound();
             await unit.Context.SaveChangesAsync(token);
             return NoContent();
-        }, ct: ct);
+        },
+        verifySucceeded: async (answer, token) =>
+            answer is not NoContentResult || await _alerts.GetRuleAsync(id, token) is null,
+        ct: ct);
     }
 
     /// <summary>
@@ -528,7 +531,11 @@ public class AlertRulesController : ControllerBase
             wasEnabled = was;
             await _rearm.SaveAndClearAsync(unit, id, token);
             return null;
-        }, ct: ct);
+        },
+        // A flip run again after a commit that landed would undo it.
+        verifySucceeded: async (refusal, token) =>
+            refusal is not null || (await _alerts.GetRuleAsync(id, token))?.IsEnabled == !wasEnabled,
+        ct: ct);
         if (refused is not null)
             return refused;
         _rearm.Committed();
@@ -673,9 +680,10 @@ public class AlertRulesController : ControllerBase
             ct);
 
     /// <summary>
-    /// What a save that turns the stored rule on would reject, given every rule of the tenant. A rule the engine cannot take at all is logged
-    /// and listed without issues, so one such rule does not fail the whole list. The result is null
-    /// then, which tells a rule that could not be checked from one with no issues.
+    /// What a save that turns the stored rule on would reject, given every rule of the tenant. A rule
+    /// the engine cannot take at all is logged and listed without issues, so one such rule does not
+    /// fail the whole list. The result is null then, which tells a rule that could not be checked from
+    /// one with no issues.
     /// </summary>
     private IReadOnlyList<RustValidationIssue>? StoredIssues(AlertRuleSnapshot rule, IReadOnlySet<Guid> tenantRuleIds)
     {
@@ -823,38 +831,38 @@ public class AlertRulesController : ControllerBase
         IReadOnlySet<Guid> lowCoveringRuleIds,
         IReadOnlySet<Guid> tenantRuleIds,
         IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> relation) => new()
-    {
-        CoversLow = lowCoveringRuleIds.Contains(record.Rule.Id),
-        IsLastLowCover = lowCoveringRuleIds.Count == 1 && lowCoveringRuleIds.Contains(record.Rule.Id),
-        Id = record.Rule.Id,
-        Name = record.Rule.Name,
-        Description = record.Description,
-        ConditionType = record.Rule.ConditionType,
-        ConditionParams = AlertRuleResponses.Json(record.Rule.ConditionParams),
-        IsEnabled = record.IsEnabled,
-        EnabledAt = record.Rule.EnabledAt,
-        SortOrder = record.Rule.SortOrder,
-        Severity = record.Rule.Severity,
-        AllowThroughDnd = record.Rule.AllowThroughDnd,
-        ScopeClass = record.Rule.ScopeClass,
-        ManagedBy = record.ManagedBy,
-        ReviewReasons = [.. record.ShownReviewReasons],
-        ConditionIssues = [.. conditionIssues ?? []],
-        AutoResolveEnabled = record.Rule.AutoResolveEnabled,
-        AutoResolveParams = record.Rule.AutoResolveParams is null
+        {
+            CoversLow = lowCoveringRuleIds.Contains(record.Rule.Id),
+            IsLastLowCover = lowCoveringRuleIds.Count == 1 && lowCoveringRuleIds.Contains(record.Rule.Id),
+            Id = record.Rule.Id,
+            Name = record.Rule.Name,
+            Description = record.Description,
+            ConditionType = record.Rule.ConditionType,
+            ConditionParams = AlertRuleResponses.Json(record.Rule.ConditionParams),
+            IsEnabled = record.IsEnabled,
+            EnabledAt = record.Rule.EnabledAt,
+            SortOrder = record.Rule.SortOrder,
+            Severity = record.Rule.Severity,
+            AllowThroughDnd = record.Rule.AllowThroughDnd,
+            ScopeClass = record.Rule.ScopeClass,
+            ManagedBy = record.ManagedBy,
+            ReviewReasons = [.. record.ShownReviewReasons],
+            ConditionIssues = [.. conditionIssues ?? []],
+            AutoResolveEnabled = record.Rule.AutoResolveEnabled,
+            AutoResolveParams = record.Rule.AutoResolveParams is null
             ? null
             : AlertRuleResponses.Json(record.Rule.AutoResolveParams),
-        OnUnknown = record.Rule.OnUnknown,
-        GlucoseFreshnessMinutes = record.Rule.GlucoseFreshnessMinutes,
-        Renotify = record.Rule.Renotify,
-        ClientConfiguration = AlertRuleResponses.Json(record.Rule.ClientConfiguration),
-        Channels = record.Channels
+            OnUnknown = record.Rule.OnUnknown,
+            GlucoseFreshnessMinutes = record.Rule.GlucoseFreshnessMinutes,
+            Renotify = record.Rule.Renotify,
+            ClientConfiguration = AlertRuleResponses.Json(record.Rule.ClientConfiguration),
+            Channels = record.Channels
             .Select(AlertRuleResponses.Channel)
             .ToList(),
-        Supersedes = [.. (record.Rule.Supersedes ?? []).Where(tenantRuleIds.Contains)],
-        CannotSupersede = [.. tenantRuleIds.Where(id =>
+            Supersedes = [.. (record.Rule.Supersedes ?? []).Where(tenantRuleIds.Contains)],
+            CannotSupersede = [.. tenantRuleIds.Where(id =>
             RuleGraph.Reaches([id], record.Rule.Id, next => relation.GetValueOrDefault(next) ?? []))],
-    };
+        };
 
     /// <summary>
     /// Returns a <c>400 BadRequest</c> when the rule contains a <c>tracker_age</c> leaf whose
