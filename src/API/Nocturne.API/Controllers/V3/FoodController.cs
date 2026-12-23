@@ -351,6 +351,7 @@ public class FoodController : BaseV3Controller<Food>
     [Authorize]
     [RequireScope(Scope.FoodReadWrite)]
     [NightscoutEndpoint("/api/v3/food")]
+    [ProducesResponseType(typeof(V3CreateResponse), 200)]
     [ProducesResponseType(typeof(V3CreateResponse), 201)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
@@ -401,7 +402,13 @@ public class FoodController : BaseV3Controller<Food>
 
         var single = foodData.ValueKind == JsonValueKind.Object ? foodRecords.Single() : null;
         if (single is { Id: null or "" })
+        {
             single.Id = DerivedId(foodData, single);
+            // An erased food's id is held against being stored again, and the uploader did not choose this one
+            if ((await _foods.GetStoredIdsAsync([single.Id], cancellationToken)).GetValueOrDefault(single.Id)
+                && (await _foods.GetFoodTombstonesAsync(single.Id, cancellationToken)).Count == 0)
+                single.Id = null;
+        }
 
         // Process each food record (date parsing, validation, etc.)
         foreach (var food in foodRecords)
@@ -532,6 +539,10 @@ public class FoodController : BaseV3Controller<Food>
             // Stored under the id its path names, as Nightscout does.
             food.Id = id;
             var created = await _foodService.CreateFoodAsync([food], FoodWriteMode.Legacy, cancellationToken);
+            // An erased food's id is held against being stored again
+            if (await _foods.GetFoodByIdAsync(id, cancellationToken) is null)
+                return await FoodMissingAsync(id, cancellationToken);
+
             return V3Created(nameof(GetFoodById), created.First().Id);
         }
 

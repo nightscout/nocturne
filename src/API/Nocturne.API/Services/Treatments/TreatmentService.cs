@@ -686,6 +686,14 @@ internal class TreatmentService : ITreatmentService
     private async Task<Treatment?> WriteV1Async(
         string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken cancellationToken)
     {
+        // A v1 client edits duration alone and sends back the milliseconds it read beside it, as the treatment report of
+        // Nightscout does. A v3 PUT takes the milliseconds, as Nightscout's does.
+        if (treatment is { DurationInMilliseconds: { } exact, DurationIsSent: true }
+            && await _store.GetByIdAsync(id, cancellationToken) is { } served
+            && served.DurationInMilliseconds == exact
+            && served.DurationOnWire != treatment.DurationOnWire)
+            treatment.SettleEditedLength(["duration"]);
+
         if (treatment.IsValid == false || !PreBolusSplit.Applies(treatment))
             return await UpdateAsync(id, treatment, mode, cancellationToken);
 

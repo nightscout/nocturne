@@ -201,6 +201,13 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         var recordsList = deviceStatusRecords.ToList();
         var single = recordsList is [var only] ? only : null;
         var existing = single is null ? null : await FindStoredAsync(single, cancellationToken);
+        if (existing is null && single is not null && single.IsValid != false && IsServedShape(single.Id))
+        {
+            single.Id = null;
+            existing = await FindStoredAsync(single, cancellationToken);
+        }
+
+        var named = !string.IsNullOrEmpty(single?.Id);
         foreach (var deviceStatus in recordsList)
             ProcessDeviceStatusForCreation(deviceStatus);
 
@@ -211,16 +218,20 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             var sent = deviceStatusData.ValueKind == JsonValueKind.Array
                 ? deviceStatusData[0]
                 : deviceStatusData;
-            if (UnwrittenUpdateAnswer(
-                    V3Collection.DeviceStatus, sent, ToDocument(existing), existingId,
-                    replace: true, deduplication: true) is { } refused)
+            var refused = UnwrittenUpdateAnswer(
+                V3Collection.DeviceStatus, sent, ToDocument(existing), existingId, replace: true, deduplication: true);
+            // As for a treatment: one matched to a status that names no app is a status of its own.
+            if (refused is not null && (named || AppOf(existing) == AppOf(single)))
                 return refused;
 
-            _documentProcessingService.PurifyDocument(single);
-            if (await _deviceStatuses.ReplaceDeviceStatusAsync(existingId, single, cancellationToken) is { } replaced)
-                return V3Deduplicated(existingId, replaced.SrvModified);
+            if (refused is null)
+            {
+                _documentProcessingService.PurifyDocument(single);
+                if (await _deviceStatuses.ReplaceDeviceStatusAsync(existingId, single, cancellationToken) is { } replaced)
+                    return V3Deduplicated(existingId, replaced.SrvModified);
 
-            single.Id = existingId;
+                single.Id = existingId;
+            }
         }
 
         var projectedResults = await _deviceStatuses.CreateDeviceStatusesAsync(
@@ -318,8 +329,8 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         if (await _deviceStatuses.ReplaceDeviceStatusAsync(id, deviceStatus, cancellationToken) is not null)
             return V3Replaced();
 
-        if ((await _deviceStatuses.GetDeviceStatusTombstonesAsync(id, cancellationToken)).Count > 0)
-            return V3Gone();
+        if (IsServedShape(id) || (await _deviceStatuses.GetDeviceStatusTombstonesAsync(id, cancellationToken)).Count > 0)
+            return await DeviceStatusMissingAsync(id, cancellationToken);
 
         // Stored under the id its path names, as Nightscout does.
         if (UndatedReplaceRefusal(request) is { } undated)
@@ -327,7 +338,10 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
 
         deviceStatus.Id = id;
         var created = await _deviceStatuses.CreateDeviceStatusesAsync([deviceStatus], cancellationToken: cancellationToken);
-        return V3Created(nameof(GetDeviceStatusById), created.Single().Id);
+        // An erased status's id is held against being stored again
+        return await _deviceStatuses.GetDeviceStatusByIdAsync(id, cancellationToken) is null
+            ? await DeviceStatusMissingAsync(id, cancellationToken)
+            : V3Created(nameof(GetDeviceStatusById), created.Single().Id);
     }
 
     /// <summary>
@@ -429,7 +443,9 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             ["device"] = status.Device, ["date"] = mills,
         }));
         return (await _deviceStatuses.GetDeviceStatusesAsync(sameTime, count: 10, skip: 0, ct))
-            .FirstOrDefault(stored => AppOf(stored) is not { } app || AppOf(status) is not { } sent || app == sent);
+            .Where(stored => AppOf(stored) is not { } app || app == AppOf(status))
+            .OrderByDescending(stored => AppOf(stored) == AppOf(status))
+            .FirstOrDefault();
     }
 
     private static string? AppOf(DeviceStatus status) =>

@@ -40,14 +40,20 @@ public static class NightscoutJsonBody
     public static T? ReadObject<T>(JsonElement body, Action<T, string> identify)
     {
         var record = ReadObject<T>(body);
-        if (record is not null
-            && body.TryGetProperty("identifier", out var identifier)
-            && identifier.ValueKind == JsonValueKind.String
-            && !string.IsNullOrWhiteSpace(identifier.GetString()))
-            identify(record, identifier.GetString()!);
+        if (record is not null && IdentifierOf(body) is { } identifier)
+            identify(record, identifier);
 
         return record;
     }
+
+    /// <summary>The document's <c>identifier</c>, or null when it has no non-blank string one.</summary>
+    internal static string? IdentifierOf(JsonElement body) =>
+        body.ValueKind == JsonValueKind.Object
+        && body.TryGetProperty("identifier", out var identifier)
+        && identifier.ValueKind == JsonValueKind.String
+        && !string.IsNullOrWhiteSpace(identifier.GetString())
+            ? identifier.GetString()
+            : null;
 
     private static readonly JsonSerializerOptions ResponseOptions = NightscoutJsonOptions.Create();
 

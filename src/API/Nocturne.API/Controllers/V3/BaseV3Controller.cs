@@ -473,9 +473,17 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// meal deleted, a duplicate copy added), so a 304 could keep a deleted dose with the client. Those reads send no
     /// <c>Last-Modified</c> and always send the document.
     /// </remarks>
-    protected ActionResult? DocumentNotModified(long? srvModified) =>
-        this.NotModifiedSinceWrite(
+    protected ActionResult? DocumentNotModified(long? srvModified)
+    {
+        var answer = this.NotModifiedSinceWrite(
             srvModified is { } mills ? DateTimeOffset.FromUnixTimeMilliseconds(mills) : null, HttpContext.Clock());
+        if (answer is not null)
+            VaryByFormat();
+        return answer;
+    }
+
+    /// <summary>One address serves each output format (<see cref="V3Rendering"/>), and a 304 stands for one of them.</summary>
+    private void VaryByFormat() => Response.Headers.Append("Vary", "Accept");
 
     /// <summary>
     /// Parse a legacy <c>created_at</c> string into Unix milliseconds.
@@ -541,7 +549,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// <remarks>A request that asks for CSV or XML is answered with the bare documents in it (<see cref="V3Rendering"/>).</remarks>
     protected ActionResult CreateV3SuccessResponse(object result)
     {
-        Response.Headers.Append("Vary", "Accept");
+        VaryByFormat();
         switch (V3Rendering.Negotiate(Request.Headers.Accept))
         {
             case null:
@@ -635,6 +643,13 @@ public abstract class BaseV3Controller<T> : ControllerBase
         V3Inserted(getAction, MongoObjectId.Coerce(storedId));
 
     /// <summary>
+    /// Whether <paramref name="id"/> has the shape of an id Nocturne makes from a record's own. One that names nothing
+    /// stored is most likely of an erased record, and a document stored under it would bring that back past the block
+    /// the erasure left.
+    /// </summary>
+    protected static bool IsServedShape(string? id) => MongoObjectId.IsGuidPrefixShaped(id);
+
+    /// <summary>
     /// The V3 answer to a write that stored a new document under <paramref name="identifier"/>,
     /// already in its wire form: 201 with the identifier and the server's write time as
     /// <c>lastModified</c>, <c>Location</c> pointing at <paramref name="getAction"/>, and
@@ -726,17 +741,6 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// </summary>
     protected Task<JsonElement> SentBodyAsync(CancellationToken cancellationToken) =>
         Request.ReadBufferedJsonAsync(cancellationToken);
-
-    /// <summary>
-    /// The <c>identifier</c> of a sent document, which names it before its <c>_id</c> does, or null when it has none.
-    /// </summary>
-    protected static string? IdentifierOf(JsonElement document) =>
-        document.ValueKind == JsonValueKind.Object
-        && document.TryGetProperty("identifier", out var identifier)
-        && identifier.ValueKind == JsonValueKind.String
-        && !string.IsNullOrWhiteSpace(identifier.GetString())
-            ? identifier.GetString()
-            : null;
 
     private static readonly string[] ReadOnlyFlags = ["isReadOnly", "readOnly", "readonly"];
 

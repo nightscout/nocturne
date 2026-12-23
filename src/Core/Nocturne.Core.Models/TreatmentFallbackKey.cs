@@ -44,13 +44,18 @@ public static class TreatmentFallbackKey
     /// <remarks>
     /// NIGHTSCOUT-COMPAT: Nightscout refuses the second of two apps that send the same time and event type with no
     /// device. Here each keeps its treatment, since a refusal would lose a dose.
+    /// A stored treatment with no device or app, as a v1 write leaves it, takes the sent one. A write with none is
+    /// not of a stored treatment that has one.
     /// </remarks>
     public static bool IsSameV3Document(Treatment write, Treatment stored) =>
         Matches(write, stored, withAmounts: false)
-        && Agree(UploadedAppFields.DeviceOf(write), UploadedAppFields.DeviceOf(stored))
-        && Agree(UploadedAppFields.AppOf(write), UploadedAppFields.AppOf(stored));
+        && (UploadedAppFields.DeviceOf(stored) is not { } device || device == UploadedAppFields.DeviceOf(write))
+        && (UploadedAppFields.AppOf(stored) is not { } app || app == UploadedAppFields.AppOf(write));
 
-    private static bool Agree(string? sent, string? stored) => sent is null || stored is null || sent == stored;
+    /// <summary>Whether both name the same device and app, or both name none.</summary>
+    public static bool IsSameUploader(Treatment write, Treatment stored) =>
+        UploadedAppFields.DeviceOf(write) == UploadedAppFields.DeviceOf(stored)
+        && UploadedAppFields.AppOf(write) == UploadedAppFields.AppOf(stored);
 
     private static double? Amount(double? value) => value is 0 ? null : value;
 }

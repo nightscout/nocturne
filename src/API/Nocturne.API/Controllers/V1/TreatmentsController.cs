@@ -555,13 +555,7 @@ public class TreatmentsController : ControllerBase
 
         foreach (var treatment in processed.Where(t => string.IsNullOrWhiteSpace(t.EventType)))
         {
-            treatment.EventType = (treatment.Insulin.HasValue, treatment.Carbs.HasValue) switch
-            {
-                (true, true) => TreatmentTypes.MealBolus,
-                (true, false) => TreatmentTypes.CorrectionBolus,
-                (false, true) => TreatmentTypes.CarbCorrection,
-                _ => TreatmentTypes.Note,
-            };
+            treatment.EventType = UntypedTreatment.TypeOf(treatment);
         }
 
         return processed;

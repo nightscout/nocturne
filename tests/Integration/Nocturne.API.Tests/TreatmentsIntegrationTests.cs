@@ -956,7 +956,8 @@ public class TreatmentsIntegrationTests : ApiIntegrationTestBase
         var stored = (await TreatmentsAtAsync(createdAt)).Should().ContainSingle().Which;
         stored.EventType.Should().Be("Temp Basal");
         stored.Notes.Should().BeNull();
-        stored.Duration.Should().BeApproximately(4_250 / 60_000.0, 1e-6, "both PATCHes cut the temp basal to 4.25 s");
+        stored.Duration.Should().Be(0, "AAPS cuts the minutes to whole ones, and reads back what it sent");
+        stored.DurationInMilliseconds.Should().Be(4_250, "both PATCHes cut the temp basal to 4.25 s");
     }
 
     /// <summary>The reads AAPS takes a temp basal from; see <see cref="Treatment.Insulin"/>.</summary>

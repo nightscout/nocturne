@@ -156,7 +156,7 @@ public class SummaryService : ISummaryService
                             Math.Round(treatment.TargetTop ?? 0, MidpointRounding.AwayFromZero),
                         TargetBottom = (int)
                             Math.Round(treatment.TargetBottom ?? 0, MidpointRounding.AwayFromZero),
-                        Duration = (int)((treatment.Duration ?? 0) * 60),
+                        Duration = (int)(treatment.LengthInMilliseconds / 1000),
                         Mills = treatment.Mills,
                     }
                 );

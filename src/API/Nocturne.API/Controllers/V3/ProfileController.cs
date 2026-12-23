@@ -314,6 +314,7 @@ public class ProfileController : BaseV3Controller<Profile>
     [BufferRequestBody]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/profile/{id}")]
+    [ProducesResponseType(typeof(V3CreateResponse), 201)]
     [ProducesResponseType(200)]
     [ProducesResponseType(412)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]

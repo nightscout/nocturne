@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
@@ -182,17 +183,31 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         }
 
         var sent = await SentBodyAsync(cancellationToken);
-        treatment.Id = IdentifierOf(sent) ?? treatment.Id;
+        treatment.Id = NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id;
         var existingTreatment = await FindStoredAsync(treatment, cancellationToken);
+        if (existingTreatment is null && treatment.IsValid != false && IsServedShape(treatment.Id))
+        {
+            treatment.Id = null;
+            existingTreatment = await FindStoredAsync(treatment, cancellationToken);
+        }
 
         // A create with isValid: false is not a duplicate of the treatment its id names: it deletes it
         // (InvalidUploads in Services/V4).
+        var refused = existingTreatment is { Id: { } storedId } && treatment.IsValid != false
+            ? UnwrittenUpdateAnswer(
+                V3Collection.Treatments, sent, ToV3Document(existingTreatment, storedId), storedId,
+                replace: true, deduplication: true)
+            : null;
+        if (refused is not null)
+        {
+            // One matched by its time to a treatment that names no uploader is a dose of its own, not a refused change.
+            if (!string.IsNullOrEmpty(treatment.Id) || TreatmentFallbackKey.IsSameUploader(treatment, existingTreatment!))
+                return refused;
+            existingTreatment = null;
+        }
+
         if (existingTreatment is { Id: { } existingId } && treatment.IsValid != false)
         {
-            if (UnwrittenUpdateAnswer(
-                    V3Collection.Treatments, sent, ToV3Document(existingTreatment, existingId), existingId,
-                    replace: true, deduplication: true) is { } refused)
-                return refused;
 
             Treatment? replaced;
             try
@@ -207,6 +222,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
             if (replaced is not null)
                 return V3Deduplicated(existingId, replaced.SrvModified);
+
+            treatment.Id = existingId;
         }
 
         // Process the treatment
@@ -515,15 +532,19 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         if (treatment.IsValid == false || treatment.Mills <= 0)
             return null;
 
+        var typed = treatment.ShallowCopy();
+        typed.EventType = UntypedTreatment.TypeOf(treatment);
         return (await _treatmentService.GetTreatmentsByRangeAsync(treatment.Mills, treatment.Mills, ct))
-            .FirstOrDefault(stored => TreatmentFallbackKey.IsSameV3Document(treatment, stored));
+            .Where(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored))
+            .OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored))
+            .FirstOrDefault();
     }
 
     /// <summary>Stores a replace of a document that is not there under the id its path names, as Nightscout does.</summary>
     private async Task<ActionResult> CreateMissingAsync(string id, Treatment treatment, JsonElement sent, CancellationToken ct)
     {
-        if ((await _treatmentService.GetTreatmentTombstonesAsync(id, ct)).Count > 0)
-            return V3Gone();
+        if (IsServedShape(id) || (await _treatmentService.GetTreatmentTombstonesAsync(id, ct)).Count > 0)
+            return await TreatmentMissingAsync(id, ct);
 
         if (UndatedReplaceRefusal(sent) is { } undated)
             return undated;

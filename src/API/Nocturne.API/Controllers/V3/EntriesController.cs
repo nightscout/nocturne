@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Extensions;
@@ -189,12 +190,14 @@ public class EntriesController : BaseV3Controller<Entry>
             return unstored;
 
         var sent = await SentBodyAsync(cancellationToken);
-        entry.Id = IdentifierOf(sent) ?? entry.Id;
+        entry.Id = NightscoutJsonBody.IdentifierOf(sent) ?? entry.Id;
 
         // A create with isValid: false is not a duplicate of the entry its id names: it deletes
         // it, when the write names it (InvalidUploads in Services/V4).
         var existingEntry = string.IsNullOrEmpty(entry.Id) ? null : await _entryService.GetEntryByIdAsync(entry.Id, cancellationToken);
         var named = existingEntry is not null;
+        if (!named && entry.IsValid != false && IsServedShape(entry.Id))
+            entry.Id = null;
         if (entry.IsValid != false)
         {
             if (existingEntry is null && entry.Mills > 0)
@@ -210,9 +213,12 @@ public class EntriesController : BaseV3Controller<Entry>
                         replace: true, deduplication: true) is { } refused)
                     return refused;
 
-                // As in a v1 upload, a reading with no id of its uploader is not that uploader's to change
-                // (IEntryService.UpsertUploadAsync), unless the create names it.
-                if (!named && Guid.TryParse(existingId, out _))
+                // As in a v1 upload, a reading stored without an id of an uploader is not an uploader's to change
+                // (IEntryService.UpsertUploadAsync), unless the create names it. Nor is one of a device the create
+                // does not name, which a create with no device is matched to.
+                if (!named
+                    && (existingId == existingEntry.RecordId?.ToString()
+                        || (!string.IsNullOrEmpty(existingEntry.Device) && existingEntry.Device != entry.Device)))
                     return V3Deduplicated(existingId, existingEntry.SrvModified);
 
                 await _entryService.UpdateEntryAsync(existingId, ProcessEntry(entry), cancellationToken);
@@ -472,16 +478,20 @@ public class EntriesController : BaseV3Controller<Entry>
     /// <summary>Stores a replace of a document that is not there under the id its path names, as Nightscout does.</summary>
     private async Task<ActionResult> CreateMissingAsync(string id, Entry entry, JsonElement sent, CancellationToken ct)
     {
-        if ((await _entryService.GetEntryTombstonesAsync(id, ct)).Count > 0)
-            return V3Gone();
+        if (IsServedShape(id) || (await _entryService.GetEntryTombstonesAsync(id, ct)).Count > 0)
+            return await EntryMissingAsync(id, ct);
 
         if (UndatedReplaceRefusal(sent) is { } undated)
             return undated;
 
         entry.Id = id;
         var created = await _entryService.CreateEntriesAsync([entry], cancellationToken: ct);
-        return created.Rejected is [{ Reason: var reason }]
-            ? CreateV3ErrorResponse(400, reason)
+        if (created.Rejected is [{ Reason: var reason }])
+            return CreateV3ErrorResponse(400, reason);
+
+        // An erased entry's id is held against being stored again
+        return await _entryService.GetEntryByIdAsync(id, ct) is null
+            ? await EntryMissingAsync(id, ct)
             : V3Created(nameof(GetEntry), id);
     }
 

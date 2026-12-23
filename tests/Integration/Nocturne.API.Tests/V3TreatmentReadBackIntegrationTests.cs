@@ -62,6 +62,23 @@ public class V3TreatmentReadBackIntegrationTests(ApiIntegrationTestFixture fixtu
         Hold(await ReadAsync($"/api/v3/treatments/{id}"), """{"duration":20,"durationInMilliseconds":1200000}""");
     }
 
+    /// <summary>The treatment report of Nightscout changes <c>duration</c> and sends the rest back as it read it.</summary>
+    [Theory]
+    [InlineData("""{"eventType":"Temp Basal","absolute":0.8,"duration":30,"durationInMilliseconds":1800000}""")]
+    [InlineData("""{"eventType":"Temporary Target","targetTop":120,"targetBottom":120,"duration":30,"durationInMilliseconds":1800000}""")]
+    [InlineData("""{"eventType":"Carb Correction","carbs":30,"duration":30,"durationInMilliseconds":1800000}""")]
+    public async Task A_v1_put_of_what_was_read_with_another_duration_has_that_duration(string sent)
+    {
+        var id = await CreateAsync(sent);
+        var read = await ReadAsync($"/api/v1/treatments/{id}");
+        read["duration"] = 60;
+
+        var replaced = await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", read);
+
+        replaced.StatusCode.Should().Be(HttpStatusCode.OK, await replaced.Content.ReadAsStringAsync());
+        Hold(await ReadAsync($"/api/v3/treatments/{id}"), """{"duration":60,"durationInMilliseconds":3600000}""");
+    }
+
     /// <summary>Nightscout's replace takes the milliseconds of a body whose two lengths differ, and has the minutes follow.</summary>
     [Theory]
     [InlineData("\"eventType\":\"Temp Basal\",\"absolute\":0.8")]
