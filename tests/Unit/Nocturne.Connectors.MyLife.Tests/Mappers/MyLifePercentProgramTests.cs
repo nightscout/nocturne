@@ -102,12 +102,43 @@ public class MyLifePercentProgramTests
             .Should().Equal((0.4, 0.0, 10.0), (null, 10.0, 40.0));
 
     [Theory]
-    [InlineData("0", "0", 0.0)]
-    [InlineData("0", "0.1", 0.1)]
-    [InlineData("100", "0.8", 0.8)]
-    [InlineData("\"none\"", "0.8", 0.8)]
-    public void TheReportedRateStandsWhateverThePercentage(string percentage, string rate, double expected) =>
-        Shapes(Map(Program($$"""{"Percentage": {{percentage}}, "Minutes": 30}"""), Rate(rate)))
+    [InlineData("0", "0", false, 0.0)]
+    [InlineData("0", "0.1", true, 0.1)]
+    [InlineData("100", "0.8", false, 0.8)]
+    [InlineData("\"none\"", "0.8", false, 0.8)]
+    public void TheReportedRateStandsWhateverThePercentage(string percentage, string rate, bool temporary, double expected) =>
+        Shapes(Map(Program($$"""{"Percentage": {{percentage}}, "Minutes": 30}"""), Rate(rate, temporary: temporary)))
+            .Should().Equal((expected, 0.0, 30.0));
+
+    [Fact]
+    public void AZeroProgramKeepsItsZeroBesideARateThatIsNotMarkedTemporary() =>
+        Shapes(Map(Program("""{"Percentage": 0, "Minutes": 30}"""), Rate("0.8")))
+            .Should().BeEquivalentTo(new (double?, double, double?)[] { (0, 0, 30), (0.8, 0, null) });
+
+    [Fact]
+    public void OfTwoProgramsAtOneStartTheLastTakesTheRateAndTheOtherIsDropped() =>
+        Shapes(Map(Program("""{"Percentage": 50, "Minutes": 120}"""), Rate("0.4"), Program()))
+            .Should().Equal((0.4, 0.0, 30.0));
+
+    [Fact]
+    public void OnlyTheUnreadableRateEventIsCountedWhenAProgramIsJoined()
+    {
+        var unreadable = Rate("\"none\"");
+        MyLifeEvent[] events = [Program(), unreadable, Rate("0.4")];
+        var withoutRate = new List<MyLifeEvent>();
+
+        var records = MyLifeStateSpanMapper
+            .MapTempBasals(events, MyLifeContext.Create(events, false, false, 0), withoutRate).ToList();
+
+        Shapes(records).Should().Equal((0.4, 0.0, 30.0));
+        withoutRate.Should().ContainSingle().Which.Should().BeSameAs(unreadable);
+    }
+
+    [Theory]
+    [InlineData("0.4", "0.8", 0.8)]
+    [InlineData("0.8", "0.4", 0.4)]
+    public void OfTwoUnmarkedRatesAtTheStartTheLastStands(string first, string last, double expected) =>
+        Shapes(Map(Program(), Rate(first), Rate(last)))
             .Should().Equal((expected, 0.0, 30.0));
 
     [Theory]

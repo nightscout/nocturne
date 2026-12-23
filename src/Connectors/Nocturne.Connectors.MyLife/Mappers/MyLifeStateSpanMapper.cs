@@ -103,7 +103,8 @@ internal sealed class MyLifeStateSpanMapper
 
     /// <summary>
     ///     Gives a program that names no rate the one the pump reported at the same instant, and removes the
-    ///     record of that rate event: two records with one start hide each other in the readers.
+    ///     record of that rate event: two records with one start hide each other in the readers. Of two such programs
+    ///     with one start, the last stands and the other is removed too.
     /// </summary>
     /// <remarks>
     ///     The joined record takes the legacy id of the rate event. The store skips a record whose legacy id it
@@ -112,6 +113,9 @@ internal sealed class MyLifeStateSpanMapper
     ///     The rate holds until the next record starts, so a joined program ends there when that is before its own
     ///     end. A rate reported inside a program does not say whether the program still runs, so it stays a record
     ///     of its own.
+    ///     No capture shows whether the pump marks the rate of a temp basal that a person set as temporary, so a
+    ///     program of unknown rate also takes an unmarked one. A 0 % program is known to deliver 0 U/h, and an
+    ///     unmarked rate above 0 can be the start of a schedule segment, so it does not take that.
     ///     <see cref="TempBasal.Percent"/> stays null: a record that has one is served to Nightscout clients without
     ///     its absolute rate, and they would work out another from their profile.
     /// </remarks>
@@ -124,11 +128,16 @@ internal sealed class MyLifeStateSpanMapper
         var joined = new HashSet<TempBasal>();
         var ratesByStart = reportedRates.Where(t => t.Rate is not null).ToLookup(t => t.StartTimestamp);
 
-        foreach (var program in programsWithoutRate.Where(RanForSomeTime))
+        var superseded = new HashSet<TempBasal>();
+
+        foreach (var programs in programsWithoutRate.Where(RanForSomeTime).GroupBy(t => t.StartTimestamp).ToList())
         {
+            var program = programs.Last();
+
             // Of two rates at one instant, the one the pump marks as temporary is the program's. Otherwise the last
             // stands, as it does where no program starts.
             var reported = ratesByStart[program.StartTimestamp]
+                .Where(t => program.Rate is null || t.Origin == TempBasalOrigin.Algorithm || t.Rate == 0)
                 .OrderBy(t => t.Origin == TempBasalOrigin.Algorithm)
                 .LastOrDefault();
             if (reported is null)
@@ -137,6 +146,7 @@ internal sealed class MyLifeStateSpanMapper
             program.Rate = reported.Rate;
             program.LegacyId = reported.LegacyId;
             joined.Add(program);
+            superseded.UnionWith(programs.Where(t => t != program));
 
             var nextStart = tempBasals
                 .Where(t => t.StartTimestamp > program.StartTimestamp)
@@ -146,8 +156,8 @@ internal sealed class MyLifeStateSpanMapper
         }
 
         var joinedStarts = joined.Select(t => t.StartTimestamp).ToHashSet();
-        var replaced = reportedRates.Where(t => joinedStarts.Contains(t.StartTimestamp)).ToHashSet();
-        tempBasals.RemoveAll(replaced.Contains);
+        superseded.UnionWith(reportedRates.Where(t => joinedStarts.Contains(t.StartTimestamp)));
+        tempBasals.RemoveAll(superseded.Contains);
         return joined;
     }
 
