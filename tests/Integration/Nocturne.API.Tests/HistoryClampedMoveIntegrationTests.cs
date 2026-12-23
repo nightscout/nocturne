@@ -213,25 +213,32 @@ public class HistoryClampedMoveIntegrationTests(ApiIntegrationTestFixture fixtur
         (await clamped.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().NotContain(hidden);
 
         (await clamped.DeleteAsync($"/api/v4/state-spans/{superseder}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await clamped.GetStringAsync($"/api/v4/state-spans/{hidden}")).Should().Contain(hidden).And.NotContain(source);
+        await ReadsNoneAsync();
+        (await AuthenticatedClient.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().Contain(source);
+
         await PostAsync(clamped, "/api/v1/treatments", new[]
         {
             new { _id = hidden, eventType = "Correction Bolus", insulin = 1.0, created_at = Iso(DateTime.UtcNow.AddHours(-1)) },
         });
+        (await ColumnAsync<Guid>("SELECT id FROM boluses WHERE legacy_id = @key AND deleted_at IS NULL", hidden)).Should().ContainSingle();
+        await ReadsNoneAsync();
 
-        (await clamped.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().Contain(hidden);
-        foreach (var path in new[]
+        async Task ReadsNoneAsync()
         {
-            "/api/v4/state-spans?limit=1000", "/api/v4/state-spans/overrides?limit=1000", $"/api/v4/state-spans/{hidden}",
-            "/api/v1/treatments?count=1000", "/api/v3/treatments?limit=1000", "/api/v4/insulin/boluses?limit=1000",
-            "/api/v4/services/connections", "/api/v4/services/data-sources",
-        })
-        {
-            var response = await clamped.GetAsync(path);
-            (await response.Content.ReadAsStringAsync()).Should().NotContain(source, "{0} is read by the clamped credential", path);
-            response.StatusCode.Should().BeOneOf([HttpStatusCode.OK, HttpStatusCode.Forbidden], path);
+            foreach (var path in new[]
+            {
+                "/api/v4/state-spans?limit=1000", "/api/v4/state-spans/overrides?limit=1000",
+                "/api/v1/treatments?count=1000", "/api/v3/treatments?limit=1000", "/api/v4/insulin/boluses?limit=1000",
+                "/api/v4/services/connections", "/api/v4/services/data-sources",
+            })
+            {
+                var response = await clamped.GetAsync(path);
+                (await response.Content.ReadAsStringAsync()).Should().NotContain(source, "{0} is read by the clamped credential", path);
+                response.StatusCode.Should().BeOneOf([HttpStatusCode.OK, HttpStatusCode.Forbidden], path);
+            }
         }
-
-        (await AuthenticatedClient.GetStringAsync("/api/v4/state-spans?limit=1000")).Should().Contain(source);
     }
 
     [Theory]
