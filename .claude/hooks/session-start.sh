@@ -20,6 +20,6 @@ grep -qE '"source": *"(clear|compact)"' && exit 0
 setsid nohup "$root/scripts/setup.sh" >>"$log" 2>&1 </dev/null &
 
 cat <<TEXT
-scripts/setup.sh now runs in the background and makes this machine ready to build and test: Docker, .NET, Node, pnpm, Aspire, Vale, the web packages, Chromium, the alerts library and the API build with the generated web client. On a new machine that takes several minutes. Reading and editing files is safe meanwhile. Before the first build, test or branch switch run scripts/setup.sh yourself: it waits for the run in progress, then takes seconds and names each step that failed. scripts/test-gate.sh waits for it by itself. Log: $log
+scripts/setup.sh now runs in the background and makes this machine ready to build and test: Docker, .NET, Node, pnpm, Aspire, Vale, the web packages, Chromium, the alerts library and the API build with the generated web client. On a new machine that takes several minutes. Reading and editing files is safe meanwhile. Before the first build, test or branch switch run scripts/setup.sh yourself: it waits for the run in progress, then takes seconds and names each step that failed. The test modes of scripts/test-gate.sh wait for it by themselves. Log: $log
 TEXT
 exit 0

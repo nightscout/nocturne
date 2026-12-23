@@ -60,6 +60,9 @@ as_root() { if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi; }
 
 fetch() { curl -fsSL --retry 3 "$@"; }
 
+# Puts the finished directory $1.new in the place of $1, so an install that was cut off is never in use.
+swap_in() { rm -rf "$1" && mv "$1.new" "$1"; }
+
 link_tool() { ln -sfn "$1" "$NOCTURNE_TOOLS/bin/$(basename "$1")"; }
 
 step_docker() {
@@ -77,7 +80,8 @@ step_docker() {
 
 # .NET does not start without the ICU library.
 step_icu() {
-  ldconfig -p | grep -q libicuuc && return 0
+  # Not grep -q: it stops reading, and pipefail then reports the writer's broken pipe.
+  ldconfig -p | grep libicuuc >/dev/null && return 0
   as_root apt-get update -q
   local package
   package=$(apt-cache pkgnames libicu | grep -E '^libicu[0-9]+$' | sort -V | tail -n 1)
@@ -106,16 +110,17 @@ install_sdk() {
 step_dotnet() {
   local root=$NOCTURNE_TOOLS/dotnet existing
   if ! sdk_in "$root"; then
-    [ -L "$root" ] && rm "$root"
     existing=$(PATH=${PATH#"$NOCTURNE_TOOLS/bin:"} command -v dotnet) && existing=$(dirname "$(realpath "$existing")")
-    if [ ! -e "$root" ] && [ -n "$existing" ] && sdk_in "$existing"; then
-      ln -s "$existing" "$root"
+    rm -rf "$root.new"
+    if [ -n "$existing" ] && sdk_in "$existing"; then
+      ln -s "$existing" "$root.new"
     else
       say "installing the .NET SDK"
-      mkdir -p "$root"
-      install_sdk "$root"
-      sdk_in "$root" || { say "the installed .NET SDK does not satisfy global.json"; return 1; }
+      mkdir -p "$root.new"
+      install_sdk "$root.new"
+      sdk_in "$root.new" || { say "the installed .NET SDK does not satisfy global.json"; return 1; }
     fi
+    swap_in "$root"
   fi
   link_tool "$root/dotnet"
 }
@@ -127,7 +132,8 @@ step_node() {
     [ -x "$candidate" ] || continue
     satisfies "$("$candidate" --version | tr -d v)" "$range" || continue
     dir=$(dirname "$(realpath "$candidate")")
-    break
+    [ -x "$dir/npm" ] && [ -x "$dir/npx" ] && break
+    dir=
   done
   if [ -z "${dir:-}" ]; then
     case "$(uname -m)" in x86_64) arch=x64 ;; aarch64) arch=arm64 ;; *) say "no Node build for $(uname -m)"; return 1 ;; esac
@@ -140,9 +146,10 @@ step_node() {
     archive=$(mktemp)
     fetch "https://nodejs.org/dist/latest-v$major.x/$file" -o "$archive"
     echo "$(grep -F " $file" <<<"$sums" | cut -d' ' -f1)  $archive" | sha256sum --check --status
-    rm -rf "$NOCTURNE_TOOLS/node"
-    mkdir -p "$NOCTURNE_TOOLS/node"
-    tar -xzf "$archive" -C "$NOCTURNE_TOOLS/node" --strip-components 1
+    rm -rf "$NOCTURNE_TOOLS/node.new"
+    mkdir -p "$NOCTURNE_TOOLS/node.new"
+    tar -xzf "$archive" -C "$NOCTURNE_TOOLS/node.new" --strip-components 1
+    swap_in "$NOCTURNE_TOOLS/node"
     rm -f "$archive"
     dir=$NOCTURNE_TOOLS/node/bin
   fi
@@ -158,10 +165,16 @@ step_pnpm() {
   npm install --global --prefix "$NOCTURNE_TOOLS" "pnpm@$version"
 }
 
+# dotnet-ef and csharpier, at the versions of .config/dotnet-tools.json.
+step_tools() {
+  cd "$REPO_ROOT"
+  dotnet tool restore
+}
+
 step_aspire() {
   local version
   version=$(aspire_version)
-  dotnet tool list --tool-path "$NOCTURNE_TOOLS/bin" | grep -qiE "^aspire\.cli +${version//./\\.} " && return 0
+  dotnet tool list --tool-path "$NOCTURNE_TOOLS/bin" | grep -iE "^aspire\.cli +${version//./\\.} " >/dev/null && return 0
   dotnet tool update Aspire.Cli --tool-path "$NOCTURNE_TOOLS/bin" --version "$version" --allow-downgrade
 }
 
@@ -179,8 +192,9 @@ step_web() {
   pnpm install --frozen-lockfile --config.confirmModulesPurge=false
 }
 
-# A cloud image brings its own Chromium, often of another revision than the one Playwright looks for,
-# and that revision works. Anywhere else Playwright downloads the one it wants.
+# A cloud image brings its own Chromium and sets PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD. It is often of
+# another revision than the one Playwright looks for, and works under that name. Anywhere else
+# Playwright downloads the one it wants. It writes INSTALLATION_COMPLETE last.
 step_chromium() {
   cd "$REPO_ROOT/src/Web/packages/app"
   local browsers=${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright} wanted name revision present
@@ -192,12 +206,13 @@ step_chromium() {
       .filter((b) => b.name === "chromium" || b.name === "chromium-headless-shell")
       .map((b) => b.name.replaceAll("-", "_") + " " + b.revision).join("\n")')
   while read -r name revision; do
-    [ -e "$browsers/$name-$revision" ] && continue
-    present=$(find "$browsers" -maxdepth 1 -type d -name "$name-[0-9]*" 2>/dev/null | sort -V | tail -n 1)
-    if [ -z "$present" ]; then
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD='' pnpm exec playwright install --with-deps chromium
+    [ -e "$browsers/$name-$revision/INSTALLATION_COMPLETE" ] && continue
+    if [ -z "${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-}" ]; then
+      pnpm exec playwright install --with-deps chromium
       return
     fi
+    present=$(find "$browsers" -maxdepth 1 -type d -name "$name-[0-9]*" | sort -V | tail -n 1)
+    [ -n "$present" ] || { say "$browsers has no $name"; return 1; }
     say "Playwright wants $name $revision; it gets $(basename "$present")"
     ln -sfn "$present" "$browsers/$name-$revision"
   done <<<"$wanted"
@@ -219,19 +234,26 @@ api_inputs() {
   } | sha256sum
 }
 
+# The web client that build generates. A build outside this script may have replaced it with another
+# branch's. Fails when a file is missing.
+api_outputs() {
+  cd "$REPO_ROOT/src/Web/packages"
+  [ -d app/src/lib/api/generated ] && sha256sum app/src/lib/api/api-client.generated.ts \
+    api-client/src/{nocturne-api-client,schemas,known-oauth-clients}.ts api-client/src/openapi.json
+}
+
 step_api() {
-  local stamp inputs
+  local stamp inputs outputs
   stamp=$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir)/setup-api.stamp
   inputs=$(api_inputs)
-  cd "$REPO_ROOT"
-  if [ "$(cat "$stamp" 2>/dev/null)" = "$inputs" ] \
-      && [ -d src/API/Nocturne.API/bin ] \
-      && [ -d src/Web/packages/app/src/lib/api/generated ] \
-      && [ -f src/Web/packages/app/src/lib/api/api-client.generated.ts ]; then
+  if [ -d "$REPO_ROOT/src/API/Nocturne.API/bin" ] && outputs=$(api_outputs 2>/dev/null) \
+      && [ "$(cat "$stamp" 2>/dev/null)" = "$inputs"$'\n'"$outputs" ]; then
     return 0
   fi
+  cd "$REPO_ROOT"
   dotnet build src/API/Nocturne.API/Nocturne.API.csproj
-  echo "$inputs" >"$stamp"
+  outputs=$(api_outputs)
+  printf '%s\n' "$inputs" "$outputs" >"$stamp"
 }
 
 # --- run -------------------------------------------------------------------------------------------
@@ -257,9 +279,11 @@ main() {
     as_root mkdir -p "$NOCTURNE_TOOLS" && as_root chown "$(id -u):$(id -g)" "$NOCTURNE_TOOLS" || return 1
   fi
   mkdir -p "$NOCTURNE_TOOLS/bin"
+  # Every worktree on the machine shares the tools.
+  slot_take "the setup of another worktree" "scripts/setup.sh" "$NOCTURNE_TOOLS/setup.lock" || return
 
   local step started status failed=()
-  for step in docker icu dotnet node pnpm aspire vale web chromium alerts api; do
+  for step in docker icu dotnet node pnpm aspire tools vale web chromium alerts api; do
     started=$SECONDS
     # Not in a condition, which would switch errexit off inside the step.
     (set -e; "step_$step") </dev/null

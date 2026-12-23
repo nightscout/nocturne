@@ -20,6 +20,11 @@ The Aspire dashboard is off by default (`Aspire__OptionalServices__AspireDashboa
 # Start with Aspire (orchestrates all services + PostgreSQL)
 aspire run
 
+# A new Linux machine: install the toolchain, the web packages, a browser and the first API build.
+# The devcontainer and Claude Code cloud sessions run it at their start; a second run takes seconds.
+# It holds no version, it reads each from the file that owns it.
+scripts/setup.sh
+
 # Build solution
 dotnet build
 

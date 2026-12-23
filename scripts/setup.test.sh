@@ -68,10 +68,119 @@ DEVCONTAINER=$(grep -vE '^\s*//' "$REPO/.devcontainer/devcontainer.json")
 check "the devcontainer runs the script" is "$(jq -r .postCreateCommand <<<"$DEVCONTAINER")" scripts/setup.sh
 check "the devcontainer finds its tools" is "$(jq -r '.remoteEnv.PATH | split(":")[0]' <<<"$DEVCONTAINER")" "$NOCTURNE_TOOLS/bin"
 check "the devcontainer finds its .NET" is "$(jq -r .remoteEnv.DOTNET_ROOT <<<"$DEVCONTAINER")" "$NOCTURNE_TOOLS/dotnet"
-check "no devcontainer feature brings a tool the script installs" \
-  is "$(jq -r '.features | keys[] | select(test("/(node|pnpm|dotnet|aspire)(:|@|$)"))' <<<"$DEVCONTAINER")" ""
-check "the devcontainer image has the SDK's channel" \
-  is "$(jq -r .image <<<"$DEVCONTAINER" | grep -oE -- '-[0-9]+\.[0-9]+-')" "-$(sdk_version | cut -d. -f1-2)-"
+check "the devcontainer brings no tool the script installs" \
+  is "$(jq -r '.image, (.features | keys[]) | select(test("node|pnpm|dotnet|aspire"))' <<<"$DEVCONTAINER")" ""
+
+# --- the steps, on stub commands -------------------------------------------------------------------
+
+STUBS=$WORK/stubs
+mkdir -p "$STUBS"
+stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" >"$1"; chmod +x "$1"; }
+# Runs step $1 on the fixture as main does, with $2.. as extra environment, and sets STATUS. Call it on
+# a line of its own: errexit is off inside a condition, so also inside check.
+step() {
+  local step=$1
+  shift
+  : >"$WORK/calls"
+  (set -e; REPO_ROOT=$WORK/repo NOCTURNE_TOOLS=$WORK/tools; export WORK PATH="$STUBS:$PATH" "$@"; "step_$step") >/dev/null 2>&1
+  STATUS=$?
+}
+calls() { cat "$WORK/calls"; }
+fixture
+mkdir -p "$WORK/tools/bin" "$WORK/repo/src/Web/packages/app"
+
+BROWSERS=$WORK/browsers
+stub "$STUBS/node" 'printf "chromium 1223\nchromium_headless_shell 1223"'
+stub "$STUBS/pnpm" 'echo "pnpm $*" >>"$WORK/calls"'
+INSTALL='pnpm exec playwright install --with-deps chromium'
+browsers() {
+  local dir
+  rm -rf "$BROWSERS"
+  for dir in "$@"; do mkdir -p "$BROWSERS/${dir%!}"; [ "$dir" = "${dir%!}" ] && touch "$BROWSERS/$dir/INSTALLATION_COMPLETE"; done
+}
+for present in '' 'chromium-1223! chromium_headless_shell-1223!' 'chromium-1200 chromium_headless_shell-1200'; do
+  # shellcheck disable=SC2086 # a list
+  browsers $present
+  step chromium PLAYWRIGHT_BROWSERS_PATH="$BROWSERS" PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=
+  check "Playwright downloads its browser beside '$present'" is "$STATUS" 0
+  check "  with the installer" is "$(calls)" "$INSTALL"
+  check "  and no link" is "$(find "$WORK/browsers" -type l 2>/dev/null)" ""
+done
+browsers chromium-1243 chromium_headless_shell-1243
+step chromium PLAYWRIGHT_BROWSERS_PATH="$BROWSERS" PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+check "the browsers of an image are linked" is "$STATUS" 0
+check "  each to its own kind" is "$(readlink "$BROWSERS/chromium-1223" "$BROWSERS/chromium_headless_shell-1223")" \
+  "$BROWSERS/chromium-1243"$'\n'"$BROWSERS/chromium_headless_shell-1243"
+check "  without a download" is "$(calls)" ""
+browsers chromium-1223 chromium_headless_shell-1223
+step chromium PLAYWRIGHT_BROWSERS_PATH="$BROWSERS" PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=
+check "a complete browser stays" is "$STATUS" 0
+check "  without a download" is "$(calls)" ""
+rm "$STUBS/node" "$STUBS/pnpm"
+
+# An SDK directory that was cut off, and an install that is cut off now.
+mkdir -p "$WORK/tools/dotnet/sdk/12.0.200"
+stub "$STUBS/dotnet" 'exit 1'
+install_sdk() { echo "install" >>"$WORK/calls"; [ -z "${CUT_OFF:-}" ] || return 1; mkdir -p "$1"; stub "$1/dotnet" 'exit 0'; }
+step dotnet CUT_OFF=1
+check "a failed SDK install fails the step" is "$STATUS" 1
+step dotnet
+check "a partial SDK is replaced" is "$STATUS" 0
+check "  by a working one" test -x "$WORK/tools/bin/dotnet"
+step dotnet
+check "a second run" is "$STATUS" 0
+check "  installs no SDK" is "$(calls)" ""
+
+# No machine has Node 99.
+sed -i 's/\^26.1.0/^99.1.0/' "$WORK/repo/src/Web/package.json"
+mkdir -p "$WORK/archive/node/bin" "$WORK/tools/node/bin"
+stub "$WORK/archive/node/bin/node" 'echo v99.2.0'
+for tool in npm npx; do stub "$WORK/archive/node/bin/$tool" 'true'; done
+tar -czf "$WORK/node.tar.gz" -C "$WORK/archive" node
+fetch() {
+  echo "fetch" >>"$WORK/calls"
+  case "$1" in
+    */SHASUMS256.txt) for arch in x64 arm64; do echo "${SUM:-$(sha256sum "$WORK/node.tar.gz" | cut -d' ' -f1)}  node-v99.2.0-linux-$arch.tar.gz"; done ;;
+    *) cp "$WORK/node.tar.gz" "$3" ;;
+  esac
+}
+# A Node that was cut off before npm.
+cp "$WORK/archive/node/bin/node" "$WORK/tools/node/bin/"
+ln -s "$WORK/tools/node/bin/node" "$WORK/tools/bin/node"
+step node SUM=00
+check "a Node archive with another checksum is refused" is "$STATUS" 1
+step node
+check "a partial Node is replaced" is "$STATUS" 0
+check "  by a complete one" test -x "$WORK/tools/bin/npm"
+step node
+check "a second run" is "$STATUS" 0
+check "  downloads no Node" is "$(calls)" ""
+
+CLIENT=$WORK/repo/src/Web/packages/api-client/src/nocturne-api-client.ts
+stub "$STUBS/dotnet" 'echo "dotnet $1" >>"$WORK/calls"
+cd "$WORK/repo"
+mkdir -p src/API/Nocturne.API/bin src/Web/packages/app/src/lib/api/generated src/Web/packages/api-client/src
+for f in app/src/lib/api/api-client.generated.ts api-client/src/{nocturne-api-client,schemas,known-oauth-clients}.ts api-client/src/openapi.json; do echo generated >"src/Web/packages/$f"; done'
+git init -q "$WORK/repo"
+mkdir -p "$WORK/repo/src/API" "$WORK/repo/src/Web/utils" "$WORK/repo/crates"
+touch "$WORK/repo/src/API/a.cs" "$WORK/repo/src/Web/utils/a.ts" "$WORK/repo/crates/a.rs"
+git -C "$WORK/repo" add src/API/a.cs src/Web/utils crates global.json src/Web/package.json
+builds() {
+  step api
+  check "$1" is "$STATUS $(calls)" "0 $2"
+}
+builds "the first run builds the API" "dotnet build"
+builds "a second run builds nothing" ""
+echo other >"$CLIENT"
+builds "another branch's client is built again" "dotnet build"
+rm "$CLIENT"
+builds "a missing client is built again" "dotnet build"
+for source in src/API/a.cs src/Web/utils/a.ts crates/a.rs; do
+  echo changed >"$WORK/repo/$source"
+  git -C "$WORK/repo" add "$source"
+  builds "a changed $source is built" "dotnet build"
+done
+builds "and once" ""
 
 # --- the hook --------------------------------------------------------------------------------------
 

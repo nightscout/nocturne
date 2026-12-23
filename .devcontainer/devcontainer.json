@@ -2,9 +2,9 @@
 // README at: https://github.com/devcontainers/templates/tree/main/src/dotnet
 {
 	"name": "Nocturne (.NET 11 + Aspire + SvelteKit)",
-	"image": "mcr.microsoft.com/devcontainers/dotnet:2-11.0-resolute",
+	// scripts/setup.sh installs the toolchain. Playwright has no browser for a newer Ubuntu yet.
+	"image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
 	"features": {
-		"ghcr.io/nikiforovall/devcontainer-features/dotnet-csharpier:1": {},
 		"ghcr.io/devcontainers/features/docker-in-docker:2": {},
 		"ghcr.io/devcontainers/features/git:1": {}
 	},
@@ -15,6 +15,8 @@
 	"remoteEnv": {
 		"PATH": "/opt/nocturne/bin:${containerEnv:PATH}:/home/vscode/.dotnet/tools",
 		"DOTNET_ROOT": "/opt/nocturne/dotnet",
+		// File events do not reach a container through a mount from macOS or Windows.
+		"DOTNET_USE_POLLING_FILE_WATCHER": "true",
 		// The type check of the web packages needs more than Node's default heap.
 		"NODE_OPTIONS": "--max-old-space-size=8192"
 	},

@@ -26,6 +26,11 @@ aspire resource nocturne-api restart
 # artwork falls back to baked stills.
 cd src/Web && pnpm --filter water-ui build:wasm
 
+# A new Linux machine: install the toolchain, the web packages, a browser and the first API build.
+# The devcontainer and Claude Code cloud sessions run it at their start; a second run takes seconds.
+# It holds no version, it reads each from the file that owns it.
+scripts/setup.sh
+
 # Build solution
 dotnet build
 
