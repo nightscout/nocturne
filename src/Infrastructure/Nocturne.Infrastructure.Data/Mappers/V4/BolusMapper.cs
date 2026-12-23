@@ -18,6 +18,7 @@ public static class BolusMapper
     {
         return new BolusEntity
         {
+            EditedFields = model.EditedFields,
             Insulin = model.Insulin,
             Programmed = model.Programmed,
             Delivered = model.Delivered,
@@ -49,6 +50,7 @@ public static class BolusMapper
     {
         return new Bolus
         {
+            EditedFields = entity.EditedFields,
             Insulin = entity.Insulin,
             Programmed = entity.Programmed,
             Delivered = entity.Delivered,

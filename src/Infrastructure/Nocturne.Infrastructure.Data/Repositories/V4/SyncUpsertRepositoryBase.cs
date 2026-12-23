@@ -72,7 +72,10 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         => (await UpsertAsync(model, origin, ct)).Record;
 
     /// <inheritdoc cref="ISyncKeyedRepository{T}.UpsertAsync" />
-    public virtual async Task<SyncUpsert<TModel>> UpsertAsync(TModel model, WriteOrigin origin, CancellationToken ct = default)
+    public virtual Task<SyncUpsert<TModel>> UpsertAsync(TModel model, WriteOrigin origin, CancellationToken ct = default) =>
+        AgainAfterAnEditAsync(() => UpsertStoredAsync(model, origin, ct));
+
+    private async Task<SyncUpsert<TModel>> UpsertStoredAsync(TModel model, WriteOrigin origin, CancellationToken ct)
     {
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         using var untold = UntoldGroups.Watch(origin);
@@ -137,7 +140,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         var storedLegacyId = existing.LegacyId;
         var storedCorrelationId = existing.CorrelationId;
         var storedDeviceLink = DeviceLinkOf(existing);
-        ApplySyncUpsert(existing, model);
+        WriteOnto(existing, () => ApplySyncUpsert(existing, model));
         SettleDeviceLink(existing, storedDeviceLink);
         if (!string.IsNullOrEmpty(storedLegacyId))
             existing.LegacyId = storedLegacyId;
