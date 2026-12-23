@@ -29,7 +29,10 @@ it("marks a finished step with a check, and with a wash once the first-interacti
   // Settles an import that was asked for too early.
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(container.querySelector("canvas")).toBeNull();
-  expect(container.querySelector("svg")).not.toBeNull();
+  const checks = [...container.querySelectorAll("ol svg")].map((check) =>
+    check.parentElement?.classList.contains("opacity-100")
+  );
+  expect(checks).toEqual([true, false]);
 
   releaseWatercolour();
   await artworkLoaded();

@@ -24,6 +24,7 @@ holder.state = summaryState;
 
 const source = $state({
   currentEntry: null as { mills: number; sgv: number } | null,
+  firstReading: null,
   currentBG: 0,
   direction: "",
   statusRevision: 0,

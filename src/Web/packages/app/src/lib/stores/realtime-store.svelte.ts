@@ -266,8 +266,8 @@ export class RealtimeStore {
   grantedScopes: () => readonly string[] | undefined = () => undefined;
 
   /**
-   * Whether the reader may see live data. For any other the layout never starts the store, so it
-   * never becomes ready. The authenticated layout sets it on each mount, on the server too.
+   * Whether the reader may see live data. For any other the layout does not run the store, so a
+   * first read may never land. The authenticated layout sets it on each mount, on the server too.
    */
   readsLiveData: () => boolean = () => false;
 
@@ -288,7 +288,7 @@ export class RealtimeStore {
 
   /**
    * True while any of these lists still waits for its first read, so a page must not draw it as
-   * "none". False for a reader the store never starts for.
+   * "none". False for a reader the store does not run for.
    */
   awaitsFirstRead(...lists: ReadList[]): boolean {
     if (!this.readsLiveData()) return false;
@@ -586,12 +586,15 @@ export class RealtimeStore {
   /** The summary the server rendered the document with; its values carry the time they hold until. */
   firstSummary = $state.raw<V4SummaryResponse | null>(null);
 
+  /** A derived of its own, so a change of an older entry gives {@link currentEntry} no new object. */
+  private newestReading = $derived(this.sensorReadingsNewestFirst.at(0));
+
   /**
    * The newest reading. The store's copy of the document's reading keeps what the server said of
    * it, since the summary can already describe a later reading the store does not hold yet.
    */
   currentEntry = $derived.by((): (Entry & Partial<Pick<FirstReading, "served">>) | null => {
-    const newest = this.sensorReadingsNewestFirst[0];
+    const newest = this.newestReading;
     if (!newest) return this.currentReadingLoaded ? null : this.firstReading;
     const { firstReading } = this;
     return firstReading && readingKey(newest) === readingKey(firstReading)

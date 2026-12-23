@@ -143,7 +143,7 @@ async function readSummary(asked: number): Promise<void> {
 interface SummaryTriggers {
   readonly currentEntry: Reading;
   /** The document's reading, which is the current one until the store has its own. */
-  readonly firstReading?: Reading;
+  readonly firstReading: Reading;
   /** Changes when a record the summary is computed from may have changed. */
   readonly statusRevision: number;
 }
