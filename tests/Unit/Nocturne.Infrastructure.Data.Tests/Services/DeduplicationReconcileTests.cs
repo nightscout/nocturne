@@ -13,6 +13,7 @@ using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.Infrastructure.Data.Tests.Services;
 
@@ -1370,9 +1371,9 @@ public class DeduplicationReconcileTests : IDisposable
                 LogLevel.Error,
                 It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((v, _) =>
-                    v!.ToString()!.Contains(TestTenantId.ToString())
-                    && v.ToString()!.Contains(nameof(RecordType.CarbIntake))
-                    && v.ToString()!.Contains(cursor.Id.ToString())),
+                    LoggedState.Text(v).Contains(TestTenantId.ToString())
+                    && LoggedState.Text(v).Contains(nameof(RecordType.CarbIntake))
+                    && LoggedState.Text(v).Contains(cursor.Id.ToString())),
                 It.IsAny<InvalidOperationException>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
@@ -1605,9 +1606,9 @@ public class DeduplicationReconcileTests : IDisposable
                 LogLevel.Error,
                 It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((v, _) =>
-                    v!.ToString()!.Contains("skipped")
-                    && v.ToString()!.Contains("carbintake")
-                    && (lastLinkId == null || v.ToString()!.Contains(lastLinkId.Value.ToString()))),
+                    LoggedState.Text(v).Contains("skipped")
+                    && LoggedState.Text(v).Contains("carbintake")
+                    && (lastLinkId == null || LoggedState.Text(v).Contains(lastLinkId.Value.ToString()))),
                 It.IsAny<InvalidOperationException>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             times);

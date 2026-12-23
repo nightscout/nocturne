@@ -166,6 +166,7 @@ public class NightscoutBackfillResumeTests
             GlucoseRequest(from: null, to: BaseTime.UtcDateTime), Config(), CancellationToken.None);
 
         result.Success.Should().BeFalse();
+        result.ItemsSynced[SyncDataType.Glucose].Should().Be(MaxCount, "only the first page was saved");
         marks.Marks.Should().ContainKey("Glucose")
             .WhoseValue.Should().Be(page1Bottom, "the gap starts below the last page that stored");
     }

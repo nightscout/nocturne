@@ -35,7 +35,7 @@ pub const MAX_STEPS_PER_GAP: usize = 1_000;
 #[derive(Debug, Clone, Deserialize)]
 pub struct ReplayTick {
     pub at: DateTime<Utc>,
-    /// Its `active_alerts` are replaced by the replay's own.
+    /// Its `active_alerts` are replaced by the replay's own, which are known.
     pub context: SensorContext,
     /// The rules a fire opening on this tick, or on a step before the next
     /// tick, is recorded as suppressed for by Do Not Disturb, which the host
@@ -178,9 +178,10 @@ impl std::fmt::Display for ReplayError {
 
 impl std::error::Error for ReplayError {}
 
-/// Replays `rules` over `ticks`, which are in time order. A rule's
-/// `renotify` is not read: replay reports no re-notification
-/// (engine-semantics.md §8), so a repeat would only add steps.
+/// Replays `rules` over `ticks`, which are in time order. Two members of a
+/// rule are not read (engine-semantics.md §8): `renotify`, since replay
+/// reports no re-notification and a repeat would only add steps, and
+/// `enabled_at`, which says when the rule was enabled now, not in the window.
 ///
 /// # Errors
 /// Two rules share an id, or a rule reaches [`MAX_STEPS_PER_GAP`].
@@ -193,6 +194,7 @@ pub fn replay(
         .iter()
         .map(|r| Rule {
             renotify: None,
+            enabled_at: None,
             ..r.clone()
         })
         .collect();
@@ -220,6 +222,7 @@ pub fn replay(
             .is_some_and(|until| until <= tick.at);
         let mut ctx = tick.context;
         ctx.active_alerts = std::mem::take(&mut run.ctx.active_alerts);
+        ctx.active_alerts_unknown = false;
         if ctx.last_reading_at.is_none() && ctx.latest_timestamp.is_none() {
             ctx.last_reading_at = Some(tick.at);
         }

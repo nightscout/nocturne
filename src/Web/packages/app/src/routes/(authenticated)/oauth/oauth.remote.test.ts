@@ -25,7 +25,7 @@ type Handler = (
 
 const issue = { user_code: (message: string) => ({ message }) };
 
-const FALLBACK = "The device code has expired or is no longer valid";
+const FALLBACK = "This device code is not valid, or it expired. Check the code and try again.";
 
 /** The sentence the device page shows beside the code field. */
 async function shownFor(handler: unknown, response: Response): Promise<string> {

@@ -22,7 +22,7 @@
       Note
     </div>
     {#if onRemove}
-      <Button variant="ghost" size="icon-xs" onclick={onRemove}>
+      <Button variant="ghost" size="icon-xs" aria-label="Remove note" onclick={onRemove}>
         <X class="h-3.5 w-3.5" />
       </Button>
     {/if}

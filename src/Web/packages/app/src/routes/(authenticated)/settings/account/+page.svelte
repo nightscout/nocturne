@@ -55,7 +55,7 @@
   import {
     describeTotpSetupError,
     describeTotpSetupStartError,
-  } from "#lib/components/account/totp-errors.js";
+  } from "#lib/components/account/totp-errors.svelte.js";
   import {
     readRecoveredMethod,
     withoutRecoveredMethod,

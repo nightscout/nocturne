@@ -10,41 +10,41 @@ import { enumValue } from "#lib/components/ui/enum-value.js";
 import { TotpSetupFailure } from "@nocturne/api-client";
 import { describeSubmitError, errorMessage, errorStatus } from "#lib/forms/submit-error.js";
 
-const RESTART_SETUP = "Start it again from your security settings.";
-
 /** Exhaustive: a failure the server can raise must have copy here. */
-const SETUP_FAILURES: Record<TotpSetupFailure, string> = {
+const setupFailures = (): Record<TotpSetupFailure, string> => ({
   [TotpSetupFailure.InvalidCode]: "The code was not accepted. Type the current code from your app.",
-  [TotpSetupFailure.ChallengeUnreadable]: `This two-factor setup is no longer valid. ${RESTART_SETUP}`,
-  [TotpSetupFailure.ChallengeExpired]: `This two-factor setup took too long. ${RESTART_SETUP}`,
+  [TotpSetupFailure.ChallengeUnreadable]:
+    "This two-factor setup is no longer valid. Start it again from your security settings.",
+  [TotpSetupFailure.ChallengeExpired]:
+    "This two-factor setup took too long. Start it again from your security settings.",
   [TotpSetupFailure.NoPrimaryFactor]:
     "Add a passkey or link a sign-in provider first. An authenticator app is a second step, not a way in on its own.",
   [TotpSetupFailure.SubjectNotFound]:
-    "We couldn't load your account. Sign out and back in, then try again.",
-};
+    "Could not load your account. Sign out, sign in again, and try again.",
+});
 
 function setupFailure(err: unknown): TotpSetupFailure | undefined {
   const body = errorMessage(err)?.trim();
   // Own keys only: `in` would also answer to "toString" and "constructor",
   // which resolve to functions rather than copy.
-  return body !== undefined && Object.hasOwn(SETUP_FAILURES, body)
+  return body !== undefined && Object.hasOwn(setupFailures(), body)
     ? enumValue(TotpSetupFailure, body)
     : undefined;
 }
 
 /** Shown when completing setup fails for a reason we can't name. */
-export const TOTP_SETUP_FALLBACK = "Verification failed. Check the code and try again.";
+export const totpSetupFallback = () => "Verification failed. Check the code and try again.";
 
 /** Shown when starting setup fails for a reason we can't name. */
-export const TOTP_SETUP_START_FALLBACK = "We couldn't start authenticator setup. Please try again.";
+export const totpSetupStartFallback = () => "Could not start the authenticator setup. Try again.";
 
 /**
  * @param err The thrown value.
  * @param fallback Shown when nothing more specific applies.
  */
-export function describeTotpSetupError(err: unknown, fallback = TOTP_SETUP_FALLBACK): string {
+export function describeTotpSetupError(err: unknown, fallback = totpSetupFallback()): string {
   const failure = setupFailure(err);
-  if (failure !== undefined) return SETUP_FAILURES[failure];
+  if (failure !== undefined) return setupFailures()[failure];
 
   // Every 400 from this endpoint is a failure code, so one this build doesn't
   // know is not copy — showing it verbatim, as describeSubmitError would, puts
@@ -61,5 +61,5 @@ export function describeTotpSetupError(err: unknown, fallback = TOTP_SETUP_FALLB
  * @param err The thrown value.
  */
 export function describeTotpSetupStartError(err: unknown): string {
-  return describeTotpSetupError(err, TOTP_SETUP_START_FALLBACK);
+  return describeTotpSetupError(err, totpSetupStartFallback());
 }

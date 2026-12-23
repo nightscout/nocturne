@@ -37,7 +37,7 @@ public class StateSpansControllerDataExclusionEndTests
     public async Task Create_WithAnEnd_OrOfAnotherCategory_IsWritten(StateSpanCategory category, long? end)
     {
         _service.Setup(s => s.UpsertStateSpanAsync(
-                It.Is<StateSpan>(span => span.Category == category && span.EndMills == end), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+                It.Is<StateSpan>(span => span.Category == category && span.EndMills == end), It.IsAny<IReadOnlySet<StateSpanCategory>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StateSpan { Id = "s1", Category = category });
 
         var result = await Controller().CreateStateSpan(
@@ -50,7 +50,7 @@ public class StateSpansControllerDataExclusionEndTests
     [Fact]
     public async Task Create_TheStoreRefuses_IsAnsweredWithTheCode()
     {
-        _service.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+        _service.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<IReadOnlySet<StateSpanCategory>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new DataExclusionWithoutEndException());
 
         var result = await Controller().CreateStateSpan(

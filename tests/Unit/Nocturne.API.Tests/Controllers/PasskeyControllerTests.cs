@@ -30,6 +30,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Tests.Shared.Logging;
 using Npgsql;
 
 namespace Nocturne.API.Tests.Controllers;
@@ -853,7 +854,7 @@ public class PasskeyControllerTests : IDisposable
 
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         ((RecoveryModeRedeemResponse)ok.Value!).Username.Should().Be("orphan");
-        _recoveryCodeService.Verify(r => r.InvalidateAllAsync(orphanId), Times.Once,
+        _recoveryCodeService.Verify(r => r.InvalidateAllAsync(orphanId, It.IsNotNull<DbUnitOfWork>()), Times.Once,
             "recovery codes the member may have lost stop working once someone else restores access");
         RecoveryCookieSet().Should().Contain("samesite=lax").And.Contain("httponly")
             .And.NotContain("domain=", "the session is spent on the host it was started from");
@@ -871,7 +872,7 @@ public class PasskeyControllerTests : IDisposable
 
         Assert.Equal(400, Assert.IsType<ObjectResult>(result.Result).StatusCode);
         RecoveryCookieSet().Should().BeNull();
-        _recoveryCodeService.Verify(r => r.InvalidateAllAsync(It.IsAny<Guid>()), Times.Never);
+        _recoveryCodeService.Verify(r => r.InvalidateAllAsync(It.IsAny<Guid>(), It.IsAny<DbUnitOfWork?>()), Times.Never);
     }
 
     [Fact]
@@ -4551,11 +4552,22 @@ public class PasskeyControllerTests : IDisposable
 
     #endregion
 
+    /// <summary>Has <paramref name="code"/> verify as a stored code of the subject, spent as the caller spends it.</summary>
+    private async Task VerifiesAsync(Guid subjectId, string code)
+    {
+        var codeId = Guid.CreateVersion7();
+        _dbContext.RecoveryCodes.Add(new RecoveryCodeEntity { Id = codeId, SubjectId = subjectId, CodeHash = "hash" });
+        await _dbContext.SaveChangesAsync();
+        _recoveryCodeService
+            .Setup(s => s.VerifyAndConsumeAsync(subjectId, code, It.IsNotNull<Func<Guid, Task<bool>>>()))
+            .Returns((Guid? _, string _, Func<Guid, Task<bool>>? spend) => spend!(codeId));
+    }
+
     [Fact]
     public async Task RecoveryVerify_WithAValidCode_EndsTheTrustOfEveryDevice()
     {
         var subjectId = await SeedMemberAsync("rhys", withPasskey: true);
-        _recoveryCodeService.Setup(s => s.VerifyAndConsumeAsync(subjectId, "ABCD-1234")).ReturnsAsync(true);
+        await VerifiesAsync(subjectId, "ABCD-1234");
 
         var result = await _controller.RecoveryVerify(
             new RecoveryVerifyRequest { Username = "rhys", Code = "ABCD-1234" });
@@ -4568,7 +4580,7 @@ public class PasskeyControllerTests : IDisposable
     public async Task RecoveryVerify_RecordsAnUnfinishedSignInRatherThanALogin()
     {
         var subjectId = await SeedMemberAsync("rhys", withPasskey: true);
-        _recoveryCodeService.Setup(s => s.VerifyAndConsumeAsync(subjectId, "ABCD-1234")).ReturnsAsync(true);
+        await VerifiesAsync(subjectId, "ABCD-1234");
 
         await _controller.RecoveryVerify(new RecoveryVerifyRequest { Username = "rhys", Code = "ABCD-1234" });
 
@@ -4588,7 +4600,7 @@ public class PasskeyControllerTests : IDisposable
     public async Task RecoveryVerify_WithARejectedCode_LeavesTrustedDevicesAlone()
     {
         var subjectId = await SeedMemberAsync("rhys", withPasskey: true);
-        _recoveryCodeService.Setup(s => s.VerifyAndConsumeAsync(subjectId, "WRONG")).ReturnsAsync(false);
+        _recoveryCodeService.Setup(s => s.VerifyAndConsumeAsync(subjectId, "WRONG", It.IsAny<Func<Guid, Task<bool>>?>())).ReturnsAsync(false);
 
         await _controller.RecoveryVerify(new RecoveryVerifyRequest { Username = "rhys", Code = "WRONG" });
 
@@ -4616,7 +4628,7 @@ public class PasskeyControllerTests : IDisposable
         var objectResult = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal(400, objectResult.StatusCode);
         // The unknown username still goes through the same fixed-cost verify path.
-        _recoveryCodeService.Verify(s => s.VerifyAndConsumeAsync(null, "123456"), Times.Once);
+        _recoveryCodeService.Verify(s => s.VerifyAndConsumeAsync(null, "123456", It.IsAny<Func<Guid, Task<bool>>?>()), Times.Once);
     }
 
     #region Relying-party host

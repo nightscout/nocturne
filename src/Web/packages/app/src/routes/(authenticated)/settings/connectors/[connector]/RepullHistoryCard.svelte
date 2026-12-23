@@ -5,7 +5,7 @@
     getConnectorCapabilities,
     resetConnectorCursor,
   } from "#lib/api/generated/services.generated.remote.js";
-  import { ConnectorSyncReason, SyncDataType } from "@nocturne/api-client";
+  import { SyncDataType } from "@nocturne/api-client";
   import type { SyncResult } from "@nocturne/api-client";
   import {
     Card,
@@ -217,9 +217,7 @@
               {/if}
             {:else}
               {syncReasonText(result.reason)}
-              {#if result.reason !== ConnectorSyncReason.PublishFailed}
-                <SyncedTotal items={result.itemsSynced} />
-              {/if}
+              <SyncedTotal items={result.itemsSynced} />
             {/if}
             <SkippedRecordsNote
               deleted={result.itemsSkipped}

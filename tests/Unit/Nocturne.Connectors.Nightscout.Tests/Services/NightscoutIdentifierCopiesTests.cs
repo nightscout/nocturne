@@ -490,8 +490,8 @@ public class NightscoutIdentifierCopiesTests
     }
 
     /// <summary>
-    /// A catch-up whose crawl the store refuses still stores what the crawl held back, in the same sync, and counts it
-    /// beside the refused page.
+    /// A catch-up whose crawl the store refuses still stores what the crawl held back, in the same sync, and counts
+    /// that alone.
     /// </summary>
     [Fact]
     public async Task What_a_crawl_the_store_refuses_held_back_is_stored_in_the_same_sync()
@@ -508,7 +508,7 @@ public class NightscoutIdentifierCopiesTests
         };
 
         (await harness.PublishedBySyncAsync(SyncDataType.Boluses, succeeds: false)).Should().BeEquivalentTo([Upload(1), Upload(2)]);
-        harness.Result!.ItemsSynced[SyncDataType.Boluses].Should().Be(3);
+        harness.Result!.ItemsSynced[SyncDataType.Boluses].Should().Be(2);
     }
 
     /// <summary>

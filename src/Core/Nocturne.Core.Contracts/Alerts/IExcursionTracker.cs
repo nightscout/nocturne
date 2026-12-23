@@ -102,6 +102,15 @@ public interface IExcursionTracker
     Task<ExcursionTransition> ForceCloseAsync(Guid alertRuleId, ExcursionCloseReason reason, CancellationToken ct);
 
     /// <summary>
+    /// Closes any active excursion of a rule that is off, with reason
+    /// <see cref="ExcursionCloseReason.RuleDisabled"/>. A rule turned on again before the close is
+    /// written keeps its excursion.
+    /// </summary>
+    /// <param name="alertRuleId">The rule that was turned off.</param>
+    /// <returns>As <see cref="ForceCloseAsync"/>; <see cref="ExcursionTransitionType.None"/> for a rule that is on.</returns>
+    Task<ExcursionTransition> CloseDisabledAsync(Guid alertRuleId, CancellationToken ct);
+
+    /// <summary>
     /// Closes the rule's excursion with reason <see cref="ExcursionCloseReason.Hysteresis"/> when
     /// it is in hysteresis and its start is not beyond the clock tolerance ahead, without
     /// evaluating the condition. The periodic counterpart of the expiry check
