@@ -29312,9 +29312,8 @@ msgstr "Anyone with your link can view selected data without signing in. They ne
 #~ msgid "Anyone who already has your link can still open the read-only view without signing in, but Nocturne can no longer show you what it is. To get a link you can send, regenerate it. This stops the current link from working. Last viewed {0}."
 #~ msgstr "Anyone who already has your link can still open the read-only view without signing in, but Nocturne can no longer show you what it is. To get a link you can send, regenerate it. This stops the current link from working. Last viewed {0}."
 
-#: src/lib/components/members/PublicAccessCard.svelte
-msgid "<0>Public access is off.</0> Only signed-in members and people with a guest link from you can see your data. Turn it on to share a read-only public link."
-msgstr "<0>Public access is off.</0> Only signed-in members and people with a guest link from you can see your data. Turn it on to share a read-only public link."
+#~ msgid "<0>Public access is off.</0> Only signed-in members and people with a guest link from you can see your data. Turn it on to share a read-only public link."
+#~ msgstr "<0>Public access is off.</0> Only signed-in members and people with a guest link from you can see your data. Turn it on to share a read-only public link."
 
 #: src/lib/components/members/RolesSection.svelte
 msgid "System roles are managed by Nocturne and cannot be changed."
@@ -65033,9 +65032,8 @@ msgstr "This member can see more history than you can give. You cannot change th
 msgid "This member has a permission that you cannot give. You cannot remove them or change their end date or 24-hour limit."
 msgstr "This member has a permission that you cannot give. You cannot remove them or change their end date or 24-hour limit."
 
-#: src/lib/components/members/PublicAccessCard.svelte
-msgid "You can see the last 24 hours only, so you cannot add a category to a link that shares all history."
-msgstr "You can see the last 24 hours only, so you cannot add a category to a link that shares all history."
+#~ msgid "You can see the last 24 hours only, so you cannot add a category to a link that shares all history."
+#~ msgstr "You can see the last 24 hours only, so you cannot add a category to a link that shares all history."
 
 #: src/lib/components/members/RolesSection.svelte
 msgid "A team has this role, so only an owner can make this change."
@@ -66106,3 +66104,30 @@ msgstr "Nobody shares Twiist data with this account. In the Twiist app, share th
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "This account gets Twiist data from more than one person, and Nocturne cannot choose one. Use an account that gets data only from the person whose data you want."
 msgstr "This account gets Twiist data from more than one person, and Nocturne cannot choose one. Use an account that gets data only from the person whose data you want."
+
+#. 0: formatList(withheldLabels)
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "This link shares {0}, which your own access does not include. You cannot show the link, replace it, or share all history."
+msgstr "This link shares {0}, which your own access does not include. You cannot show the link, replace it, or share all history."
+
+#. 0: formatList(withheldLabels)
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "A new link shares {0}, which your own access does not include. You cannot turn on public access."
+msgstr "A new link shares {0}, which your own access does not include. You cannot turn on public access."
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "You can see the last 24 hours only. This link shares all history, so you cannot show the link, replace it, or add a category."
+msgstr "You can see the last 24 hours only. This link shares all history, so you cannot show the link, replace it, or add a category."
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "You cannot save a choice with a category that your own access does not include."
+msgstr "You cannot save a choice with a category that your own access does not include."
+
+#. 0: windowPhrase; 1: formatList(newLinkLabels)
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "A new link shares data from {0}: {1}."
+msgstr "A new link shares data from {0}: {1}."
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "<0>Public access is off.</0> Only signed-in members and people with a guest link from you can see your data. Turn it on to share a read-only public link. <1/>"
+msgstr "<0>Public access is off.</0> Only signed-in members and people with a guest link from you can see your data. Turn it on to share a read-only public link. <1/>"
