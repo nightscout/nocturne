@@ -120,6 +120,28 @@ public class TwiistTempBasalMapperTests
     }
 
     [Fact]
+    public void MapSuspensions_ASecondSuspendBeforeTheResume_KeepsTheFirstStart()
+    {
+        var span = _mapper.MapSuspensions(Doses(("Suspend", 0), ("Suspend", 10), ("Resume", 30)))
+            .Should().ContainSingle().Subject;
+
+        span.StartTimestamp.Should().Be(At);
+        span.EndTimestamp.Should().Be(At.AddMinutes(30));
+    }
+
+    [Fact]
+    public void MapTempBasals_ADeltaBelowTheScheduledRate_IsNeverANegativeRate() =>
+        _mapper.MapTempBasals(BuildBlob((At, At.AddMinutes(5), -1.0)), 0.5).Single().Rate.Should().Be(0);
+
+    [Fact]
+    public void MapTempBasals_AnIntervalThatDoesNotEndAfterItsStart_IsNoBasal()
+    {
+        var blob = BuildBlob((At, At, 0.5), (At, At.AddMinutes(-5), 0.5), (At, At.AddMinutes(5), 0.5));
+
+        _mapper.MapTempBasals(blob, 0.4).Should().ContainSingle().Which.EndTimestamp.Should().Be(At.AddMinutes(5));
+    }
+
+    [Fact]
     public void MapTempBasals_EmptyBlob_ReturnsEmpty()
     {
         _mapper.MapTempBasals(null, 0.4).Should().BeEmpty();

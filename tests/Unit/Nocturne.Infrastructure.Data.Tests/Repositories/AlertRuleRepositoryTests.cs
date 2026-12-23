@@ -17,6 +17,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 /// replacement carries a secret over, and that a repository over a unit stages its writes for the
 /// unit's owner to save.
 /// </summary>
+[Trait("Category", "Unit")]
 public class AlertRuleRepositoryTests
 {
     private static readonly Guid Tenant = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
@@ -312,6 +313,46 @@ public class AlertRuleRepositoryTests
 
         await using var check = Db();
         (await check.AlertRuleChannels.SingleAsync(c => c.AlertRuleId == id)).Secret.Should().BeNull();
+    }
+
+    /// <summary>The save cannot name the member once their chat link is gone, so the stored one is what stops the channel.</summary>
+    [Theory]
+    [InlineData(ChannelType.WhatsAppDm, "+15550001111")]
+    [InlineData(ChannelType.DiscordDm, "123456789012345678")]
+    public async Task ARuleSavedAgainKeepsTheMemberADirectMessageGoesTo(ChannelType type, string account)
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var member = Guid.CreateVersion7();
+        var id = await repo.CreateAsync(
+            new NewAlertRule(Low(), [new AlertRuleChannelWrite(type, account, null, null, RecipientSubjectId: member)]),
+            CancellationToken.None);
+
+        await repo.ReplaceChannelsAsync(
+            id, [new AlertRuleChannelWrite(type, account, null, null, RecipientSubjectId: null)], null, CancellationToken.None);
+
+        await using var check = Db();
+        (await check.AlertRuleChannels.SingleAsync()).RecipientSubjectId.Should().Be(member);
+    }
+
+    [Fact]
+    public async Task ASecretIsRetainedThoughAnotherChannelOfItsPairHasNone()
+    {
+        await using var db = Db();
+        var repo = Repository(db);
+        var id = await repo.CreateAsync(
+            new NewAlertRule(Low(),
+            [
+                new AlertRuleChannelWrite(ChannelType.Webhook, "https://a.example", null, null, null, Secret: "cipher-1"),
+                new AlertRuleChannelWrite(ChannelType.Webhook, "https://a.example", null, null, null),
+            ]),
+            CancellationToken.None);
+
+        await repo.ReplaceChannelsAsync(
+            id, [new AlertRuleChannelWrite(ChannelType.Webhook, "https://a.example", null, null, null, KeepsStoredSecret: true)], null, CancellationToken.None);
+
+        await using var check = Db();
+        (await check.AlertRuleChannels.SingleAsync(c => c.AlertRuleId == id)).Secret.Should().Be("cipher-1");
     }
 
     [Fact]

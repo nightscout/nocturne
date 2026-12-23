@@ -8,6 +8,7 @@ namespace Nocturne.API.Services.DeviceStatuses;
 internal sealed class DeviceStatusDecomposition : GroupedDecomposition
 {
     private readonly HashSet<DeviceStatus> _invalidated = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<DeviceStatus, string> _rejected = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>The statuses sent with <c>isValid: false</c> that deleted the live status their id names.</summary>
     internal IReadOnlySet<DeviceStatus> Invalidated => _invalidated;
@@ -23,6 +24,11 @@ internal sealed class DeviceStatusDecomposition : GroupedDecomposition
             ? CreatedRecords.Concat(UnchangedRecords).OfType<DeviceStatusExtras>()
                 .FirstOrDefault(extras => GroupOf(extras) == Groups[index])?.Id.ToString()
             : null;
+
+    /// <summary>The statuses refused whole, of which nothing was written, each with why.</summary>
+    internal IReadOnlyDictionary<DeviceStatus, string> Rejected => _rejected;
+
+    internal void Reject(DeviceStatus status, string reason) => _rejected.TryAdd(status, reason);
 
     /// <summary>The statuses whose id held a stored status before the batch wrote.</summary>
     internal IReadOnlySet<DeviceStatus> Stored { get; set; } = new HashSet<DeviceStatus>();

@@ -153,8 +153,11 @@
   $effect(() => onBusyChange?.(busy));
   $effect(() => () => onBusyChange?.(false));
 
-  /** Set once the person saves the codes the form shows, so the teardown does not hand them on. */
-  let codesSaved = false;
+  /**
+   * Set once the person saves the codes the form shows, or leaves them behind when asked, so the
+   * teardown does not hand them on.
+   */
+  let codesSettled = false;
 
   /**
    * Set when the form unmounts. A sign-in that completes after that still has its session cookies,
@@ -165,7 +168,7 @@
   let destroyed = false;
   $effect(() => () => {
     destroyed = true;
-    if (mode === "recovery-codes" && !codesSaved) void lateSignIn.land(issuedRecoveryCodes);
+    if (mode === "recovery-codes" && !codesSettled) void lateSignIn.land(issuedRecoveryCodes);
   });
 
   async function finishAuthenticatorSignIn() {
@@ -191,7 +194,7 @@
   }
 
   function saveCodesAndFinish() {
-    codesSaved = true;
+    codesSettled = true;
     return finishSignIn();
   }
 
@@ -700,7 +703,11 @@
         {@render backToSignIn("Back to sign in")}
       </div>
     {:else if mode === "recovery-codes"}
-      <FirstRecoveryCodes codes={issuedRecoveryCodes} onContinue={saveCodesAndFinish} />
+      <FirstRecoveryCodes
+        codes={issuedRecoveryCodes}
+        onContinue={saveCodesAndFinish}
+        onAbandon={() => (codesSettled = true)}
+      />
     {/if}
   </div>
 {/if}

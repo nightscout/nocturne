@@ -219,7 +219,7 @@ public class EntriesController : BaseV3Controller<Entry>
                 // does not name, which a create with no device is matched to.
                 if (!named
                     && (existingId == existingEntry.RecordId?.ToString()
-                        || (!string.IsNullOrEmpty(existingEntry.Device) && existingEntry.Device != entry.Device)))
+                        || (!string.IsNullOrEmpty(existingEntry.Device) && existingEntry.Device != ColumnText.DeviceOrApp(entry.Device))))
                     return V3Deduplicated(existingId, existingEntry.SrvModified);
 
                 await _entryService.UpdateEntryAsync(existingId, ProcessEntry(entry), cancellationToken);

@@ -25,11 +25,6 @@ vi.mock("#lib/api/generated/wrappeds.generated.remote.js", () => ({
   getAvailability: () => createQueryResource(() => requests.availability()),
   getStory: (params: { year: number }) => createQueryResource(() => requests.story(params)),
 }));
-vi.mock("water-ui", async () => {
-  const fake = await import("#lib/test-stubs/Watercolour.test-stub.svelte");
-  return { mountPlayer: fake.mountPlayer, AvatarWash: fake.default };
-});
-vi.mock("#lib/components/wrapped/engine/horizon-wash.js", () => ({ horizonScene: () => "{}" }));
 vi.mock("#lib/api/generated/wrappedLinks.generated.remote.js", () => ({
   getLinks: () => remoteQuery(() => ({ links: [] })),
   getSnapshot: () => remoteQuery(() => ({})),

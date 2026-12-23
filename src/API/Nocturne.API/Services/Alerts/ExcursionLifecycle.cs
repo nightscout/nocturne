@@ -55,8 +55,9 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
     /// whose figures are of the calls that decide an alarm, and a rejection reaches the caller
     /// unrecorded.
     /// </summary>
-    public RustTrackerActResponse Ask(RustTrackerState? tracker, RustLifecycleAction action, DateTime now) =>
-        RustAlertEngine.TrackerAct(new RustTrackerActRequest { Tracker = tracker, Now = Utc(now), Action = action });
+    public RustTrackerActResponse Ask(
+        RustTrackerState? tracker, RustLifecycleAction action, DateTime now, Guid? ruleId = null) =>
+        RustAlertEngine.TrackerAct(new RustTrackerActRequest { Tracker = tracker, Now = Utc(now), Action = action, RuleId = ruleId });
 
     /// <param name="ruleId">The excursion's rule; required by an action that carries a supersession.</param>
     /// <param name="renotify">The rule's repeat policy, which a repeat and every re-notification's level read.</param>
@@ -109,7 +110,7 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
             return;
         excursion.AcknowledgedAt = post.AcknowledgedAt;
         excursion.AcknowledgedBy = acknowledgedBy;
-        excursion.AcknowledgedApp = string.IsNullOrWhiteSpace(origin?.App) ? null : origin.App.Trim();
+        excursion.AcknowledgedApp = origin?.AppName;
         excursion.AcknowledgementGivenAt = post.AcknowledgedAt is { } arrivedAt
             ? origin?.CredibleGivenAt(excursion.StartedAt, arrivedAt)
             : null;

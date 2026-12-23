@@ -53,9 +53,11 @@ public interface ISignalRBroadcastService
     Task BroadcastUrgentAlarmAsync(NotificationBase urgentAlarm);
 
     /// <summary>
-    /// Broadcast clear alarm to alarm subscribers (replaces socket.io 'clear_alarm' event)
+    /// Broadcast clear alarm to alarm subscribers (replaces socket.io 'clear_alarm' event). One that reaches
+    /// only the <see cref="AlarmClearReach.WebOverlay"/> is an event of its own, <c>overlay_clear_alarm</c>,
+    /// which the bridge relays to the web app alone.
     /// </summary>
-    Task BroadcastClearAlarmAsync(NotificationBase clearAlarm);
+    Task BroadcastClearAlarmAsync(NotificationBase clearAlarm, AlarmClearReach reach);
 
     /// <summary>
     /// Broadcast an alert engine alarm or all-clear to alarm subscribers, as one of the
@@ -352,13 +354,13 @@ public class SignalRBroadcastService : ISignalRBroadcastService
         }, "Error broadcasting urgent alarm");
 
     /// <inheritdoc />
-    public Task BroadcastClearAlarmAsync(NotificationBase clearAlarm) =>
+    public Task BroadcastClearAlarmAsync(NotificationBase clearAlarm, AlarmClearReach reach) =>
         IsolatedAsync(async () =>
         {
             _logger.LogDebug("Broadcasting clear alarm: {Title}", clearAlarm.Title);
             await _alarmHubContext
                 .Clients.Group(TenantGroup("alarm-subscribers"))
-                .SendCoreAsync("clear_alarm", new[] { clearAlarm });
+                .SendCoreAsync(reach == AlarmClearReach.Every ? "clear_alarm" : "overlay_clear_alarm", new[] { clearAlarm });
         }, "Error broadcasting clear alarm");
 
     /// <inheritdoc />

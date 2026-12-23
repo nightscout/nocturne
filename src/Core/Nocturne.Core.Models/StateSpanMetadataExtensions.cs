@@ -48,6 +48,9 @@ public static class StateSpanMetadataExtensions
     /// </summary>
     public const string UtcOffsetKey = "utcOffset";
 
+    /// <summary>The key a connector keeps the source of a span under when it writes the span as its own.</summary>
+    public const string OriginSourceKey = "originSource";
+
     /// <summary>Metadata key naming the profile a <see cref="StateSpanCategory.Profile"/> span switched to.</summary>
     public const string ProfileNameKey = "profileName";
 

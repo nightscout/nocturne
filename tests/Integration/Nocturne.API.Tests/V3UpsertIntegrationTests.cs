@@ -479,6 +479,26 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
         (await OfThisDeviceAsync("treatments")).Should().BeEmpty();
     }
 
+    /// <summary>The columns hold less of a name than an uploader may send.</summary>
+    [Theory]
+    [InlineData("treatments")]
+    [InlineData("entries")]
+    [InlineData("devicestatus")]
+    public async Task A_document_of_an_uploader_with_a_very_long_name_is_replaced(string collection)
+    {
+        JsonObject Named(double amount)
+        {
+            var document = Document(collection, amount);
+            (document["device"], document["app"]) = (_device + new string('d', 400), _device + new string('a', 400));
+            return document;
+        }
+
+        var id = await CreateAsync(collection, Named(1));
+
+        ShouldHaveReplaced(await SendAsync(HttpMethod.Post, collection, Named(2)), collection, id);
+        AmountOf(collection, await ReadAsync($"{collection}/{id}")).Should().Be(2);
+    }
+
     /// <summary>An app that got no answer sends the meal again, not knowing that a person deleted a part of it since.</summary>
     [Theory]
     [InlineData("nutrition/carbs", "carbs", 40)]

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { refreshHistoryOnTrackerChange } from "#lib/components/trackers/refresh-history-on-tracker-change.svelte.js";
+  import { refreshOnTrackerChange } from "#lib/components/trackers/refresh-on-tracker-change.svelte.js";
   import { goto } from "$app/navigation";
   import { SEVERITY_STYLES, alertLevel, type AlertLevel } from "#lib/utils/severity-style.js";
   import { resolve } from "$app/paths";
@@ -25,11 +25,13 @@
   import CalendarMonthSummary from "#lib/components/calendar/CalendarMonthSummary.svelte";
   import { daysGlucoseCeiling } from "#lib/utils/days-glucose-ceiling.js";
   import CalendarDayCell from "#lib/components/calendar/CalendarDayCell.svelte";
+  import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { coachmark } from "@nocturne/coach";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
   import { groupBy, indexBy } from "#lib/utils/collections.js";
-  import { toDayString } from "#lib/utils/date-range.js";
+  import { startOfDay } from "#lib/utils/date-range.js";
+  import { reportDay, reportInstants, reportToday } from "#lib/reports/report-day.js";
 
   // Infer DayStats type from the query result
   type PunchCardMonth = NonNullable<
@@ -54,8 +56,12 @@
     }
   }
 
-  // Initialize viewDate from URL params or use current date
-  const today = new Date();
+  /** The first of the month the patient is in. */
+  function thisMonth(): Date {
+    return startOfDay(`${reportToday().slice(0, 7)}-01`);
+  }
+
+  // Initialize viewDate from URL params or use the patient's month
   let viewDate = $state(
     (() => {
       const yearParam = page.url.searchParams.get("year");
@@ -67,7 +73,7 @@
           return new Date(year, month, 1);
         }
       }
-      return today;
+      return thisMonth();
     })()
   );
   const currentMonth = $derived(viewDate.getMonth());
@@ -89,7 +95,8 @@
   const punchCardQuery = $derived(getPunchCardData(dateRangeInput));
   const trackersQuery = getActiveInstances();
   const historyQuery = getInstanceHistory({ limit: 100 });
-  refreshHistoryOnTrackerChange(historyQuery);
+  refreshOnTrackerChange("active", trackersQuery);
+  refreshOnTrackerChange("history", historyQuery);
   const definitionsQuery = getDefinitions({});
   // Only the first month's query needs starting with the others; the template reads every later one.
   // svelte-ignore state_referenced_locally
@@ -106,7 +113,7 @@
   // Navigation functions
   function updateUrl(date: Date) {
     const url = new URL(page.url.href);
-    const today = new Date();
+    const today = thisMonth();
     const isCurrentMonth =
       today.getMonth() === date.getMonth() && today.getFullYear() === date.getFullYear();
 
@@ -132,12 +139,12 @@
   }
 
   function goToToday() {
-    viewDate = new Date();
+    viewDate = thisMonth();
     updateUrl(viewDate);
   }
 
   const isCurrentMonth = $derived.by(() => {
-    const today = new Date();
+    const today = thisMonth();
 
     return today.getMonth() === currentMonth && today.getFullYear() === currentYear;
   });
@@ -247,7 +254,7 @@
       instance: TrackerInstanceDto,
       eventType: TrackerEventType,
       at: string | undefined
-    ): TrackerEvent[] => (at ? [{ instance, eventType, date: toDayString(new Date(at)) }] : []);
+    ): TrackerEvent[] => (at ? [{ instance, eventType, date: reportDay(new Date(at)) }] : []);
     return groupBy(
       [
         ...active.flatMap((i) => [
@@ -377,6 +384,12 @@
                 Tracker data is unavailable, so site and sensor changes are not shown.
               </p>
             {/if}
+            <ExcludedTimeNotice
+              periods={[
+                reportInstants({ from: dateRangeInput.startDate, to: dateRangeInput.endDate }),
+              ]}
+              class="mb-2"
+            />
             {#if punchCardQuery.current?.timeZoneUnavailableReason}
               <p class="text-sm text-muted-foreground">
                 <TimeZoneNote reason={punchCardQuery.current.timeZoneUnavailableReason}>

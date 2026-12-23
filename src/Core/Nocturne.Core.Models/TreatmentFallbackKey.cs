@@ -49,13 +49,16 @@ public static class TreatmentFallbackKey
     /// </remarks>
     public static bool IsSameV3Document(Treatment write, Treatment stored) =>
         Matches(write, stored, withAmounts: false)
-        && (UploadedAppFields.DeviceOf(stored) is not { } device || device == UploadedAppFields.DeviceOf(write))
-        && (UploadedAppFields.AppOf(stored) is not { } app || app == UploadedAppFields.AppOf(write));
+        && (DeviceOf(stored) is not { } device || device == DeviceOf(write))
+        && (AppOf(stored) is not { } app || app == AppOf(write));
 
     /// <summary>Whether both name the same device and app, or both name none.</summary>
     public static bool IsSameUploader(Treatment write, Treatment stored) =>
-        UploadedAppFields.DeviceOf(write) == UploadedAppFields.DeviceOf(stored)
-        && UploadedAppFields.AppOf(write) == UploadedAppFields.AppOf(stored);
+        DeviceOf(write) == DeviceOf(stored) && AppOf(write) == AppOf(stored);
+
+    private static string? DeviceOf(Treatment treatment) => ColumnText.DeviceOrApp(UploadedAppFields.DeviceOf(treatment));
+
+    private static string? AppOf(Treatment treatment) => ColumnText.DeviceOrApp(UploadedAppFields.AppOf(treatment));
 
     private static double? Amount(double? value) => value is 0 ? null : value;
 }
