@@ -108,7 +108,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         {
             var until = Clock.GetUtcNow().UtcDateTime + LookUpAgainAfter;
             foreach (var id in ids.Where(id => !held.Contains(id)))
-                _lookups.Remember(LookupSource, id, until);
+                _lookups.Remember(LookupSource, CutOff(id), until);
             throw;
         }
     }

@@ -1324,7 +1324,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         var none = new HashSet<string>();
         var now = Clock.GetUtcNow().UtcDateTime;
         bool Missing(string id) =>
-            !read.ContainsKey(id) && !unreadable.Contains(id) && gone.CanLookUp(id) && !LookedUpRecently(id, now);
+            !read.ContainsKey(id) && !unreadable.Contains(id) && gone.CanLookUp(id)
+            && !LookedUpRecently(id, now) && !LookedUpRecently(CutOff(id), now);
 
         var stored = await gone.StoredAsync(windowStart, now, cancellationToken);
         var missingKept = kept
@@ -1504,6 +1505,12 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     }
 
     private NightscoutLookupSource LookupSource => new(_tenant.TenantId, ServiceName, _address?.Base ?? string.Empty);
+
+    /// <summary>
+    ///     What an id is remembered as when only the search of every date for it was cut off. It is a key of its own, so
+    ///     that <see cref="RecheckOpenSpansAsync"/>, which sends no such search, still reads an open span again.
+    /// </summary>
+    private static string CutOff(string id) => "cut off:" + id;
 
     private bool LookedUpRecently(string id, DateTime now) => _lookups.LookedUpRecently(LookupSource, id, now);
 
