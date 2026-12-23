@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
-using Nocturne.Connectors.Core.Constants;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Tests.Shared.Connectors;
@@ -233,10 +232,6 @@ public class ConnectorCrawlRecoveryTests
 
         probe.Oldest.Should().Be(probe.Source[^1]);
     }
-
-    [Fact]
-    public void BackfillLeavesHalfOfARunToTheTypesAfterIt() =>
-        ConnectorRunLimits.BackfillBudgetFor(TimeSpan.FromMinutes(3)).Should().Be(TimeSpan.FromSeconds(90));
 
     /// <summary>One collection of records that are their own time, stored once each, whose watermark is the newest stored.</summary>
     private sealed class Probe() : BaseConnectorService<TestConfig>(

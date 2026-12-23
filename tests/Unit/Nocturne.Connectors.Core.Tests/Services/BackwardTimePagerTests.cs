@@ -88,9 +88,9 @@ public class BackwardTimePagerTests
         (await CrawlAsync(source)).Should().Equal("0", "2", "3");
     }
 
-    /// <summary>What such a page means is the caller's to say; one that cannot go on throws there.</summary>
+    /// <summary>A caller that cannot go on without a time throws there, as the migration does.</summary>
     [Fact]
-    public async Task APageOfOnlyUnreadableDocumentsIsNotTakenForTheEnd()
+    public async Task AFullPageWithNoReadableDocumentAsksTheCallerForItsTime()
     {
         var crawl = () => CrawlAsync(
             Docs("2026-03-01T04:00:00Z!", "2026-03-01T03:00:00Z!", "2026-03-01T02:00:00Z"),
