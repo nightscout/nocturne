@@ -176,7 +176,7 @@
       });
 
       const issuedCodes = result.recoveryCodes ?? [];
-      if (!(await validateSession(result.accessToken, issuedCodes))) {
+      if ((await validateSession(result.accessToken, issuedCodes)) === "refused") {
         accountError = signInFailedError();
         return;
       }

@@ -36,7 +36,9 @@ namespace Nocturne.API.Services.Alerts;
 /// severity and <see cref="AlertRuleSnapshot.AllowThroughDnd"/> (<see cref="PartlyNoticeRule"/>). A rule
 /// whose stored condition type, severity or scope class no engine member has (<see cref="UnreadableAlertRule"/>)
 /// is skipped too, and is sent the same notice through its channels with no condition type, at
-/// critical severity when the severity is the unreadable part.
+/// critical severity when the severity is the unreadable part. An auto-resolve or smart-snooze tree that
+/// reads a deleted rule is not used either (<see cref="RuleReferenceResolver.MissingAuxiliaryTargets"/>), so
+/// it is a part that cannot be evaluated here.
 /// </para>
 /// <para>
 /// A rule whose first alert goes to a level above 0, as none of its level-0 channels sends
@@ -268,10 +270,14 @@ internal sealed class UnevaluableRuleNotice(
         var standing = all.Except(levelZero).Except(forecastOff).ToList();
         var enabledIds = enabled.Rules.Select(r => r.Id).Concat(enabled.Unreadable.Select(r => r.Id)).ToHashSet();
 
+        var deleted = await DeletedAuxiliaryTargetsAsync(enabled, enabledIds, tenantId, ct);
+
         foreach (var rule in enabled.Rules)
         {
-            if (Issues(rule, tenantId) is not { } issues)
+            if (Issues(rule, tenantId) is not { } found)
                 continue;
+            IReadOnlyList<RustValidationIssue> issues =
+                [.. found, .. MissingAuxiliaryTargets(rule, deleted, tenantId)];
 
             var parts = issues.Count > 0 ? PartsVersion(rule, issues, standing) : null;
             var (version, kind, noticeRule) = issues.Any(i => i.Scope == AlertRuleConditionValidator.ConditionScope)
@@ -310,6 +316,28 @@ internal sealed class UnevaluableRuleNotice(
         foreach (var orphan in all.Where(n => !enabledIds.Contains(n.AlertRuleId)))
             await TryResolveAsync(orphan, ExcursionCloseReason.RuleDisabled, ct);
     }
+
+    /// <summary>
+    /// The deleted rules that the auto-resolve and smart-snooze trees of <paramref name="enabled"/> name. The
+    /// store is asked only for one that is not enabled.
+    /// </summary>
+    private async Task<IReadOnlySet<Guid>> DeletedAuxiliaryTargetsAsync(
+        EnabledAlertRules enabled, IReadOnlySet<Guid> enabledIds, Guid tenantId, CancellationToken ct)
+    {
+        var named = enabled.Rules
+            .SelectMany(rule => ReadTrees(rule, tenantId, () => RuleReferenceResolver.AuxiliaryTargets(
+                rule.AutoResolveEnabled ? rule.AutoResolveParams : null, rule.ClientConfiguration).ToList()) ?? [])
+            .Where(id => !enabledIds.Contains(id))
+            .ToHashSet();
+        return named.Count == 0 ? named : await repository.GetDeletedRuleIdsAsync(named, ct);
+    }
+
+    private IReadOnlyList<RustValidationIssue> MissingAuxiliaryTargets(
+        AlertRuleSnapshot rule, IReadOnlySet<Guid> deleted, Guid tenantId) =>
+        deleted.Count == 0
+            ? []
+            : ReadTrees(rule, tenantId, () => RuleReferenceResolver.MissingAuxiliaryTargets(
+                rule.AutoResolveEnabled ? rule.AutoResolveParams : null, rule.ClientConfiguration, deleted.Contains)) ?? [];
 
     /// <summary>
     /// Sends <see cref="AlertPayloadKind.NoLevelZeroChannel"/> for each rule in <paramref name="rules"/>
@@ -382,17 +410,21 @@ internal sealed class UnevaluableRuleNotice(
     }
 
     /// <summary><see cref="RuleForecastUse.Of"/>, or null when the engine cannot read the rule's trees.</summary>
-    private AlertForecastUse? ForecastUseOf(AlertRuleSnapshot rule, Guid tenantId)
+    private AlertForecastUse? ForecastUseOf(AlertRuleSnapshot rule, Guid tenantId) =>
+        ReadTrees<AlertForecastUse?>(rule, tenantId, () => RuleForecastUse.Of(rule));
+
+    /// <summary>What <paramref name="read"/> finds in the rule's trees, or null when the engine cannot read them.</summary>
+    private T? ReadTrees<T>(AlertRuleSnapshot rule, Guid tenantId, Func<T> read)
     {
         try
         {
-            return RuleForecastUse.Of(rule);
+            return read();
         }
         catch (RustAlertEngineException ex)
         {
             logger.LogError(ex, "Reading the conditions of alert rule {AlertRuleId} for tenant {TenantId} failed",
                 rule.Id, tenantId);
-            return null;
+            return default;
         }
     }
 

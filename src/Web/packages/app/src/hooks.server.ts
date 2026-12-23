@@ -12,6 +12,7 @@ import {
   type ServerHttpClientOptions,
 } from "#lib/server/api-client-factory.js";
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
+import { unexpectedError } from "#lib/api/remote-messages.svelte.js";
 import { answerUnauthorizedCommand, answerUnauthorizedQuery } from "#lib/server/unauthorized.js";
 import { isApiOutage } from "#lib/api/api-outage.js";
 import { forgetSession, getCachedSession, sessionCacheKey } from "#lib/server/session-cache.js";
@@ -71,6 +72,10 @@ await loadLocales(js.key, js.loadCount, js.loadCatalog, locales);
 if (dev) {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 }
+
+/** Shown for an error thrown before the request has a language. */
+// @wc-ignore
+const UNEXPECTED_ERROR = "Nocturne could not do this. Try again.";
 
 /**
  * How long the access token must still live once a page's session check is done. A page can send
@@ -578,7 +583,7 @@ export const handleError: HandleServerError = async ({ kind, error, event }) => 
   if (kind === "framework") return { message: error.message, errorId };
 
   // Extract meaningful error message
-  let message = "An unexpected error occurred";
+  let message: string | undefined;
   let details: string | undefined;
 
   if (error instanceof Error) {
@@ -600,8 +605,9 @@ export const handleError: HandleServerError = async ({ kind, error, event }) => 
     message = error;
   }
 
+  // Outside the `locale` handle there is no catalogue, and every text is then empty.
   return {
-    message,
+    message: message ?? (unexpectedError() || UNEXPECTED_ERROR),
     details,
     errorId,
   };

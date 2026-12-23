@@ -5,7 +5,7 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { getErroneousReadingsDay } from "#lib/api/generated/erroneousReadings.generated.remote.js";
-  import { toDayString } from "#lib/utils/date-range.js";
+  import { reportToday } from "#lib/reports/report-day.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import Info from "@lucide/svelte/icons/info";
@@ -154,7 +154,7 @@
             id="mark-day"
             type="date"
             class="w-auto"
-            max={toDayString()}
+            max={reportToday()}
             value={pickedDate ?? ""}
             onchange={(e) => pick(e.currentTarget.value)}
           />

@@ -14,11 +14,14 @@
   import {
     type TrackerDefinitionDto,
     type TrackerInstanceDto,
+    type TrackerReplacementDto,
     TrackerCategory,
     TrackerMode,
     CompletionReason,
   } from "#lib/api/index.js";
   import * as trackersRemote from "#lib/api/generated/trackers.generated.remote.js";
+  import ReplacedReasonField from "./ReplacedReasonField.svelte";
+  import { completionReasonLabel } from "./completion-reasons.svelte";
   import { hoursText, minutesText } from "#lib/utils/count-phrases.svelte.js";
 
   interface TrackerStartDialogProps {
@@ -45,26 +48,16 @@
   // Derived mode check
   const isEventMode = $derived(definition?.mode === TrackerMode.Event);
 
-  // Completion reason labels for history display
-  const completionReasonLabels: Record<CompletionReason, string> = {
-    [CompletionReason.Completed]: "Completed",
-    [CompletionReason.Expired]: "Expired",
-    [CompletionReason.Other]: "Other",
-    [CompletionReason.Failed]: "Failed",
-    [CompletionReason.FellOff]: "Fell off",
-    [CompletionReason.ReplacedEarly]: "Replaced early",
-    [CompletionReason.Empty]: "Empty",
-    [CompletionReason.Refilled]: "Refilled",
-    [CompletionReason.Attended]: "Attended",
-    [CompletionReason.Rescheduled]: "Rescheduled",
-    [CompletionReason.Cancelled]: "Canceled",
-    [CompletionReason.Missed]: "Missed",
-  };
+  /** Kept while a changed start time is read, or its read fails, so a chosen reason is not lost. */
+  let replacement = $state.raw<TrackerReplacementDto>();
+  let chosenReason = $state<CompletionReason>();
 
   // Reset form when dialog opens
   $effect(() => {
     if (open) {
       startNotes = "";
+      replacement = undefined;
+      chosenReason = undefined;
       const now = new Date();
       const offset = now.getTimezoneOffset() * 60000;
       startedAtString = new Date(now.getTime() - offset).toISOString().slice(0, 16);
@@ -72,6 +65,20 @@
       const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9);
       scheduledAtString = new Date(tomorrow.getTime() - offset).toISOString().slice(0, 16);
     }
+  });
+
+  const startedAt = $derived.by(() => {
+    const at = new Date(startedAtString);
+    return isNaN(at.getTime()) ? undefined : at.toISOString();
+  });
+  const replacementQuery = $derived(
+    open && definition?.id && !isEventMode && startedAt
+      ? trackersRemote.getReplacement({ id: definition.id, startedAt })
+      : undefined
+  );
+  $effect(() => {
+    if (replacementQuery?.loading || replacementQuery?.error) return;
+    replacement = replacementQuery?.current;
   });
 
   const lastCompletion = $derived.by(() => {
@@ -163,19 +170,21 @@
   async function handleStart() {
     if (!definition?.id) return;
     const defId = definition.id;
-    const startedAt = startedAtString ? new Date(startedAtString) : undefined;
+    const replacedId = replacement?.run?.id;
     const scheduledAt = scheduledAtString ? new Date(scheduledAtString) : undefined;
 
     await submission.run(async () => {
       await trackersRemote.startInstance({
         definitionId: defId,
         startNotes: startNotes || undefined,
-        startedAt: isEventMode ? undefined : startedAt ? startedAt.toISOString() : undefined,
+        startedAt: isEventMode ? undefined : startedAt,
         scheduledAt: isEventMode
           ? scheduledAt
             ? scheduledAt.toISOString()
             : undefined
           : undefined,
+        replacedRun:
+          replacedId && chosenReason ? { instanceId: replacedId, reason: chosenReason } : undefined,
       });
 
       open = false;
@@ -201,7 +210,7 @@
             <span class="text-xs text-muted-foreground">
               {lastCompletedText((lastCompletion.completedAt ?? lastCompletion.startedAt)!)}
               {#if !isDefaultReason(reason, category)}
-                ({completionReasonLabels[reason ?? CompletionReason.Completed]})
+                ({completionReasonLabel(reason ?? CompletionReason.Completed)})
               {/if}
             </span>
           </div>
@@ -225,6 +234,19 @@
           <Input type="datetime-local" id="startedAt" bind:value={startedAtString} />
           <p class="text-2xs text-muted-foreground">Adjust if you started this earlier.</p>
         </div>
+      {/if}
+
+      {#if replacement?.run && replacement.reason}
+        <ReplacedReasonField
+          run={replacement.run}
+          inferred={replacement.reason}
+          bind:chosen={chosenReason}
+        />
+      {:else if replacementQuery?.error}
+        <p class="text-2xs text-muted-foreground">
+          Nocturne could not check for a running tracker. If one is running, this start completes
+          it.
+        </p>
       {/if}
 
       <div class="space-y-2">
@@ -272,7 +294,7 @@
     </div>
     <Dialog.Footer>
       <Button variant="outline" onclick={handleClose} disabled={submission.busy}>Cancel</Button>
-      <Button onclick={handleStart} disabled={submission.busy}>
+      <Button onclick={handleStart} disabled={submission.busy || replacementQuery?.loading}>
         <Play class="h-4 w-4 mr-2" />
         {isEventMode ? "Schedule" : "Start"}
       </Button>
