@@ -114,6 +114,14 @@ describe("transformChartData", () => {
           origin: BasalDeliveryOrigin.Algorithm,
           fillColor: "insulin-temp-basal",
         },
+        {
+          timestamp: 1,
+          rate: 2.5,
+          scheduledRate: 1,
+          extendedBolusRate: 1.5,
+          origin: BasalDeliveryOrigin.ExtendedBolus,
+          fillColor: "insulin-extended-bolus",
+        },
       ],
       deviceEventMarkers: [
         { time: 0, eventType: DeviceEventType.PodChange, renewal: LegacyConsumableKind.Site },
@@ -125,6 +133,10 @@ describe("transformChartData", () => {
       fillColor: "var(--insulin-temp-basal)",
       strokeColor: "var(--insulin-basal)",
       origin: "Algorithm",
+    });
+    expect(data.basalSeries[1]).toMatchObject({
+      extendedBolusRate: 1.5,
+      fillColor: "var(--insulin-extended-bolus)",
     });
     expect(data.deviceEventMarkers[0].color).toBe("var(--muted-foreground)");
     expect(data.deviceEventMarkers[0].renewal).toBe(LegacyConsumableKind.Site);
