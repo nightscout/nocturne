@@ -1628,7 +1628,14 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
 
     /// <summary>The documents of one dose, 30 g and then 45 g, however the reads split and order them.</summary>
     [Theory]
-    [CombinatorialData]
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, false, false)]
     public async Task Of_two_documents_of_one_dose_the_newest_counts_whichever_is_read_last(
         bool import, bool newerFirst, bool apart)
     {
@@ -1695,7 +1702,14 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     }
 
     [Theory]
-    [CombinatorialData]
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, false, false)]
     public async Task The_newest_document_counts_for_the_carbs_of_a_meal_whose_other_document_holds_carbs_alone(
         bool import, bool mealNewer, bool mealLast)
     {
@@ -1720,7 +1734,10 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     }
 
     [Theory]
-    [CombinatorialData]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
     public async Task An_older_document_takes_the_dose_of_a_newer_one_that_was_retyped(bool import, bool retypedFirst)
     {
         await ReadAsync(import, Version(Newer, 45));
