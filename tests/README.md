@@ -349,10 +349,11 @@ green run or "no check failed" does not mean that it was tested.
 
 Going back to draft cancels the three and turns `tests-passed` red. The next `gh pr ready` starts
 new runs, and the red check stays until the new one replaces it at the end of the run. When a ready
-pull request has no run in progress and one of the six is missing, go back to draft and make it
+pull request has no run in progress and one of the six is red from the draft or missing, go back to draft and make it
 ready again. That can happen to a pull request from a fork, and after a merge conflict. Do the same
 after you change the base branch by hand: no run starts by itself, and the old checks did not see
-the new difference.
+the new difference. Do not run the red `tests-passed` of a draft again: it stays red, and it cancels
+the run that would replace it.
 
 Auto-merge waits only for the checks a ruleset for main requires; without one it merges at once.
 With it, `gh pr merge <number> --auto --squash --match-head-commit <sha>` merges when they are

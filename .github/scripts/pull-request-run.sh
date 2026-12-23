@@ -11,8 +11,9 @@
 #     the push, whose event says draft. So the state is read here, not from the event.
 #   - It is not the newest run. The newest was cancelled, and a green check of this run would not
 #     count. So this run starts the newest one again, which cancels this one, and does nothing.
-# A fork's token cannot start a run again. There the pull request waits until a push, or until it goes
-# back to draft and is made ready.
+# A fork's token cannot start a run again, and GitHub does not name the pull request on a fork's runs,
+# so this run does the work there. When it is not the newest, the pull request waits until a push, or
+# until it goes back to draft and is made ready.
 #
 # Environment: GH_TOKEN (actions: write, pull-requests: read), NUMBER, HEAD_SHA and EVENT_DRAFT from
 # the event.
@@ -33,8 +34,13 @@ finish() {
   exit 0
 }
 
-pull=$(api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq '"\(.draft) \(.head.sha)"')
-read -r draft head <<< "$pull"
+# The answer can lag behind a push, so another head is believed only when it stays.
+for _ in {1..6}; do
+  pull=$(api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq '"\(.draft) \(.head.sha)"')
+  read -r draft head <<< "$pull"
+  [ "$head" != "$HEAD_SHA" ] || break
+  sleep "${RETRY_SECONDS:-5}"
+done
 # An event that says ready is believed: the answer can lag behind it, and no other run would follow.
 [ "$EVENT_DRAFT" = true ] || draft=false
 
@@ -56,13 +62,18 @@ if [ -n "${id:-}" ] && [ "$id" != "$GITHUB_RUN_ID" ] && { [ "$head" != "$HEAD_SH
     run=$(newest)
     read -r id conclusion <<< "$run"
   done
-  if [ "$conclusion" = cancelled ]; then
-    if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/rerun" > /dev/null; then
-      echo "It was cancelled, and starts again."
-    else
-      echo "::warning::Run $id was cancelled and could not be started again. Go back to draft and make the pull request ready."
-    fi
+  if [ "$conclusion" = null ]; then
+    echo "::error::Run $id does not end. Run this job again."
+    exit 1
+  elif [ "$conclusion" = cancelled ]; then
+    api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/rerun" > /dev/null || {
+      echo "::error::Run $id was cancelled and could not be started again. Run this job again."
+      exit 1
+    }
+    echo "It was cancelled, and starts again."
+    finish "$draft" true
+  elif [ "$id" -gt "$GITHUB_RUN_ID" ]; then
+    finish "$draft" true
   fi
-  finish "$draft" true
 fi
 finish "$draft" "$draft"

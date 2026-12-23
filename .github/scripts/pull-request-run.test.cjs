@@ -8,24 +8,27 @@ const path = require("node:path");
 
 /**
  * Runs the script as run 100 of the head "mine", with a `gh` that answers with the given pull request
- * (`draft head`) and newest run (`id conclusion`, a list for one answer after the other). Returns the outputs and the runs started again.
+ * (`draft head`) and newest run (`id conclusion`), each a list for one answer after the other. Returns the outputs and the runs started again.
  */
 function decide({ pull = "false mine", newest = "100 null", eventDraft = false, rerun = true }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pull-request-run-"));
   try {
     const gh = [
       "#!/usr/bin/env bash",
+      'answer() { echo x >> "$1.asked"; sed -n "$(wc -l < "$1.asked")p;\\$p" "$1" | head -1; }',
       'case "$*" in',
       `  *"/rerun"*) echo "$*" >> reruns; ${rerun ? "exit 0" : "exit 1"} ;;`,
-      `  *"/actions/workflows/tests.yml/runs?"*) echo x >> asked; sed -n "$(wc -l < asked)p;\\$p" newest | head -1 ;;`,
-      `  *"/pulls/7 "*) ${pull ? `echo "${pull}"` : "exit 1"} ;;`,
+      `  *"/actions/workflows/tests.yml/runs?"*) answer newest ;;`,
+      `  *"/pulls/7 "*) ${pull ? "answer pull" : "exit 1"} ;;`,
       "  *) exit 2 ;;",
       "esac",
       "",
     ].join("\n");
     fs.writeFileSync(path.join(dir, "gh"), gh, { mode: 0o755 });
     fs.writeFileSync(path.join(dir, "output"), "");
-    fs.writeFileSync(path.join(dir, "newest"), [newest].flat().map((line) => `${line}\n`).join(""));
+    for (const [name, answers] of Object.entries({ pull, newest })) {
+      fs.writeFileSync(path.join(dir, name), [answers].flat().map((line) => `${line}\n`).join(""));
+    }
     const script = path.join(__dirname, "pull-request-run.sh").replaceAll("\\", "/");
     execFileSync("bash", ["-c", 'PATH="$PWD:$PATH" bash "$1"', "bash", script], {
       cwd: dir,
@@ -75,7 +78,7 @@ test("a newer run that is still being cancelled is waited for", () => {
 });
 
 test("a newer run that was not cancelled is left alone", () => {
-  assert.deepEqual(decide({ newest: "101 null" }), { draft: "false", skip: "true", reruns: [] });
+  assert.deepEqual(decide({ newest: "101 success" }), { draft: "false", skip: "true", reruns: [] });
   assert.deepEqual(decide({ newest: "101 failure" }), { draft: "false", skip: "true", reruns: [] });
 });
 
@@ -89,8 +92,14 @@ test("a run that the list does not show yet does the work", () => {
   assert.deepEqual(decide({ pull: "false next", newest: "" }), WORK);
 });
 
-test("a refused rerun does not fail the job", () => {
-  assert.equal(decide({ newest: "101 cancelled", rerun: false }).skip, "true");
+test("an older head in the answer does not stop the only run of a new commit", () => {
+  assert.deepEqual(decide({ pull: ["false old", "false mine"], newest: "100 null" }), WORK);
+  assert.deepEqual(decide({ pull: "false old", newest: "90 success" }), WORK);
+});
+
+test("the job fails when the newest run cannot be started again or does not end", () => {
+  assert.throws(() => decide({ newest: "101 cancelled", rerun: false }));
+  assert.throws(() => decide({ newest: "101 null" }));
 });
 
 test("the job fails when GitHub does not answer", () => {

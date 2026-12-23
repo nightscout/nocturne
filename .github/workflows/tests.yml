@@ -1646,7 +1646,7 @@ jobs:
       - name: Not a draft
         if: needs.changes.outputs.draft == 'true'
         run: |
-          echo "::error::This pull request went back to draft. Make it ready, and all tests run."
+          echo "::error::This pull request went back to draft. If it is ready again, a newer run does the tests: do not run this job again, since that cancels it."
           exit 1
       - name: Every needed job passed or was skipped
         env:

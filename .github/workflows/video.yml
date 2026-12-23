@@ -8,8 +8,9 @@ name: Films
 on:
   push:
     branches: [main]
-    # The files of the `video` filter below. Here rather than in the job, so that only another change
-    # to a film can replace a run that waits, and that newer run then builds both.
+    # The files of the `video` filter below, but for the script that only a pull request runs. Here
+    # rather than in the job, so that only another change to a film can replace a run that waits, and
+    # that newer run then builds both.
     paths:
       - '.github/workflows/video.yml'
       - '.github/actions/**'
@@ -63,7 +64,7 @@ jobs:
         if: steps.run.outputs.skip != 'true'
         with:
           # The films bundle the app's pages and every package they import, so a change to any can
-          # break a build. The push trigger above has the same list.
+          # break a build. The push trigger above has the same list, without the script.
           filters: |
             video:
               - '.github/workflows/video.yml'
