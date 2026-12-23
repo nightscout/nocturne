@@ -194,8 +194,9 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// </summary>
     /// <remarks>
     /// No captured extended bolus was at hand, so whether the parts are delivered or programmed amounts, and what a
-    /// total of 0 means, is not known. The counts <see cref="MapSsv2ExtendedBoluses"/> logs settle it: a total below
-    /// the sum of its parts shows that the parts are programmed.
+    /// total of 0 means, is not known. <see cref="LogExtendedTotals"/> gives evidence: a total equal to the first
+    /// part alone suggests that the total leaves the extended part out, and another total below the parts suggests
+    /// that they are programmed amounts.
     /// </remarks>
     private static double? ExtendedUnits(GlookoExtendedBolus bolus)
     {
@@ -1334,23 +1335,24 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     {
         var withParts = extendedBoluses.OfType<GlookoExtendedBolus>()
             .Where(b => !b.SoftDeleted)
-            .Select(b => (Total: b.InsulinDelivered,
-                Parts: (KnownUnits(b.InitialDelivery) ?? 0) + (KnownUnits(b.ExtendedDelivery) ?? 0)))
-            .Where(b => b.Parts > 0)
+            .Select(b => (Total: KnownUnits(b.InsulinDelivered), Initial: KnownUnits(b.InitialDelivery) ?? 0,
+                Extended: KnownUnits(b.ExtendedDelivery) ?? 0))
+            .Where(b => b.Initial + b.Extended > 0)
             .ToList();
         if (withParts.Count == 0)
             return;
 
-        var sent = withParts.Where(b => b.Total > 0).ToList();
+        var against = withParts.Where(b => b.Total > 0).ToLookup(b =>
+            SameUnits(b.Total!.Value, b.Initial + b.Extended) ? "parts"
+            : SameUnits(b.Total.Value, b.Initial) ? "initial"
+            : b.Total < b.Initial + b.Extended ? "below" : "above");
         _logger.LogInformation(
-            "[{ConnectorSource}] The totals of {Count} extended boluses with parts: {Missing} missing, {Zero} sent as 0, "
-            + "{Equal} equal to the parts, {Below} below them, {Above} above them",
+            "[{ConnectorSource}] The totals of {Count} extended boluses with parts: {Unknown} not known, {Zero} sent as 0, "
+            + "{Equal} equal to the parts, {Initial} equal to only the first part, {Below} otherwise below them, {Above} above them",
             _connectorSource, withParts.Count,
             withParts.Count(b => b.Total is null),
             withParts.Count(b => b.Total is 0.0),
-            sent.Count(b => SameUnits(b.Total!.Value, b.Parts)),
-            sent.Count(b => b.Total < b.Parts && !SameUnits(b.Total.Value, b.Parts)),
-            sent.Count(b => b.Total > b.Parts && !SameUnits(b.Total.Value, b.Parts)));
+            against["parts"].Count(), against["initial"].Count(), against["below"].Count(), against["above"].Count());
     }
 
     /// <summary>

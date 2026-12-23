@@ -346,16 +346,17 @@ public class GlookoUnknownDoseTests
 
         new GlookoV4TreatmentMapper("glooko-connector", OneZoneGlookoTime.Unzoned(new GlookoConnectorConfiguration()), log)
             .MapSsv2ExtendedBoluses([
-                Extended(null, 1, 2), Extended(null, 1, null),
+                Extended(null, 1, 2), Extended(-1, 1, null),
                 Extended(0, 1, 2), Extended(0, 1, 2), Extended(0, 1, 2),
                 Extended(0.3, 0.1, 0.2),
-                Extended(2, 1, 2), Extended(1, 1, 2), Extended(1, 1, 2), Extended(1, 1, 2),
+                Extended(2, 1, 2), Extended(2, 1, 2), Extended(0.5, 1, 2), Extended(2.5, 1, 2),
+                Extended(1, 1, 2), Extended(1, 1, 2), Extended(1, 1, 2), Extended(1, 1, 2), Extended(1, 1, 2), Extended(1, 1, 2),
                 Extended(4, 1, 2), Extended(5, 1, 2), Extended(4, 1, 2), Extended(4, 1, 2), Extended(4, 1, 2),
                 Extended(4, null, null), Extended(4, 1, 2, deleted: true),
             ]);
 
         log.Messages.Should().ContainSingle(message => message.Contains("with parts")).Which.Should().EndWith(
-            "15 extended boluses with parts: 2 missing, 3 sent as 0, 1 equal to the parts, 4 below them, 5 above them");
+            "21 extended boluses with parts: 2 not known, 3 sent as 0, 1 equal to the parts, 6 equal to only the first part, 4 otherwise below them, 5 above them");
     }
 
     [Fact]
@@ -363,10 +364,7 @@ public class GlookoUnknownDoseTests
     {
         var bolus = new GlookoBolus
         {
-            Timestamp = "2026-06-20T12:00:00.000Z",
-            InsulinDelivered = 4,
-            CarbsInput = 30,
-            SoftDeleted = true,
+            Timestamp = "2026-06-20T12:00:00.000Z", InsulinDelivered = 4, CarbsInput = 30, SoftDeleted = true,
         };
 
         var (boluses, carbs, batches) = _mapper.MapBatchData(new GlookoBatchData { NormalBoluses = [bolus] });
