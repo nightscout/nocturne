@@ -43,7 +43,7 @@ describe("ReservoirPill", () => {
     expect(pillValue()).toBe("60.0 U · age unknown (not current)");
   });
 
-  it("gives the last sync in its details while the value is current", async () => {
+  it("gives the time of the last report in its details while the value is current", async () => {
     await render(ReservoirPill, { reservoir: 60, atMills: NOW - 3 * MINUTE });
     await page.getByRole("button", { name: /Reservoir level/ }).click();
     await expect.element(page.getByText("Last report")).toBeVisible();
