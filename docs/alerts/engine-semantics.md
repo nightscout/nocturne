@@ -1652,6 +1652,13 @@ reset sets `AwaitingRearm` exactly when the reason is `auto` and the state was `
 (§6.3). `GetActiveExcursionIdAsync` returns the
 id only in `active`/`hysteresis` states.
 
+A host closes the excursion of a rule after it saved the rule as off, so a failure between the two
+leaves the excursion open, and an evaluation reads only rules that are on. The backend sweep
+(`CloseDisabledRulesAsync`, every 30 s) closes each excursion that a rule that is off still holds,
+with the same reason (`rule_disabled`), and then releases what it silenced (§6.5.6). The close of a rule that
+was turned off (`CloseDisabledAsync`) is written only while the rule, read under its transition
+lock, is still off: a rule turned on again before it keeps its excursion.
+
 ### 6.3 Re-arm after auto-resolve
 
 An auto-resolve can close an excursion whose condition still holds: the resolve tree is

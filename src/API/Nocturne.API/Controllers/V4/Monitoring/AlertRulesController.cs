@@ -441,7 +441,7 @@ public class AlertRulesController : ControllerBase
             return refused;
         _rearm.Committed();
         if (wasEnabled && !request.IsEnabled)
-            await _retirement.CloseAsync([id], tenantId, CancellationToken.None);
+            await _retirement.CloseDisabledAsync([id], tenantId, CancellationToken.None);
 
         return Ok(await ReadBackAsync(id, ct));
     }
@@ -650,7 +650,7 @@ public class AlertRulesController : ControllerBase
 
         // Also when the rule was off already: the close of the request that turned it off can have failed.
         if (!enabled)
-            await _retirement.CloseAsync([id], unit.Context.TenantId, CancellationToken.None);
+            await _retirement.CloseDisabledAsync([id], unit.Context.TenantId, CancellationToken.None);
 
         return Ok(await ReadBackAsync(id, ct));
     }

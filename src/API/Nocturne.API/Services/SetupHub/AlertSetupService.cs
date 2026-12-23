@@ -147,7 +147,7 @@ public class AlertSetupService(
                 token => SaveStartersAsync(unit, callerId, callerAccessEndsAt, request, token), ct: ct);
             rearm.Committed();
             if (retired.Count > 0)
-                await retirement.CloseAsync(retired, unit.Context.TenantId, CancellationToken.None);
+                await retirement.CloseDisabledAsync(retired, unit.Context.TenantId, CancellationToken.None);
         }
 
         return await GetAsync(callerId, ct);

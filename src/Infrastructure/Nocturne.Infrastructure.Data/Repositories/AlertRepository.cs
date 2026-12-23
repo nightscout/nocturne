@@ -857,6 +857,18 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<Guid>> GetDisabledRulesWithOpenExcursionAsync(CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        return await context.AlertTrackerState
+            .AsNoTracking()
+            .Where(s => s.ActiveExcursionId != null)
+            .Join(context.AlertRules.Where(r => !r.IsEnabled), s => s.AlertRuleId, r => r.Id, (s, r) => r.Id)
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<string>> GetInAppDestinationsForExcursionAsync(
         Guid excursionId, CancellationToken ct)
     {

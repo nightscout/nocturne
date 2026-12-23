@@ -321,6 +321,12 @@ public interface IAlertRepository
     Task<IReadOnlyList<HysteresisExcursionSnapshot>> GetExcursionsInHysteresisAsync(CancellationToken ct);
 
     /// <summary>
+    /// The tenant's rules that are off and whose tracker still holds an excursion open: the close that
+    /// follows turning a rule off did not finish. A test alert has no tracker, so it is not among them.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> GetDisabledRulesWithOpenExcursionAsync(CancellationToken ct);
+
+    /// <summary>
     /// Returns the tenant-level alert context (global mute state, timezone, etc.) used
     /// by the orchestrator to evaluate scheduling rules.
     /// </summary>

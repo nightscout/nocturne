@@ -84,6 +84,10 @@ public class AlertRulesControllerDisableTests
             .Callback(() => ruleExistedAtClose = db.AlertRules.AsNoTracking().Any(r => r.Id == RuleId))
             .ReturnsAsync(new ExcursionTransition(
                 ExcursionTransitionType.ExcursionClosed, excursionId, ExcursionCloseReason.RuleDisabled));
+        tracker
+            .Setup(t => t.CloseDisabledAsync(RuleId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ExcursionTransition(
+                ExcursionTransitionType.ExcursionClosed, excursionId, ExcursionCloseReason.RuleDisabled));
         var handler = new Mock<IExcursionResolutionHandler>();
 
         var controller = new AlertRulesController(
@@ -126,11 +130,13 @@ public class AlertRulesControllerDisableTests
     };
 
     private static void VerifyClosed(
-        Guid excursionId, Mock<IExcursionTracker> tracker, Mock<IExcursionResolutionHandler> handler)
+        Guid excursionId, Mock<IExcursionTracker> tracker, Mock<IExcursionResolutionHandler> handler, bool deleted = false)
     {
         tracker.Verify(
             t => t.ForceCloseAsync(RuleId, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()),
-            Times.Once);
+            deleted ? Times.Once : Times.Never);
+        tracker.Verify(
+            t => t.CloseDisabledAsync(RuleId, It.IsAny<CancellationToken>()), deleted ? Times.Never : Times.Once);
         handler.Verify(
             h => h.HandleClosedAsync(
                 It.Is<ExcursionTransition>(t => t.ExcursionId == excursionId),
@@ -145,6 +151,7 @@ public class AlertRulesControllerDisableTests
             t => t.ForceCloseAsync(
                 It.IsAny<Guid>(), It.IsAny<ExcursionCloseReason>(), It.IsAny<CancellationToken>()),
             Times.Never);
+        tracker.Verify(t => t.CloseDisabledAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         handler.Verify(
             h => h.HandleClosedAsync(
                 It.IsAny<ExcursionTransition>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
@@ -244,7 +251,7 @@ public class AlertRulesControllerDisableTests
         var (resolution, broadcast, alarm) = RealResolution();
         var (controller, _, tracker, _, _) = await CreateAsync(enabled: false, database: database, resolution: resolution);
         tracker
-            .Setup(t => t.ForceCloseAsync(RuleId, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()))
+            .Setup(t => t.CloseDisabledAsync(RuleId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ExcursionTransition(ExcursionTransitionType.None));
         var before = await StoredAsync(database);
 
@@ -279,7 +286,7 @@ public class AlertRulesControllerDisableTests
         var (resolution, broadcast, _) = RealResolution();
         var (controller, excursionId, tracker, _, _) = await CreateAsync(enabled: true, database: database, resolution: resolution);
         tracker
-            .SetupSequence(t => t.ForceCloseAsync(RuleId, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()))
+            .SetupSequence(t => t.CloseDisabledAsync(RuleId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ExcursionTransition(
                 ExcursionTransitionType.ExcursionClosed, excursionId, ExcursionCloseReason.RuleDisabled))
             .ReturnsAsync(new ExcursionTransition(ExcursionTransitionType.None));
@@ -303,7 +310,7 @@ public class AlertRulesControllerDisableTests
         var (controller, excursionId, tracker, handler, _) = await CreateAsync(
             enabled: true, database: database, supersession: supersession.Object);
         tracker
-            .SetupSequence(t => t.ForceCloseAsync(RuleId, ExcursionCloseReason.RuleDisabled, CancellationToken.None))
+            .SetupSequence(t => t.CloseDisabledAsync(RuleId, CancellationToken.None))
             .ThrowsAsync(new InvalidOperationException("the close failed"))
             .ReturnsAsync(new ExcursionTransition(
                 ExcursionTransitionType.ExcursionClosed, excursionId, ExcursionCloseReason.RuleDisabled));
@@ -463,7 +470,7 @@ public class AlertRulesControllerDisableTests
         var result = await controller.DeleteRule(RuleId, CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
-        VerifyClosed(excursionId, tracker, handler);
+        VerifyClosed(excursionId, tracker, handler, deleted: true);
         ruleExistedAtClose().Should().BeTrue("the close must run while the rule still exists");
     }
 
