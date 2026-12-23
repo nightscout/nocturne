@@ -315,7 +315,7 @@
         <Switch
           data-testid="public-access-toggle"
           checked={enabled}
-          disabled={busy || locked || !share || (!enabled && withheld)}
+          disabled={busy || revealing || locked || !share || (!enabled && withheld)}
           onCheckedChange={(v: boolean) => setEnabled(v)}
           aria-label="Public access"
           aria-describedby={!enabled && withheld ? withheldId : lockedDescribedBy}
@@ -427,7 +427,7 @@
               <Button
                 variant="ghost"
                 class="shrink-0"
-                disabled={busy || locked || handOutLocked}
+                disabled={busy || revealing || locked || handOutLocked}
                 aria-describedby={handOutDescribedBy}
                 onclick={() => (confirmingRotate = true)}
               >
@@ -451,7 +451,7 @@
                 <Button
                   variant="default"
                   size="sm"
-                  disabled={busy || locked || handOutLocked}
+                  disabled={busy || revealing || locked || handOutLocked}
                   onclick={regenerate}
                 >
                   {#if busy}
