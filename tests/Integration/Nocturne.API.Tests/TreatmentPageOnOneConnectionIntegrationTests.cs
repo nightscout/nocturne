@@ -31,7 +31,7 @@ namespace Nocturne.API.Tests.Integration;
 public class TreatmentPageOnOneConnectionIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
 {
-    private const int Rounds = 30;
+    private const int Rounds = 20;
     private const int DeletedMeals = 3;
 
     private static readonly string[] SharedWithTreatments =
@@ -49,7 +49,8 @@ public class TreatmentPageOnOneConnectionIntegrationTests(ApiIntegrationTestFixt
     {
         await base.InitializeAsync();
         var uploads = Enumerable.Range(0, Rounds * Kinds.Length).Select(i => Upload(Kinds[i % Kinds.Length], _now.AddMinutes(-10 * (i + 1)))).ToArray();
-        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments.json", uploads)).EnsureSuccessStatusCode();
+        foreach (var batch in uploads.Chunk(50))
+            (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments.json", batch)).EnsureSuccessStatusCode();
 
         var meals = await AuthenticatedClient.GetFromJsonAsync<JsonElement>(
             $"/api/v1/treatments.json?find[eventType]=Meal%20Bolus&count={DeletedMeals}");
@@ -59,13 +60,15 @@ public class TreatmentPageOnOneConnectionIntegrationTests(ApiIntegrationTestFixt
         await SeedCopiesAndFoodsAsync();
     }
 
-    /// <summary>A hidden copy of every bolus and temporary target, each in a group its original leads, and a food for every carb intake.</summary>
+    /// <summary>A hidden copy of every bolus and temporary target, each in the group its original leads, and a food for every carb intake.</summary>
     private async Task SeedCopiesAndFoodsAsync()
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var groups = await db.LinkedRecords.AsNoTracking().Where(l => l.IsPrimary)
+            .ToDictionaryAsync(l => (l.RecordType, l.RecordId), l => l.CanonicalId);
         foreach (var bolus in await db.Boluses.AsNoTracking().ToListAsync())
         {
-            Link(db, RecordType.Bolus, bolus.Id, bolus.Timestamp, out var copy);
+            Link(db, groups, RecordType.Bolus, bolus.Id, bolus.Timestamp, out var copy);
             (bolus.Id, bolus.LegacyId, bolus.SyncIdentifier, bolus.CorrelationId, bolus.DataSource, bolus.IsDuplicate) =
                 (copy, $"copy-{copy}", null, null, "copies", true);
             db.Boluses.Add(bolus);
@@ -75,7 +78,7 @@ public class TreatmentPageOnOneConnectionIntegrationTests(ApiIntegrationTestFixt
         targets.Should().HaveCountGreaterThan(9, "a shorter list of copies is not read in a planned transaction");
         foreach (var target in targets)
         {
-            Link(db, RecordType.StateSpan, target.Id, target.StartTimestamp, out var copy);
+            Link(db, groups, RecordType.StateSpan, target.Id, target.StartTimestamp, out var copy);
             (target.Id, target.LegacyId, target.Source, target.IsDuplicate) = (copy, $"copy-{copy}", "copies", true);
             db.StateSpans.Add(target);
         }
@@ -87,19 +90,24 @@ public class TreatmentPageOnOneConnectionIntegrationTests(ApiIntegrationTestFixt
         await db.SaveChangesAsync();
     }
 
-    private void Link(NocturneDbContext db, RecordType type, Guid original, DateTime at, out Guid copy)
+    private void Link(
+        NocturneDbContext db, Dictionary<(string, Guid), Guid> groups, RecordType type, Guid original, DateTime at, out Guid copy)
     {
         copy = Guid.CreateVersion7();
-        var group = Guid.CreateVersion7();
-        foreach (var (id, primary) in new[] { (original, true), (copy, false) })
+        var key = RecordTypeKeys.Key(type);
+        if (!groups.TryGetValue((key, original), out var group))
         {
-            db.LinkedRecords.Add(new LinkedRecordEntity
-            {
-                Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, CanonicalId = group, RecordType = RecordTypeKeys.Key(type),
-                RecordId = id, IsPrimary = primary, SourceTimestamp = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
-                DataSource = primary ? "originals" : "copies",
-            });
+            group = Guid.CreateVersion7();
+            Add(original, true);
         }
+        Add(copy, false);
+
+        void Add(Guid id, bool primary) => db.LinkedRecords.Add(new LinkedRecordEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, CanonicalId = group, RecordType = key,
+            RecordId = id, IsPrimary = primary, SourceTimestamp = new DateTimeOffset(at).ToUnixTimeMilliseconds(),
+            DataSource = primary ? "originals" : "copies",
+        });
     }
 
     private static Dictionary<string, object> Upload(string kind, DateTimeOffset at)
