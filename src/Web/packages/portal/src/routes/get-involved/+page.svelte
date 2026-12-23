@@ -194,7 +194,7 @@
         <li class="py-7 border-b border-border {i < 2 ? 'md:border-t' : ''}">
           <h3 class="text-lg font-semibold text-foreground m-0 mb-2">{lane.title}</h3>
           <p class="text-muted-foreground leading-relaxed m-0 mb-3 max-w-[60ch]">{lane.desc}</p>
-          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- lane.href is a resolve()d route, a fragment, or an external URL from LANES -->
+          <!-- eslint-disable svelte/no-navigation-without-resolve -- lane.href is a resolve()d route, a fragment, or an external URL from LANES -->
           <a
             href={lane.href}
             target={opensNewTab(lane) ? "_blank" : undefined}
@@ -212,6 +212,7 @@
               />
             {/if}
           </a>
+          <!-- eslint-enable svelte/no-navigation-without-resolve -->
         </li>
       {/each}
     </ul>

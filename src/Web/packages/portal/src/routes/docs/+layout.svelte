@@ -28,7 +28,7 @@
 <div class="container mx-auto px-4 py-8">
   <div class="flex gap-8">
     <div class="lg:hidden fixed bottom-4 right-4 z-50">
-      <!-- eslint-disable-next-line shadcn/no-restyle -- the site's only floating action button, pinned over the page on narrow screens -->
+      <!-- eslint-disable shadcn/no-restyle -- the site's only floating action button, pinned over the page on narrow screens -->
       <Button
         class="rounded-full shadow-lg"
         variant="default"
@@ -41,6 +41,7 @@
           <Menu class="w-5 h-5" />
         {/if}
       </Button>
+      <!-- eslint-enable shadcn/no-restyle -->
     </div>
 
     {#if docsMenu.open}

@@ -55,7 +55,7 @@
   {#if current || !hosting.started}
     <nav aria-labelledby={labelId} class="grid gap-3 sm:grid-cols-2">
       {#each OPTIONS as option (option.value)}
-        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- option.href is resolve()d in OPTIONS -->
+        <!-- eslint-disable svelte/no-navigation-without-resolve -- option.href is resolve()d in OPTIONS -->
         <a
           href={option.href}
           aria-current={option.value === current ? "page" : undefined}
@@ -64,6 +64,7 @@
         >
           {@render card(option)}
         </a>
+        <!-- eslint-enable svelte/no-navigation-without-resolve -->
       {/each}
     </nav>
   {:else}

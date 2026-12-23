@@ -42,7 +42,7 @@
       <!-- Desktop Navigation -->
       <nav class="hidden md:flex items-center gap-1">
         {#each navLinks as link (link.href)}
-          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- link.href is a ResolvedPathname from navLinks, checked against the route manifest -->
+          <!-- eslint-disable svelte/no-navigation-without-resolve -- link.href is a ResolvedPathname from navLinks, checked against the route manifest -->
           <a
             href={link.href}
             class="px-4 py-2 text-sm font-medium rounded-md transition-colors {isActive(link.href)
@@ -51,6 +51,7 @@
           >
             {link.label}
           </a>
+          <!-- eslint-enable svelte/no-navigation-without-resolve -->
         {/each}
       </nav>
 
@@ -81,7 +82,7 @@
       <nav class="md:hidden py-4 border-t border-border/40">
         <div class="flex flex-col gap-1">
           {#each navLinks as link (link.href)}
-            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- link.href is a ResolvedPathname from navLinks, checked against the route manifest -->
+            <!-- eslint-disable svelte/no-navigation-without-resolve -- link.href is a ResolvedPathname from navLinks, checked against the route manifest -->
             <a
               href={link.href}
               class="px-4 py-3 text-sm font-medium rounded-md transition-colors {isActive(link.href)
@@ -91,6 +92,7 @@
             >
               {link.label}
             </a>
+            <!-- eslint-enable svelte/no-navigation-without-resolve -->
           {/each}
           <div class="pt-3 mt-2 border-t border-border/40 space-y-3">
             <div class="px-4">

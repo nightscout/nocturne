@@ -91,7 +91,7 @@
       <ul class="space-y-1 ml-6 mt-1 mb-3">
         {#each section.items as item (item.href)}
           <li>
-            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- item.href is a ResolvedPathname from docs-nav.ts, checked against the route manifest -->
+            <!-- eslint-disable svelte/no-navigation-without-resolve -- item.href is a ResolvedPathname from docs-nav.ts, checked against the route manifest -->
             <a
               href={item.href}
               onclick={() => track("Docs Nav", { section: section.id })}
@@ -104,6 +104,7 @@
               {/if}
               {item.label}
             </a>
+            <!-- eslint-enable svelte/no-navigation-without-resolve -->
           </li>
         {/each}
       </ul>

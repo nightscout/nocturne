@@ -24,7 +24,7 @@
   }: WithoutChildrenOrChild<CalendarPrimitive.RootProps> = $props();
 </script>
 
-<!-- eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- bits-ui types value as a union keyed by `type`, which destructuring for $bindable splits apart -->
+<!-- eslint-disable @typescript-eslint/consistent-type-assertions -- bits-ui types value as a union keyed by `type`, which destructuring for $bindable splits apart -->
 <CalendarPrimitive.Root
   bind:value={value as never}
   bind:ref
@@ -67,3 +67,4 @@
     </Months>
   {/snippet}
 </CalendarPrimitive.Root>
+<!-- eslint-enable @typescript-eslint/consistent-type-assertions -->

@@ -82,7 +82,7 @@
   <ul class="not-prose m-0 p-0 list-none border-t border-border">
     {#each PLATFORMS as platform (platform.title)}
       <li class="border-b border-border">
-        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- platform.href is resolve()d in PLATFORMS -->
+        <!-- eslint-disable svelte/no-navigation-without-resolve -- platform.href is resolve()d in PLATFORMS -->
         <a
           href={platform.href}
           onclick={() => track("Install Platform", { platform: platform.id })}
@@ -106,6 +106,7 @@
             aria-hidden="true"
           />
         </a>
+        <!-- eslint-enable svelte/no-navigation-without-resolve -->
       </li>
     {/each}
   </ul>
