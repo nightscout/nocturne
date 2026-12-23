@@ -122,14 +122,19 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
 
     /// <summary>
     ///     The serving with multiplier 1: the logged one, else the first the food lists, else the logged one
-    ///     scaled down to it. Null when none has an amount, a unit and a multiplier.
+    ///     scaled down to it. An entry logged in no serving size is in the food's own serving, which then has no
+    ///     size to name. Null when a logged one has no amount, unit or multiplier and the food lists none to use.
     /// </summary>
     private static (decimal Amount, string Unit)? BaseServing(MfpServingSize? logged, List<MfpServingSize>? listed)
     {
         MfpServingSize?[] candidates = [logged, .. listed ?? []];
         var serving = candidates.FirstOrDefault(s => IsUsable(s) && s!.NutritionMultiplier == 1)
                       ?? (IsUsable(logged) ? logged : null);
-        return serving is null ? null : (serving.Amount / serving.NutritionMultiplier, serving.Unit!);
+        if (serving is not null)
+            return (serving.Amount / serving.NutritionMultiplier, serving.Unit!);
+
+        // A unit left out is stored as grams, or keeps that of the food stored before.
+        return logged is null ? (1, "serving") : null;
 
         static bool IsUsable(MfpServingSize? s) =>
             s is { Amount: > 0, NutritionMultiplier: > 0 } && !string.IsNullOrWhiteSpace(s.Unit);

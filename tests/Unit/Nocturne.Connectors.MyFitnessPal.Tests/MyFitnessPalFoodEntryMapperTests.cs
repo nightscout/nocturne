@@ -122,15 +122,23 @@ public class MyFitnessPalFoodEntryMapperTests
         (import.Food!.Portion, import.Food.Unit, import.Food.Carbs).Should().Be((40m, "g", 15m));
     }
 
+    [Fact]
+    public void Map_StoresOneServing_WhenNoServingSizeWasLogged()
+    {
+        var unlisted = MapOne(Bread(null, 2, 30));
+        var listed = MapOne(Bread(null, 2, 30, Serving(40, "g", 1)));
+
+        (unlisted.Food!.Portion, unlisted.Food.Unit, unlisted.Food.Carbs, unlisted.Servings).Should().Be((1m, "serving", 15m, 2m));
+        (listed.Food!.Portion, listed.Food.Unit, listed.Food.Carbs, listed.Servings).Should().Be((40m, "g", 15m, 2m));
+    }
+
     [Theory]
-    [InlineData("no serving")]
     [InlineData("no multiplier")]
     [InlineData("no unit")]
     public void Map_WritesNoFoodRecord_WhenNoServingCanBeTiedToItsNutrients(string missing)
     {
         var logged = missing switch
         {
-            "no serving" => null,
             "no multiplier" => Serving(1, "loaf", 0),
             _ => Serving(1, null, 1),
         };
