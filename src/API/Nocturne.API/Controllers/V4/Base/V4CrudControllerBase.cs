@@ -215,6 +215,7 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         try
         {
             await Repository.DeleteAsync(id, WriteOrigin.Live, ct);
+            await OnAfterDeleteAsync(id, ct);
             return NoContent();
         }
         catch (KeyNotFoundException)
@@ -318,6 +319,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     {
         var result = await Repository.BulkRestoreAsync(ids, WriteOrigin.Live, ct);
         TenantCacheWriteFootprint.Of(HttpContext)?.AddRange(result.Restored.Select(r => r.Timestamp));
+        foreach (var restored in result.Restored)
+            await OnAfterRestoreAsync(restored, ct);
         await EnrichCommittedAsync([.. result.Restored], ct);
         return Ok(result);
     }
@@ -437,6 +440,11 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
 
         return written;
     }
+
+    /// <summary>Hook called after the record <paramref name="id"/> is deleted.</summary>
+    /// <param name="id">The id of the deleted record.</param>
+    /// <param name="ct">Cancellation token.</param>
+    protected virtual Task OnAfterDeleteAsync(Guid id, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>
     /// Hook called after a record is restored. Override to add post-restore side effects

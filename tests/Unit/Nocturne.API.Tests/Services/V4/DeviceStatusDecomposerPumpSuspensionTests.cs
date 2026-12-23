@@ -56,7 +56,7 @@ public class DeviceStatusDecomposerPumpSuspensionTests
             .Setup(r => r.GetSuspendedRunAsync(It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime through, DateTime? _, CancellationToken _) =>
                 [.. _stored.Where(p => p.Timestamp <= through).OrderByDescending(p => p.Timestamp)
-                    .TakeWhile(p => p.Suspended == true).Select(p => p.Id)]);
+                    .TakeWhile(p => p.Suspended == true).Select(p => (p.Timestamp, p.Id))]);
 
         _decomposer = DeviceStatusDecomposerDoubles.Build(
             pump: _pumpRepoMock.Object,

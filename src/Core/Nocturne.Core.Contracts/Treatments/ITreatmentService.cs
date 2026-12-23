@@ -326,6 +326,21 @@ public interface ITreatmentService
         DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Takes back what the pump suspends and resumes among <paramref name="deviceEventIds"/>, device events already
+    /// deleted, did to the pump suspensions: a suspend's suspension goes, and a resume's ends at the next record that
+    /// ends it.
+    /// </summary>
+    Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Folds the stored pump suspends and resumes among <paramref name="deviceEventIds"/> into the pump suspensions as
+    /// if they arrived now: against every stored event, where <see cref="ReplayPumpSuspensionsAsync"/> takes only those
+    /// stored by the time they arrived.
+    /// </summary>
+    Task FoldPumpEventsAsync(
+        IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Folds the stored events <paramref name="deviceEventIds"/> names, of those
     /// <see cref="GetPumpSuspensionInputsAsync"/> lists, into the <see cref="StateSpanCategory.PumpMode"/>
     /// suspension spans again as one upload, as their decomposition folded them, and writes what changed.

@@ -186,7 +186,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<Guid>> GetSuspendedRunAsync(
+    public async Task<IReadOnlyList<(DateTime At, Guid Id)>> GetSuspendedRunAsync(
         DateTime through, DateTime? storedBy = null, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -198,7 +198,8 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
             var run = snapshots.Where(e => e.Suspended == true && e.Timestamp <= through);
             if (delivered is { } after)
                 run = run.Where(e => e.Timestamp > after);
-            return await run.Select(e => e.Id).ToListAsync(token);
+            var dated = await run.Select(e => new { e.Timestamp, e.Id }).ToListAsync(token);
+            return (IReadOnlyList<(DateTime At, Guid Id)>)[.. dated.Select(e => (e.Timestamp, e.Id))];
         }, ct);
     }
 

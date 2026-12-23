@@ -1847,7 +1847,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         var pumpEvents = await RemovedPumpEvents.DeleteSuspensionsAsync(
-            db, deviceEventIds, _auditContext, AuditReason(DropCause.Reclassified), DuplicateDelete.PromoteSurvivor, ct);
+            db, deviceEventIds, AuditReason(DropCause.Reclassified), DuplicateDelete.PromoteSurvivor, ct);
         if (spanDrops.Length > 0 || pumpEvents.Suspensions.Count > 0)
             tables.Add(typeof(StateSpan));
         return new Removals(
@@ -3350,9 +3350,37 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         CancellationToken ct = default)
     {
         var stored = (await _repositories.DeviceEvents.GetByIdsAsync(deviceEventIds, ct)).Where(IsFolded).ToList();
-        if (stored.Count == 0)
-            return new Dictionary<string, DateTime>();
+        return stored.Count == 0
+            ? new Dictionary<string, DateTime>()
+            : (await FoldStoredAsync(stored, stored.Max(e => e.CreatedAt), origin, ct)).OpenedArrivals();
+    }
 
+    /// <inheritdoc />
+    public async Task FoldPumpEventsAsync(
+        IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin, CancellationToken ct = default)
+    {
+        var stored = (await _repositories.DeviceEvents.GetByIdsAsync(deviceEventIds, ct)).Where(IsFolded).ToList();
+        if (stored.Count == 0)
+            return;
+
+        // The events are stored already, so a failure here must not answer their write as one that failed.
+        try
+        {
+            await FoldStoredAsync(stored, storedBy: null, origin, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogError(ex, "Pump suspensions were not folded again for {Count} stored pump event(s)", stored.Count);
+        }
+    }
+
+    /// <summary>
+    /// Folds <paramref name="stored"/> as one upload and writes the spans. Given <paramref name="storedBy"/>, only the
+    /// events stored by then are folded again after them.
+    /// </summary>
+    private async Task<SpanState> FoldStoredAsync(
+        List<V4Models.DeviceEvent> stored, DateTime? storedBy, WriteOrigin origin, CancellationToken ct)
+    {
         var events = new List<(BatchTreatment Treatment, DeviceEventType Type)>(stored.Count);
         var arrivals = new Dictionary<int, DateTime>(stored.Count);
         var storedAs = new Dictionary<int, V4Models.DeviceEvent>(stored.Count);
@@ -3364,11 +3392,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         var result = new TreatmentDecomposition();
         var sources = new Dictionary<StateSpan, BatchTreatment>(ReferenceEqualityComparer.Instance);
-        var spans = await FoldPumpSuspensionsAsync(events, storedAs, arrivals, stored.Max(e => e.CreatedAt), sources, ct);
+        var spans = await FoldPumpSuspensionsAsync(events, storedAs, arrivals, storedBy, sources, ct);
         foreach (var (span, source) in sources)
             result.SpanOwners[span] = source.CorrelationId;
         await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, origin, ct);
-        return spans.OpenedArrivals();
+        return spans;
     }
 
     /// <summary>The treatment <paramref name="deviceEvent"/> was decomposed from, under the legacy id its span is keyed to.</summary>
@@ -4324,26 +4352,51 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         // Not counted: a suspension is part of the suspend that opened it.
         var pumpEvents = await RemovedPumpEvents.DeleteSuspensionsAsync(
-            db, deviceEvents, _auditContext, delete.Scope, delete.Duplicates, ct);
+            db, deviceEvents, delete.Scope, delete.Duplicates, ct);
         if (pumpEvents.Suspensions.Count > 0 && !lostRows.Contains(typeof(StateSpan)))
             lostRows.Add(typeof(StateSpan));
 
         return (count, new Removals(lostRows, deviceEvents, promotedDeviceEvents, activations, pumpEvents));
     }
 
+    /// <remarks>
+    /// Whether or not the request is cancelled, and a failure is logged rather than thrown: the delete stands, the same
+    /// one sent again finds no event, and what else follows the delete must still run.
+    /// </remarks>
+    private async Task SettlePumpEventsAsync(RemovedPumpEvents.Removed removed, WriteOrigin origin)
+    {
+        try
+        {
+            await _removedPumpEvents.SettleAsync(
+                removed, ids => FoldPumpEventsAsync(ids, origin, CancellationToken.None), origin, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Pump suspensions were not settled after a delete of pump events");
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var removed = await db.ExecuteInTransactionAsync(
+            token => RemovedPumpEvents.DeleteSuspensionsAsync(
+                db, deviceEventIds, "pump_events_deleted", DuplicateDelete.EveryCopy, token), ct: ct);
+        if (removed.Suspensions.Count > 0)
+            await ReportWrittenAsync([typeof(StateSpan)]);
+        await SettlePumpEventsAsync(removed, WriteOrigin.Live);
+    }
+
     /// <summary>
     /// After a delete's commit: announces the tables that lost rows, settles the profile activations
     /// it removed, and, when <paramref name="react"/>, runs the device-event reaction. Without
     /// <paramref name="announce"/> the first two are skipped: a delete that took nothing has nothing to announce.
-    /// The pump suspensions are settled first and whether or not the request is cancelled: the same delete sent again
-    /// finds no event and settles nothing.
     /// </summary>
     private async Task SettleAfterDeleteAsync(
         Removals removed, bool announce, bool react, WriteOrigin origin, CancellationToken ct)
     {
-        await _removedPumpEvents.SettleAsync(
-            removed.PumpEvents, ids => ReplayPumpSuspensionsAsync(ids, origin, CancellationToken.None), origin,
-            CancellationToken.None);
+        await SettlePumpEventsAsync(removed.PumpEvents, origin);
 
         if (announce)
         {
@@ -4794,7 +4847,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 LegacyTreatmentTables.ServedStateSpansInWindow(db, from, to), _auditContext, scope, ct: token);
             deleted += spansDeleted;
             var removedPumpEvents = await RemovedPumpEvents.DeleteSuspensionsAsync(
-                db, pumpEventIds, _auditContext, scope, DuplicateDelete.EveryCopy, token);
+                db, pumpEventIds, scope, DuplicateDelete.EveryCopy, token);
             if (spansDeleted > 0 || removedPumpEvents.Suspensions.Count > 0)
                 lostRows.Add(typeof(StateSpan));
             return (deleted, lostRows, removedPumpEvents);

@@ -316,6 +316,123 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(5)]
+    public async Task A_corrected_suspension_of_a_suspend_event_stays_so_when_a_status_that_resumes_is_sent(int? endedAt)
+    {
+        var resume = Status(At(12), suspended: false);
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(PumpEvent("Pump Suspend", At(0)));
+        await SendAsync(Status(At(2), suspended: true));
+        await SendAsync(Status(At(7), suspended: true));
+        if (endedAt is { } end)
+        {
+            await SendAsync(resume);
+            await EditOnlySuspensionAsync(new { endMills = Mills(At(end)) });
+        }
+        else
+        {
+            await DeleteOnlySuspensionAsync();
+        }
+
+        await SendAsync(resume);
+
+        (await SuspensionsAsync()).Should().Equal(endedAt is { } kept ? [(At(0), (DateTime?)At(kept))] : []);
+    }
+
+    /// <summary>The spans of an upload are written after its statuses, so a fold can be lost between the two.</summary>
+    [Fact]
+    public async Task A_status_sent_again_stores_a_suspension_that_was_never_written()
+    {
+        var resume = Status(At(10), suspended: false);
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(Status(At(0), suspended: true));
+        await SendAsync(Status(At(5), suspended: true));
+        await SendAsync(resume);
+        await using (var conn = await OpenPostgresAsync())
+        await using (var lose = conn.CreateCommand())
+        {
+            lose.CommandText = "DELETE FROM state_spans WHERE tenant_id = @tenant AND category = 'PumpMode'";
+            lose.Parameters.AddWithValue("tenant", Fixture.TenantId);
+            (await lose.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
+        await SendAsync(resume);
+
+        (await SuspensionsAsync()).Should().Equal([(At(5), (DateTime?)At(10))]);
+    }
+
+    [Fact]
+    public async Task Deleting_a_resume_ends_its_suspension_at_the_first_status_that_resumes_past_one_that_does_not()
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(PumpEvent("Pump Suspend", At(0)));
+        await SendAsync(Status(At(1), suspended: false));
+        await SendAsync(Status(At(5), suspended: true));
+        var resume = PumpEvent("Pump Resume", At(10));
+        await SendAsync(resume);
+        await SendAsync(Status(At(12), suspended: false));
+
+        await DeleteAsync(resume, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(12))]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Deleting_a_suspend_ends_what_the_statuses_say_is_suspended_at_the_stored_resume(bool delivering)
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        var suspend = PumpEvent("Pump Suspend", At(0));
+        await SendAsync(suspend);
+        await SendAsync(Status(At(2), suspended: true));
+        await SendAsync(Status(At(7), suspended: true));
+        await SendAsync(PumpEvent("Pump Resume", At(10)));
+        if (delivering)
+            await SendAsync(Status(At(12), suspended: false));
+
+        await DeleteAsync(suspend, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(2), (DateTime?)At(10))]);
+    }
+
+    [Fact]
+    public async Task Deleting_a_suspend_ends_a_covered_one_at_a_resume_that_arrived_after_it()
+    {
+        var suspend = PumpEvent("Pump Suspend", At(0));
+        await SendAsync(suspend);
+        await SendAsync(PumpEvent("Pump Resume", At(10)));
+        await DeleteAsync(suspend, Delete.Invalid);
+        await SendAsync(suspend);
+        await SendAsync(PumpEvent("Pump Suspend", At(5)));
+        await SendAsync(PumpEvent("Pump Resume", At(7)));
+
+        await DeleteAsync(suspend, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(5), (DateTime?)At(7))]);
+    }
+
+    [Theory]
+    [InlineData("Pump Suspend")]
+    [InlineData("Pump Resume")]
+    public async Task Restoring_a_deleted_event_brings_back_what_it_did(string eventType)
+    {
+        await SendAsync(PumpEvent("Pump Suspend", At(0)));
+        await SendAsync(PumpEvent("Pump Resume", At(10)));
+        await using var conn = await OpenPostgresAsync();
+        var id = (await conn.QueryAsync(
+            "SELECT id FROM device_events WHERE tenant_id = @tenant AND event_type = @type", r => r.GetGuid(0),
+            ("tenant", Fixture.TenantId), ("type", eventType.Replace(" ", "")))).Should().ContainSingle().Subject;
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/observations/device-events/{id}")).EnsureSuccessStatusCode();
+        (await SuspensionsAsync()).Should().Equal(eventType == "Pump Suspend" ? [] : [(At(0), (DateTime?)null)]);
+
+        (await AuthenticatedClient.PostAsync($"/api/v4/observations/device-events/{id}/restore", null)).EnsureSuccessStatusCode();
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
+    }
+
     /// <summary>How a treatment is taken back.</summary>
     public enum Delete
     {
@@ -330,6 +447,9 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
 
         /// <summary>A pull that finds the treatment gone upstream.</summary>
         Pull,
+
+        /// <summary>A delete of the device event, as the app sends.</summary>
+        V4,
     }
 
     public static TheoryData<Delete> Deletes => [.. Enum.GetValues<Delete>()];
@@ -351,6 +471,16 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
                 var invalid = treatment.DeepClone().AsObject();
                 invalid["isValid"] = false;
                 await SendAsync(invalid);
+                break;
+            case Delete.V4:
+                await using (var conn = await OpenPostgresAsync())
+                {
+                    var row = (await conn.QueryAsync(
+                        "SELECT id FROM device_events WHERE tenant_id = @tenant AND legacy_id = @id", r => r.GetGuid(0),
+                        ("tenant", Fixture.TenantId), ("id", id))).Should().ContainSingle().Subject;
+                    (await AuthenticatedClient.DeleteAsync($"/api/v4/observations/device-events/{row}")).EnsureSuccessStatusCode();
+                }
+
                 break;
             case Delete.Pull:
                 await using (var conn = await OpenPostgresAsync())

@@ -91,12 +91,12 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>
     Task<PumpSnapshot?> GetFirstSuspendedAsync(DateTime from, DateTime? before, CancellationToken ct = default);
 
     /// <summary>
-    /// The ids of the snapshots that say the pump is suspended dated through <paramref name="through"/> and after the
+    /// The dates and ids of the snapshots that say the pump is suspended dated through <paramref name="through"/> and after the
     /// newest before it that says the pump delivers. Given <paramref name="storedBy"/>, only the snapshots the server
     /// stored by then are read.
     /// </summary>
     /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>
-    Task<IReadOnlyList<Guid>> GetSuspendedRunAsync(
+    Task<IReadOnlyList<(DateTime At, Guid Id)>> GetSuspendedRunAsync(
         DateTime through, DateTime? storedBy = null, CancellationToken ct = default);
 
     /// <summary>

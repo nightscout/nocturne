@@ -394,11 +394,11 @@ internal sealed class PumpSuspensionFold
             return new(resume, ended, Unmatched: true);
 
         // The suspend before it opened no span, as when it was stored and never folded. The suspension it reports opens
-        // here, unless one with an end holds the resume, its span is stored, or a person corrected the suspension it repeats.
-        if (_priorCorrected.Contains(resume) || _ends.Holds(at) || _pumpModes.Any(s => s.OriginalId == prior.Key)
+        // here, unless one with an end holds the resume, or its span is stored.
+        if (_ends.Holds(at) || _pumpModes.Any(s => s.OriginalId == prior.Key)
             || _ends.StartPastEnded(prior.At, prior.Clock, _openerOf) is not var (opensAt, _))
             return new(resume, ended);
-        return new(resume, ended, Backfill(prior, opensAt, transition));
+        return new(resume, ended, Backfill(prior, opensAt, transition, _priorCorrected.Contains(resume)));
     }
 
     /// <summary>Two statuses in a row, by when their source sent them, that both say the pump delivers.</summary>
@@ -466,15 +466,24 @@ internal sealed class PumpSuspensionFold
 
     /// <summary>
     /// The suspension of <paramref name="prior"/>, ended by <paramref name="resume"/> or at the first stored
-    /// suspension after it, whichever is sooner; none when <paramref name="resume"/> ends it at its start.
+    /// suspension after it, whichever is sooner; none when <paramref name="resume"/> ends it at its start. Of a
+    /// suspension a person <paramref name="corrected"/>, none is written, but the fold holds it, so it covers the
+    /// suspends it would cover.
     /// </summary>
-    private StateSpan? Backfill(PumpTransition.Suspend prior, DateTime opensAt, PumpModeSpanClock.Transition resume)
+    private StateSpan? Backfill(
+        PumpTransition.Suspend prior, DateTime opensAt, PumpModeSpanClock.Transition resume, bool corrected)
     {
         var span = SpanOf(prior, opensAt, prior.Key, prior.Source);
         if (PumpModeSpanClock.EndAt(span, resume, prior.Clock) is not { } end
             || StateSpanSuccessionRule.EndsNothing(nameof(StateSpanCategory.PumpMode), opensAt, end))
             return null;
         span.EndTimestamp = TimeBounds.Earlier(end, _ends.FirstStoredAfter(span));
+        if (corrected)
+        {
+            _pumpModes.Add(span);
+            return null;
+        }
+
         _spans.Open(span);
         return span;
     }

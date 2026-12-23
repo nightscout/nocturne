@@ -242,11 +242,26 @@ public interface IStateSpanRepository
 
     /// <summary>
     /// Those of <paramref name="keys"/>, the keys of pump suspensions (<see cref="PumpSuspensionSpanKeys"/>), whose
-    /// span a person corrected.
+    /// span a person deleted.
     /// </summary>
     /// <remarks>Reads past the caller's history clamp: a fold decides what it writes from them and answers none.</remarks>
-    Task<CorrectedPumpSuspensions> GetCorrectedPumpSuspensionsAsync(
+    Task<IReadOnlySet<string>> GetDeletedPumpSuspensionsAsync(
         IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether a person corrected the pump suspension that statuses from <paramref name="from"/> through
+    /// <paramref name="through"/> repeat: deleted it, or edited it and it has ended. It is keyed to one of
+    /// <paramref name="statusKeys"/>, or a treatment opened it and it ran during them. One deleted while it was open
+    /// ran during them when it started no earlier than <paramref name="openSince"/>.
+    /// </summary>
+    /// <remarks>
+    /// An edit is known by the audit row it left under the span's id, so one older than the tenant's audit retention, or
+    /// one of a span a rebuild has replaced since, is not seen. Reads past the caller's history clamp, as
+    /// <see cref="GetDeletedPumpSuspensionsAsync"/> does.
+    /// </remarks>
+    Task<bool> IsPumpSuspensionCorrectedAsync(
+        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Those of <paramref name="originalIds"/> that no other span may be keyed to: a live span has the key, or a

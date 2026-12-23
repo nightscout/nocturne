@@ -29,7 +29,8 @@ public class DeviceEventControllerTests
         var controller = new DeviceEventController(
             _repoMock.Object,
             _patientDevicesMock.Object,
-            _deviceStamperMock.Object);
+            _deviceStamperMock.Object,
+            Mock.Of<Nocturne.Core.Contracts.Treatments.ITreatmentService>());
 
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         return controller;

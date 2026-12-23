@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Nocturne.API.Services.DeviceStatuses;
+using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4;
@@ -24,7 +24,7 @@ namespace Nocturne.API.Services.V4;
 /// <see cref="PumpSuspensionEnds.EndedByARecord"/> reads it.
 /// </remarks>
 internal sealed class RemovedPumpEvents(
-    IStateSpanService spans, IDeviceEventRepository events, IPumpSnapshotRepository snapshots, IDeviceStatusDecomposer statuses)
+    IStateSpanService spans, IDeviceEventRepository events, IPumpSnapshotRepository snapshots, IDeviceStatusService statuses)
 {
     /// <summary>What a delete removed that the suspensions still have to follow.</summary>
     /// <param name="Resumes">The deleted resumes.</param>
@@ -41,11 +41,14 @@ internal sealed class RemovedPumpEvents(
             && e.CorrelationId != null && e.LegacyId != null && e.LegacyId != "");
 
     /// <summary>
-    /// Deletes the suspensions the suspends among the device events <paramref name="deleted"/> opened, as
-    /// <paramref name="audit"/>, in the caller's transaction.
+    /// Deletes the suspensions the suspends among the device events <paramref name="deleted"/> opened.
     /// </summary>
+    /// <remarks>
+    /// The delete is the system's, whoever deleted the event: the event's own tombstone keeps it from coming back, and a
+    /// span held against its key would stay away when the event is restored.
+    /// </remarks>
     public static async Task<Removed> DeleteSuspensionsAsync(
-        NocturneDbContext db, IReadOnlyCollection<Guid> deleted, IAuditContext audit, string scope, DuplicateDelete copies,
+        NocturneDbContext db, IReadOnlyCollection<Guid> deleted, string scope, DuplicateDelete copies,
         CancellationToken ct)
     {
         if (deleted.Count == 0)
@@ -69,32 +72,43 @@ internal sealed class RemovedPumpEvents(
         var opened = db.StateSpans.Where(s => s.Category == nameof(StateSpanCategory.PumpMode) && keys.Contains(s.LegacyId!));
         var ran = await opened.AsNoTracking().Select(s => new { s.StartTimestamp, s.EndTimestamp }).ToListAsync(ct);
         if (ran.Count > 0)
-            await db.AuditedSoftDeleteAsync(opened, audit, scope, copies, ct);
+            await db.AuditedSoftDeleteAsync(opened, new SystemAuditContext(), scope, copies, ct);
         return new(resumes, [.. ran.Select(s => (s.StartTimestamp, s.EndTimestamp))]);
     }
 
     /// <summary>Settles the suspensions after the commit of the delete that removed <paramref name="removed"/>.</summary>
     /// <param name="removed">What the delete removed.</param>
-    /// <param name="foldAgain">Folds stored suspend and resume events again, by id.</param>
+    /// <param name="foldAgain">Folds stored suspend events again, by id, with the stored resumes after them.</param>
     /// <param name="origin">Whether the delete is live or a backfill import.</param>
     /// <param name="ct">Cancels the operation.</param>
     public async Task SettleAsync(
         Removed removed, Func<IReadOnlyCollection<Guid>, Task> foldAgain, WriteOrigin origin, CancellationToken ct)
     {
         foreach (var resume in removed.Resumes)
-            await EndAtTheNextRecordAsync(resume, origin, ct);
+        {
+            var at = resume.ReadAt.ToList();
+            await EndAtTheNextRecordAsync(
+                at.Min(), at.Max(),
+                s => PumpModeSpanClock.EndedSuspension(s) && s.SupersededById is null
+                    && s.EndTimestamp > s.StartTimestamp && resume.Ended(s),
+                origin, ct);
+        }
+
         foreach (var (start, end) in removed.Suspensions)
             await FoldCoveredAsync(start, end, foldAgain, origin, ct);
     }
 
-    private async Task EndAtTheNextRecordAsync(PumpModeSpanClock.Transition resume, WriteOrigin origin, CancellationToken ct)
+    /// <summary>
+    /// Ends each suspension around <paramref name="from"/> through <paramref name="through"/> that
+    /// <paramref name="which"/> names at the first stored record after its start that ends it; open when none does.
+    /// </summary>
+    private async Task EndAtTheNextRecordAsync(
+        DateTime from, DateTime through, Func<StateSpan, bool> which, WriteOrigin origin, CancellationToken ct)
     {
-        var at = resume.ReadAt.ToList();
         var around = new SpanState(await spans.GetStateSpansAroundAsync(
-            StateSpanCategory.PumpMode, at.Min(), at.Max(), [null], PumpModeSpanClock.FollowingRead, ct));
+            StateSpanCategory.PumpMode, from, through, [null], PumpModeSpanClock.FollowingRead, ct));
         var pumpModes = around[StateSpanCategory.PumpMode];
-        var ended = pumpModes.Where(s => PumpModeSpanClock.EndedSuspension(s) && s.SupersededById is null
-            && s.EndTimestamp > s.StartTimestamp && resume.Ended(s)).ToList();
+        var ended = pumpModes.Where(which).ToList();
         if (ended.Count == 0)
             return;
 
@@ -119,23 +133,26 @@ internal sealed class RemovedPumpEvents(
             : null;
 
     /// <summary>
-    /// The end the first delivering status after <paramref name="open"/> started gives it, when the status before that
-    /// one says suspended: one that repeats that the pump delivers is no resume.
+    /// The end the first status after <paramref name="open"/> started that resumes gives it: one that says the pump
+    /// delivers after one that says suspended. One that repeats that it delivers is no resume.
     /// </summary>
     private async Task<DateTime?> EndOfNextStatusAsync(StateSpan open, CancellationToken ct)
     {
-        PumpModeSpanClock.Transition? opener = DeviceStatusDecomposer.OpenerId(open) is { } id
+        PumpModeSpanClock.Transition? opener = PumpStatusTransitions.OpenerId(open) is { } id
             && (await snapshots.GetByIdsPastClampAsync([id], ct)).FirstOrDefault() is { } status
-                ? DeviceStatusDecomposer.TransitionOf(status)
+                ? PumpStatusTransitions.TransitionOf(status)
                 : null;
-        var next = (await snapshots.GetFirstDeliveringAfterAsync(
-            [opener?.SentAt ?? open.StartTimestamp], [], storedBy: null, ct)).FirstOrDefault();
-        if (next is null
-            || !(await snapshots.GetNearestReportingAsync(next.Timestamp, after: null, storedBy: null, ct)).Any(p => p.Suspended == true))
-            return null;
-
-        return PumpModeSpanClock.EndAt(open, DeviceStatusDecomposer.TransitionOf(next), opener);
+        var next = await FirstDeliveringAfterAsync(opener?.SentAt ?? open.StartTimestamp, ct);
+        if (next is not null
+            && !(await snapshots.GetNearestReportingAsync(next.Timestamp, after: null, storedBy: null, ct)).Any(p => p.Suspended == true))
+            next = await snapshots.GetFirstSuspendedAsync(next.Timestamp, before: null, ct) is { } suspended
+                ? await FirstDeliveringAfterAsync(suspended.Timestamp, ct)
+                : null;
+        return next is null ? null : PumpModeSpanClock.EndAt(open, PumpStatusTransitions.TransitionOf(next), opener);
     }
+
+    private async Task<PumpSnapshot?> FirstDeliveringAfterAsync(DateTime after, CancellationToken ct) =>
+        (await snapshots.GetFirstDeliveringAfterAsync([after], [], storedBy: null, ct)).FirstOrDefault();
 
     private async Task FoldCoveredAsync(
         DateTime start, DateTime? end, Func<IReadOnlyCollection<Guid>, Task> foldAgain, WriteOrigin origin, CancellationToken ct)
@@ -153,9 +170,13 @@ internal sealed class RemovedPumpEvents(
                 await foldAgain(covered);
         }
 
-        if (await snapshots.GetFirstSuspendedAsync(start, end, ct) is not { } suspended)
+        if (await snapshots.GetFirstSuspendedAsync(start, end, ct) is not { } first)
             return;
-        var delivering = await snapshots.GetFirstDeliveringAfterAsync([suspended.Timestamp], [], storedBy: null, ct);
-        await statuses.ReplayPumpModesAsync([suspended.Id, .. delivering.Select(p => p.Id)], origin, ct: ct);
+
+        // Folded without the records after it, so it opens a suspension that is still to end.
+        var opened = await statuses.ReplayPumpModesAsync([first.Id], origin, cancellationToken: ct);
+        if (opened.ContainsKey(PumpSuspensionSpanKeys.OfStatus(first.Id)))
+            await EndAtTheNextRecordAsync(
+                start, end ?? DateTime.MaxValue, s => s.OriginalId == PumpSuspensionSpanKeys.OfStatus(first.Id), origin, ct);
     }
 }

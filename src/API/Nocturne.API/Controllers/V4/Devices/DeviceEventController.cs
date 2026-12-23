@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.API.Controllers.V4.Devices;
@@ -52,7 +53,8 @@ namespace Nocturne.API.Controllers.V4.Devices;
 public class DeviceEventController(
     IDeviceEventRepository repo,
     IPatientDeviceRepository patientDevices,
-    IPatientDeviceStamper deviceStamper)
+    IPatientDeviceStamper deviceStamper,
+    ITreatmentService treatments)
     : V4CrudControllerBase<DeviceEvent, UpsertDeviceEventRequest, UpsertDeviceEventRequest, IDeviceEventRepository>(repo)
 {
     /// <inheritdoc/>
@@ -207,6 +209,14 @@ public class DeviceEventController(
     protected override Task<ObjectResult?> OnBeforeUpdateAsync(
         DeviceEvent model, UpsertDeviceEventRequest request, DeviceEvent existing, CancellationToken ct)
         => ApplyAttributionAsync(model, request, existing.PatientDeviceId, ct);
+
+    /// <inheritdoc/>
+    protected override Task OnAfterDeleteAsync(Guid id, CancellationToken ct) =>
+        treatments.SettleDeletedPumpEventsAsync([id], ct);
+
+    /// <inheritdoc/>
+    protected override Task OnAfterRestoreAsync(DeviceEvent restored, CancellationToken ct) =>
+        treatments.FoldPumpEventsAsync([restored.Id], WriteOrigin.Live, ct);
 
     protected override DeviceEvent MapCreateToModel(UpsertDeviceEventRequest request) => new DeviceEvent
     {

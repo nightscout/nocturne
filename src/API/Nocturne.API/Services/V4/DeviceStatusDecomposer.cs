@@ -17,6 +17,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 
+using static Nocturne.API.Services.V4.PumpStatusTransitions;
 using V4Models = Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.V4;
@@ -1858,7 +1859,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             if (followed.Count == 0)
                 return;
 
-            var deleted = (await corrections.GetCorrectedPumpSuspensionsAsync([.. followed.Select(s => s.Key)], ct)).Deleted;
+            var deleted = await corrections.GetDeletedPumpSuspensionsAsync([.. followed.Select(s => s.Key)], ct);
             followed.RemoveAll(s => !deleted.Contains(s.Key));
             if (followed.Count == 0)
                 return;
@@ -1876,8 +1877,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         }
 
         /// <remarks>
-        /// A suspension keeps the key of its first status, and a resume names the last before it, so every status between
-        /// is asked.
+        /// A suspension keeps the key of its first status, or of the treatment that opened it before one, and a resume
+        /// names the last status before it, so every status between is asked.
         /// </remarks>
         public async Task<IReadOnlySet<PumpTransition.Resume>> WithCorrectedPriorAsync(
             IReadOnlyCollection<PumpTransition.Resume> resumes, CancellationToken ct)
@@ -1886,8 +1887,12 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             foreach (var resume in resumes)
             {
                 var run = await snapshots.GetSuspendedRunAsync(resume.Prior!.Clock.SentAt!.Value, storedBy, ct);
-                var keys = await corrections.GetCorrectedPumpSuspensionsAsync([.. run.Select(PumpSuspensionSpanKeys.OfStatus)], ct);
-                if (keys.Deleted.Count > 0 || keys.Edited.Count > 0)
+                if (run.Count == 0)
+                    continue;
+                var from = run.Min(p => p.At);
+                if (await corrections.IsPumpSuspensionCorrectedAsync(
+                    [.. run.Select(p => PumpSuspensionSpanKeys.OfStatus(p.Id))], from, run.Max(p => p.At),
+                    from - PumpSuspensionFold.Expiry, ct))
                     corrected.Add(resume);
             }
 
@@ -1970,16 +1975,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     private const string SuspendedSpanKey = PumpSuspensionSpanKeys.StatusPrefix;
     private const string ModeSpanKey = PumpModeSpanKeys.Prefix;
 
-    /// <summary>The id of the snapshot whose transition opened <paramref name="span"/>, read off its key.</summary>
-    internal static Guid? OpenerId(StateSpan span)
-    {
-        var key = span.OriginalId;
-        var id = key?.StartsWith(SuspendedSpanKey, StringComparison.Ordinal) == true ? key[SuspendedSpanKey.Length..]
-            : key?.StartsWith(ModeSpanKey, StringComparison.Ordinal) == true ? key[ModeSpanKey.Length..]
-            : null;
-        return Guid.TryParse(id, out var opener) ? opener : null;
-    }
-
     /// <summary>
     /// Maintains <see cref="StateSpanCategory.PumpMode"/> / <see cref="PumpModeState.Automatic"/> vs
     /// <see cref="PumpModeState.Manual"/> spans on a closed-loop mode transition.
@@ -2056,24 +2051,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         }
 
         return ended;
-    }
-
-    /// <summary>
-    /// A snapshot's transition: the pump's own clock, else the ingestion timestamp, judged against when the
-    /// server stored the snapshot. The ingestion timestamp is the time the source dated the status, which
-    /// orders it.
-    /// </summary>
-    internal static PumpModeSpanClock.Transition TransitionOf(V4Models.PumpSnapshot snapshot) =>
-        new(ParseTimestampToDateTime(snapshot.Clock) ?? snapshot.Timestamp, snapshot.CreatedAt, snapshot.Timestamp);
-
-    /// <summary>
-    /// The end of a suspension that expired. A pump clock that ran ahead when the pump last said suspended does not
-    /// put that status later than it was sent.
-    /// </summary>
-    private static PumpModeSpanClock.Transition TransitionOf(ReportedSuspensions.Expiry expiry)
-    {
-        var suspended = TransitionOf(expiry.Status);
-        return TransitionOf(expiry.First) with { SuspendedAt = TimeBounds.Earlier(suspended.At, suspended.SentAt ?? suspended.At) };
     }
 
     /// <summary>
