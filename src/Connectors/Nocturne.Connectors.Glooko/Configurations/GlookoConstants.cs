@@ -344,11 +344,13 @@ public static class GlookoConstants
     public static readonly TimeSpan SyncChunkSize = TimeSpan.FromDays(14);
 
     /// <summary>
-    ///     How much of each end of a V2 or SSV2 window may lack boluses that Glooko holds. The window is sent in local
-    ///     time written as UTC, and it is not known whether Glooko compares it with real UTC times (#6073). If it does,
-    ///     the answer lacks up to the UTC offset: 14 hours at the start in the east, 12 hours at the end in the west.
+    ///     How much of the start of a V2 or SSV2 window may lack boluses that Glooko holds. <c>lastUpdatedAt</c> is the
+    ///     window start in local time written as UTC, and it is not known whether Glooko compares it with the real UTC
+    ///     time of an update (#6073). If it does, the answer lacks up to the UTC offset, 14 hours in the east, and of
+    ///     two boluses at one time it can hold only the one updated later. The end needs no margin: it cuts by the
+    ///     time of the bolus, which is the same for both.
     /// </summary>
-    public static readonly TimeSpan UnsureWindowEdge = TimeSpan.FromHours(14);
+    public static readonly TimeSpan UnsureWindowStart = TimeSpan.FromHours(14);
 
     /// <summary>
     ///     How far back a full walk reads. Glooko posts pump data in batches, often days after the

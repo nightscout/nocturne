@@ -140,19 +140,19 @@ public class GlookoChangedDoseSyncTests
     }
 
     /// <summary>
-    /// East of UTC Glooko can leave out a bolus of the first hours, and west of it one of the last, so an absent bolus
-    /// there is not proof that it changed.
+    /// East of UTC Glooko can leave out a bolus of the first hours, so an absent bolus there is not proof that it
+    /// changed. The newest boluses are the ones most often read again, so the end of the window counts.
     /// </summary>
     [Theory]
-    [InlineData(0)]
-    [InlineData(90)]
-    public async Task A_v2_bolus_near_the_ends_of_the_window_keeps_both_rows(int hoursIntoWindow)
+    [InlineData(0, false)]
+    [InlineData(90, true)]
+    public async Task A_v2_bolus_near_the_start_of_the_window_keeps_both_rows_and_one_near_the_end_does_not(
+        int hoursIntoWindow, bool replaced)
     {
         foreach (var units in new[] { 2d, 3d })
             await SyncAsync(useV3Api: false, units, hoursIntoWindow: hoursIntoWindow, to: Now.AddDays(-1));
 
-        StoredDoses.Should().BeEquivalentTo(new[] { 2d, 3d });
-        ChangeLines.Should().BeEmpty();
+        StoredDoses.Should().BeEquivalentTo(replaced ? new[] { 3d } : new[] { 2d, 3d });
     }
 
     [Theory]
