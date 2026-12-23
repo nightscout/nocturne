@@ -51,7 +51,10 @@ class SentAnswer {
 }
 
 export interface DocumentAnswers {
-  /** `query`, which asks for itself only what the document does not bring. */
+  /**
+   * `query`, which asks for itself only what the document does not bring. An answer the first call
+   * does not ask for is never used: by a later one it can be out of date.
+   */
   over: <A extends object, T>(
     name: string,
     query: (arg: A) => RemoteQuery<T>
@@ -71,12 +74,19 @@ export function documentAnswers(): DocumentAnswers {
   });
   const answers: Record<string, Promise<unknown> | undefined> = { ...opening?.answers };
   const sent: Record<string, SentAnswer | undefined> = {};
+  /** By the query's name, the key it was first asked with. */
+  const firstAsked: Record<string, string | undefined> = {};
   for (const [key, answer] of Object.entries(opening?.answers ?? {})) {
     sent[key] = new SentAnswer(answer);
   }
 
   return {
-    over: (name, query) => (arg) => sent[openingKey(name, arg)]?.into(query(arg)) ?? query(arg),
+    over: (name, query) => (arg) => {
+      const key = openingKey(name, arg);
+      firstAsked[name] ??= key;
+      const answer = firstAsked[name] === key ? sent[key] : undefined;
+      return answer?.into(query(arg)) ?? query(arg);
+    },
     take: async <T>(name: string, arg?: object) => {
       const key = openingKey(name, arg);
       const answer = answers[key];

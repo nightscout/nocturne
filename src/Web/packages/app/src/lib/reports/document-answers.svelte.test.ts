@@ -68,6 +68,16 @@ describe("the answers a document brings", () => {
     await expect.element(shown()).toHaveTextContent("asked");
   });
 
+  it("are not used for a range the page comes to later", async () => {
+    const view = await open(brings(Promise.resolve("sent")), { from: "x" });
+    await expect.element(shown()).toHaveTextContent("asked");
+
+    await view.rerender({ arg: ARG });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    await expect.element(shown()).toHaveTextContent("asked");
+  });
+
   it.each<[string, () => PageOpening | null, object?]>([
     ["the server could not read it", () => brings(Promise.resolve(null))],
     ["the document is an old one", () => brings(Promise.resolve("sent"), { servedAt: 0 })],
