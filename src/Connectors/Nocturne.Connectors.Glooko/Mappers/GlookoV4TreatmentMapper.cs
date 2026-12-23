@@ -483,7 +483,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                         Fat = (food.Fat ?? 0).ToDecimal(),
                         Energy = ToKilojoules(food.Calories),
                         Servings = PortionsEaten(food.NumberOfServings),
-                        ServingDescription = BuildServingDescription(food),
+                        ServingDescription = ServingDescriptionOf(food.ServingQuantity, food.ServingUnit, food.NumberOfServings),
                         Food = BuildFoodImport(food, externalFoodId, carbValue),
                     },
                     FoodCarbIntakeLegacyId(food.Guid, foodDate, carbValue, occurrence)));
@@ -529,23 +529,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     private static decimal ToKilojoules(double? kilocalories) =>
         ((kilocalories ?? 0) * NutritionConstants.KilojoulesPerKilocalorie).ToDecimal();
 
-    /// <summary>
-    /// Builds a human-readable serving description from Glooko food data.
-    /// </summary>
-    private static string? BuildServingDescription(GlookoFood food)
+    /// <summary>The whole amount logged, such as "150 g" or "2 x 150 g" (<see cref="ConnectorFoodEntry.ServingDescription"/>).</summary>
+    private static string? ServingDescriptionOf(double? quantity, string? unit, double? numberOfServings)
     {
-        var qty = food.ServingQuantity;
-        var unit = food.ServingUnit;
-        var numServings = food.NumberOfServings;
+        if (quantity == null && string.IsNullOrEmpty(unit)) return null;
 
-        if (qty == null && string.IsNullOrEmpty(unit)) return null;
-
-        var parts = new List<string>();
-        if (qty.HasValue) parts.Add(qty.Value.ToString("G"));
-        if (!string.IsNullOrEmpty(unit)) parts.Add(unit);
-        if (numServings is > 0 and not 1) parts.Add($"x{numServings.Value:G}");
-
-        return parts.Count > 0 ? string.Join(" ", parts) : null;
+        var serving = string.Join(" ", new[] { quantity?.ToString("G"), unit }.Where(part => !string.IsNullOrEmpty(part)));
+        return numberOfServings is > 0 and not 1 ? $"{numberOfServings.Value:G} x {serving}" : serving;
     }
 
     /// <summary>
@@ -870,7 +860,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                                 Fat = (food.Fat ?? 0).ToDecimal(),
                                 Energy = ToKilojoules(food.Calories),
                                 Servings = PortionsEaten(food.NumberOfServings),
-                                ServingDescription = BuildV3ServingDescription(food),
+                                ServingDescription = ServingDescriptionOf(food.ServingQuantity, food.ServingUnit, food.NumberOfServings),
                                 Food = BuildMergedFoodImport(food, v2Match, externalFoodId, carbValue),
                             },
                             mealCarbLegacyId));
@@ -918,25 +908,6 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             Portion = (food.ServingQuantity ?? 1).ToDecimal(),
             Unit = food.ServingUnit,
         };
-    }
-
-    /// <summary>
-    /// Builds a human-readable serving description from V3 history food data.
-    /// </summary>
-    private static string? BuildV3ServingDescription(GlookoV3HistoryFood food)
-    {
-        var qty = food.ServingQuantity;
-        var unit = food.ServingUnit;
-        var numServings = food.NumberOfServings;
-
-        if (qty == null && string.IsNullOrEmpty(unit)) return null;
-
-        var parts = new List<string>();
-        if (qty.HasValue) parts.Add(qty.Value.ToString("G"));
-        if (!string.IsNullOrEmpty(unit)) parts.Add(unit);
-        if (numServings is > 0 and not 1) parts.Add($"x{numServings.Value:G}");
-
-        return parts.Count > 0 ? string.Join(" ", parts) : null;
     }
 
     /// <summary>

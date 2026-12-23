@@ -124,11 +124,11 @@ public class GlookoCursorAccountSyncTests
     }
 
     [Theory]
-    [InlineData("2", 2)]
-    [InlineData("0.5", 0.5)]
-    [InlineData("0", 1)]
-    [InlineData("null", 1)]
-    public async Task The_portions_of_a_food_are_its_servings_and_not_their_grams(string sent, double portions)
+    [InlineData("2", 2, "2 x 150 g")]
+    [InlineData("0.5", 0.5, "0.5 x 150 g")]
+    [InlineData("0", 1, "150 g")]
+    [InlineData("null", 1, "150 g")]
+    public async Task The_portions_of_a_food_are_its_servings_and_not_their_grams(string sent, double portions, string description)
     {
         var account = Account("Australia/Brisbane");
         account.Answers["/api/v2/foods"] = account.Answers["/api/v2/foods"]
@@ -138,6 +138,7 @@ public class GlookoCursorAccountSyncTests
 
         var food = account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which;
         food.Servings.Should().Be((decimal)portions);
+        food.ServingDescription.Should().Be(description);
         food.Food!.Portion.Should().Be(150);
     }
 
@@ -249,7 +250,7 @@ public class GlookoCursorAccountSyncTests
 
         account.Asked(PenBoluses, "lastUpdatedAt", first).Should().Equal("1970-01-01T00:00:00.000Z");
         account.Asked(PenBoluses, "startDate", first).Should().Equal("2024-06-30T10:00:00.000Z");
-        account.Asked(Graph, "startDate", first).Should().Equal("2024-06-30T10:00:00.000Z");
+        account.Asked(Graph, "startDate", first).Min().Should().Be("2024-06-30T10:00:00.000Z");
     }
 
     /// <summary>

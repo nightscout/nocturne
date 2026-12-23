@@ -96,6 +96,12 @@ internal sealed class GlookoSyncContext
     internal HashSet<string> CutOffFeeds { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
+    ///     Whether pump modes Glooko did not give are all that failed the run. They are no reason to read the other feeds
+    ///     in a new zone again, and a graph that always refuses would have every run do so.
+    /// </summary>
+    internal bool OnlyPumpModesUnread { get; set; }
+
+    /// <summary>
     ///     Which pump modes this run reads (<see cref="GlookoConnectorService"/>), chosen once: a pass that starts again
     ///     finds the attempt of the first one already recorded.
     /// </summary>

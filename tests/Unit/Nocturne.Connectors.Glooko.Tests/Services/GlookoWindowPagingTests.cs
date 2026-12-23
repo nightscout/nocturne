@@ -107,10 +107,12 @@ public class GlookoWindowPagingTests
     }
 
     /// <summary>A route that does not read the cursor. The same records twice would double a dose without a guid.</summary>
-    [Fact]
-    public async Task The_same_page_again_is_not_stored_twice()
+    [Theory]
+    [InlineData(",\"lastPage\":false,\"lastUpdatedAt\":\"a\",\"lastGuid\":\"a\"")]
+    [InlineData(",\"lastPage\":false,\"lastGuid\":\"a\"")]
+    public async Task The_same_page_again_is_not_stored_twice(string tail)
     {
-        var (result, _, glooko) = await SyncAsync(Page(0, 3, Cursor("a")));
+        var (result, _, glooko) = await SyncAsync(Page(0, 3, tail));
 
         result.Errors.Should().Equal(NotAll);
         result.ItemsSynced[SyncDataType.Glucose].Should().Be(3);

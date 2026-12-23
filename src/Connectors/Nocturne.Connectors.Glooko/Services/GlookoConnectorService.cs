@@ -444,7 +444,7 @@ public class GlookoConnectorService
                 }
             }
 
-            if (result.Success && request.To is null)
+            if ((result.Success || context.OnlyPumpModesUnread) && request.To is null)
             {
                 var fullWalk = start <= FullWalkStart(now);
                 if (fullWalk && activeTypes.Contains(SyncDataType.Glucose))
@@ -1478,9 +1478,9 @@ public class GlookoConnectorService
             var last = answer.TryGetProperty("lastPage", out var lastPage)
                 ? lastPage.ValueKind == JsonValueKind.True
                 : batch.Length < limit;
-            var updatedAt = TextOf("lastUpdatedAt");
-            var next = new GlookoSsv2Cursor(updatedAt ?? cursor.LastUpdatedAt, TextOf("lastGuid") ?? cursor.LastGuid);
-            if (!last && page > 0 && updatedAt is not null && next == cursor)
+            var (updatedAt, guid) = (TextOf("lastUpdatedAt"), TextOf("lastGuid"));
+            var next = new GlookoSsv2Cursor(updatedAt ?? cursor.LastUpdatedAt, guid ?? cursor.LastGuid);
+            if (!last && page > 0 && (updatedAt ?? guid) is not null && next == cursor)
                 break;
 
             (records ??= []).AddRange(batch);
@@ -1600,7 +1600,7 @@ public class GlookoConnectorService
             lastUpdatedAt = pageData.LastUpdatedAt ?? lastUpdatedAt;
             lastGuid = pageData.LastGuid ?? lastGuid;
 
-            if (pageData.LastPage)
+            if (pageData.LastPage == true)
                 break;
 
             // Loop guard: a non-last page that fails to move the cursor would otherwise spin forever.
@@ -1608,7 +1608,8 @@ public class GlookoConnectorService
             {
                 _logger.LogWarning("[{ConnectorSource}] SSV2 {Resource} cursor did not advance; stopping pagination",
                     ConnectorSource, resource);
-                context.CutOffFeeds.Add(resource);
+                if (!(pageData.LastPage ?? batch.Length < GlookoConstants.Ssv2PageSize))
+                    context.CutOffFeeds.Add(resource);
                 break;
             }
 
@@ -1681,6 +1682,8 @@ public class GlookoConnectorService
     {
         var config = context.Config;
         context.ReadsFromCursors = incremental;
+        if (!incremental)
+            context.CutOffFeeds.Clear();
         context.PendingSsv2Cursors.Clear();
         context.FeedsReadInFull.Clear();
         context.FailedFeeds.Clear();
@@ -2128,19 +2131,26 @@ public class GlookoConnectorService
             from = context.TimeMapper.ToGlookoTime(WindowStartOf(tier, now, context.Config)).AddDays(-1);
         }
 
-        var modes = await FetchV3PumpModeGraphAsync(
-            context, from ?? context.TimeMapper.ToGlookoTime(FullWalkStart(now)),
-            context.TimeMapper.ToGlookoTime(now).AddDays(1));
-        if (modes is null)
+        var chunks = DateChunker.ChunkNewestFirst(
+            from ?? context.TimeMapper.ToGlookoTime(FullWalkStart(now)),
+            context.TimeMapper.ToGlookoTime(now).AddDays(1), GlookoConstants.SyncChunkSize);
+        foreach (var (chunkFrom, chunkTo) in chunks)
         {
-            RecordFetchFailure(result, SyncDataType.StateSpans, activeTypes);
-            return;
+            var modes = await FetchV3PumpModeGraphAsync(context, chunkFrom, chunkTo);
+            if (modes is null)
+            {
+                context.OnlyPumpModesUnread = result.Success;
+                RecordFetchFailure(result, SyncDataType.StateSpans, activeTypes);
+                return;
+            }
+
+            if (!await PublishFeedAsync(
+                    result, SyncDataType.StateSpans, context.StateSpanMapper.TransformV3PumpModeToStateSpans(modes),
+                    context.Config, cancellationToken))
+                return;
         }
 
-        var landed = await PublishFeedAsync(
-            result, SyncDataType.StateSpans, context.StateSpanMapper.TransformV3PumpModeToStateSpans(modes),
-            context.Config, cancellationToken);
-        if (landed && incremental)
+        if (incremental)
             await RecordReadAsync(PumpModeSchedule, tier, now, cancellationToken);
     }
 
@@ -2687,7 +2697,7 @@ public class GlookoConnectorService
             records.AddRange(boluses);
 
             var stalled = result.LastUpdatedAt == cursor && result.LastGuid == guid;
-            if (result.LastPage || string.IsNullOrEmpty(result.LastUpdatedAt) || stalled)
+            if (result.LastPage == true || string.IsNullOrEmpty(result.LastUpdatedAt) || stalled)
                 break;
 
             cursor = result.LastUpdatedAt;

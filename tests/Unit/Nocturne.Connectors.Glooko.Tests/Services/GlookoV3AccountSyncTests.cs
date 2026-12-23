@@ -167,11 +167,11 @@ public class GlookoV3AccountSyncTests
     }
 
     [Theory]
-    [InlineData("2", 2)]
-    [InlineData("0.5", 0.5)]
-    [InlineData("0", 1)]
-    [InlineData("null", 1)]
-    public async Task The_portions_of_a_food_are_its_servings_and_not_their_grams(string sent, double portions)
+    [InlineData("2", 2, "2 x 150 g")]
+    [InlineData("0.5", 0.5, "0.5 x 150 g")]
+    [InlineData("0", 1, "150 g")]
+    [InlineData("null", 1, "150 g")]
+    public async Task The_portions_of_a_food_are_its_servings_and_not_their_grams(string sent, double portions, string description)
     {
         var account = Account("Australia/Brisbane");
         account.Answers[Histories] = Meals.Replace("\"numberOfServings\":1", $"\"numberOfServings\":{sent}");
@@ -180,6 +180,7 @@ public class GlookoV3AccountSyncTests
 
         var food = account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which;
         food.Servings.Should().Be((decimal)portions);
+        food.ServingDescription.Should().Be(description);
         food.Food!.Portion.Should().Be(150);
     }
 

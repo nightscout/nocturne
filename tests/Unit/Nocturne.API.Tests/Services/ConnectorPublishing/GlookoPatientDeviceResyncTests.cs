@@ -65,8 +65,8 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
         _db.Dispose();
     }
 
-    private static GlookoSsv2Device Pump(string? brand = "Insulet", string? model = "Omnipod 5", bool active = true) =>
-        new() { Guid = "p1", SerialNumber = "sn-1", Brand = brand, Model = model, ActivelyUploaded = active };
+    private static GlookoSsv2Device Pump(string? brand = "Insulet", string? model = "Omnipod 5", string? serial = "sn-1", bool active = true) =>
+        new() { Guid = "p1", SerialNumber = serial, Brand = brand, Model = model, ActivelyUploaded = active };
 
     private async Task<PatientDevice?> SyncAsync(GlookoSsv2Device pump)
     {
@@ -118,6 +118,17 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
         var again = await SyncAsync(Pump(brand: null, model: null));
 
         again.Should().BeEquivalentTo(new { Manufacturer = "Insulet", Model = "Omnipod 5" });
+    }
+
+    [Fact]
+    public async Task A_serial_a_person_entered_stays_when_Glooko_has_none()
+    {
+        var stored = (await SyncAsync(Pump(serial: null)))!;
+        stored.SerialNumber.Should().BeNull();
+        stored.SerialNumber = "typed-in-1";
+        await _devices.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
+
+        (await SyncAsync(Pump(serial: null)))!.SerialNumber.Should().Be("typed-in-1");
     }
 
     [Fact]

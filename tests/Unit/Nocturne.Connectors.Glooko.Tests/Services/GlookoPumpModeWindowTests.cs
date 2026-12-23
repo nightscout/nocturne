@@ -108,8 +108,7 @@ public class GlookoPumpModeWindowTests
 
         (await RunAsync(account)).Success.Should().BeTrue();
 
-        account.Asked(Graph, "startDate").Distinct().Should().ContainSingle();
-        account.Asked(Graph, "startDate").Should().HaveCount(2);
+        account.Asked(Graph, "startDate").Take(2).Distinct().Should().ContainSingle();
         DaysRead(account).Should().BeGreaterThan(150);
     }
 
@@ -122,5 +121,37 @@ public class GlookoPumpModeWindowTests
 
         DaysRead(account).Should().Be(3);
         account.State.Resume.Keys.Should().NotContain(key => key.StartsWith("pump-mode"));
+    }
+
+    [Fact]
+    public async Task A_long_window_is_read_in_the_chunks_of_the_other_routes_newest_first()
+    {
+        var account = Account();
+
+        await RunAsync(account);
+
+        var starts = account.Asked(Graph, "startDate").Select(at => DateTimeOffset.Parse(at!)).ToList();
+        var ends = account.Asked(Graph, "endDate").Select(at => DateTimeOffset.Parse(at!)).ToList();
+        starts.Zip(ends, (start, end) => end - start).Should().OnlyContain(width => width <= GlookoConstants.SyncChunkSize);
+        ends.Skip(1).Should().Equal(starts.SkipLast(1));
+        ends[0].Should().Be(account.Clock.GetUtcNow().AddDays(1));
+    }
+
+    /// <summary>A graph that always refuses would otherwise have every run read 48 hours of every feed again.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Modes_that_Glooko_refuses_do_not_keep_a_new_zone_from_counting_as_read(bool otherFeedFails, bool recorded)
+    {
+        var account = Account();
+        account.History.Clear();
+        account.ProfileZone = "Australia/Brisbane";
+        account.Fails[Graph] = HttpStatusCode.Forbidden;
+        if (otherFeedFails)
+            account.Fails[GlookoConstants.Ssv2NotesPath] = HttpStatusCode.InternalServerError;
+
+        (await account.SyncAsync()).Success.Should().BeFalse();
+
+        account.State.Vendor.ContainsKey(GlookoConstants.Ssv2ReadZonesKey).Should().Be(recorded);
     }
 }

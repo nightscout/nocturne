@@ -129,6 +129,24 @@ public class GlookoSsv2SyncTests
         cursorStore.Vendor.Should().NotContainKey("/api/v2/cgm/egvs", "a cursor that never moved must not be persisted");
     }
 
+    /// <summary>An answer that says nothing of pages is cut off only when it is as long as a page.</summary>
+    [Theory]
+    [InlineData(GlookoConstants.Ssv2PageSize - 1, true)]
+    [InlineData(GlookoConstants.Ssv2PageSize, false)]
+    public async Task Ssv2_AnAnswerWithoutPageFields_IsWholeWhenItIsShorterThanAPage(int records, bool success)
+    {
+        var egvs = string.Join(",", Enumerable.Range(0, records).Select(i =>
+            $"{{\"displayTime\":\"2026-06-01T08:00:00.000Z\",\"glucoseValue\":10000,\"guid\":\"e{i}\"}}"));
+        var handler = new RoutingHandler(path => Json(
+            path.Contains("/api/v2/cgm/egvs") ? $"{{\"egvs\":[{egvs}]}}" : "{\"lastPage\":true}"));
+
+        var result = await BuildService(handler, new InMemoryConnectorStateStore(), CapturePublisher([]))
+            .SyncDataAsync(GlucoseRequest(), Config(), CancellationToken.None);
+
+        result.Success.Should().Be(success);
+        result.ItemsSynced[SyncDataType.Glucose].Should().Be(records);
+    }
+
     /// <summary>The next incremental run reads on from the stored cursor. A range read stores none, so its rest is lost.</summary>
     [Theory]
     [InlineData(false, true)]
@@ -622,8 +640,8 @@ public class GlookoSsv2SyncTests
             .Should().NotBeEmpty()
             .And.OnlyContain(p => QueryValue(p, "startDate") == string.Empty);
         var sixMonthsBack = now.UtcDateTime.AddMonths(-6).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
-        QueryValue(handler.RequestedPaths.Single(p => p.StartsWith(GlookoConstants.V3GraphDataPath, StringComparison.Ordinal)), "startDate")
-            .Should().Be(sixMonthsBack);
+        handler.RequestedPaths.Where(p => p.StartsWith(GlookoConstants.V3GraphDataPath, StringComparison.Ordinal))
+            .Select(p => QueryValue(p, "startDate")).Min().Should().Be(sixMonthsBack);
     }
 
     private static GlookoConnectorConfiguration Config() => new()
