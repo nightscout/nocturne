@@ -18,7 +18,16 @@ const reads = vi.hoisted(() => {
     >;
   return {
     overviews: named("getAvailableYears", "getYearSummary"),
-    statistics: named("getHourlyPatterns", "getRangeAnalytics", "getWeekdayAverages"),
+    glucose: named("getAll"),
+    profiles: named("getActiveSchedules"),
+    statistics: named(
+      "getAidSystemMetrics",
+      "getHourlyInsulinDelivery",
+      "getHourlyPatterns",
+      "getInsulinDeliveryStatistics",
+      "getRangeAnalytics",
+      "getWeekdayAverages"
+    ),
     actogram: named("getActogramRange"),
     battery: named("getBatteryReportData"),
     loop: named(
@@ -49,6 +58,8 @@ const reads = vi.hoisted(() => {
 vi.mock("#lib/api/generated/dataOverviews.generated.remote.js", () => reads.overviews);
 vi.mock("#lib/api/generated/statistics.generated.remote.js", () => reads.statistics);
 vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => reads.loop);
+vi.mock("#lib/api/generated/profiles.generated.remote.js", () => reads.profiles);
+vi.mock("#lib/api/generated/sensorGlucoses.generated.remote.js", () => reads.glucose);
 vi.mock("#lib/api/actogram.remote.js", () => reads.actogram);
 vi.mock("#lib/api/battery.remote.js", () => reads.battery);
 vi.mock("#routes/(authenticated)/reports/treatments/data.remote.js", () => reads.treatments);
@@ -100,6 +111,7 @@ describe("the reads a page opens with", () => {
   const SEVEN_DAYS = { from: "2026-02-09", to: "2026-02-15" };
   const FORTNIGHT = { from: "2026-02-02", to: "2026-02-15" };
   const LOOP = { startDate: FORTNIGHT.from, endDate: FORTNIGHT.to };
+  const BETWEEN = { from: WINDOW.startDate, to: WINDOW.endDate };
   const COMPARED = {
     ...LOOP,
     compare: LoopAnalysisComparison.Custom,
@@ -109,6 +121,20 @@ describe("the reads a page opens with", () => {
   };
   it.each<[string, string, Record<string, object>]>([
     ["sleep", "?source=Oura", { getSleepTrends: { days: 14, ...FORTNIGHT, source: "Oura" } }],
+    [
+      "idp",
+      "",
+      {
+        getReportRange: { days: 14, ...FORTNIGHT },
+        getSensorGlucose: { ...BETWEEN, limit: 1, offset: 0, includeTotal: true },
+        getHourlyInsulinDelivery: WINDOW,
+        getInsulinDeliveryStatistics: WINDOW,
+        getActiveSchedules: BETWEEN,
+        getRangeAnalytics: WINDOW,
+        getAidSystemMetrics: WINDOW,
+      },
+    ],
+    ["readings", "", { getReportRange: SEVEN_DAYS }],
     ["steps", "", { getActogramRange: FORTNIGHT }],
     ["heart-rate", "", { getActogramRange: FORTNIGHT }],
     ["treatments", "", { getTreatmentsData: { days: 7, ...SEVEN_DAYS } }],

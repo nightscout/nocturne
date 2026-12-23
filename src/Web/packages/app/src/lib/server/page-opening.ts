@@ -17,8 +17,13 @@ import {
   getRecurringEvents,
   getSettingsEvidence,
 } from "#lib/api/generated/loopAnalysis.generated.remote.js";
+import { getActiveSchedules } from "#lib/api/generated/profiles.generated.remote.js";
+import { getAll as getSensorGlucose } from "#lib/api/generated/sensorGlucoses.generated.remote.js";
 import {
+  getAidSystemMetrics,
+  getHourlyInsulinDelivery,
   getHourlyPatterns,
+  getInsulinDeliveryStatistics,
   getRangeAnalytics,
   getWeekdayAverages,
 } from "#lib/api/generated/statistics.generated.remote.js";
@@ -124,6 +129,27 @@ const REPORTS: Partial<Record<RouteId, ReportReads>> = {
         ...window,
         population: DiabetesPopulation.Type1Adult,
       }),
+  },
+  "/(authenticated)/reports/idp": {
+    defaultDays: 14,
+    window: (send, window) => {
+      const between = { from: window.startDate, to: window.endDate };
+      send("getSensorGlucose", getSensorGlucose, {
+        ...between,
+        limit: 1,
+        offset: 0,
+        includeTotal: true,
+      });
+      send("getHourlyInsulinDelivery", getHourlyInsulinDelivery, window);
+      send("getInsulinDeliveryStatistics", getInsulinDeliveryStatistics, window);
+      send("getActiveSchedules", getActiveSchedules, between);
+      send("getRangeAnalytics", getRangeAnalytics, window);
+      send("getAidSystemMetrics", getAidSystemMetrics, window);
+    },
+  },
+  "/(authenticated)/reports/readings": {
+    defaultDays: 7,
+    range: (send, _, days) => send("getReportRange", getReportRange, days),
   },
   "/(authenticated)/reports/hourly-stats": {
     defaultDays: 14,
