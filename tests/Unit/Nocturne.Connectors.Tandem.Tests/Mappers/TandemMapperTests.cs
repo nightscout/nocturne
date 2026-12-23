@@ -42,6 +42,27 @@ public class TandemMapperTests
             .Should().ContainSingle().Which.Mgdl.Should().Be(39);
     }
 
+    [Theory]
+    [InlineData(1, 0, 401, SensorRangeSide.Above)]
+    [InlineData(2, 38, 39, SensorRangeSide.Below)]
+    [InlineData(0, 0, 39, null)]
+    [InlineData(0, 401, 401, null)]
+    [InlineData(0, 40, 40, null)]
+    [InlineData(0, 400, 400, null)]
+    [InlineData(6, 39, 39, null)]
+    public void CgmMapper_takes_the_side_of_the_sensors_range_from_the_pumps_status_and_never_from_the_value(
+        ushort status, ushort display, double mgdl, SensorRangeSide? side)
+    {
+        var blob = TandemEventBuilder.ToBase64(
+            new TandemEventBuilder(256, Raw, seqNum: 6).UInt16(2, status).UInt16(4, display).UInt32(8, (uint)Raw));
+
+        var reading = new TandemCgmMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], []), TandemTestPump.Bare)
+            .Map(TandemEventDecoder.Decode(blob)).Should().ContainSingle().Subject;
+
+        reading.Mgdl.Should().Be(mgdl);
+        reading.OutsideSensorRange.Should().Be(side);
+    }
+
     [Fact]
     public void CgmMapper_skips_zero_display_values_with_unknown_status()
     {

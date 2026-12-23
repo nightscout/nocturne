@@ -814,7 +814,8 @@ public partial class TenantOverviewService : ITenantOverviewService
         var latest = reads.Latest;
         var reading = latest is null
             ? null
-            : new TenantOverviewReading(latest.Mgdl, reads.GlucoseChange, latest.Direction, latest.TrendRate, latest.Timestamp);
+            : new TenantOverviewReading(
+                latest.Mgdl, reads.GlucoseChange, latest.Direction, latest.TrendRate, latest.Timestamp, latest.OutsideSensorRange);
 
         // tenant.LastReadingAt is denormalised from glucose rows RLS never sees, so a clamped
         // caller must not read an older reading's time off it.

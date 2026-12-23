@@ -60,6 +60,7 @@ public class WidgetSummaryShareViewTests
         ["V4GlucoseReading.Mills"] = Glucose,
         ["V4GlucoseReading.Noise"] = Glucose,
         ["V4GlucoseReading.Status"] = Glucose,
+        ["V4GlucoseReading.OutsideSensorRange"] = Glucose,
 
         ["V4GlucoseThresholds.UrgentLow"] = Glucose,
         ["V4GlucoseThresholds.Low"] = Glucose,

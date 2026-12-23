@@ -43,7 +43,7 @@ public class AlertActionHandlerTests
         _acknowledgement
             .Setup(s => s.AcknowledgeExcursionAsync(
                 Tenant, excursionId, It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(), true,
-                It.IsAny<CancellationToken>()))
+                It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
             .ReturnsAsync(decided);
 
         var result = await CreateHandler().HandleAsync(
@@ -52,7 +52,7 @@ public class AlertActionHandlerTests
 
         result.Should().Be(NotificationActionResult.Completed);
         _acknowledgement.Verify(
-            s => s.AcknowledgeExcursionAsync(Tenant, excursionId, $"user:{subjectId}", caller, true, It.IsAny<CancellationToken>()),
+            s => s.AcknowledgeExcursionAsync(Tenant, excursionId, $"user:{subjectId}", caller, true, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Once);
     }
 
@@ -69,7 +69,7 @@ public class AlertActionHandlerTests
 
         result.Should().Be(NotificationActionResult.Completed);
         _acknowledgement.Verify(
-            s => s.AcknowledgeExcursionAsync(Tenant, excursionId, $"user:{subjectId}", caller, true, It.IsAny<CancellationToken>()),
+            s => s.AcknowledgeExcursionAsync(Tenant, excursionId, $"user:{subjectId}", caller, true, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Once);
     }
 
