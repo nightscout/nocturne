@@ -624,6 +624,97 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         }
     }
 
+    public static TheoryData<string, string> KeptFieldChanges
+    {
+        get
+        {
+            var data = new TheoryData<string, string>();
+            foreach (var kind in (string[])["treatment", "target"])
+                foreach (var row in (string[])["pulled", "uploaded", "edited", "added to"])
+                    data.Add(kind, row);
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(KeptFieldChanges))]
+    public async Task AChangeAtNightscout_OfOnlyAFieldNocturneKeeps_IsApplied_AndTheNextEditSendsIt(string name, string row)
+    {
+        var kind = Kinds[name];
+        var document = And(kind.Document(_at, 40), d =>
+        {
+            if (row != "added to")
+                d["madeUp"] = 1;
+        });
+        if (row is "uploaded" or "added to")
+            await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(document));
+        else
+            await WriteUpstreamAsync(kind, document);
+        await SyncAsync();
+        if (row == "edited")
+            await EditAsync(kind, 42);
+        var writes = _upstream.Writes.Count;
+
+        await ChangeKeptFieldUpstreamAsync(kind, 2);
+        await SyncAsync();
+
+        ((int?)(await StoredAsync(kind)).Should().ContainSingle().Subject["madeUp"]).Should().Be(2);
+        _upstream.Writes.Should().HaveCount(writes);
+        await EditAsync(kind, 45);
+        var held = (await UpstreamAsync(kind)).Should().ContainSingle().Subject;
+        (kind.Read(held), (int?)held["madeUp"]).Should().Be((45, 2));
+        writes = _upstream.Writes.Count;
+        await SyncAsync();
+        (await OneStoredAsync(kind)).Should().Be(45);
+        _upstream.Writes.Should().HaveCount(writes);
+    }
+
+    private async Task ChangeKeptFieldUpstreamAsync(Kind kind, int value)
+    {
+        var changed = (await UpstreamAsync(kind)).Single();
+        changed["madeUp"] = value;
+        if (IsOldest)
+            await WriteUpstreamAsync(kind, Without(changed, "_id"));
+        else
+            await SendAsync(Nightscout.Client, HttpMethod.Put, "/api/v1/treatments", changed);
+    }
+
+    /// <summary>A pull of the document an edit replaced leaves the edit, on a row stamped before kept fields counted too.</summary>
+    [Theory]
+    [InlineData("treatment", false)]
+    [InlineData("treatment", true)]
+    [InlineData("target", false)]
+    [InlineData("target", true)]
+    public async Task APullOfAnEarlierSend_WithAKeptField_IsAnEcho(string name, bool stampedBefore)
+    {
+        var kind = Kinds[name];
+        await WriteUpstreamAsync(kind, And(kind.Document(_at, 40), d => d["madeUp"] = 1));
+        await SyncAsync();
+        await EditAsync(kind, 45);
+        var first = await UpstreamAsync(kind);
+        if (stampedBefore)
+        {
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            foreach (var bolus in await db.Boluses.ToListAsync())
+                bolus.WriteBackSentFingerprint = WithoutKeptFields(bolus.WriteBackSentFingerprint);
+            foreach (var span in await db.StateSpans.ToListAsync())
+                span.WriteBackSentFingerprint = WithoutKeptFields(span.WriteBackSentFingerprint);
+            await db.SaveChangesAsync();
+        }
+
+        await EditAsync(kind, 50);
+        var writes = _upstream.Writes.Count;
+
+        await PullAsync(kind, first);
+        (await OneStoredAsync(kind)).Should().Be(50);
+        await SyncAsync();
+        (await OneStoredAsync(kind)).Should().Be(50);
+        _upstream.Writes.Should().HaveCount(writes);
+
+        static string? WithoutKeptFields(string? stored) =>
+            stored is null ? null : System.Text.RegularExpressions.Regex.Replace(stored, @"\.[0-9a-f]*", "");
+    }
+
     private async Task<string> UploadAsync(Kind kind, double value, string? id = null)
     {
         var document = kind.Document(_at, value);

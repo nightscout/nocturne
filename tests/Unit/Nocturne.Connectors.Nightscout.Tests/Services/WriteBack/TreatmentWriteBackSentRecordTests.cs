@@ -96,9 +96,28 @@ public class TreatmentWriteBackSentRecordTests
         var bolus = upstream.Documents.Single(d => d["insulin"] is not null);
         var carbs = upstream.Documents.Single(d => d["carbs"] is not null);
         _recorded.Should().ContainSingle().Which.Should().BeEquivalentTo(
-            new WriteBackSentRecord(Key, RecordId, [FingerprintOf(bolus), FingerprintOf(carbs)]),
+            new WriteBackSentRecord(Key, RecordId,
+                [WriteBackFingerprint.WithoutKeptFields(FingerprintOf(bolus)), WriteBackFingerprint.WithoutKeptFields(FingerprintOf(carbs))]),
             o => o.WithStrictOrdering());
         FingerprintOf(bolus).Should().NotBe(FingerprintOf(carbs));
+    }
+
+    /// <summary>An edit of a record that keeps no fields takes those of the document it replaces, which its stamp cannot name.</summary>
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    public async Task AStampNamesTheKeptFields_WhereTheDocumentIsSentAsItIs(bool edit, bool keeps, bool named)
+    {
+        var upstream = new PreBolusSplittingNightscout();
+        var meal = Meal(preBolus: null);
+        meal.KeepsUploadedRest = keeps;
+        meal.AdditionalProperties = new() { ["madeUp"] = 1 };
+
+        await (edit ? Sink(upstream).OnUpdatedAsync(meal) : Sink(upstream).OnCreatedAsync([meal]));
+
+        var held = FingerprintOf(upstream.Documents.Single());
+        _recorded.Should().ContainSingle().Which.Documents.Should().Equal(named ? held : WriteBackFingerprint.WithoutKeptFields(held));
     }
 
     [Fact]
