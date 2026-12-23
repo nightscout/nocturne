@@ -303,7 +303,7 @@ the set of (fact, reason) pairs it is unknown by.
   change the answer, §3, windows) or `sensor_not_ok` (a judged glucose
   leaf whose sensor reports a state other than ok, named by `sensor_state`, §3). A bucket name the engine has no member for reads as an
   absent bucket (§4), so it is `absent`. `pump_suspended` is unknown by `pump` when its guard
-  is false and by `state_spans` when its span starts beyond the tolerance ahead.
+  is false and by `state_spans` when its span starts beyond the tolerance ahead or was not read.
 - A comparison whose limit names a fact (§3, a limit from a fact) is unknown when its own value or
   the fact is, by the union of both sides' facts: both when both are unknown.
 - An `and` or `or` that is unknown is unknown by the union of its unknown children's sets: no
@@ -348,21 +348,21 @@ as false or true.
 | `alert_state` | `alert_id` (Guid), `state`, `for_minutes?` | `ActiveAlerts[alert_id]`, now | `firing`: snapshot.State == "firing" (ci). `unacknowledged`: State == "firing" **and** AcknowledgedAt null. `acknowledged`: AcknowledgedAt non-null (State irrelevant). Then if `for_minutes` set: elapsed since anchor `>= for_minutes`; anchor = AcknowledgedAt for `acknowledged`, UnacknowledgedSince for `unacknowledged` when present (§6.5.8), TriggeredAt otherwise | no snapshot for id ⇒ false (the other alert is not firing) |
 | `loop_stale` | `operator`, `minutes` | `LastApsCycleAt`, `HasEverApsCycled`, now | `Compare(now − cycle, op, minutes)` | `HasEverApsCycled` false ⇒ **unknown**; `LastApsCycleAt` null ⇒ **unknown** (no infinity convention here) |
 | `loop_enaction_stale` | `operator`, `minutes` | `LastApsEnactedAt`, now | same as `loop_stale` against the enacted timestamp | `LastApsEnactedAt` null ⇒ **unknown**; no `HasEverApsCycled` guard, since the enacted timestamp is the last enactment ever, not one within a look-back |
-| `pump_suspended` | `is_active`, `for_minutes?` | `ActivePumpSuspension`, `HasEverPumpSnapshot`, now | `(suspension != null) == is_active`; then if `for_minutes` set **and** `is_active` true: `now − StartedAt >= for_minutes`; `for_minutes` with `is_active:false` is a no-op (true) | `HasEverPumpSnapshot` false ⇒ **unknown**; with it true, as the semantics say |
+| `pump_suspended` | `is_active`, `for_minutes?` | `ActivePumpSuspension`, `ActivePumpSuspensionUnknown`, `HasEverPumpSnapshot`, now | `(suspension != null) == is_active`; then if `for_minutes` set **and** `is_active` true: `now − StartedAt >= for_minutes`; `for_minutes` with `is_active:false` is a no-op (true) | `HasEverPumpSnapshot` false ⇒ **unknown** (`pump`); no suspension and `ActivePumpSuspensionUnknown` ⇒ **unknown** (`state_spans`, `absent`) |
 | `pump_battery` | `operator`, `value` (%) | `PumpBatteryPercent`, `HasEverPumpSnapshot` | `Compare` | guard false ⇒ **unknown**; percent null ⇒ **unknown** |
 | `temp_basal` | `metric` (`rate`\|`percent_of_scheduled`), `operator`, `value` | `ActiveTempBasal`, `ActiveTempBasalUnknown` | `rate`: compare `Rate` (U/hr). `percent_of_scheduled`: compare `Rate / ScheduledRate * 100` (decimal division) | no active temp ⇒ false (**no** HasEver guard, by design: no temp is the state, for `rate` too), unless `ActiveTempBasalUnknown` ⇒ **unknown** (`insulin`, `absent`) for either metric (§4); `percent_of_scheduled` with `ScheduledRate` null or 0, or a percentage that overflows ⇒ **unknown** |
 | `uploader_battery` | `operator`, `value` (%) | `UploaderBatteryPercent`, `HasEverUploaderSnapshot` | `Compare` | guard false ⇒ **unknown**; percent null ⇒ **unknown** |
 | `transmitter_battery` | `metric` (`voltage_a`\|`voltage_b`\|`resistance`\|`days`), `operator`, `value` | `TransmitterVoltageA`, `TransmitterVoltageB`, `TransmitterResistance`, `TransmitterDays` | `Compare` against the metric's reading, unscaled as the transmitter reports it | reading null ⇒ **unknown** (**no** HasEver guard) |
-| `override_active` | `is_active`, `for_minutes?` | `ActiveOverride`, now | same shape as `pump_suspended` | **no** HasEver guard (absence of override is legitimate): never unknown |
+| `override_active` | `is_active`, `for_minutes?` | `ActiveOverride`, `ActiveOverrideUnknown`, now | same shape as `pump_suspended` | **no** HasEver guard (absence of override is legitimate); no override and `ActiveOverrideUnknown` ⇒ **unknown** (`state_spans`, `absent`) |
 | `sensitivity_ratio` | `operator`, `value` | `SensitivityRatio`, `HasEverApsSensitivity` | `Compare` | guard false ⇒ **unknown**; ratio null ⇒ **unknown** |
-| `do_not_disturb` | `is_active`, `for_minutes?` | `ActiveDoNotDisturb`, now | same shape as `pump_suspended` (anchor `StartedAt`); `for_minutes` no-op on the inactive side | no guard; snapshot null = DND off: never unknown |
+| `do_not_disturb` | `is_active`, `for_minutes?` | `ActiveDoNotDisturb`, `ActiveDoNotDisturbUnknown`, now | same shape as `pump_suspended` (anchor `StartedAt`); `for_minutes` no-op on the inactive side | no guard; snapshot null = DND off, unless `ActiveDoNotDisturbUnknown` ⇒ **unknown** (`do_not_disturb`, `absent`) |
 | `glucose_bucket` | `buckets: [..]` | `GlucoseBucket`, `SensorState` | set membership | the sensor not ok, bucket null, a name the engine has no member for (§4), or the reading stale ⇒ **unknown** |
 | `time_since_last_carb` | `operator` (enum), `minutes` | `LastCarbAt`, now | `Compare(now − anchor, op, minutes)`; **null anchor ⇒ elapsed = +∞** (so `>`/`>=` fire on cold start; intentional, opposite of loop_stale) | `==` against +∞ ⇒ false; never unknown |
 | `time_since_last_bolus` | same | `LastBolusAt` | same | same |
 | `time_since_last_fluid` | same | `LastFluidAt` (the newest fluid intake with a volume) | `Compare(now − anchor, op, minutes)`; **null anchor ⇒ unknown** (`fluid`, absent), unlike carbs and boluses: a loop records every carb and bolus it acts on, so none recorded means none, but fluid is only what a person logs, so none recorded says nothing about drinking | `==` against the anchor as for carbs; unknown without one |
 | `day_of_week` | `days: [..]` (`AlertWeekday` names) | `TenantTimeZoneId`, now | local `now.DayOfWeek ∈ days` | tenant tz null/unknown ⇒ UTC; never unknown |
-| `pump_state` | `mode`, `is_active`, `for_minutes?` | `ActivePumpModes` | `is_active:false`: true whenever no active span is of `mode` (**including no active span**). `is_active:true`: a span of `mode` must be active; `for_minutes` anchors at its `StartedAt` (`>=`) | no guard; no active span is an answer; with no span of `mode`, an active span whose mode is a name the engine has no member for (§4) is unknown wherever the answer depends on it (table below) |
-| `state_span_active` | `category`, `state?`, `is_active`, `for_minutes?` | `ActiveStateSpans[(category, state)]` | `is_active:false`: true iff no snapshot under the exact `(category, state)` key (null state = "any of category": the enricher loads that key shape). `is_active:true`: snapshot must exist; `for_minutes` anchors at `StartedAt` | no guard: never unknown; a span of a category the engine has no member for (§4) is not in the lookup. What the host counts as active is below |
+| `pump_state` | `mode`, `is_active`, `for_minutes?` | `ActivePumpModes`, `ActivePumpModesUnknown` | `is_active:false`: true whenever no active span is of `mode` (**including no active span**). `is_active:true`: a span of `mode` must be active; `for_minutes` anchors at its `StartedAt` (`>=`) | no guard; no active span is an answer; with no span of `mode` and `ActivePumpModesUnknown` ⇒ **unknown** (`state_spans`, `absent`); with no span of `mode` and the modes read, an active span whose mode is a name the engine has no member for (§4) is unknown wherever the answer depends on it (table below) |
+| `state_span_active` | `category`, `state?`, `is_active`, `for_minutes?` | `ActiveStateSpans[(category, state)]`, `ActiveStateSpansUnknown` | `is_active:false`: true iff no snapshot under the exact `(category, state)` key (null state = "any of category": the enricher loads that key shape). `is_active:true`: snapshot must exist; `for_minutes` anchors at `StartedAt` | no guard; no snapshot under the key and the key in `ActiveStateSpansUnknown` ⇒ **unknown** (`state_spans`, `absent`), a key with a null state there covering every state of its category; a span of a category the engine has no member for (§4) is not in the lookup. What the host counts as active is below |
 | `sensor_state` | `states: [..]` (`SensorState` names), `for_minutes?` | `SensorState`, `LatestValue`, now | the state at `now` (§4: none once its `until` has passed) is one of `states`; then if `for_minutes` set: `now − Since >= for_minutes` | no state and `LatestValue` present: **false** when every listed state is `no_value` (a reading with a value is not `no_value`), else **unknown** (a state no source reported may hold); no state and no value ⇒ **unknown**; a name the engine has no member for ⇒ **unknown**; `for_minutes` set and `Since` null ⇒ **unknown**; a state not listed ⇒ false. Not gated by the sensor's state: it reads it |
 | `eventual_glucose` | `operator`, `value` (mg/dL) or `value_from` | `ApsDetermination.EventualMgdl`, `ApsDetermination.At`, now, and what `value_from` names | `Compare` | no determination, or one without the value ⇒ **unknown** (`absent`); older than the rule's glucose freshness bound ⇒ **unknown** (`stale`, below) |
 | `carbs_required` | `operator`, `value` (grams) | `ApsDetermination.CarbsRequiredGrams`, `ApsDetermination.At`, now | `Compare` | as `eventual_glucose` |
@@ -371,8 +371,9 @@ as false or true.
 | `glucose_count` | `reading` (`{operator, value}`, mg/dL), `window_minutes`, exactly one of `count` (`{operator, value}`, readings) and `percent` (`{operator, value}`, 0 to 100) | as `glucose_change` | `Compare` of how many readings in the window meet `reading`, or what percent of them do | as `glucose_extreme` |
 | `tracker_age` | `tracker_definition_id` (Guid), `operator`, `minutes` | `ActiveTrackers[tracker_definition_id]`, now | `Compare(now − reference, op, minutes)`; reference is the active instance's start (Duration) or scheduled time (Event), resolved by the enricher; elapsed is **negative before a scheduled event**, while a Duration start ahead of `now` follows §5.4, so negative `minutes` with `>=` means "within N minutes before the event". For a **Duration** instance, a threshold that already held when the instance was recorded is **false** for that instance: with `>=` when `reference + minutes <= RecordedAt`, with `>` when `reference + minutes < RecordedAt`. So a run entered after the fact does not alert for what it has passed, and a later threshold fires as usual | no active instance for the definition ⇒ **false**, never unknown: a tracker that isn't running has no age (deliberately opposite to `time_since_last_*` cold-start infinity). `RecordedAt` null, an **Event** instance (`Scheduled`), or `<`/`<=`/`==` ⇒ nothing is held back. A **Duration** start beyond the clock tolerance ahead ⇒ **unknown** (§5.4), held back or not: the clock rule comes first, since a threshold measured from a start that has not happened yet is not known to have held |
 
-`sleep_session_active` (`is_active`; `SleepSessionActive`; true while the flag equals
-`is_active`) is never unknown: no session is the state.
+`sleep_session_active` (`is_active`; `SleepSessionActive`, `SleepSessionUnknown`; true while the
+flag equals `is_active`): no session is the state, unless `SleepSessionUnknown` ⇒ **unknown**
+(`sleep`, `absent`).
 
 **What an open state span means.** The engine takes a span in `ActiveStateSpans` as active; the host
 decides which ones are, at `now`, and in replay at the past instant (`IStateSpanRepository.GetActiveAtAsync`).
@@ -1030,6 +1031,25 @@ in §3 plus:
   absence is naturally meaningful
   (`ActiveTempBasal`, `ActiveOverride`, `ActiveDoNotDisturb`, `ActivePumpModes`,
   state spans) have **no** flag.
+- **Unread facts.** For a fact whose absence is an answer, a host that could not read it, because the
+  read failed or because it may not, says so: `ActiveOverrideUnknown`, `ActivePumpSuspensionUnknown`,
+  `ActiveDoNotDisturbUnknown`, `ActivePumpModesUnknown` and `SleepSessionUnknown` (wire
+  `active_override_unknown` and so on, booleans, absent is false), and `ActiveStateSpansUnknown` (wire
+  `active_state_spans_unknown`, an array of `{category, state}`), which lists the keys of
+  `ActiveStateSpans` it could not read. An entry there with no state covers its whole category; one with
+  a state covers that state only, so a host that could not answer the "any of category" key sends the
+  entry with no state. A category the engine has no member for is dropped. The leaf is then
+  unknown for `is_active` true and false alike, with `for_minutes` or without. A span that is present is
+  read whatever its mark says, and a host that sends no mark gets the results it always got. The mark is
+  read by the condition leaf only: Do Not Disturb as a gate on delivery (§7) is the host's.
+  **Host.** The backend marks what its own read of the store failed on. A pass that read such a mark
+  decides its rules and is not recorded as complete, so when it claimed a reading the sweep evaluates that
+  reading again (§5.2). A pass another write started leaves the rule to the sweep when it is wall-clock
+  (§5.1), and otherwise, as `sleep_session_active` is, to the next reading or write it reads. A replay (§8)
+  reads a failed read as unknown at that tick. Do Not Disturb also gates every
+  delivery, so a failed read of its settings or windows fails the pass, as it always did, and nothing is
+  decided as "off"; when only the tenant's time zone could not be read, the schedule is a guess in UTC,
+  which the gate goes on to use, and the leaf is marked unless a manual window answers it.
 - `ActiveTempBasal` is what the pump runs at `now`, and `ActiveTempBasalUnknown` says that its
   absence is not an answer. With a temp present the flag is not read, and absent it is false.
   **Host.** The backend reads both from the delivered basal the dashboard shows
@@ -1176,12 +1196,12 @@ reads a rule's kinds the same way.
 | `aps` | `LastApsCycleAt`, `LastApsEnactedAt`, `HasEverApsCycled`, `SensitivityRatio`, `HasEverApsSensitivity` | `loop_stale`, `loop_enaction_stale`, `sensitivity_ratio` |
 | `uploader` | `UploaderBatteryPercent`, `HasEverUploaderSnapshot` | `uploader_battery` |
 | `transmitter` | `TransmitterVoltageA`, `TransmitterVoltageB`, `TransmitterResistance`, `TransmitterDays` | `transmitter_battery` |
-| `state_spans` | `ActiveOverride`, `ActivePumpSuspension`, `ActivePumpModes`, `ActiveStateSpans` | `override_active`, `pump_suspended`, `pump_state`, `state_span_active` |
+| `state_spans` | `ActiveOverride`, `ActivePumpSuspension`, `ActivePumpModes`, `ActiveStateSpans`, and the `Unknown` mark of each | `override_active`, `pump_suspended`, `pump_state`, `state_span_active` |
 | `device_ages` | `LastSiteChangeAt`, `LastSensorStartAt` | `site_age`, `sensor_age` |
 | `trackers` | `ActiveTrackers` | `tracker_age` |
-| `sleep` | `SleepSessionActive` | `sleep_session_active` |
+| `sleep` | `SleepSessionActive`, `SleepSessionUnknown` | `sleep_session_active` |
 | `active_alerts` | `ActiveAlerts` | `alert_state` |
-| `do_not_disturb` | `ActiveDoNotDisturb` | `do_not_disturb` |
+| `do_not_disturb` | `ActiveDoNotDisturb`, `ActiveDoNotDisturbUnknown` | `do_not_disturb` |
 | `time_zone` | `TenantTimeZoneId` | `time_of_day`, `day_of_week`, `glucose_bucket` |
 | `aps_determination` | `ApsDetermination` | `eventual_glucose`, `carbs_required` |
 | `glucose_series` | `GlucoseSeries` | `glucose_change`, `glucose_count`, `glucose_extreme` |
@@ -1271,7 +1291,8 @@ The sweep makes good a reading whose evaluation never completed:
 
 - A pass on a reading it claimed records, per tenant and in one statement of its own, that reading
   (its timestamp, value and trend rate, the claim's key) once it has decided every enabled rule
-  (`alert_evaluated_readings`). A pass in which a rule threw records nothing and releases its claim;
+  (`alert_evaluated_readings`). A pass in which a rule threw, or that could not read a span, a
+  sleep session or Do Not Disturb (§4, unread facts), records nothing and releases its claim;
   a pass that skipped a rule a newer reading decided records nothing and keeps its claim; a pass
   that did not claim the reading records nothing. A record that fails to write is logged and the
   evaluation stands.
@@ -1939,10 +1960,33 @@ an engine error.
 
 `supersedes` is declared on the higher rule, as a list of rule ids. A rule is **silent** while any
 open rule supersedes it, directly or transitively: the rule is reached from an open rule along
-`supersedes`, and the rules in between need not be open. The host never decides silence. It sends
-the data, `supersession`: every rule's stored `supersedes`, keyed by the rule that declares it, and
-`open`, the rules with an excursion open (active or in hysteresis). The engine reads a rule that no
-open rule reaches as not silent.
+`supersedes`, and the rules in between need not be open. Two kinds of open rule silence nothing:
+
+- **A less severe rule.** An open rule never silences a rule more severe than itself (`info`, then
+  `warning`, then `critical`). The severities compared are those of the open rule and the silenced
+  one; the severity of a rule in between is not read.
+- **A muted rule.** An open rule whose alert Do Not Disturb kept from being sent told nobody, so it
+  silences nothing. A rule it would have silenced then meets Do Not Disturb itself: it is sent when it
+  gets through, and muted when it does not.
+
+An open rule that is not muted still silences when it was acknowledged or snoozed, since a person
+answered it, and when it was sent before Do Not Disturb began, since a person was told. The engine
+knows no channels, so an open rule whose channels do not work silences a rule no more severe than
+itself, and so does a rule in hysteresis that was itself silent, until it resumes or closes.
+
+The host never decides silence. It sends the data, `supersession`: every rule's stored `supersedes`,
+keyed by the rule that declares it; `severities`, the severity of each rule; `open`, the rules with an
+excursion open (active or in hysteresis); and `muted`, the rules of `open` whose alert Do Not Disturb
+kept from being sent, until a re-notification sends it. A rule without an entry in `severities` is
+compared with none. The engine reads a rule that no open rule reaches as not silent. It names the open
+rule that silences: of several, the one the fewest steps away, then the most severe, then the lowest
+id (`superseded_by` in the response of `evaluate`, `tracker_process` and `tracker_act`).
+
+Validation refuses an edit that lets a rule supersede a more severe one, directly or through other
+rules, whether it changes the relation or the severity of either rule. A severity that the host sets
+itself (a tracker's threshold, a setup preset on an adopted rule) is not refused. A pair stored that way,
+or before this check existed, stays in the store, does not stop an edit that leaves it, and silences
+nothing, so the more severe alert it held silent is released by the next check.
 
 Validation keeps cycles out of the store, and the engine does not rely on it. A rule is silent only
 when an open rule reaches it and it does not reach that open rule back: the rules of one cycle (one
@@ -1982,7 +2026,8 @@ not sent twice. A `snooze_lapsed` may carry the same `supersession`: a lapse tha
 while the rule is silent is `snooze_ended` with `quiet` `superseded` and records
 `silenced_since`, so its release re-notifies; a lapse that re-notifies clears `silenced_since`.
 
-**Host.** While an alert is silent nothing is sent for it: its opening is settled without a send,
+**Host.** A release or a lapse that Do Not Disturb covers sends nothing, and mutes an alert that was
+never sent. While an alert is silent nothing is sent for it: its opening is settled without a send,
 a lapse ends quietly, its pending deliveries expire and its alarm clears. It stays in the active
 lists, marked silent. A host runs the `supersession` action for each open excursion of a rule that
 another rule supersedes, and for each that is silent, whenever the open set may have changed or a
@@ -1996,6 +2041,11 @@ stop the send. A lapse's `renotify` likewise ends the snooze only while the excu
 `silenced_since` the lapse read, absent included: a lapse that a silence overtook sends nothing and
 leaves the snooze lapsed for the next resume to decide.
 
+The alarm's timeline records a silence and its end, each in the write that stores the change:
+`superseded` at `silenced_since`, with the name that the rule the engine named had then, and
+`supersession_ended` when a release or a lapse that re-notifies clears the silence. A close ends the
+alarm and records no end of its silence.
+
 A check reads the open set and then writes, so a silence it stores can land after the higher rule
 closed, when that close's own check has already run. The next sweep releases it: such an alert stays
 silent for at most one sweep interval (30 seconds) after the rule that silenced it closed.
@@ -2004,7 +2054,8 @@ Silence covers the whole lower rule even when it has channels the higher lacks. 
 and snooze do not carry from the higher excursion to the lower one; acknowledge-all covers both.
 
 Preset linking runs each time a rule is created from a preset, and links by the stored `preset`
-marker of the tenant's rules, even when the user has edited such a rule or removed its link since.
+marker of the tenant's rules, even when the user has edited such a rule or removed its link since. It
+leaves out a link that would let a rule supersede a more severe one.
 
 #### 6.5.7 `renotify` and escalation
 
@@ -2521,7 +2572,8 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   excursion opens and leaves it when the excursion closes, by hysteresis or auto-resolve, so a
   parent's change is visible to rules later in the order at the same instant. The open set of
   §6.5.6 follows the same openings and closes, with the relation read from each rule's
-  `supersedes`.
+  `supersedes` and its `severity`. An excursion whose opening was `suppressed_by_dnd` is muted
+  until it closes, since replay reports no re-notification that would send it.
 - **Each evaluation** is §7 steps 1 to 6, so a clear margin (§3) is read open or closed from the
   replayed tracker, as live reads it from the stored one. A rule whose body cannot be evaluated (§1.4), or whose
   `condition_params` is not a payload, is **skipped**: no leaf log, no tracker call. Its

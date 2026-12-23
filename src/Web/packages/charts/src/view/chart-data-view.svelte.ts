@@ -178,6 +178,15 @@ const metadataNumber = (value: unknown): number | undefined =>
 /** A basal series point with its colours resolved to CSS values */
 export type ChartBasalPoint = TransformedChartData["basalSeries"][number];
 
+/** How long before the window a pump's last contact still shows the person is on a pump. */
+const PUMP_IN_USE_MS = 3 * 24 * 60 * 60 * 1000;
+
+/** Time inside the basal series with no known rate. */
+export interface BasalGap {
+  start: Date;
+  end: Date;
+}
+
 /** Scheduled basal point for the dotted overlay; no rate where no schedule covers the point. */
 export interface ScheduledBasalPoint {
   timestamp?: number;
@@ -266,6 +275,8 @@ export interface ChartDataView {
   readonly basalData: ChartBasalPoint[];
   readonly scheduledBasalData: ScheduledBasalPoint[];
   readonly hasScheduledBasal: boolean;
+  /** Where the basal track has no rate to draw. */
+  readonly basalGaps: BasalGap[];
   /** The server's axis limits; undefined until it answers. */
   readonly maxIOB: number | undefined;
   readonly minIOB: number | undefined;
@@ -422,11 +433,18 @@ export function createChartDataView(
   const fluidMarkers = $derived(serverChartData?.fluidMarkers ?? []);
   const iobData = $derived(serverChartData?.iobSeries ?? []);
   const cobData = $derived(serverChartData?.cobSeries ?? []);
-  const basalData = $derived(serverChartData?.basalSeries ?? []);
+  // A series with no known rate is one gap. Without a recent sign of a pump the person may have no
+  // basal rate to miss, so nothing is drawn.
+  const basalData = $derived.by(() => {
+    const series = serverChartData?.basalSeries ?? [];
+    return series.some((p) => p.rate != null) ||
+      (serverChartData?.lastPumpSyncMills ?? 0) >= displayDateRange.from.getTime() - PUMP_IN_USE_MS
+      ? series
+      : [];
+  });
   const maxIOB = $derived(serverChartData?.maxIob);
   const minIOB = $derived(serverChartData?.minIob);
   const maxCob = $derived(serverChartData?.maxCob);
-  const maxBasalRate = $derived(serverChartData?.maxBasalRate);
   const noInsulinActionTime = $derived(serverChartData?.noInsulinActionTime === true);
   const cobMissingSettings = $derived(serverChartData?.cobMissingSettings ?? []);
 
@@ -445,6 +463,19 @@ export function createChartDataView(
     return points;
   });
   const hasScheduledBasal = $derived(scheduledBasalData.some((d) => d.rate != null));
+  const basalGaps = $derived.by((): BasalGap[] => {
+    const until = Math.min(displayDateRange.to.getTime(), source.nowMinute);
+    return basalData.flatMap((d, i) => {
+      if (d.rate != null) return [];
+      const start = d.timestamp ?? 0;
+      const end = basalData[i + 1]?.timestamp ?? until;
+      return end > start ? [dateSpan(start, end)] : [];
+    });
+  });
+  // A gap beside no rate above 0 still needs a track to be drawn on, so it gets one of 1 U/h.
+  const maxBasalRate = $derived(
+    serverChartData?.maxBasalRate === 0 && basalGaps.length > 0 ? 1 : serverChartData?.maxBasalRate
+  );
 
   // ---- Thresholds ----
   const resolvedThresholds = $derived(
@@ -797,6 +828,9 @@ export function createChartDataView(
     },
     get hasScheduledBasal() {
       return hasScheduledBasal;
+    },
+    get basalGaps() {
+      return basalGaps;
     },
     get maxIOB() {
       return maxIOB;

@@ -183,7 +183,7 @@ public class AlertTrackerRepository : IAlertTrackerRepository
     public virtual async Task<AlertExcursion> CreateExcursionAsync(
         Guid alertRuleId,
         DateTime startedAt,
-        DateTime? silencedAt,
+        ExcursionSilence? silence,
         DateTime? renotifyFrom,
         CancellationToken ct = default)
     {
@@ -193,12 +193,15 @@ public class AlertTrackerRepository : IAlertTrackerRepository
             AlertRuleId = alertRuleId,
             StartedAt = startedAt,
             OpenedOwedAt = startedAt,
-            SilencedAt = silencedAt,
+            SilencedAt = silence?.At,
             RenotifyFrom = renotifyFrom,
         };
 
         await using var lease = await OpenAsync(ct);
         lease.Context.AlertExcursions.Add(excursion);
+        if (silence is not null)
+            await AlertExcursionEventLog.AddSupersededAsync(
+                lease.Context, excursion.Id, silence.At, silence.SupersededBy, ct);
         await lease.Context.SaveChangesAsync(ct);
         await lease.WroteAsync(_changes, typeof(AlertExcursion));
         return MapAlertExcursion(excursion);
