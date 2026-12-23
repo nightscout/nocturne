@@ -212,11 +212,11 @@ public class DeviceEventController(
 
     /// <inheritdoc/>
     protected override Task OnAfterDeleteAsync(Guid id, CancellationToken ct) =>
-        treatments.SettleDeletedPumpEventsAsync([id], ct);
+        treatments.SettleDeletedPumpEventsAsync([id]);
 
     /// <inheritdoc/>
     protected override Task OnAfterRestoreAsync(DeviceEvent restored, CancellationToken ct) =>
-        treatments.FoldPumpEventsAsync([restored.Id], WriteOrigin.Live, ct);
+        treatments.FoldRestoredPumpEventsAsync([restored.Id]);
 
     protected override DeviceEvent MapCreateToModel(UpsertDeviceEventRequest request) => new DeviceEvent
     {

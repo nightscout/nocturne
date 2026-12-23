@@ -383,13 +383,14 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         await SendAsync(PumpEvent("Pump Suspend", At(0)));
         await SendAsync(Status(At(1), suspended: false));
         await SendAsync(Status(At(5), suspended: true));
-        var resume = PumpEvent("Pump Resume", At(10));
+        var resume = PumpEvent("Pump Resume", At(12));
         await SendAsync(resume);
         await SendAsync(Status(At(12), suspended: false));
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(12))]);
 
         await DeleteAsync(resume, Delete.V1);
 
-        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(5)), (At(5), (DateTime?)At(12))]);
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(12))]);
     }
 
     [Theory]
@@ -448,6 +449,48 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
     }
 
+    [Theory]
+    [InlineData("Pump Suspend", Delete.V1)]
+    [InlineData("Pump Suspend", Delete.Window)]
+    [InlineData("Pump Suspend", Delete.V4)]
+    [InlineData("Pump Resume", Delete.V1)]
+    [InlineData("Pump Resume", Delete.Window)]
+    [InlineData("Pump Resume", Delete.V4)]
+    public async Task A_deleted_event_sent_again_does_nothing(string eventType, Delete delete)
+    {
+        var suspend = PumpEvent("Pump Suspend", At(0));
+        var resume = PumpEvent("Pump Resume", At(10));
+        await SendAsync(suspend);
+        await SendAsync(resume);
+        var deleted = eventType == "Pump Suspend" ? suspend : resume;
+        await DeleteAsync(deleted, delete);
+
+        await SendAsync(deleted);
+
+        (await SuspensionsAsync()).Should().Equal(eventType == "Pump Suspend" ? [] : [(At(0), (DateTime?)null)]);
+    }
+
+    [Fact]
+    public async Task Deleting_one_copy_of_a_resume_takes_back_what_the_other_did()
+    {
+        await SendAsync(PumpEvent("Pump Suspend", At(0)));
+        var first = PumpEvent("Pump Resume", At(10));
+        var second = PumpEvent("Pump Resume", At(10).AddSeconds(5));
+        await SendAsync(first);
+        await SetDataSourceAsync(first, "another-uploader");
+        await SendAsync(second);
+        await using var conn = await OpenPostgresAsync();
+        (await conn.QueryAsync(
+            """
+            SELECT count(DISTINCT l.canonical_id) FROM linked_records l JOIN device_events e ON e.id = l.record_id
+            WHERE e.tenant_id = @tenant AND e.event_type = 'PumpResume'
+            """, r => r.GetInt64(0), ("tenant", Fixture.TenantId))).Should().Equal([1L], "the two are copies of one resume");
+
+        await DeleteAsync(second, Delete.V4);
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)null)]);
+    }
+
     /// <summary>How a treatment is taken back.</summary>
     public enum Delete
     {
@@ -498,20 +541,23 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
 
                 break;
             case Delete.Pull:
-                await using (var conn = await OpenPostgresAsync())
-                await using (var claim = conn.CreateCommand())
-                {
-                    claim.CommandText = "UPDATE device_events SET data_source = 'nightscout-connector' WHERE tenant_id = @tenant AND legacy_id = @id";
-                    claim.Parameters.AddWithValue("tenant", Fixture.TenantId);
-                    claim.Parameters.AddWithValue("id", id);
-                    (await claim.ExecuteNonQueryAsync()).Should().Be(1);
-                }
-
+                await SetDataSourceAsync(treatment, "nightscout-connector");
                 await using (var scope = TenantJobScope.Open(Fixture.Services, Tenant, "test:pull"))
                     await scope.ServiceProvider.GetRequiredService<ITreatmentService>()
                         .DeleteFromSourceAsync("nightscout-connector", new HashSet<string> { id });
                 break;
         }
+    }
+
+    private async Task SetDataSourceAsync(JsonObject treatment, string source)
+    {
+        await using var conn = await OpenPostgresAsync();
+        await using var claim = conn.CreateCommand();
+        claim.CommandText = "UPDATE device_events SET data_source = @source WHERE tenant_id = @tenant AND legacy_id = @id";
+        claim.Parameters.AddWithValue("source", source);
+        claim.Parameters.AddWithValue("tenant", Fixture.TenantId);
+        claim.Parameters.AddWithValue("id", treatment["_id"]!.GetValue<string>());
+        (await claim.ExecuteNonQueryAsync()).Should().Be(1);
     }
 
     private TenantContext Tenant => new(Fixture.TenantId, "test", "Test", true, false);

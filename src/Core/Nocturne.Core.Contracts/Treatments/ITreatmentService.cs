@@ -327,18 +327,18 @@ public interface ITreatmentService
 
     /// <summary>
     /// Takes back what the pump suspends and resumes among <paramref name="deviceEventIds"/>, device events already
-    /// deleted, did to the pump suspensions: a suspend's suspension goes, and a resume's ends at the next record that
-    /// ends it.
+    /// deleted, and their deleted copies did to the pump suspensions: a suspend's suspension goes, and a resume's ends
+    /// at the next record that ends it.
     /// </summary>
-    Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, CancellationToken cancellationToken = default);
+    /// <remarks>The delete is committed, so this is not cancelled with its request, and a failure is logged.</remarks>
+    Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
 
     /// <summary>
-    /// Folds the stored pump suspends and resumes among <paramref name="deviceEventIds"/> into the pump suspensions as
-    /// if they arrived now: against every stored event, where <see cref="ReplayPumpSuspensionsAsync"/> takes only those
-    /// stored by the time they arrived.
+    /// Folds the pump suspends and resumes among <paramref name="deviceEventIds"/>, device events already restored, and
+    /// their copies into the pump suspensions.
     /// </summary>
-    Task FoldPumpEventsAsync(
-        IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin, CancellationToken cancellationToken = default);
+    /// <remarks>As <see cref="SettleDeletedPumpEventsAsync"/>, it is not cancelled, and a failure is logged.</remarks>
+    Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
 
     /// <summary>
     /// Folds the stored events <paramref name="deviceEventIds"/> names, of those

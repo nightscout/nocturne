@@ -2313,8 +2313,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 if (TreatmentOf(deviceEvent) is { } index)
                     (arrivals[index], storedAs[index]) = (deviceEvent.CreatedAt, deviceEvent);
             }
+            // An event the store refused, since a person deleted it, reports nothing.
+            var storedIds = deviceEvents.Select(e => LegacyIdCase.Stored(e.LegacyId)).ToHashSet(StringComparer.Ordinal);
             List<(BatchTreatment Treatment, DeviceEventType Type)> suspensions =
-                [.. models.Suspensions.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index))];
+                [.. models.Suspensions.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index)
+                    && storedIds.Contains(LegacyIdCase.Stored(s.Treatment.Treatment.Id)))];
             var spans = await FoldPumpSuspensionsAsync(suspensions, storedAs, arrivals, storedBy: null, sources, ct);
             foreach (var (treatment, span) in models.Spans.Where(s => !result.Rejected.ContainsKey(s.Treatment.Index)))
             {
@@ -3356,22 +3359,28 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <inheritdoc />
-    public async Task FoldPumpEventsAsync(
-        IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin, CancellationToken ct = default)
+    public async Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds)
     {
-        var stored = (await _repositories.DeviceEvents.GetByIdsAsync(deviceEventIds, ct)).Where(IsFolded).ToList();
-        if (stored.Count == 0)
-            return;
-
-        // The events are stored already, so a failure here must not answer their write as one that failed.
         try
         {
-            await FoldStoredAsync(stored, storedBy: null, origin, ct);
+            await FoldPumpEventsAsync(await _repositories.DeviceEvents.WithCopiesAsync(deviceEventIds, CancellationToken.None), WriteOrigin.Live);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            Logger.LogError(ex, "Pump suspensions were not folded again for {Count} stored pump event(s)", stored.Count);
+            Logger.LogError(ex, "Pump suspensions were not folded again after a restore of device events");
         }
+    }
+
+    /// <summary>
+    /// Folds the stored events among <paramref name="deviceEventIds"/> as if they arrived now: against every stored
+    /// event, where <see cref="ReplayPumpSuspensionsAsync"/> takes only those stored by the time they arrived.
+    /// </summary>
+    private async Task FoldPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin)
+    {
+        var stored = (await _repositories.DeviceEvents.GetByIdsAsync(deviceEventIds, CancellationToken.None))
+            .Where(IsFolded).ToList();
+        if (stored.Count > 0)
+            await FoldStoredAsync(stored, storedBy: null, origin, CancellationToken.None);
     }
 
     /// <summary>
@@ -4368,7 +4377,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         try
         {
             await _removedPumpEvents.SettleAsync(
-                removed, ids => FoldPumpEventsAsync(ids, origin, CancellationToken.None), origin, CancellationToken.None);
+                removed, ids => FoldPumpEventsAsync(ids, origin), origin, CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -4377,15 +4386,23 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <inheritdoc />
-    public async Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, CancellationToken ct = default)
+    public async Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds)
     {
-        await using var db = await _contexts.CreateAsync(ct);
-        var removed = await db.ExecuteInTransactionAsync(
-            token => RemovedPumpEvents.DeleteSuspensionsAsync(
-                db, deviceEventIds, "pump_events_deleted", DuplicateDelete.EveryCopy, token), ct: ct);
-        if (removed.Suspensions.Count > 0)
-            await ReportWrittenAsync([typeof(StateSpan)]);
-        await SettlePumpEventsAsync(removed, WriteOrigin.Live);
+        try
+        {
+            var ids = await _repositories.DeviceEvents.WithCopiesAsync(deviceEventIds, CancellationToken.None);
+            await using var db = await _contexts.CreateAsync(CancellationToken.None);
+            var removed = await db.ExecuteInTransactionAsync(
+                token => RemovedPumpEvents.DeleteSuspensionsAsync(
+                    db, ids, "pump_events_deleted", DuplicateDelete.EveryCopy, token), ct: CancellationToken.None);
+            if (removed.Suspensions.Count > 0)
+                await ReportWrittenAsync([typeof(StateSpan)]);
+            await SettlePumpEventsAsync(removed, WriteOrigin.Live);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Pump suspensions were not settled after a delete of device events");
+        }
     }
 
     /// <summary>

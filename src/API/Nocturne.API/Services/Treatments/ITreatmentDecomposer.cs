@@ -63,10 +63,10 @@ internal interface ITreatmentDecomposer
         DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.SettleDeletedPumpEventsAsync"/>
-    Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, CancellationToken ct = default);
+    Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
 
-    /// <inheritdoc cref="ITreatmentService.FoldPumpEventsAsync"/>
-    Task FoldPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin, CancellationToken ct = default);
+    /// <inheritdoc cref="ITreatmentService.FoldRestoredPumpEventsAsync"/>
+    Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
 
     /// <inheritdoc cref="ITreatmentService.ReplayPumpSuspensionsAsync"/>
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(

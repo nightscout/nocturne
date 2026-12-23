@@ -150,6 +150,14 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<Guid>> WithCopiesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        Guid[] own = [.. ids];
+        return [.. own, .. await DuplicateGroupPrimaries.GroupMatesAsync(ctx, RecordType.DeviceEvent, own, ct)];
+    }
+
+    /// <inheritdoc />
     public Task ReactToDeleteAsync(
         IReadOnlyCollection<Guid> deleted, IReadOnlyCollection<Guid> promoted, CancellationToken ct = default) =>
         ReactToLiveDeleteAsync(deleted, promoted, ct);

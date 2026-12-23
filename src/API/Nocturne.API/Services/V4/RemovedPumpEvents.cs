@@ -41,7 +41,7 @@ internal sealed class RemovedPumpEvents(
             && e.CorrelationId != null && e.LegacyId != null && e.LegacyId != "");
 
     /// <summary>
-    /// Deletes the suspensions the suspends among the device events <paramref name="deleted"/> opened.
+    /// Deletes the suspensions the suspends among the device events <paramref name="deleted"/> opened, less any still live.
     /// </summary>
     /// <remarks>
     /// The delete is the system's, whoever deleted the event: the event's own tombstone keeps it from coming back, and a
@@ -55,7 +55,7 @@ internal sealed class RemovedPumpEvents(
             return Removed.None;
 
         Guid[] ids = [.. deleted];
-        var removed = await Folded(db.DeviceEvents.IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id)))
+        var removed = await Folded(db.DeviceEvents.IncludingDeleted().AsNoTracking().Where(e => e.DeletedAt != null && ids.Contains(e.Id)))
             .Select(e => new { e.EventType, e.Timestamp, e.SysCreatedAt, LegacyId = e.LegacyId! })
             .ToListAsync(ct);
         var resumes = removed.Where(e => e.EventType == nameof(DeviceEventType.PumpResume))
