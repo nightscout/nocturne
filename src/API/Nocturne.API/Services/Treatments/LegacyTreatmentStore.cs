@@ -336,6 +336,14 @@ internal sealed class LegacyTreatmentStore(
         (_, _, var served) => served?.DataSource,
     };
 
+    /// <summary>The legacy id of the record that names a treatment decomposed as <paramref name="result"/>, or none.</summary>
+    internal static string? LegacyIdOf(DecompositionResult result) => NamedBy(result) switch
+    {
+        ({ } tempBasal, _, _) => tempBasal.LegacyId,
+        (_, { } span, _) => span.OriginalId,
+        (_, _, var served) => served?.LegacyId,
+    };
+
     /// <summary>The row of the record that names a treatment decomposed as <paramref name="result"/>, or none.</summary>
     internal static StoredTreatmentRow? NamingRowOf(DecompositionResult result) => NamedBy(result) switch
     {

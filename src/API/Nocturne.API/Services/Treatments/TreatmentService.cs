@@ -373,7 +373,7 @@ internal class TreatmentService : ITreatmentService
     private async Task AnnounceCreatedAsync(IReadOnlyList<StoredTreatment> stored, long began, LinkedCopies? linked = null)
     {
         foreach (var deleted in stored.OfType<StoredTreatment.Deleted>())
-            await AnnounceDeletedAsync(deleted.Created, CancellationToken.None);
+            await AnnounceDeletedAsync(deleted.Created);
 
         stored = [.. stored.Where(s => s is not StoredTreatment.Deleted)];
         if (stored.Count == 0)
@@ -382,6 +382,7 @@ internal class TreatmentService : ITreatmentService
         var readBack = await ReadBackAsync(stored);
         var served = new List<Treatment>(stored.Count);
         var updated = new HashSet<Treatment>(ReferenceEqualityComparer.Instance);
+        var unread = new List<StoredTreatment>();
         for (var i = 0; i < stored.Count; i++)
         {
             var created = stored[i].Created;
@@ -389,7 +390,9 @@ internal class TreatmentService : ITreatmentService
                 _logger.LogWarning("Created treatment {Id} did not read back", created.Id);
 
             var read = readBack?.Served[i];
-            var announced = read ?? created;
+            if (read is null)
+                unread.Add(stored[i]);
+            var announced = read ?? NamingItsRecord(stored[i]);
             // A state span reads back with no data source, and a treatment not read back has the upload's.
             announced.DataSource = read?.DataSource ?? stored[i].Source;
             served.Add(announced);
@@ -412,9 +415,33 @@ internal class TreatmentService : ITreatmentService
         await TellClientsAsync(told, [.. stored.SelectMany(s => s.InsertedRows.Concat(s.UpdatedRows))], began);
 
         var groups = GroupsByRow(told);
+        foreach (var treatment in unread)
+        {
+            if (treatment.NamedBy is { } row)
+                groups[row.Id] = [.. groups.GetValueOrDefault(row.Id) ?? [], .. treatment.InsertedRows, .. treatment.UpdatedRows];
+        }
+
         await SendCreatedUpstreamAsync(inserted, groups, began);
         foreach (var reupload in reuploads)
             await SendUpstreamAsync(reupload, groups, began);
+    }
+
+    /// <summary>
+    /// The treatment as the create returned it, with the identity a read would have given it: without its row and its
+    /// legacy id, an overlapping delete is not found and its copy upstream can never be removed.
+    /// </summary>
+    private static Treatment NamingItsRecord(StoredTreatment stored)
+    {
+        var created = stored.Created;
+        created.LegacyId ??= stored.LegacyId;
+        if (stored.NamedBy is { } row)
+        {
+            created.RecordId ??= row.Id;
+            if (row.Model == typeof(Bolus))
+                created.CarbsRecordId ??= stored.Records.OfType<CarbIntake>().FirstOrDefault()?.Id;
+        }
+
+        return created;
     }
 
     /// <summary>
@@ -457,16 +484,24 @@ internal class TreatmentService : ITreatmentService
     private async Task SendUpstreamAsync(
         Treatment written, IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> groups, long since, bool sent = false)
     {
-        var rows = RowsAndCopiesOf(written, groups);
+        HashSet<Guid> watched = [.. RowsAndCopiesOf(written, groups)];
+        HashSet<Guid> held = [.. RowsOf(written)];
         var current = written;
         var settled = sent;
         while (true)
         {
-            if (_overlapping?.TakeMoved(rows, ref since) is { Count: > 0 })
+            if (_overlapping?.TakeMoved(watched, ref since) is { Count: > 0 })
             {
                 (var read, current) = await ReadForUpstreamAsync(written);
                 if (!read)
                     return;
+
+                // A write that changed the kind of the treatment stored it in another row.
+                if (current is not null)
+                {
+                    watched.UnionWith(RowsAndCopiesOf(current, groups));
+                    held.UnionWith(RowsOf(current));
+                }
             }
             else if (settled)
             {
@@ -479,7 +514,7 @@ internal class TreatmentService : ITreatmentService
                 sent = true;
             }
             else if (sent && _upstreamDeletion is not null
-                && await ReadDeletedSentAsync([.. RowsOf(written)]) is { Count: > 0 } legacyIds)
+                && await ReadDeletedSentAsync(held) is { Count: > 0 } legacyIds)
             {
                 await _upstreamDeletion.DeleteUpstreamAsync(written, legacyIds, CancellationToken.None);
             }
@@ -546,15 +581,16 @@ internal class TreatmentService : ITreatmentService
     private long Begin() => _overlapping?.Begin() ?? 0;
 
     /// <summary>Tells clients of a delete that has committed, and the writes that overlap it of its rows.</summary>
-    private async Task AnnounceDeletedAsync(Treatment deleted, CancellationToken ct)
+    private async Task AnnounceDeletedAsync(Treatment deleted)
     {
         _overlapping?.Note([.. RowsOf(deleted)]);
-        await SendDeletedAsync(deleted, ct);
+        await SendDeletedAsync(deleted);
     }
 
-    private async Task SendDeletedAsync(Treatment deleted, CancellationToken ct)
+    /// <summary>Uncancellable, since the delete has committed.</summary>
+    private async Task SendDeletedAsync(Treatment deleted)
     {
-        await _events.OnDeletedAsync(deleted, ct);
+        await _events.OnDeletedAsync(deleted, CancellationToken.None);
         if (deleted.Id is { } document)
             _overlapping?.Forget(document);
     }
@@ -609,7 +645,7 @@ internal class TreatmentService : ITreatmentService
             var (unlisted, removed) = await ReadUnlistedAsync(
                 [.. touched.Where(t => now.Served.All(listed => listed.Id != t.Id))]);
             foreach (var document in removed)
-                await SendDeletedAsync(document, CancellationToken.None);
+                await SendDeletedAsync(document);
 
             // The carbs of a meal bring its bolus back with them.
             var served = now.Served.Concat(unlisted).DistinctBy(t => t.Id)
@@ -876,7 +912,7 @@ internal class TreatmentService : ITreatmentService
         var updated = await RefusingAsync(() => treatment, () => _store.UpdateAsync(id, treatment, mode, cancellationToken));
         if (updated is null) return null;
 
-        await AnnounceWrittenAsync(updated, began, cancellationToken);
+        await AnnounceWrittenAsync(updated, began);
 
         return updated;
     }
@@ -934,14 +970,15 @@ internal class TreatmentService : ITreatmentService
         // identifier than the create returned; AAPS stores the identifier from every response and
         // every pushed record, so the response and the event carry the record as reads serve it.
         // The upsert key is a stored legacy id, so it resolves exactly, with no hash scan.
-        var served = await _store.GetByIdAsync(existing.Id ?? id, cancellationToken);
+        // Uncancellable, since the edit has committed.
+        var served = await _store.GetByIdAsync(existing.Id ?? id, CancellationToken.None);
         if (served is null)
         {
             _logger.LogWarning("Patched treatment {Id} did not read back under its upsert key", id);
             served = existing;
         }
 
-        await AnnounceWrittenAsync(served, began, cancellationToken);
+        await AnnounceWrittenAsync(served, began);
 
         return served;
     }
@@ -950,11 +987,11 @@ internal class TreatmentService : ITreatmentService
     /// Announces an edited treatment, or its delete when the edit carried <c>isValid: false</c>, which
     /// stores it deleted.
     /// </summary>
-    private async Task AnnounceWrittenAsync(Treatment written, long began, CancellationToken ct)
+    private async Task AnnounceWrittenAsync(Treatment written, long began)
     {
         if (written.IsValid == false)
         {
-            await AnnounceDeletedAsync(written, ct);
+            await AnnounceDeletedAsync(written);
             return;
         }
 
@@ -1024,7 +1061,7 @@ internal class TreatmentService : ITreatmentService
         if (deletion.Served is null)
             return true;
 
-        await AnnounceDeletedAsync(deletion.Served, cancellationToken);
+        await AnnounceDeletedAsync(deletion.Served);
         if (_upstreamDeletion is null)
             return true;
 
@@ -1034,7 +1071,7 @@ internal class TreatmentService : ITreatmentService
         if (_overlapping?.WasNotedLately(rows) == true && _upstreamDeletion.HasSentLately)
             legacyIds.UnionWith(await ReadDeletedSentAsync(rows));
         if (legacyIds.Count > 0)
-            await _upstreamDeletion.DeleteUpstreamAsync(deletion.Served, legacyIds, cancellationToken);
+            await _upstreamDeletion.DeleteUpstreamAsync(deletion.Served, legacyIds, CancellationToken.None);
 
         return true;
     }
@@ -1077,7 +1114,7 @@ internal class TreatmentService : ITreatmentService
             if (await _store.DeleteAsync(treatment.Id!, findUpstreamCopies: false, ct) is not null)
             {
                 deleted++;
-                await AnnounceDeletedAsync(treatment, ct);
+                await AnnounceDeletedAsync(treatment);
             }
         }
 

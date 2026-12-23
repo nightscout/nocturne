@@ -51,6 +51,11 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// upstream accepted: the copies a send that overlapped the delete may have left upstream. An id a live
     /// treatment row still holds is left out, and so is a row the Nightscout connector pulled or the system deleted.
     /// </summary>
+    /// <remarks>
+    /// None while one of <paramref name="rowIds"/> is live. The halves of a meal can hold different legacy ids and
+    /// still be sent as one document, so removing it under the id of a deleted bolus would remove live carbs. That
+    /// document then keeps the bolus: the carbs are sent under their own id, so no send writes over it while the bolus is deleted.
+    /// </remarks>
     Task<IReadOnlySet<string>> GetDeletedSentLegacyIdsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>

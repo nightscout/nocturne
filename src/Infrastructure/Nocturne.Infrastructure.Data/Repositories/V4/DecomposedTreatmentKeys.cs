@@ -448,8 +448,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     /// <inheritdoc />
     /// <remarks>
-    /// Reads under the caller's history clamp, so a clamped member's send leaves the copy of a treatment dated
-    /// before the window.
+    /// Answers nothing under a history clamp, which can hide a live row that holds the id: its copy would be removed.
     /// </remarks>
     public async Task<IReadOnlySet<string>> GetDeletedSentLegacyIdsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
     {
@@ -458,9 +457,17 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             return sent;
 
         await using var db = await contexts.CreateAsync(ct);
+        if (db.HistoryClamped)
+            return sent;
+
         Guid[] ids = [.. rowIds];
         foreach (var table in DecomposedTreatmentTables.All)
+        {
+            if (await table.AnyLiveAsync(db, ids, ct))
+                return new HashSet<string>();
             sent.UnionWith(await table.DeletedSentLegacyIdsAsync(db, ids, ct));
+        }
+
         if (sent.Count == 0)
             return sent;
 

@@ -178,6 +178,9 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// <summary>This table's part of <see cref="IWriteBackSentRecords.GetDeletedSentLegacyIdsAsync"/>, whatever live row holds the ids.</summary>
     internal abstract Task<IEnumerable<string>> DeletedSentLegacyIdsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct);
 
+    /// <summary>Whether one of <paramref name="rowIds"/> is a live row of this table.</summary>
+    internal abstract Task<bool> AnyLiveAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct);
+
     /// <summary>The ids of this table's live rows among <paramref name="rowIds"/> that hold a send upstream accepted.</summary>
     internal abstract Task<List<Guid>> SentLiveRowsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct);
 
@@ -362,6 +365,9 @@ internal sealed class DecomposedTreatmentTable<T>(
                 .ToListAsync(ct))
             .Where(e => !DataSources.IsNightscoutConnector(e.DataSource))
             .Select(e => e.LegacyId);
+
+    internal override Task<bool> AnyLiveAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct)
+        => rowsOf(db).AnyAsync(e => rowIds.Contains(e.Id) && e.DeletedAt == null, ct);
 
     internal override Task<List<Guid>> SentLiveRowsAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct)
         => rowsOf(db).AsNoTracking().WhereSendAccepted()

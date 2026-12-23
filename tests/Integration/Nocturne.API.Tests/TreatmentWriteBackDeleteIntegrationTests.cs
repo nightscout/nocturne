@@ -98,11 +98,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
 
     private static Treatment Bolus(string legacyId, DateTimeOffset slot) => new()
     {
-        Id = legacyId,
-        EventType = "Correction Bolus",
-        Insulin = 0.7,
-        CreatedAt = At(slot),
-        DataSource = "careportal",
+        Id = legacyId, EventType = "Correction Bolus", Insulin = 0.7, CreatedAt = At(slot), DataSource = "careportal",
     };
 
     /// <summary>An upstream holding another client's dose, which no delete here may remove.</summary>
@@ -111,10 +107,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         var upstream = new FakeNightscoutTreatments("15.0.8");
         upstream.Seed(new JsonObject
         {
-            ["_id"] = MongoObjectId.NewObjectId(),
-            ["identifier"] = AnotherClient,
-            ["eventType"] = "Correction Bolus",
-            ["insulin"] = 0.3,
+            ["_id"] = MongoObjectId.NewObjectId(), ["identifier"] = AnotherClient, ["eventType"] = "Correction Bolus", ["insulin"] = 0.3,
             ["created_at"] = At(slot.AddMinutes(5)),
         }, asObjectId: true);
         return upstream;
@@ -124,10 +117,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
     private static void Hold(FakeNightscoutTreatments upstream, string identifier, DateTimeOffset at) =>
         upstream.Seed(new JsonObject
         {
-            ["_id"] = MongoObjectId.NewObjectId(),
-            ["identifier"] = identifier,
-            ["eventType"] = "Correction Bolus",
-            ["insulin"] = 0.7,
+            ["_id"] = MongoObjectId.NewObjectId(), ["identifier"] = identifier, ["eventType"] = "Correction Bolus", ["insulin"] = 0.7,
             ["created_at"] = At(at),
         }, asObjectId: true);
 
@@ -151,19 +141,11 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         var correlation = Guid.CreateVersion7();
         var bolus = await scope.ServiceProvider.GetRequiredService<IBolusRepository>().CreateAsync(new Bolus
         {
-            Timestamp = slot.UtcDateTime,
-            Insulin = 2,
-            LegacyId = bolusLegacyId,
-            CorrelationId = correlation,
-            DataSource = "careportal",
+            Timestamp = slot.UtcDateTime, Insulin = 2, LegacyId = bolusLegacyId, CorrelationId = correlation, DataSource = "careportal",
         }, WriteOrigin.Live);
         await scope.ServiceProvider.GetRequiredService<ICarbIntakeRepository>().CreateAsync(new CarbIntake
         {
-            Timestamp = slot.UtcDateTime,
-            Carbs = 30,
-            LegacyId = carbsLegacyId,
-            CorrelationId = correlation,
-            DataSource = carbsSource,
+            Timestamp = slot.UtcDateTime, Carbs = 30, LegacyId = carbsLegacyId, CorrelationId = correlation, DataSource = carbsSource,
         }, WriteOrigin.Live);
         return bolus.Id;
     }
@@ -184,6 +166,15 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
             (audit.IsSystem, audit.AuthType) = (false, "ApiSecret");
             return service.DeleteTreatmentAsync(id);
         });
+
+    /// <summary>The V4 delete of one record, by a credential that names no person.</summary>
+    private async Task DeleteBolusAsACallerAsync(Guid id)
+    {
+        await using var scope = OpenTenantScope();
+        var audit = (AuditContext)scope.ServiceProvider.GetRequiredService<IAuditContext>();
+        (audit.IsSystem, audit.AuthType) = (false, "ApiSecret");
+        await scope.ServiceProvider.GetRequiredService<IBolusRepository>().DeleteAsync(id, WriteOrigin.Live);
+    }
 
     private async Task EditAsync(HttpMessageHandler upstream, string legacyId, DateTimeOffset slot, double insulin)
     {
@@ -260,6 +251,31 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         (await LiveInsulinAsync(legacyId)).Should().Equal(3);
         upstream.Documents.Select(d => d.Document).Single(d => (string?)d["identifier"] == legacyId)["insulin"]!.GetValue<double>()
             .Should().Be(3);
+    }
+
+    /// <summary>
+    /// The edit sent the meal as one document under its bolus's id. The carbs hold another id, so nothing is served
+    /// under that one once the bolus is deleted, but removing the document would remove them.
+    /// </summary>
+    [Fact]
+    public async Task AMealWhoseBolusIsDeletedDuringItsSend_KeepsItsCopyUpstream_WithTheCarbsStillStored()
+    {
+        var slot = UniqueSlot();
+        var (bolusId, carbsId) = (MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId());
+        var bolus = await StoreMealAsync(slot, bolusId, carbsId);
+        var upstream = Upstream(slot);
+        var meal = Bolus(bolusId, slot);
+        (meal.EventType, meal.Insulin, meal.Carbs) = ("Meal Bolus", 2.5, 30);
+
+        await WithWriteBackAsync(
+            new DuringTheFirstWrite(upstream, onceUpstreamHoldsIt: false, () => DeleteBolusAsACallerAsync(bolus)),
+            s => s.UpdateTreatmentAsync(bolusId, meal));
+
+        (await LiveInsulinAsync(bolusId)).Should().BeEmpty();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            (await db.CarbIntakes.CountAsync(c => c.LegacyId == carbsId)).Should().Be(1);
+        Deletes(upstream).Should().Be(0);
+        Identifiers(upstream).Should().BeEquivalentTo([bolusId, AnotherClient]);
     }
 
     /// <summary>A document sent with <c>isValid: false</c> is deleted by the system, whose deletes stay here.</summary>
@@ -607,10 +623,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         {
             await scope.ServiceProvider.GetRequiredService<INoteRepository>().CreateAsync(new Note
             {
-                Timestamp = slot.UtcDateTime,
-                Text = "sent",
-                LegacyId = legacyId,
-                DataSource = "careportal",
+                Timestamp = slot.UtcDateTime, Text = "sent", LegacyId = legacyId, DataSource = "careportal",
             }, WriteOrigin.Live);
         }
         await UpstreamAcceptedAsync(legacyId);
@@ -618,10 +631,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         {
             await scope.ServiceProvider.GetRequiredService<IBolusRepository>().CreateAsync(new Bolus
             {
-                Timestamp = slot.UtcDateTime,
-                Insulin = 1,
-                LegacyId = legacyId,
-                DataSource = "careportal",
+                Timestamp = slot.UtcDateTime, Insulin = 1, LegacyId = legacyId, DataSource = "careportal",
             }, WriteOrigin.Live);
         }
         var upstream = Upstream(slot);
@@ -658,20 +668,13 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         var upstream = Upstream(slot);
         await CreateAsync(upstream, new Treatment
         {
-            Id = legacyId,
-            EventType = "Temporary Override",
-            Duration = 60,
-            Reason = "Exercise",
-            CreatedAt = At(slot),
+            Id = legacyId, EventType = "Temporary Override", Duration = 60, Reason = "Exercise", CreatedAt = At(slot),
         }, writeBackEnabled: false);
         await using (var scope = OpenTenantScope())
         {
             await scope.ServiceProvider.GetRequiredService<IBolusRepository>().CreateAsync(new Bolus
             {
-                Timestamp = slot.UtcDateTime,
-                Insulin = 1,
-                LegacyId = legacyId,
-                DataSource = "careportal",
+                Timestamp = slot.UtcDateTime, Insulin = 1, LegacyId = legacyId, DataSource = "careportal",
             }, WriteOrigin.Live);
         }
         await UpstreamAcceptedAsync(legacyId);

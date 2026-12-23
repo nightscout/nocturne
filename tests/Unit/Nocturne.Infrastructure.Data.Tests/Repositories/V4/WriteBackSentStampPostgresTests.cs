@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -417,13 +418,12 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         pulled.DataSource = Nocturne.Core.Constants.DataSources.NightscoutConnector;
         var unkeyed = Row("bolus", null);
         var storedAgain = Row("bolus", "stored-again");
-        var live = Row("bolus", "live");
         var notAsked = Row("bolus", "not-asked");
-        foreach (var row in (IWriteBackFingerprinted[])[byPerson, bySystem, pulled, unkeyed, storedAgain, live, notAsked])
+        foreach (var row in (IWriteBackFingerprinted[])[byPerson, bySystem, pulled, unkeyed, storedAgain, notAsked])
             row.WriteBackSentFingerprint = Sent;
-        IWriteBackFingerprinted[] rows = [byPerson, bySystem, neverAccepted, pulled, unkeyed, storedAgain, live, notAsked];
+        IWriteBackFingerprinted[] rows = [byPerson, bySystem, neverAccepted, pulled, unkeyed, storedAgain, notAsked];
         await StoreAsync(rows);
-        foreach (var row in rows.Where(r => r != live))
+        foreach (var row in rows)
             await DeleteAsync(row, byPerson: row != bySystem);
         await StoreAsync(Row("bolus", "stored-again"));
         var keys = new DecomposedTreatmentKeys(Contexts(), _time);
@@ -431,6 +431,38 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         (await keys.GetDeletedSentLegacyIdsAsync([.. rows.Where(r => r != notAsked).Select(r => r.Id)]))
             .Should().Equal("by-person");
         (await keys.GetDeletedSentLegacyIdsAsync([])).Should().BeEmpty();
+    }
+
+    /// <summary>The halves of a meal can hold different ids and be sent as one document, which still holds the live half.</summary>
+    [Fact]
+    public async Task A_deleted_bolus_names_no_copy_while_the_carbs_asked_about_with_it_are_live()
+    {
+        var bolus = Row("bolus", "meal");
+        bolus.WriteBackSentFingerprint = Sent;
+        var carbs = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, LegacyId = "carbs" };
+        await StoreAsync(bolus, carbs);
+        await DeleteAsync(bolus);
+        var keys = new DecomposedTreatmentKeys(Contexts(), _time);
+
+        (await keys.GetDeletedSentLegacyIdsAsync([bolus.Id, carbs.Id])).Should().BeEmpty();
+        (await keys.GetDeletedSentLegacyIdsAsync([bolus.Id])).Should().Equal("meal");
+    }
+
+    /// <summary>The clamp can hide a live row that holds the id.</summary>
+    [Fact]
+    public async Task A_reader_whose_history_is_clamped_is_named_no_copy()
+    {
+        var deleted = Row("bolus", "record");
+        ((BolusEntity)deleted).Timestamp = DateTime.UtcNow;
+        deleted.WriteBackSentFingerprint = Sent;
+        await StoreAsync(deleted);
+        await DeleteAsync(deleted);
+        var clamp = new CategoryReadContext();
+        clamp.ClampMemberHistory();
+        var clamped = new DecomposedTreatmentKeys(new SuppliedContextFactory(() => Context().ReadingFrom(reader: clamp)), _time);
+
+        (await clamped.GetDeletedSentLegacyIdsAsync([deleted.Id])).Should().BeEmpty();
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetDeletedSentLegacyIdsAsync([deleted.Id])).Should().Equal("record");
     }
 
     /// <summary>
