@@ -11,6 +11,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
+using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
@@ -128,7 +129,8 @@ public class NightscoutConnectorFollowsStatusAndSleepEditsIntegrationTests(ApiIn
 
         var after = (await PumpAsync(id))!;
         (after.Id, after.Reservoir, after.DataSource).Should().Be((before.Id, 60d, Source));
-        after.UpstreamFingerprint.Should().NotBeNull().And.NotBe(before.UpstreamFingerprint);
+        after.UpstreamFingerprint.Should().NotBeNull().And.NotBe(before.UpstreamFingerprint)
+            .And.NotBe(IDecomposedDeviceStatusKeys.RewriteUnderWay, "the rewrite is finished");
         (await HasUploaderAsync(id)).Should().BeFalse("the source no longer has that section");
         _statuses.Writes.Should().BeEmpty("a pull is not written back");
     }

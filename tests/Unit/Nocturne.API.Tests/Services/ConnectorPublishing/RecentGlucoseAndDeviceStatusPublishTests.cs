@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.ConnectorPublishing;
-using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Services.DeviceStatuses;
 using Nocturne.API.Tests.Services.Entries;
 using Nocturne.Connectors.Core.Models;
@@ -24,6 +23,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -218,7 +218,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         Pump = new PumpStatus { Reservoir = reservoir },
     };
 
-    private static string FingerprintOf(DeviceStatus status) => DeviceStatusDecomposer.UpstreamFingerprint(status);
+    private static string FingerprintOf(DeviceStatus status) => Nocturne.API.Services.ConnectorPublishing.DevicePublisher.UpstreamFingerprint(status);
 
     [Fact]
     public async Task Device_statuses_nothing_holds_are_created_and_those_the_source_changed_are_rewritten()
@@ -254,6 +254,8 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
                 It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Returns((IReadOnlyList<DeviceStatus> statuses, WriteOrigin _, CancellationToken _) =>
             {
+                UpstreamFingerprintScope.TryGet(Source, "ds", out var during).Should().BeTrue();
+                during.Should().Be(IDecomposedDeviceStatusKeys.RewriteUnderWay);
                 statuses[0].Pump!.Clock = "changed by the write";
                 return fails ? Task.FromException(new DbUpdateException()) : Task.CompletedTask;
             });

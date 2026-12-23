@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.DeviceStatuses;
@@ -152,33 +151,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     public bool HasLegacyKeyedSnapshot(DeviceStatus ds)
         => ds.Pump != null || ds.OpenAps != null || ds.Loop != null
             || ds.Uploader != null || ds.UploaderBattery.HasValue;
-
-    /// <summary>The fields Nightscout, not the uploader, keeps in a document, and the mark of a deleted one.</summary>
-    private static readonly string[] ServerFields =
-        ["_id", "identifier", "srvCreated", "srvModified", "subject", "modifiedBy", "isReadOnly", "isValid"];
-
-    /// <summary>
-    /// The <see cref="DecomposerBase.Fingerprint"/> of an upstream status as the source serves it, less
-    /// <see cref="ServerFields"/>. The whole document is hashed, its fields in name order and without those that are
-    /// null, so most fields that move from the extension data to a property of their own keep the fingerprint. One that
-    /// then reads otherwise (<c>100.0</c> as <c>100</c>) writes the statuses of the window again once.
-    /// </summary>
-    internal static string UpstreamFingerprint(DeviceStatus ds)
-    {
-        var document = JsonSerializer.SerializeToNode(ds)!.AsObject();
-        foreach (var field in ServerFields)
-            document.Remove(field);
-        return Fingerprint([Ordered(document)]);
-
-        static JsonNode? Ordered(JsonNode? node) => node switch
-        {
-            JsonObject fields => new JsonObject(fields.Where(f => f.Value is not null)
-                .OrderBy(f => f.Key, StringComparer.Ordinal)
-                .Select(f => KeyValuePair.Create(f.Key, Ordered(f.Value)))),
-            JsonArray items => new JsonArray([.. items.Select(Ordered)]),
-            _ => node?.DeepClone(),
-        };
-    }
 
     /// <summary>
     /// AAPS sends <c>date</c> instead of <c>mills</c>. A status without <c>created_at</c> is dated
