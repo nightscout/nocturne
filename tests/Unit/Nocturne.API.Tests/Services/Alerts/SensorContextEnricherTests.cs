@@ -657,6 +657,19 @@ public partial class SensorContextEnricherTests
     }
 
     [Fact]
+    public async Task Predictions_from_a_reading_after_a_long_gap_are_absent()
+    {
+        var rule = MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}""");
+        var enricher = BuildEnricher(
+            predictionService: PredictionServiceTests.Forecasting(carbRatio: 10, PredictionServiceTests.AfterAGap()));
+
+        var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.Predictions.Should().BeEmpty();
+        enriched.PredictionCurves.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Predictions_maps_curve_to_offset_minutes_using_response_interval()
     {
         var enricher = BuildEnricher();
