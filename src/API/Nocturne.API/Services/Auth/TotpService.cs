@@ -304,8 +304,8 @@ public class TotpService : ITotpService
             throw new InvalidOperationException("Credential not found.");
 
         _logger.LogInformation(
-            "TOTP credential {CredentialId} removed for subject {SubjectId}, with {Devices} trusted devices",
-            credentialId, subjectId, untrusted);
+            "TOTP credential {CredentialId} removed for subject {SubjectId}",
+            credentialId, subjectId);
 
         return untrusted;
     }
