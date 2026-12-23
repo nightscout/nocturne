@@ -63,7 +63,10 @@ function clip(
     }));
 }
 
-/** The profile versions and changes of the range, and its glucose in 480 buckets. */
+/**
+ * The profile versions and changes of the range, and its glucose in 480 buckets with the shortest
+ * gap they show.
+ */
 export const getTimelineOverview = query(windowSchema, async ({ from, to }) => {
   const { apiClient } = getRequestEvent().locals;
   const [history, glucose] = await Promise.all([
