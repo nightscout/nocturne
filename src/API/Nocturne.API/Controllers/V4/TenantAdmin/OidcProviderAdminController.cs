@@ -392,8 +392,8 @@ public record UpdateOidcProviderRequest(
     bool? TrustEmailForAccountMatching = null);
 
 /// <param name="ClientSecretUnreadable">
-/// A client secret is stored but cannot be decrypted, so nobody can sign in with this provider until it
-/// is entered again. <paramref name="HasSecret"/> is false then.
+/// The stored client secret cannot be decrypted, so nobody can sign in with this provider until it is
+/// entered again. <paramref name="HasSecret"/> stays true: a secret is stored.
 /// </param>
 public record OidcProviderResponse(
     Guid Id,
@@ -419,7 +419,7 @@ public record OidcProviderResponse(
         p.Name,
         p.IssuerUrl,
         p.ClientId,
-        HasSecret: !string.IsNullOrEmpty(p.ClientSecret),
+        HasSecret: !string.IsNullOrEmpty(p.ClientSecret) || p.ClientSecretUnreadable,
         p.Scopes,
         p.ClaimMappings,
         p.DefaultRoles,

@@ -118,7 +118,7 @@ public class OidcAuthServiceUnreadableSecretTests
     [Fact]
     public void TheSettingsPageIsToldWhichSecretToEnterAgain()
     {
-        OidcProviderResponse.FromDomain(_unreadable).ClientSecretUnreadable.Should().BeTrue();
-        OidcProviderResponse.FromDomain(_readable).ClientSecretUnreadable.Should().BeFalse();
+        OidcProviderResponse.FromDomain(_unreadable).Should().BeEquivalentTo(new { HasSecret = true, ClientSecretUnreadable = true });
+        OidcProviderResponse.FromDomain(_readable).Should().BeEquivalentTo(new { HasSecret = false, ClientSecretUnreadable = false });
     }
 }

@@ -19,7 +19,7 @@
   import ToggleRight from "@lucide/svelte/icons/toggle-right";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { fingerprintArtwork } from "#lib/watercolour-icons.js";
-  import type { OidcProviderResponse } from "#lib/api/index.js";
+  import { OidcProviderType, type OidcProviderResponse } from "#lib/api/index.js";
   import ProviderIcon from "#lib/components/auth/ProviderIcon.svelte";
   import MessageBanner from "#lib/forms/MessageBanner.svelte";
 
@@ -97,8 +97,13 @@
                     {#if provider.clientSecretUnreadable}
                       <p class="flex items-center gap-1 text-xs text-destructive">
                         <AlertTriangle class="h-3 w-3 shrink-0" />
-                        Nocturne cannot read the client secret. Nobody can sign in with this provider
-                        until you enter it again.
+                        {#if provider.providerType === OidcProviderType.Apple}
+                          Nocturne cannot read the private key. Nobody can sign in with this
+                          provider until you enter the key again.
+                        {:else}
+                          Nocturne cannot read the client secret. Nobody can sign in with this
+                          provider until you enter the secret again.
+                        {/if}
                       </p>
                     {/if}
                   </div>

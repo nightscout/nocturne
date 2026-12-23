@@ -2,7 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
 import OidcProvidersTabContent from "./oidc-providers-tab-content-test-wrapper.svelte";
-import type { OidcProviderResponse } from "@nocturne/api-client";
+import { OidcProviderType, type OidcProviderResponse } from "@nocturne/api-client";
 
 function make_provider(overrides: Partial<OidcProviderResponse> = {}): OidcProviderResponse {
   return {
@@ -81,12 +81,22 @@ describe("OidcProvidersTabContent", () => {
     await expect.element(page.getByText("Failed to load providers")).toBeVisible();
   });
 
-  it("says when a provider's client secret must be entered again", async () => {
-    const unreadable = make_provider({ name: "Google", clientSecretUnreadable: true });
-    const readable = make_provider({ id: "provider-2", name: "Keycloak" });
-    await render(OidcProvidersTabContent, default_props({ providers: [unreadable, readable] }));
+  it("says when a provider's secret must be entered again", async () => {
+    const providers = [
+      make_provider({ name: "Keycloak", clientSecretUnreadable: true }),
+      make_provider({
+        id: "provider-2",
+        name: "Apple",
+        providerType: OidcProviderType.Apple,
+        clientSecretUnreadable: true,
+      }),
+      make_provider({ id: "provider-3", name: "Google" }),
+    ];
+    await render(OidcProvidersTabContent, default_props({ providers }));
 
     await expect.element(page.getByText("Nocturne cannot read the client secret.")).toBeVisible();
+    await expect.element(page.getByText("Nocturne cannot read the private key.")).toBeVisible();
+    expect(page.getByText(/Nocturne cannot read/).elements()).toHaveLength(2);
   });
 
   it("renders provider name and issuer URL", async () => {
