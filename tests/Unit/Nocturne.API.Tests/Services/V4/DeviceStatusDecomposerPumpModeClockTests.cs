@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -16,6 +17,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -2772,15 +2774,23 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     /// 30, sooner than the 70 the delivering statuses give. Not moved, it is later than theirs.
     /// </summary>
     [Theory]
-    [InlineData(true, 30)]
-    [InlineData(false, 70)]
-    public async Task ADeliveringStatusFoldedAgain_KeepsTheSoonerEndOfTheReplacedRow_MovedAsItsStartMoved(bool moved, int end)
+    [InlineData(true, 30, false)]
+    [InlineData(true, 30, true)]
+    [InlineData(false, 70, false)]
+    [InlineData(false, 70, true)]
+    public async Task ADeliveringStatusFoldedAgain_KeepsTheSoonerEndOfTheReplacedRow_MovedAsItsStartMoved(
+        bool moved, int end, bool expired)
     {
+        var replaced = new StateSpan { EndTimestamp = T.AddMinutes(90) };
+        if (expired)
+            replaced.MarkExpired();
+        var metadata = replaced.Metadata is null ? null : JsonSerializer.Serialize(replaced.Metadata);
         await LeaveALateSuspendOpenAsync();
         await FoldAsync(T.AddMinutes(70), Sent("one", 70, suspended: false));
         await _context.StateSpans.ExecuteUpdateAsync(u => u
             .SetProperty(s => s.StartTimestamp, T.AddMinutes(60))
             .SetProperty(s => s.EndTimestamp, T.AddMinutes(90))
+            .SetProperty(s => s.MetadataJson, metadata)
             .SetProperty(s => s.DeletedAt, T.AddMinutes(100)));
         _context.ChangeTracker.Clear();
         _clock.AdjustTime(new DateTimeOffset(T.AddMinutes(101)));
@@ -2794,6 +2804,8 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         await _decomposer.ReplayPumpModesAsync(delivering, WriteOrigin.Live, moved);
 
         (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(end)));
+        var row = await _context.StateSpans.AsNoTracking().SingleAsync(s => s.State == nameof(PumpModeState.Suspended));
+        StateSpanMapper.ToDomainModel(row).EndedByExpiry().Should().Be(expired && moved, "only the end kept from the row expired");
     }
 
     public enum NotDeliveringTwice

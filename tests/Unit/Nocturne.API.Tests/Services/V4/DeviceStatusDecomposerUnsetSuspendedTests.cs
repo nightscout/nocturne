@@ -328,6 +328,12 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D27", "0-10 10-27" },
         { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D7", "0-7 8-open" },
         { "0 S0 | 10 U10 | 26 D26 | 26:30 S5", "0-10" },
+        { "0 S0 | 10 U10 | 26 D26 | 26:30 S5 | 26:40 D26", "0-10" },
+        { "0 S0 | 10 U10 | 26 D26 | 26:30 S5 D26", "0-10" },
+        { "0 S0 | 26 D26 | 26:30 S5 | 26:40 D26", "0-24" },
+        { "0 S0 | 3 U3 | 26 D26 | 26:30 S2 | 30 U7 D30", "0-3" },
+        { "0 S0 | 15 S15 | 30 S30 | 60 D60 | 60:10 S30", "0-30" },
+        { $"{ExpiredAtTen} | 26:30 S5 D26", "0-10 10-26" },
         { $"{ExpiredAtTen} | 40 U40 | 41 S5", "0-10" },
         { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 6)} D7 {Said('S', 8, 26)}", "0-7 8-open" },
         { $"{ExpiredAtTen} | {Each($"{Said('S', 1, 6)} D7 {Said('S', 8, 26)}")}", "0-7 8-open" },
@@ -395,6 +401,16 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         var live = Text(await SuspensionsAsync());
 
         Text(await RebuiltAsync()).Should().Be(live);
+    }
+
+    [Theory]
+    [MemberData(nameof(LateOrders))]
+    [MemberData(nameof(OrdersAroundAnExpiry))]
+    public async Task AStatusSentAgain_ChangesNoSpan_InEveryOrderOfArrival(string uploads)
+    {
+        await FoldAsync(uploads);
+
+        await SendAgainAsync(uploads);
     }
 
     /// <summary>Only an end that no status gave is marked: readers of insulin delivery treat it as an open one.</summary>
@@ -490,7 +506,25 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         await FoldAsync(uploads);
 
         Text(await SuspensionsAsync()).Should().Be(expected);
+        await SendAgainAsync(uploads);
         Text(await RebuiltAsync()).Should().Be(expected);
+    }
+
+    /// <summary>
+    /// Uploads each status of <paramref name="uploads"/> again, unchanged, as an app does that did not see the answer to
+    /// the first upload. None changes a span.
+    /// </summary>
+    private async Task SendAgainAsync(string uploads)
+    {
+        var before = Text(await SuspensionsAsync());
+        var all = uploads.Split(" | ").Select(upload => upload.Split(' ')).ToList();
+        var minute = Minute(all[^1][0]);
+        foreach (var status in all.SelectMany(upload => upload[1..]).Distinct())
+        {
+            minute++;
+            await FoldAsync($"{minute / Hour}:{minute % Hour:00} {status}");
+            Text(await SuspensionsAsync()).Should().Be(before, "{0}, sent again, says nothing new", status);
+        }
     }
 
     private async Task FoldAsync(string uploads)

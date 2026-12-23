@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
@@ -1478,12 +1479,12 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
-    public async Task<(DateTime Start, DateTime? End)?> GetResetPumpModeSpanAsync(
+    public async Task<(DateTime Start, DateTime? End, bool Expired)?> GetResetPumpModeSpanAsync(
         string key, CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         return (await DeletedRowsAsync(db, [key], cancellationToken)).TryGetValue(key, out var row)
-            ? (row.Start, row.End)
+            ? (row.Start, row.End, Expired(row.End, row.MetadataJson))
             : null;
     }
 
@@ -1516,6 +1517,8 @@ public class StateSpanRepository : IStateSpanRepository
                     if (end >= span.StartTimestamp)
                     {
                         (span.EndTimestamp, span.SupersededById) = (end, null);
+                        if (Expired(row.End, row.MetadataJson))
+                            span.MetadataJson = WithExpiredEnd(span.MetadataJson, end);
                         closed.Add(span);
                     }
                 }
@@ -1654,6 +1657,23 @@ public class StateSpanRepository : IStateSpanRepository
 
         return added ? merged.ToJsonString() : metadata;
     }
+
+    /// <summary>Whether a span with <paramref name="end"/> and <paramref name="metadata"/> is one <see cref="StateSpanMetadataExtensions.EndedByExpiry"/>.</summary>
+    private static bool Expired(DateTime? end, string? metadata) => SpanWith(end, metadata).EndedByExpiry();
+
+    /// <summary><paramref name="metadata"/> that says the span expired at <paramref name="end"/>.</summary>
+    private static string WithExpiredEnd(string? metadata, DateTime end)
+    {
+        var span = SpanWith(end, metadata);
+        span.MarkExpired();
+        return JsonSerializer.Serialize(span.Metadata);
+    }
+
+    private static StateSpan SpanWith(DateTime? end, string? metadata) => new()
+    {
+        EndTimestamp = end,
+        Metadata = MapperHelpers.DeserializeJson<Dictionary<string, object>>(metadata),
+    };
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<Guid, DeletedStateSpan>> ResolveDeletedAsync(

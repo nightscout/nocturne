@@ -166,7 +166,7 @@ public class StateSpanService : IStateSpanService
         => _repository.GetStateSpansAroundAsync(category, from, through, followingSources, following, cancellationToken);
 
     /// <inheritdoc />
-    public Task<(DateTime Start, DateTime? End)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default)
+    public Task<(DateTime Start, DateTime? End, bool Expired)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default)
         => _repository.GetResetPumpModeSpanAsync(key, cancellationToken);
 
     /// <inheritdoc />

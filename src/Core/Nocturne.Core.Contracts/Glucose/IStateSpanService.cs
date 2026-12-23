@@ -109,7 +109,7 @@ public interface IStateSpanService
         CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetResetPumpModeSpanAsync"/>
-    Task<(DateTime Start, DateTime? End)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default);
+    Task<(DateTime Start, DateTime? End, bool Expired)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetStateSpansKeyedOrEndingAsync"/>
     Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(

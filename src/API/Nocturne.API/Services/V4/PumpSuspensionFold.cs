@@ -449,8 +449,9 @@ internal sealed class PumpSuspensionFold
             || _ends.StartPastEnded(prior.At, prior.Clock, _openerOf) is not var (opensAt, _))
             return new(resume, ended);
 
-        // Only the suspend is new, and it says nothing of the time past the end of the suspension around it.
-        if (resume.FoldedAgain && _pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && s.EndedByExpiry()
+        // A suspend that arrived after this resume says nothing of the time past the end of the suspension around it.
+        // Both times are the clock's, since Suspend.ArrivedAt is not cut to the millisecond: in one upload it would be later.
+        if (prior.Clock.ArrivedAt > transition.ArrivedAt && _pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && s.EndedByExpiry()
             && s.EndTimestamp == opensAt && s.StartTimestamp <= prior.At && prior.At < opensAt))
             return new(resume, ended);
         return new(resume, ended, Backfill(prior, opensAt, transition));
@@ -474,10 +475,13 @@ internal sealed class PumpSuspensionFold
     /// </remarks>
     /// <param name="newest">The pairs of the run of delivering statuses that ends at the newest one stored.</param>
     /// <param name="sentSince">Reads the pairs sent from a time on, oldest first.</param>
-    /// <param name="replacedEnd">The end of the row a rebuild replaces the span of, which stays when it is sooner.</param>
+    /// <param name="replacedEnd">
+    /// The end of the row a rebuild replaces the span of, which stays when it is sooner, and whether that row expired
+    /// there (<see cref="StateSpanMetadataExtensions.EndedByExpiry"/>), which the span then did too.
+    /// </param>
     public async Task<IReadOnlyList<StateSpan>> EndContradictedAsync(
         IReadOnlyList<RepeatedDelivery> newest, Func<DateTime, IAsyncEnumerable<RepeatedDelivery>> sentSince,
-        Func<StateSpan, Task<DateTime?>> replacedEnd)
+        Func<StateSpan, Task<(DateTime End, bool Expired)?>> replacedEnd)
     {
         var ended = new List<StateSpan>();
         while (_pumpModes.Where(s => newest.Any(p => ContradictedAt(s, p) is not null)).MaxBy(s => s.StartTimestamp) is { } open)
@@ -497,9 +501,12 @@ internal sealed class PumpSuspensionFold
 
             // The read gives none only when another upload changed the stored statuses after the newest were read.
             var end = read ?? newest.Select(p => ContradictedAt(open, p)).OfType<DateTime>().Min();
-            if (await replacedEnd(open) is { } replaced && replaced >= open.StartTimestamp && replaced < end)
-                end = replaced;
+            var expired = false;
+            if (await replacedEnd(open) is { } replaced && replaced.End >= open.StartTimestamp && replaced.End < end)
+                (end, expired) = replaced;
             End(open, end);
+            if (expired)
+                open.MarkExpired();
             ended.Add(open);
         }
 

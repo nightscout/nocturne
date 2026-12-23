@@ -1669,7 +1669,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         var contradicted = await suspensionFold.EndContradictedAsync(
             RepeatedDeliveries(batch, reported.Snapshots),
             sentAt => RepeatedDeliveriesAsync(sentAt, newest.Timestamp, storedBy, ct),
-            span => storedBy is null ? Task.FromResult<DateTime?>(null) : ReplacedEndAsync(span, moveEndsWithStarts, ct));
+            span => storedBy is null ? Task.FromResult<(DateTime End, bool Expired)?>(null) : ReplacedEndAsync(span, moveEndsWithStarts, ct));
         foreach (var span in contradicted)
             owners[span] = newest.CorrelationId ?? Guid.Empty;
     }
@@ -1695,13 +1695,13 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
     /// <summary>
     /// The end of the row a rebuild deleted under the key of <paramref name="span"/>, moved as the span's start moved
-    /// when <paramref name="moveWithStart"/> says so; none when that row had none.
+    /// when <paramref name="moveWithStart"/> says so, and whether that row expired there; none when that row had no end.
     /// </summary>
-    private async Task<DateTime?> ReplacedEndAsync(StateSpan span, bool moveWithStart, CancellationToken ct)
+    private async Task<(DateTime End, bool Expired)?> ReplacedEndAsync(StateSpan span, bool moveWithStart, CancellationToken ct)
     {
         if (await _stateSpanService.GetResetPumpModeSpanAsync(span.OriginalId!, ct) is not { } row || row.End is not { } end)
             return null;
-        return moveWithStart ? end + (span.StartTimestamp - row.Start) : end;
+        return (moveWithStart ? end + (span.StartTimestamp - row.Start) : end, row.Expired);
     }
 
     /// <summary>
@@ -1788,7 +1788,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             (false, { } prior) => new PumpTransition.Resume(TransitionOf(snapshot))
             {
                 Prior = SuspendOf(prior, snapshot.Device),
-                FoldedAgain = foldedAgain,
             },
             _ => null,
         };
@@ -1930,7 +1929,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// The first snapshot of each run of the batch (<see cref="ReportedSuspensions.RunOf"/>) that says an expired
     /// suspension among <paramref name="spans"/> went on (<see cref="PumpTransition.Suspend.ContinuesFrom"/>), with the
     /// end that one has: only where one of the run says suspended at that end or after it, since the others say nothing of
-    /// the time past it.
+    /// the time past it. Nor does one sent again that gave it that end
+    /// (<see cref="ReportedSuspensions.ExpiredSinceItArrived"/>).
     /// </summary>
     private static List<(V4Models.PumpSnapshot Suspend, DateTime From)> Continuations(ReportedSuspensions reported, SpanState spans)
     {
@@ -1941,7 +1941,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             if (spans[StateSpanCategory.PumpMode]
                     .Where(s => PumpModeLines.IsSuspension(s.State) && s.EndedByExpiry() && Holds(s, at))
                     .MaxBy(s => s.EndTimestamp) is { EndTimestamp: { } end }
-                && reported.RunOf(late).Any(p => SaidSuspendedAt(p) >= end))
+                && reported.RunOf(late).Any(p => SaidSuspendedAt(p) is var said
+                    && (said > end || (said == end && !reported.ExpiredSinceItArrived(p)))))
                 continuations.Add((late.Next, end));
         }
 

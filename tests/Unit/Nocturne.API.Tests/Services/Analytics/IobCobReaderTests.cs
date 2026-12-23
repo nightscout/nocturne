@@ -787,6 +787,20 @@ public class IobCobReaderTests
         late.After.Should().Be(late.Before);
     }
 
+    /// <summary>The status that ended the silence is sent again after a late one, and says nothing new.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADeliveringStatusSentAgainAfterALateSuspendedOne_LeavesInsulinOnBoard(bool bolusAtEight)
+    {
+        if (bolusAtEight)
+            _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(8), Insulin = 2 });
+
+        var again = (await ArriveAsync("0 S0 | 10 U10 | 26 D26 | 26:30 S5 | 26:40 D26"))[^1];
+
+        again.After.Should().Be(again.Before);
+    }
+
     /// <summary>The first status of a backlog dated at the expired end or later says that the pump is suspended.</summary>
     [Theory]
     [InlineData(false)]

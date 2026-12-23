@@ -15,6 +15,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -3861,6 +3862,41 @@ public class StateSpanRepositoryTests : IDisposable
         var change = changes.Announced.Should().ContainSingle().Subject;
         change.Updated.Cast<StateSpan>().Should().ContainSingle().Which.RecordId.Should().Be(hidden);
         change.Hidden.Should().Equal(hidden);
+    }
+
+    /// <summary>
+    /// The deleted row started and ended an hour late, by a misdated pump clock. The rebuilt span carries its metadata, so
+    /// it holds the mark of the old end until the end it keeps gives it another.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task KeepingTheEndOfARefoldedSuspension_KeepsWhetherItExpiredThere_AndItsNote(bool expired, bool moveWithStart)
+    {
+        var key = await SeedSuspensionThatLostItsEndAsync();
+        var gone = await _context.StateSpans.IgnoreQueryFilters().SingleAsync(s => s.LegacyId == key && s.DeletedAt != null);
+        (gone.StartTimestamp, gone.EndTimestamp) = (BatchDay.AddHours(9), BatchDay.AddHours(11));
+        var marked = new StateSpan
+        {
+            EndTimestamp = gone.EndTimestamp,
+            Metadata = new Dictionary<string, object> { ["note"] = "site change" },
+        };
+        if (expired)
+            marked.MarkExpired();
+        gone.MetadataJson = JsonSerializer.Serialize(marked.Metadata);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        await _repository.CarryPumpModeSpansAsync(
+            new Dictionary<string, DateTime> { [key] = BatchDay.AddYears(-1) }, WriteOrigin.Backfill);
+
+        await _repository.KeepPumpModeSpanEndsAsync(BatchDay.AddYears(-1), WriteOrigin.Backfill, moveWithStart: moveWithStart);
+
+        var kept = StateSpanMapper.ToDomainModel((await RowsForAsync(key)).Single(r => r.DeletedAt == null));
+        kept.EndTimestamp.Should().Be(BatchDay.AddHours(moveWithStart ? 10 : 11));
+        kept.EndedByExpiry().Should().Be(expired);
+        kept.Metadata.TryReadString("note").Should().Be("site change");
     }
 
     /// <summary>An open refolded suspension whose deleted row had an end.</summary>

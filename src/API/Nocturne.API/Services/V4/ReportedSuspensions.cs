@@ -23,8 +23,8 @@ internal sealed class ReportedSuspensions
 
     /// <summary>
     /// A stored snapshot that said suspended, <see cref="Status"/>, and the first after it that says,
-    /// <see cref="Next"/>, when that one is of the batch and came in time, and another snapshot after the first was
-    /// already stored, which may have expired it.
+    /// <see cref="Next"/>, when that one came in time and the first may have expired without it: it is of the batch and
+    /// another snapshot after the first was already stored, or it says the pump delivers and was stored before the first.
     /// </summary>
     public sealed record LateReport(PumpSnapshot Status, PumpSnapshot Next);
 
@@ -103,8 +103,9 @@ internal sealed class ReportedSuspensions
                     && !timeline.Any(p => p.Timestamp > expiresAt && p.Timestamp < next.Timestamp);
                 expiries.Add(new(status, first) { Delivering = endsTheSilence ? next : null });
             }
-            else if (next is not null && batched.Contains(next.Id) && !batched.Contains(status.Id)
-                && timeline.Any(p => p.Timestamp > status.Timestamp && !batched.Contains(p.Id)))
+            else if (next is not null && !batched.Contains(status.Id)
+                && ((batched.Contains(next.Id) && timeline.Any(p => p.Timestamp > status.Timestamp && !batched.Contains(p.Id)))
+                    || (next.Suspended == false && status.CreatedAt > next.CreatedAt)))
             {
                 late.Add(new(status, next));
             }
@@ -148,6 +149,13 @@ internal sealed class ReportedSuspensions
                 yield break;
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="snapshot"/> expired by one stored no sooner than it, so the end that expiry gave counts
+    /// what it says already.
+    /// </summary>
+    public bool ExpiredSinceItArrived(PumpSnapshot snapshot) =>
+        Expiries.Any(e => e.Status.Id == snapshot.Id && e.First.CreatedAt >= snapshot.CreatedAt);
 
     /// <summary>Whether <paramref name="snapshot"/> says that the pump delivers and ended a silence that expired a suspension.</summary>
     public bool EndsASilence(PumpSnapshot snapshot) => Expiries.Any(e => e.Delivering?.Id == snapshot.Id);

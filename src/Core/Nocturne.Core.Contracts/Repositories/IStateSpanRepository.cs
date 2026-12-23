@@ -326,15 +326,17 @@ public interface IStateSpanRepository
 
     /// <summary>
     /// The start and the end of the row <see cref="ResetPumpModeSpansAsync"/> deleted under <paramref name="key"/>, the
-    /// latest the system deleted under it; null when there is none.
+    /// latest the system deleted under it, and whether it expired at that end
+    /// (<see cref="StateSpanMetadataExtensions.EndedByExpiry"/>); null when there is none.
     /// </summary>
-    Task<(DateTime Start, DateTime? End)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default);
+    Task<(DateTime Start, DateTime? End, bool Expired)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Ends each open span <see cref="ResetPumpModeSpansAsync"/> deletes for <paramref name="from"/> whose
     /// deleted row (<see cref="CarryPumpModeSpansAsync"/>) had an end, at that end, so a suspension ended by
     /// hand with no resume stored stays ended. A span ended at its own start ends nothing, so the spans it
-    /// ended are released and judged in turn.
+    /// ended are released and judged in turn. One whose deleted row expired at its end is marked as expired at the end it
+    /// gets (<see cref="StateSpanMetadataExtensions.MarkExpired"/>).
     /// </summary>
     /// <param name="from">The window's start.</param>
     /// <param name="spans">The spans <see cref="ResetPumpModeSpansAsync"/> reset.</param>
