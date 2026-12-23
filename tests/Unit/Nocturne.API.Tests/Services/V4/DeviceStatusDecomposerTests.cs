@@ -440,7 +440,7 @@ public class DeviceStatusDecomposerTests : IDisposable
         var uploaderRepo = new UploaderSnapshotRepository(
             new TestNocturneDbContextFactory(_context), new SystemAuditContext(),
             NullLogger<UploaderSnapshotRepository>.Instance);
-        var newest = await uploaderRepo.GetLatestWithUploaderBlockAsync(DateTime.UnixEpoch);
+        var newest = await uploaderRepo.GetLatestWithUploaderAsync(DateTime.UnixEpoch);
 
         (await _context.UploaderSnapshots.CountAsync()).Should().Be(2);
         newest!.Name.Should().Be("GG-Host");

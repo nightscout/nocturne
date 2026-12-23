@@ -38,8 +38,11 @@ public static class MyFitnessPalDiary
         Source([.. pages.Select((page, i) => Page(page, $"cursor-{i}", hasPrevious: true))]);
 
     /// <summary>A diary of one page that says it has another and gives no cursor to it.</summary>
-    public static FakeHttpHandler WithNoCursor(params MyFitnessPalDiaryEntry[] page) =>
-        Source([Page(page, cursor: null, hasPrevious: true)]);
+    public static FakeHttpHandler WithNoCursor(params MyFitnessPalDiaryEntry[] page) => WithNoCursorAfter([page]);
+
+    /// <summary>A diary that says it has a page before the last of <paramref name="pages"/> and gives no cursor to it.</summary>
+    public static FakeHttpHandler WithNoCursorAfter(IReadOnlyList<MyFitnessPalDiaryEntry>[] pages) =>
+        Source([.. pages.Select((page, i) => Page(page, i < pages.Length - 1 ? $"cursor-{i}" : null, hasPrevious: true))]);
 
     /// <summary>
     /// <paramref name="source"/>, naming <paramref name="meal"/> for the one entry of <paramref name="date"/>.

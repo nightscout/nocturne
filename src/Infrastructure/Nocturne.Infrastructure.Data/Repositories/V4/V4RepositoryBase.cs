@@ -1509,6 +1509,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         public static UpsertSplit Empty(List<TEntity> toInsert, int skippedDeleted = 0) =>
             new([], [], [], [], toInsert, skippedDeleted, new(ReferenceEqualityComparer.Instance));
 
+        /// <summary>The entities left out for another of the batch that holds their key (<see cref="BulkWrite{TRecord}.HeldByAnother"/>).</summary>
+        public IReadOnlyList<TEntity> HeldByAnother { get; init; } = [];
+
         /// <summary>
         /// Sorts a matched row the write has just been applied to, <paramref name="before"/> being its
         /// stored state. A row the save would write nothing to (<see cref="NocturneDbContext.WritesNothing"/>)
@@ -1569,8 +1572,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <summary>Upsert participants override: match existing rows by their key, apply the write to
     /// them, <see cref="UpsertSplit.Classify"/> and save them, and return the rows still to insert.
     /// Default: nothing upserted.</summary>
+    /// <param name="ctx">The write's context.</param>
+    /// <param name="entities">The records no live row was matched to by its legacy id.</param>
+    /// <param name="matchedByLegacyId">The rows the batch's other records were matched to by theirs.</param>
+    /// <param name="ct">Cancels the write.</param>
     protected virtual Task<UpsertSplit> SplitUpsertsAsync(
-        NocturneDbContext ctx, List<TEntity> entities, CancellationToken ct)
+        NocturneDbContext ctx, List<TEntity> entities, IReadOnlySet<Guid> matchedByLegacyId, CancellationToken ct)
         => Task.FromResult(UpsertSplit.Empty(entities));
 
     /// <summary>
@@ -1828,7 +1835,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             ? await SplitLegacyIdUpdatesAsync(ctx, records, token)
             : UpsertSplit.Empty(records.Select(ToEntity).ToList());
 
-        var split = await SplitUpsertsAsync(ctx, legacy.ToInsert, token);
+        var split = await SplitUpsertsAsync(
+            ctx, legacy.ToInsert, legacy.UpdatedInPlace.Concat(legacy.Unchanged).Select(e => e.Id).ToHashSet(), token);
         split.ToInsert.ForEach(entity => SettleDeviceLink(entity));
 
         // The entity overload, not the key set: each legacy id's first candidate is both the one
@@ -1871,6 +1879,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         {
             Updated = updated,
             Unchanged = unchanged,
+            HeldByAnother = [.. upserts.HeldByAnother.Select(ToDomain)],
         };
 
         try

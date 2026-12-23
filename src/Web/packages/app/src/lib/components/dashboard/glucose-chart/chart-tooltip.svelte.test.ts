@@ -235,6 +235,82 @@ describe("the glucose chart while the thresholds are not known", () => {
   );
 });
 
+describe("the glucose chart's forecast", () => {
+  it("is called a forecast under the pointer, and a click on it inspects no reading", async () => {
+    const serverChartData = chartData({
+      glucoseData: [{ time: start, sgv: 100, direction: "Flat" }],
+    });
+    let view!: ChartDataView;
+    $effect.root(() => {
+      view = createChartDataView({
+        serverChartData,
+        glucoseData: serverChartData.glucoseData,
+        predictionData: {
+          timestamp: new Date(start),
+          currentBg: 100,
+          delta: null,
+          eventualBg: 140,
+          iob: null,
+          cob: null,
+          sensitivityRatio: null,
+          intervalMinutes: 5,
+          curves: {
+            main: [30, 45, 60].map((m) => ({ timestamp: start + m * MINUTE, value: 140 })),
+            iobOnly: [],
+            uam: [],
+            cob: [],
+            zeroTemp: [],
+          },
+        },
+        predictionError: null,
+        chartDataError: null,
+        predictionAvailability: "available",
+        effectiveShowPredictions: true,
+        nowMinute: start,
+        lookbackHours: 1,
+        fullDataRange: range,
+        displayDateRange: range,
+        displayDateRangeWithPredictions: range,
+        fullXDomain: range,
+      });
+    });
+    const inspection = { inspect: vi.fn(), inspectFromTrack: vi.fn() };
+    await render(GlucoseChartView, {
+      ...shared(),
+      view,
+      inspection,
+      predictions: { show: true, enabled: true, displayMode: "main" },
+    });
+    const plot = page.getByTestId("glucose-plot");
+    await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
+    const box = plot.element().getBoundingClientRect();
+    const hover = (fraction: number) =>
+      userEvent.hover(plot, { position: { x: box.width * fraction, y: box.height / 2 } });
+    const text = () => document.querySelector(".lc-tooltip-root")?.textContent;
+    const clickPoint = () =>
+      userEvent.click(plot.element().querySelector<SVGCircleElement>(".lc-highlight-point")!);
+
+    await vi.waitFor(async () => {
+      await hover(0.75);
+      expect(text()).toMatch(/Forecast.*140 mg\/dL/);
+    });
+    expect(text()).not.toContain("Glucose");
+    await clickPoint();
+    expect(inspection.inspect).not.toHaveBeenCalled();
+
+    await vi.waitFor(async () => {
+      await hover(0.02);
+      expect(text()).toMatch(/Glucose.*100 mg\/dL/);
+    });
+    await clickPoint();
+    expect(inspection.inspect).toHaveBeenCalledWith(
+      new Date(start),
+      expect.objectContaining({ sgv: 100, direction: "Flat" }),
+      undefined
+    );
+  });
+});
+
 describe("the chart tooltip in a basal gap", () => {
   const gapAt = (from: number) =>
     chartData({

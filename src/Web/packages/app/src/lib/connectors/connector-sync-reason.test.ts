@@ -56,6 +56,11 @@ describe("connector sync reasons", () => {
     expect(syncReasonText(ConnectorSyncReason.TwiistFollowsSeveral)).not.toContain("username");
   });
 
+  it("tells a person to start later only for a sync that was cut short", () => {
+    expect(syncReasonText(ConnectorSyncReason.SyncCutShort)).toContain("Try a later start date");
+    expect(syncReasonText(ConnectorSyncReason.ReimportCutShort)).not.toContain("start date");
+  });
+
   it("does not echo text the server did not tag as a reason", () => {
     expect(syncReasonText("The Dexcom password was refused.")).toBe(generic);
   });

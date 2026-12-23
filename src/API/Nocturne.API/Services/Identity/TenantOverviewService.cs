@@ -846,13 +846,16 @@ public partial class TenantOverviewService : ITenantOverviewService
     }
 
     /// <summary>Oldest first, the newest reading of each 5-minute bucket.</summary>
-    internal static List<TenantOverviewPoint> ThinToBuckets(IEnumerable<SensorGlucose> readings) =>
-        readings
-            .GroupBy(r => r.Timestamp.Ticks / TraceBucket.Ticks)
-            .Select(g => g.MaxBy(r => r.Timestamp)!)
-            .OrderBy(r => r.Timestamp)
-            .Select(r => new TenantOverviewPoint(r.Timestamp, r.Mgdl))
+    internal static List<TenantOverviewPoint> ThinToBuckets(IEnumerable<SensorGlucose> readings)
+    {
+        var sorted = readings.OrderBy(r => r.Timestamp).ToList();
+        var starts = GlucoseGaps.StartsAcrossBuckets(sorted, GlucoseGaps.Mark(sorted), (long)TraceBucket.TotalMilliseconds);
+        return sorted
+            .Select((Reading, i) => (Reading, StartsRun: starts[i]))
+            .GroupBy(r => r.Reading.Timestamp.Ticks / TraceBucket.Ticks)
+            .Select(g => new TenantOverviewPoint(g.Last().Reading.Timestamp, g.Last().Reading.Mgdl, g.First().StartsRun))
             .ToList();
+    }
 
     /// <summary>Most severe first. A plain high is not a reason: the alert rules cover it.</summary>
     internal static List<TenantOverviewAttention> BuildAttention(

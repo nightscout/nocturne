@@ -768,6 +768,25 @@ describe("sync from the connector details", () => {
     expect(mocks.refreshStatuses).toHaveBeenCalled();
   });
 
+  it.each([
+    { success: false, stored: 288, refreshes: 1 },
+    { success: false, stored: 0, refreshes: 0 },
+    { success: true, stored: 0, refreshes: 1 },
+  ])(
+    "refreshes the page $refreshes times after a sync with success $success that stored $stored items",
+    async ({ success, stored, refreshes }) => {
+      mocks.triggerSync.mockResolvedValueOnce({
+        success,
+        reason: success ? undefined : ConnectorSyncReason.SyncCutShort,
+        itemsSynced: { Glucose: stored },
+      });
+      await syncRange();
+
+      await expect.element(browserPage.getByText(`${stored} items synced`)).toBeVisible();
+      expect(mocks.refreshStatuses).toHaveBeenCalledTimes(refreshes);
+    }
+  );
+
   it("keeps a refresh the page could not finish out of the sync's result", async () => {
     const reported = vi.spyOn(toast, "error").mockImplementation(() => "");
     mocks.refreshStatuses.mockImplementationOnce(async () =>

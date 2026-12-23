@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
 
@@ -73,6 +74,40 @@ internal static class SourcedLegacyRows
     /// <inheritdoc cref="StoredFromSource{T}(IQueryable{T}, string)"/>
     public static IQueryable<StoredLegacyId> StoredFromSource<T>(this IQueryable<T> rows, SourcedKey<T> key, string source)
         => rows.Where(key.Over((_, k, s, _) => s == source && k != null)).StoredAt(key);
+
+    /// <summary>
+    /// The live copies a soft delete of <paramref name="matched"/> with <see cref="DuplicateDelete.EveryCopy"/> takes
+    /// beside the rows it matches: every other row of their duplicate groups, but of a group with a live row of
+    /// <paramref name="kept"/>, whose copies <see cref="AuditedBulkDeleteExtensions.SparingAsync{T}"/> leaves.
+    /// </summary>
+    public static async Task<IReadOnlyList<LinkedCopy>> CopiesTakenWithAsync<T>(
+        this NocturneDbContext db, IQueryable<T> matched, SourcedKey<T> key, IReadOnlyCollection<Guid> kept, CancellationToken ct)
+        where T : class, ISoftDeletable
+    {
+        if (DuplicateGroupPrimaries.RecordTypeOf<T>() is not { } recordType)
+            return [];
+
+        var ids = await matched.Where(e => e.DeletedAt == null).Select(e => EF.Property<Guid>(e, "Id")).ToArrayAsync(ct);
+        var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, recordType, ids, ct);
+        Guid[] mates = [.. links.Select(l => l.RecordId).Except(ids)];
+        if (mates.Length == 0)
+            return [];
+
+        var live = (await db.LookUpPlannedForAsync(
+                mates.Length,
+                token => DuplicateGroupPrimaries.GroupCopies(db.Set<T>()).AsNoTracking()
+                    .Where(e => e.DeletedAt == null && mates.Contains(EF.Property<Guid>(e, "Id")))
+                    .Select(key.Over((e, k, _, at) => new { Id = EF.Property<Guid>(e, "Id"), LegacyId = k, At = at }))
+                    .ToListAsync(token),
+                ct))
+            .ToDictionary(e => e.Id);
+        var spared = links.Where(l => live.ContainsKey(l.RecordId) && kept.Contains(l.RecordId)).Select(l => l.CanonicalId).ToHashSet();
+        return
+        [
+            .. links.Where(l => live.ContainsKey(l.RecordId) && !spared.Contains(l.CanonicalId))
+                .Select(l => new LinkedCopy(l.CanonicalId, l.RecordId, live[l.RecordId].LegacyId, live[l.RecordId].At)),
+        ];
+    }
 
     public static Task<List<(string LegacyId, string? Fingerprint)>> FingerprintsFromSourceAsync<T>(
         this IQueryable<T> rows, string source, string[] legacyIds, CancellationToken ct)
