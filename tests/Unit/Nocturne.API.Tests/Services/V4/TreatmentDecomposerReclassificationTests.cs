@@ -827,6 +827,51 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         (await _context.CarbIntakes.CountAsync()).Should().Be(stay ? 1 : 0);
     }
 
+    /// <summary>
+    /// The carbs were served apart while the bolus was gone, so the write reports them with it, and whoever follows the
+    /// treatments can be told that they are part of it again.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(40.0)]
+    [InlineData(55.0)]
+    public async Task A_bolus_sent_again_after_it_was_taken_back_reports_the_carbs_that_stayed(double? carbs)
+    {
+        SendWith(Grant);
+        var stayed = await SeedKeyedApartMealAsync("meal-keyed", carbsKey: "");
+        await CarbsWrittenByAsync(Guid.Parse("00000000-0000-0000-0000-0000000000cc"));
+        var invalid = InsulinAlone("meal-keyed");
+        invalid.IsValid = false;
+        await DecomposeAsync(invalid);
+        _context.ChangeTracker.Clear();
+        var again = InsulinAlone("meal-keyed");
+        again.Carbs = carbs;
+
+        var result = await Decomposer().DecomposeOneAsync(again, WriteOrigin.Live);
+
+        result.UnchangedRecords.OfType<Nocturne.Core.Models.V4.CarbIntake>().Select(c => c.Id).Should().Equal(stayed);
+    }
+
+    /// <summary>
+    /// A signed-in person and a job name no grant, so what tells whose the carbs are is the writer of the bolus.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task A_bolus_taken_back_by_a_caller_with_no_grant_takes_the_carbs_of_its_writer(bool sameWriter, int left)
+    {
+        await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
+        await _context.Boluses.ExecuteUpdateAsync(b => b.SetProperty(x => x.WriterGrantId, Grant));
+        await CarbsWrittenByAsync(sameWriter ? Grant : Guid.Parse("00000000-0000-0000-0000-0000000000cc"));
+        var invalid = InsulinAlone("meal-keyed");
+        invalid.IsValid = false;
+
+        await DecomposeAsync(invalid);
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.CountAsync()).Should().Be(left);
+    }
+
     /// <summary>The re-type of a linked copy deletes every copy of it, but for the carbs that stay with their writer.</summary>
     [Theory]
     [InlineData("")]

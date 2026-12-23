@@ -2288,6 +2288,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var calculations = await UpsertTableAsync(_repositories.BolusCalculations, models.BolusCalculations, result, takenOver, TreatmentOf, origin, ct);
             LinkCalculations(models, calculations);
             await UpsertTableAsync(_repositories.Boluses, models.Boluses, result, takenOver, TreatmentOf, origin, ct);
+            result.UnchangedRecords.AddRange(models.Boluses.Where(b => !OfRejected(b, TreatmentOf, result))
+                .SelectMany(b => leftCarbs.GetValueOrDefault(b.LegacyId ?? "")?.Shown ?? []).DistinctBy(c => c.Id));
             await HoldEditedFoodLogsAsync(models.CarbIntakes, stored.Of<V4Models.CarbIntake>(), result, TreatmentOf, origin, ct);
             var carbs = await UpsertTableAsync(_repositories.CarbIntakes, models.CarbIntakes, result, takenOver, TreatmentOf, origin, ct);
             await UpsertTableAsync(_repositories.BGChecks, models.BGChecks, result, takenOver, TreatmentOf, origin, ct);
@@ -2569,8 +2571,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     private static readonly IReadOnlyDictionary<string, MealCarbs> NoMealCarbs = new Dictionary<string, MealCarbs>();
 
-    private static readonly IReadOnlyDictionary<string, IReadOnlyList<V4Models.CarbIntake>> NoLeftCarbs =
-        new Dictionary<string, IReadOnlyList<V4Models.CarbIntake>>();
+    private static readonly IReadOnlyDictionary<string, LeftCarbs> NoLeftCarbs = new Dictionary<string, LeftCarbs>();
 
     /// <inheritdoc />
     public async Task<int> InvalidateAsync(
@@ -3227,11 +3228,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// Puts each uploaded bolus that was taken back, and whose carbs of another writer stayed, back in its group in
     /// <paramref name="correlationIds"/>, so it is served with them again. One that comes back at another time is not:
-    /// reads serve a meal at the time of its bolus, which would move the carbs. Returns, by its legacy id, the carbs that
-    /// may be the ones it is now sent with: the served carbs of the group, but those under another bolus's id. None when
-    /// carbs went with the bolus, since those that stayed were then beside the bolus's own.
+    /// reads serve a meal at the time of its bolus, which would move the carbs. Returns the carbs of each, by its legacy id.
     /// </summary>
-    private async Task<IReadOnlyDictionary<string, IReadOnlyList<V4Models.CarbIntake>>> LoadLeftCarbsAsync(
+    private async Task<IReadOnlyDictionary<string, LeftCarbs>> LoadLeftCarbsAsync(
         IReadOnlyList<Treatment> treatments, StoredRows stored, Dictionary<string, Guid> correlationIds, CancellationToken ct)
     {
         if (!Uploaded)
@@ -3255,17 +3254,29 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         foreach (var (id, group) in groups)
             correlationIds[id] = group.CorrelationId;
-        Guid[] left = [.. groups.Values.Where(g => !g.CarbsDeleted).Select(g => g.CorrelationId).Distinct()];
-        if (left.Length == 0)
-            return NoLeftCarbs;
-
+        Guid[] left = [.. groups.Values.Select(g => g.CorrelationId).Distinct()];
         var ofBoluses = (await _repositories.Boluses.GetGroupBolusesAsync(left, ct)).Select(b => b.LegacyId).OfType<string>().ToHashSet();
-        var carbs = (await _repositories.CarbIntakes.GetGroupCarbsAsync(left, ct)).Select(c => c.Record)
-            .Where(c => FoodLogCarbs.ServedToLoops(c.SyncIdentifier) && !(c.LegacyId is { } id && ofBoluses.Contains(id)))
-            .ToLookup(c => c.CorrelationId!.Value);
-        return groups.Where(g => !g.Value.CarbsDeleted).ToDictionary(
-            g => g.Key, g => (IReadOnlyList<V4Models.CarbIntake>)[.. carbs[g.Value.CorrelationId]], StringComparer.Ordinal);
+        var carbs = (await _repositories.CarbIntakes.GetGroupCarbsAsync(left, ct)).ToLookup(c => c.Record.CorrelationId!.Value);
+        return groups.ToDictionary(
+            g => g.Key,
+            g => new LeftCarbs(
+                [.. carbs[g.Value.CorrelationId].Where(c => !c.Hidden).Select(c => c.Record)],
+                g.Value.CarbsDeleted
+                    ? []
+                    : [.. carbs[g.Value.CorrelationId].Select(c => c.Record).Where(c => FoodLogCarbs.ServedToLoops(c.SyncIdentifier)
+                        && !(c.LegacyId is { } id && ofBoluses.Contains(id)))]),
+            StringComparer.Ordinal);
     }
+
+    /// <summary>
+    /// The carbs left in the group of a bolus that was taken back (<see cref="LoadLeftCarbsAsync"/>).
+    /// </summary>
+    /// <param name="Shown">Those the caller's history clamp shows, reported with the bolus: they were served apart from it until now.</param>
+    /// <param name="MayBeSent">
+    /// Those that may be the ones the bolus is now sent with: the served ones, but those under another bolus's id. None when
+    /// carbs went with the bolus, since those that stayed were then beside the bolus's own.
+    /// </param>
+    private sealed record LeftCarbs(IReadOnlyList<V4Models.CarbIntake> Shown, IReadOnlyList<V4Models.CarbIntake> MayBeSent);
 
     /// <summary>
     /// Whether <paramref name="sent"/> is one of <paramref name="left"/> sent again, by the time and amount within which
@@ -3837,7 +3848,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         StoredRows stored,
         IReadOnlyDictionary<string, Guid> storedCorrelations,
         IReadOnlyDictionary<string, MealCarbs> mealCarbs,
-        IReadOnlyDictionary<string, IReadOnlyList<V4Models.CarbIntake>> leftCarbs,
+        IReadOnlyDictionary<string, LeftCarbs> leftCarbs,
         BatchModels models)
     {
         var (_, treatment, c, correlationId) = batched;
@@ -3922,7 +3933,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
             else if (!(isStored && mealCarbs.ContainsKey(id!)))
                 TakeAddedKey(carbs, batched.Start);
-            if (id is not null && (models.CarbsTakenBack.Contains(id) || (leftCarbs.TryGetValue(id, out var left) && IsOneOf(left, carbs))))
+            if (id is not null && (models.CarbsTakenBack.Contains(id) || (leftCarbs.TryGetValue(id, out var left) && IsOneOf(left.MayBeSent, carbs))))
                 carbs = null;
             else if (isStored && StoredUnder(stored.Of<V4Models.CarbIntake>(), id) is null && mealCarbs.GetValueOrDefault(id!) is { Record: var meal } paired)
             {
