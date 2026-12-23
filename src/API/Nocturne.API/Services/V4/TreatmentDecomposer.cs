@@ -27,6 +27,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -1699,7 +1700,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             removed = await db.ExecuteInTransactionJudgedByCommitAsync(
                 token => DropRowsAsync(db, drop, spanDrops, writer, token), standsWithoutCheck: _ => false, ct: ct);
 
-        await SettleAfterDeleteAsync(removed, announce: true, react: origin == WriteOrigin.Live, ct);
+        await SettleAfterDeleteAsync(removed, announce: true, react: origin == WriteOrigin.Live, origin, ct);
         return [.. drop.Tables.Values.SelectMany(ids => ids).Concat(spanDrops)
             .Concat(drop.MealCarbs.Keys).Concat(drop.UnkeyedMealCarbs.Keys)];
     }
@@ -1807,7 +1808,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private async Task<Removals> DropRowsAsync(
         NocturneDbContext db, Drop drop, string[] spanDrops, IAuditContext writer, CancellationToken ct)
     {
-        List<Type> tables = [];
+        List<TableRemoval> tables = [];
         List<Guid> deviceEventIds = [];
         List<Guid> promotedDeviceEventIds = [];
         List<Guid> activationIds = [];
@@ -1815,12 +1816,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             // Before the table's own drop, which takes the copies of its rows as the system: the writer's delete of
             // meal carbs that are such a copy is the one that keeps their connector from storing them again.
-            var mealCarbsWent = table.Model == typeof(V4Models.CarbIntake) && await SoftDeleteMealCarbsAsync(table) > 0;
-            if (mealCarbsWent || drop.Tables.ContainsKey(table.Model))
-                tables.Add(table.Model);
+            if (table.Model == typeof(V4Models.CarbIntake))
+                await SoftDeleteMealCarbsAsync(table);
 
             if (drop.Tables.TryGetValue(table.Model, out var dropIds))
             {
+                // Announced whether or not it loses a row.
+                tables.Add(new TableRemoval(table.Model, 0, [], []));
                 foreach (var byCause in dropIds.GroupBy(drop.CauseOf))
                 {
                     var count = await SoftDeleteAsync(
@@ -1838,12 +1840,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var dropped = 0;
             foreach (var (rows, copies) in await db.SparingAsync(
                 StoredTreatmentSpans(db, [.. byCause]), keptSpans, DuplicatesOf(byCause.Key), ct))
-                dropped += await db.AuditedSoftDeleteAsync(rows, _auditContext, AuditReason(byCause.Key), copies, ct);
+            {
+                var spans = await db.AuditedSoftDeleteNamingRowsAsync(rows, _auditContext, AuditReason(byCause.Key), copies, ct);
+                dropped += spans.Count;
+                AddRemoval(tables, typeof(StateSpan), spans);
+            }
+
             LogDropped(byCause.Key, dropped, nameof(StateSpan));
         }
 
-        if (spanDrops.Length > 0)
-            tables.Add(typeof(StateSpan));
+        if (spanDrops.Length > 0 && tables.All(t => t.Model != typeof(StateSpan)))
+            tables.Add(new TableRemoval(typeof(StateSpan), 0, [], []));
         return new Removals(tables, deviceEventIds, promotedDeviceEventIds, [.. activationIds.Union(drop.Activations)]);
 
         async Task<int> SoftDeleteAsync(
@@ -1858,12 +1865,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
             if (table.Model == typeof(V4Models.ProfileActivation))
                 activationIds.AddRange(dropped.Entities);
+            AddRemoval(tables, table.Model, dropped);
             return dropped.Count;
         }
 
-        async Task<int> SoftDeleteMealCarbsAsync(DecomposedTreatmentTable carbs)
+        async Task SoftDeleteMealCarbsAsync(DecomposedTreatmentTable carbs)
         {
-            var dropped = 0;
             foreach (var byCause in drop.UnkeyedMealCarbs.GroupBy(m => drop.CauseOf(m.Key), m => m.Value))
             {
                 Guid[] ids = [.. byCause.Select(c => c.Id).Distinct()];
@@ -1873,13 +1880,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     && c.CorrelationId != null && groups.Contains(c.CorrelationId.Value));
                 foreach (var (rows, copies) in await db.SparingAsync(
                     unkeyed, drop.KeptRows.GetValueOrDefault(typeof(V4Models.CarbIntake)) ?? [], DuplicatesOf(byCause.Key), ct))
-                    dropped += (await db.AuditedSoftDeleteWithIdsAsync(rows, writer, AuditReason(byCause.Key), copies, ct)).Count;
+                    AddRemoval(tables, carbs.Model, await db.AuditedSoftDeleteWithIdsAsync(rows, writer, AuditReason(byCause.Key), copies, ct));
             }
 
             foreach (var byCause in drop.MealCarbs.GroupBy(m => drop.CauseOf(m.Key), m => m.Value.LegacyId!))
-                dropped += await SoftDeleteAsync(
+                await SoftDeleteAsync(
                     carbs, [.. byCause.Distinct(StringComparer.Ordinal)], writer, AuditReason(byCause.Key), DuplicatesOf(byCause.Key));
-            return dropped;
         }
     }
 
@@ -4126,7 +4132,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 Spans: withSpans ? StoredTreatmentSpans(db, legacyIds) : null,
                 CarbIntakes: carbIntakes,
                 ServedNotes: null),
-            react: origin == WriteOrigin.Live,
+            origin,
             announceNothingDeleted: false,
             ct);
     }
@@ -4136,21 +4142,20 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         IReadOnlyCollection<StateSpan> spans, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var deleted = 0;
+        List<TableRemoval> removed = [];
         foreach (var bySource in spans.Where(s => s.OriginalId is not null).GroupBy(s => s.Source))
         {
             var forms = LegacyIdCase.LookupForms([.. bySource.Select(s => s.OriginalId!)]);
             var served = db.StateSpans.IncludingDeleted().Where(s => s.Source == bySource.Key && forms.Contains(s.LegacyId!));
             // Stryker disable once String,NullCoalescing : the audit scope is free text that only the Postgres audit trail records, which no unit test reads
             var scope = $"notes_served_with_spans,data_source={bySource.Key ?? "null"}";
-            deleted += await db.AuditedSoftDeleteAsync(
+            AddRemoval(removed, typeof(V4Models.Note), await db.AuditedSoftDeleteNamingRowsAsync(
                 LegacyTreatmentTables.NotesDeletedWithSpans(db, bySource.Key, served),
-                _auditContext, scope, DuplicateDelete.EveryCopy, ct);
+                _auditContext, scope, DuplicateDelete.EveryCopy, ct));
         }
 
-        if (deleted > 0)
-            await ReportWrittenAsync([typeof(V4Models.Note)]);
-        return deleted;
+        await AnnounceRemovedAsync(removed, WriteOrigin.Live);
+        return removed.Sum(r => r.Count);
     }
 
     /// <inheritdoc />
@@ -4172,7 +4177,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 Spans: spans,
                 CarbIntakes: null,
                 ServedNotes: LegacyTreatmentTables.NotesServedWithSpans(db, source, spans)),
-            react: true,
+            WriteOrigin.Live,
             announceNothingDeleted: true,
             ct);
     }
@@ -4188,23 +4193,35 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         IQueryable<StateSpanEntity>? Spans, Guid[]? CarbIntakes, IQueryable<NoteEntity>? ServedNotes);
 
     /// <summary>
+    /// The <paramref name="Count"/> rows a delete took of one table, <paramref name="Deleted"/> by id, and the live rows
+    /// it made reads show in their place or under another identity, <paramref name="Shown"/>.
+    /// </summary>
+    private sealed record TableRemoval(Type Model, int Count, IReadOnlyList<Guid> Deleted, IReadOnlyList<Guid> Shown);
+
+    private static void AddRemoval(List<TableRemoval> removed, Type model, AuditedSoftDeleteResult<Guid> result)
+    {
+        if (result.Count > 0)
+            removed.Add(new TableRemoval(model, result.Count, result.Entities, [.. result.Promoted, .. result.Reidentified]));
+    }
+
+    /// <summary>
     /// The tables that lost rows, the device events and profile activations among them, and the device
     /// events promoted in place of deleted ones, by row id.
     /// </summary>
     private sealed record Removals(
-        List<Type> Tables, List<Guid> DeviceEventIds, IReadOnlyList<Guid> PromotedDeviceEventIds, List<Guid> ActivationIds);
+        List<TableRemoval> Tables, List<Guid> DeviceEventIds, IReadOnlyList<Guid> PromotedDeviceEventIds, List<Guid> ActivationIds);
 
     /// <summary>
     /// Sweeps the decomposed tables in one transaction, since a failure on a later table must not leave
     /// the treatment half deleted, and settles after its commit. These deletes bypass the repository
-    /// chokepoint; its device-event reaction is run by <see cref="SettleAfterDeleteAsync"/>, and the
-    /// v4-native delete broadcast is deferred to the glucose-unification follow-up. The device events
-    /// the delete took, and those it promoted, reach the <see cref="IDeviceEventReactor"/>
-    /// (<see cref="IDeviceEventRepository.ReactToDeleteAsync"/>) only when <paramref name="react"/>;
-    /// a delete that took nothing settles only when <paramref name="announceNothingDeleted"/>.
+    /// chokepoint; its device-event reaction and its announcement are run by
+    /// <see cref="SettleAfterDeleteAsync"/>. The device events the delete took, and those it promoted, reach
+    /// the <see cref="IDeviceEventReactor"/> (<see cref="IDeviceEventRepository.ReactToDeleteAsync"/>) only
+    /// when <paramref name="origin"/> is live; a delete that took nothing settles only when
+    /// <paramref name="announceNothingDeleted"/>.
     /// </summary>
     private async Task<int> DeleteDecomposedAsync(
-        NocturneDbContext db, DecomposedDelete delete, bool react, bool announceNothingDeleted, CancellationToken ct)
+        NocturneDbContext db, DecomposedDelete delete, WriteOrigin origin, bool announceNothingDeleted, CancellationToken ct)
     {
         var (deleted, removed) = await db.ExecuteInTransactionAsync(
             token => SweepDecomposedTablesAsync(db, delete, token), ct: ct);
@@ -4213,7 +4230,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Logger.LogDebug(
                 "Soft-deleted {Count} v4 records for {Treatments} legacy treatment(s)", deleted, delete.LegacyIds.Length);
 
-        await SettleAfterDeleteAsync(removed, announce: deleted > 0 || announceNothingDeleted, react, ct);
+        await SettleAfterDeleteAsync(
+            removed, announce: deleted > 0 || announceNothingDeleted, react: origin == WriteOrigin.Live, origin, ct);
         return deleted;
     }
 
@@ -4224,14 +4242,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         List<Guid> deviceEvents = [];
         IReadOnlyList<Guid> promotedDeviceEvents = [];
         List<Guid> activations = [];
-        List<Type> lostRows = [];
+        List<TableRemoval> lostRows = [];
         foreach (var table in DecomposedTreatmentTables.All)
         {
             var result = await table.SoftDeleteAsync(
                 db, delete.LegacyIds, delete.Source, _auditContext, delete.Scope, delete.Duplicates, kept: [], ct);
             count += result.Count;
-            if (result.Count > 0)
-                lostRows.Add(table.Model);
+            AddRemoval(lostRows, table.Model, result);
             if (table.Model == typeof(V4Models.DeviceEvent))
                 (deviceEvents, promotedDeviceEvents) = (result.Entities, result.Promoted);
             if (table.Model == typeof(V4Models.ProfileActivation))
@@ -4240,19 +4257,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         if (delete.CarbIntakes is { Length: > 0 } carbIntakes)
         {
-            var carbs = await db.AuditedSoftDeleteAsync(
+            var carbs = await db.AuditedSoftDeleteNamingRowsAsync(
                 db.CarbIntakes.Where(c => carbIntakes.Contains(c.Id)), _auditContext, delete.Scope, delete.Duplicates, ct);
-            count += carbs;
-            if (carbs > 0)
-                lostRows.Add(typeof(V4Models.CarbIntake));
+            count += carbs.Count;
+            AddRemoval(lostRows, typeof(V4Models.CarbIntake), carbs);
         }
 
         if (delete.Spans is not null)
         {
-            var spans = await db.AuditedSoftDeleteAsync(delete.Spans, _auditContext, delete.Scope, delete.Duplicates, ct);
-            count += spans;
-            if (spans > 0)
-                lostRows.Add(typeof(StateSpan));
+            var spans = await db.AuditedSoftDeleteNamingRowsAsync(delete.Spans, _auditContext, delete.Scope, delete.Duplicates, ct);
+            count += spans.Count;
+            AddRemoval(lostRows, typeof(StateSpan), spans);
         }
 
         return (count, new Removals(lostRows, deviceEvents, promotedDeviceEvents, activations));
@@ -4263,16 +4278,106 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// it removed, and, when <paramref name="react"/>, runs the device-event reaction. Without
     /// <paramref name="announce"/> the first two are skipped: a delete that took nothing has nothing to announce.
     /// </summary>
-    private async Task SettleAfterDeleteAsync(Removals removed, bool announce, bool react, CancellationToken ct)
+    private async Task SettleAfterDeleteAsync(
+        Removals removed, bool announce, bool react, WriteOrigin origin, CancellationToken ct)
     {
         if (announce)
         {
-            await ReportWrittenAsync(removed.Tables);
+            await AnnounceRemovedAsync(removed.Tables, origin);
             await _profileActivationWriter.ResettleAfterRemovalAsync(removed.ActivationIds, ct);
         }
 
         if (react)
             await _repositories.DeviceEvents.ReactToDeleteAsync(removed.DeviceEventIds, removed.PromotedDeviceEventIds, ct);
+    }
+
+    /// <summary>
+    /// Publishes a committed delete as the repositories publish theirs: the deleted records, and as updates those
+    /// reads show in their place. A table that lost more than
+    /// <see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/> rows, or whose rows cannot be read, is
+    /// named with no record, and so is every table of a delete that is not live.
+    /// </summary>
+    private async Task AnnounceRemovedAsync(IReadOnlyList<TableRemoval> removed, WriteOrigin origin)
+    {
+        if (removed.Count == 0 || _changes is null)
+            return;
+
+        List<RecordTypeChange> changes = [];
+        await using var db = await _contexts.CreateAsync(CancellationToken.None);
+        foreach (var table in removed.GroupBy(r => r.Model).Select(ofModel => new TableRemoval(
+                     ofModel.Key, ofModel.Sum(r => r.Count),
+                     [.. ofModel.SelectMany(r => r.Deleted).Distinct()],
+                     [.. ofModel.SelectMany(r => r.Shown).Distinct().Except(ofModel.SelectMany(r => r.Deleted))])))
+        {
+            RecordTypeChange? named = null;
+            if (origin == WriteOrigin.Live && table.Deleted.Count is > 0 and <= AuditedBulkDeleteExtensions.BroadcastMaterializationCap)
+            {
+                try
+                {
+                    named = new RecordTypeChange(
+                        table.Model, origin, [],
+                        await StoredRecordsAsync(db, table.Model, table.Shown),
+                        await StoredRecordsAsync(db, table.Model, table.Deleted));
+                }
+                catch (Exception ex) when (StoreFailure.Is(ex))
+                {
+                    Logger.LogWarning(ex, "The {Count} deleted {Model} records could not be read to announce them", table.Count, table.Model.Name);
+                }
+            }
+
+            changes.Add(named ?? new RecordTypeChange(table.Model, WriteOrigin.Backfill, [], [], []));
+        }
+
+        await _changes.PublishAsync(new RecordsChanged(changes), CancellationToken.None);
+    }
+
+    private static async Task<IReadOnlyList<object>> StoredRecordsAsync(
+        NocturneDbContext db, Type model, IReadOnlyList<Guid> ids)
+    {
+        if (ids.Count == 0)
+            return [];
+        if (model != typeof(StateSpan))
+            return await DecomposedTreatmentTables.All.Single(t => t.Model == model).StoredAsync(db, ids, CancellationToken.None);
+
+        var spans = await db.StateSpans.IncludingDeleted().AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(CancellationToken.None);
+        return [.. spans.Select(StateSpanMapper.ToDomainModel)];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StoredTreatmentRow>> GetRowsFromSourceAsync(
+        string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default)
+    {
+        if (legacyIds.Count == 0)
+            return [];
+
+        string[] ids = [.. legacyIds];
+        var forms = LegacyIdCase.LookupForms(ids);
+        await using var db = await _contexts.CreateAsync(ct);
+        return await RowsAsync(
+            table => table.IdsFromSourceAsync(db, source, ids, ct),
+            LegacyTreatmentTables.ServedStateSpansFromSource(db, source).Where(s => forms.Contains(s.LegacyId!)),
+            ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StoredTreatmentRow>> GetRowsInWindowAsync(string? find, CancellationToken ct = default)
+    {
+        if (WindowOf(find) is not var (from, to))
+            return [];
+
+        await using var db = await _contexts.CreateAsync(ct);
+        return await RowsAsync(
+            table => table.IdsInWindowAsync(db, from, to, ct), LegacyTreatmentTables.ServedStateSpansInWindow(db, from, to), ct);
+    }
+
+    private static async Task<IReadOnlyList<StoredTreatmentRow>> RowsAsync(
+        Func<DecomposedTreatmentTable, Task<List<Guid>>> idsIn, IQueryable<StateSpanEntity> spans, CancellationToken ct)
+    {
+        List<StoredTreatmentRow> rows = [];
+        foreach (var table in DecomposedTreatmentTables.All)
+            rows.AddRange((await idsIn(table)).Select(id => new StoredTreatmentRow(table.Model, id)));
+        rows.AddRange((await spans.Select(s => s.Id).ToListAsync(ct)).Select(id => new StoredTreatmentRow(typeof(StateSpan), id)));
+        return rows;
     }
 
     /// <inheritdoc />
@@ -4654,17 +4759,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return !stored || !rewritesLaterState;
     }
 
-    /// <inheritdoc />
-    public async Task<long> BulkDeleteAsync(string? find, WriteOrigin origin, CancellationToken ct = default)
+    /// <summary>The window <see cref="BulkDeleteAsync"/> sweeps for <paramref name="find"/>, or null when it refuses the find.</summary>
+    private (DateTime? From, DateTime? To)? WindowOf(string? find)
     {
-        await using var db = await _contexts.CreateAsync(ct);
-        // origin is accepted for interface uniformity; the v4-native delete broadcast is deferred to the glucose-unification follow-up (deletes here bypass the repository chokepoint).
         var findQuery = Core.Models.Queries.FindQuery.Parse(find);
 
         if (findQuery.IsEmpty)
         {
             Logger.LogWarning("BulkDelete refused: the find has no conditions");
-            return 0;
+            return null;
         }
 
         // This sweep deletes every record type in the window, so it can only honor pure
@@ -4674,18 +4777,28 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (findQuery.HasFieldFilters)
         {
             Logger.LogWarning("BulkDelete refused: the find carries field filters the by-time sweep cannot honor");
-            return 0;
+            return null;
         }
 
         if (!findQuery.TryGetTimeWindow(out var from, out var to))
-            return 0;
+            return null;
 
         if (from is null && to is null)
         {
             Logger.LogWarning("BulkDelete refused: the find has no parseable time range");
-            return 0;
+            return null;
         }
 
+        return (from, to);
+    }
+
+    /// <inheritdoc />
+    public async Task<long> BulkDeleteAsync(string? find, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (WindowOf(find) is not var (from, to))
+            return 0;
+
+        await using var db = await _contexts.CreateAsync(ct);
         var scope = $"timestamp={from:O}..{to:O}";
 
         var activationIds = await DecomposedTreatmentTables.All
@@ -4700,23 +4813,21 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             long deleted = -await LegacyTreatmentTables.NotesServedWithAnotherRecord(db)
                     .InWindow(from, to)
                 .LongCountAsync(token);
-            List<Type> lostRows = [];
+            List<TableRemoval> lostRows = [];
             foreach (var table in DecomposedTreatmentTables.All)
             {
                 var tableDeleted = await table.SoftDeleteInWindowAsync(db, from, to, _auditContext, scope, token);
-                deleted += tableDeleted;
-                if (tableDeleted > 0)
-                    lostRows.Add(table.Model);
+                deleted += tableDeleted.Count;
+                AddRemoval(lostRows, table.Model, tableDeleted);
             }
-            var spansDeleted = await db.AuditedSoftDeleteAsync(
+            var spansDeleted = await db.AuditedSoftDeleteNamingRowsAsync(
                 LegacyTreatmentTables.ServedStateSpansInWindow(db, from, to), _auditContext, scope, ct: token);
-            deleted += spansDeleted;
-            if (spansDeleted > 0)
-                lostRows.Add(typeof(StateSpan));
+            deleted += spansDeleted.Count;
+            AddRemoval(lostRows, typeof(StateSpan), spansDeleted);
             return (deleted, lostRows);
         }, ct: ct);
 
-        await SettleAfterDeleteAsync(new Removals(written, [], [], activationIds), announce: true, react: false, ct);
+        await SettleAfterDeleteAsync(new Removals(written, [], [], activationIds), announce: true, react: false, origin, ct);
         Logger.LogInformation("BulkDelete: removed {Total} v4 treatment records from={From} to={To}", total, from, to);
         return total;
     }

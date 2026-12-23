@@ -103,6 +103,13 @@ internal interface ITreatmentDecomposer
     /// <inheritdoc cref="ITreatmentService.DeleteFromSourceAsync"/>
     Task<int> DeleteFromSourceAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default);
 
+    /// <summary>The rows <see cref="DeleteFromSourceAsync"/> would delete.</summary>
+    Task<IReadOnlyList<StoredTreatmentRow>> GetRowsFromSourceAsync(
+        string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default);
+
+    /// <summary>The rows <see cref="BulkDeleteAsync"/> would delete; none for a find it refuses.</summary>
+    Task<IReadOnlyList<StoredTreatmentRow>> GetRowsInWindowAsync(string? find, CancellationToken ct = default);
+
     /// <inheritdoc cref="ITreatmentService.GetStoredIdsFromSourceAsync"/>
     Task<IReadOnlyDictionary<string, DateTime>> GetLegacyIdsFromSourceAsync(
         string source, DateTime from, DateTime to, CancellationToken ct = default);

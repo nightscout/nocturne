@@ -255,6 +255,69 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         return primaries;
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// A record holding a Note is found before the meals, since its treatment can be one, and the Notes last, since
+    /// they are served as part of whatever was found.
+    /// </remarks>
+    public async Task<ServedRows> GetServedAroundAsync(
+        IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var noteTable = LegacyTreatmentTables.KeyedTableOf<Note>();
+        var around = await ShownAsync(db, rows, ct);
+        foreach (var table in LegacyTreatmentTables.All)
+        {
+            var ofTable = IdsOf(rows, table);
+            if (ofTable.Count > 0)
+                around.AddRange((await table.CopiesAsync(db, ofTable, new HashSet<Guid>(), ct)).SelectMany(g => g.Members.Append(g.Shown)));
+        }
+
+        var noteKeys = around.Select(r => r.Record).OfType<Note>().Select(n => n.LegacyId).OfType<string>().Distinct().ToList();
+        if (noteKeys.Count > 0)
+        {
+            foreach (var table in LegacyTreatmentTables.All.Where(t => t != noteTable))
+                around.AddRange(await table.LiveByTreatmentKeyAsync(db, noteKeys, ct));
+        }
+
+        around.AddRange(await PartnersAsync(db, around, ct));
+        var keys = around.Select(r => LegacyTreatmentTables.ServedKey(r.Record)).OfType<string>().Distinct().ToList();
+        if (keys.Count > 0)
+            around.AddRange(await noteTable.LiveByTreatmentKeyAsync(db, keys, ct));
+
+        var found = rows.Concat(around.Select(r => new StoredTreatmentRow(r.Table.Model, r.Id))).ToHashSet();
+        return new ServedRows(found, await ServedFromAsync(db, found, ct));
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Treatment>> GetServedFromAsync(
+        IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await ServedFromAsync(db, rows, ct);
+    }
+
+    private async Task<IReadOnlyList<Treatment>> ServedFromAsync(
+        NocturneDbContext db, IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct) =>
+        await AssembleAsync(db, await ShownAsync(db, rows, ct), ct);
+
+    private static async Task<List<FetchedRecord>> ShownAsync(
+        NocturneDbContext db, IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct)
+    {
+        var shown = new List<FetchedRecord>();
+        foreach (var table in LegacyTreatmentTables.All)
+        {
+            var ofTable = IdsOf(rows, table);
+            if (ofTable.Count > 0)
+                shown.AddRange(await table.ShownAsync(db, ofTable, ct));
+        }
+
+        return shown;
+    }
+
+    private static List<Guid> IdsOf(IEnumerable<StoredTreatmentRow> rows, ILegacyTreatmentTable table) =>
+        [.. rows.Where(r => r.Model == table.Model).Select(r => r.Id).Distinct()];
+
     private readonly record struct ChangedRow(FetchedRecord Row, bool Created);
 
     /// <inheritdoc />

@@ -214,7 +214,11 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     {
         try
         {
-            await Repository.DeleteAsync(id, WriteOrigin.Live, ct);
+            await this.AnnouncingTreatmentDeleteAsync<bool>(typeof(TModel), id, async () =>
+            {
+                await Repository.DeleteAsync(id, WriteOrigin.Live, ct);
+                return true;
+            }, ct);
             return NoContent();
         }
         catch (KeyNotFoundException)

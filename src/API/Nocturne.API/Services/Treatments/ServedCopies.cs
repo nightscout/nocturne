@@ -19,6 +19,9 @@ internal sealed record CopyWrite(
 /// <summary>A stored row and the model it holds.</summary>
 internal readonly record struct StoredTreatmentRow(Type Model, Guid Id);
 
+/// <summary>The <paramref name="Treatments"/> reads serve from <paramref name="Rows"/>.</summary>
+internal sealed record ServedRows(IReadOnlyCollection<StoredTreatmentRow> Rows, IReadOnlyList<Treatment> Treatments);
+
 /// <summary>A treatment as reads serve it after a write, and whether a client that held what reads served before holds none under its id.</summary>
 internal sealed record ServedChange(Treatment Served, bool Created);
 

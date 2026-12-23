@@ -163,7 +163,11 @@ public class BolusController(
         if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
             return refusal;
 
-        var deleted = await ((IBolusRepository)Repository).DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
+        var repository = (IBolusRepository)Repository;
+        var stored = await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct);
+        var deleted = await this.AnnouncingTreatmentDeleteAsync(
+            typeof(Bolus), stored?.Id,
+            () => repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
         return deleted > 0 ? NoContent() : NotFound();
     }
 
