@@ -81,8 +81,8 @@ public class ConnectorAdminControllerTests
     private static IServiceProvider Scope()
     {
         var services = new ServiceCollection();
-        services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
-        services.AddScoped<ICategoryReadContext, CategoryReadContext>();
+        services.AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
+        services.AddScoped<ICategoryReadContext>(_ => new CategoryReadContext());
         services.AddScoped(provider =>
         {
             var statuses = new Mock<IConnectorHealthService>();
