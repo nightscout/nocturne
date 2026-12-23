@@ -11,10 +11,14 @@ interface Goal {
 
 /** Opens the editor, picks the measure of that exact name, sets a goal of at most the value and sends it. */
 async function writeGoal(page: Page, measure: string, value: string, submit: string): Promise<void> {
-  await page.getByTestId("goal-add").click();
   const editor = page.getByTestId("goal-editor");
+  // The first click may come before the page is hydrated, and then does nothing.
+  await expect(async () => {
+    if (!(await editor.isVisible())) await page.getByTestId("goal-add").click();
+    await expect(editor).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
   await editor.getByTestId("goal-search").fill(measure);
-  await editor.getByTestId("goal-fact").filter({ has: page.getByText(measure, { exact: true }) }).first().click();
+  await editor.getByTestId("goal-fact").filter({ hasText: new RegExp(`^\\s*${measure}\\b`) }).first().click();
   await expect(editor.getByTestId("goal-measure")).toHaveText(measure);
   await editor.getByRole("radio", { name: "At most" }).click();
   await editor.getByRole("spinbutton", { name: "Value" }).fill(value);
@@ -53,6 +57,8 @@ test("a member proposes goals, an owner accepts one and declines one, sets the n
   await expect(cells(memberPage)).toHaveCount(1);
 
   await page.reload();
+  // The browser draws the server's chart again once the page is hydrated; a click before that does nothing.
+  await expect(page.locator('[data-testid="report-layered-chart"]:not([data-server-size])')).toBeVisible();
   await expect(proposal(page, "GMI")).toContainText(caretaker.username);
   await proposal(page, "GMI").getByRole("button", { name: "Accept" }).click();
   await expect(cells(page)).toHaveCount(2);
@@ -62,6 +68,8 @@ test("a member proposes goals, an owner accepts one and declines one, sets the n
 
   await page.getByRole("tab", { name: /^CV/ }).click();
   await expect(page.getByRole("heading", { name: "CV", exact: true })).toBeVisible();
+  // The old goal's buttons stay until it has faded out.
+  await expect(page.getByRole("button", { name: "Set the next step" })).toHaveCount(1);
   await page.getByRole("button", { name: "Set the next step" }).click();
   const editor = page.getByTestId("goal-editor");
   await editor.getByRole("spinbutton", { name: "Value" }).fill("33");
@@ -69,6 +77,7 @@ test("a member proposes goals, an owner accepts one and declines one, sets the n
   await expect(editor).toHaveCount(0);
   await expect(page.getByRole("tab", { name: /^CV/ })).toContainText("At most 33%");
 
+  await expect(page.getByRole("button", { name: "Retire goal" })).toHaveCount(1);
   await page.getByRole("button", { name: "Retire goal" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Retire goal" }).click();
   await expect(cells(page)).toHaveCount(1);
