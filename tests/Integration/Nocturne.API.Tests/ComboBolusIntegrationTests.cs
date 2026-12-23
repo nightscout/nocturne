@@ -54,6 +54,23 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         { Aaps, 0, 1.5 }, { CarePortal, 1.2, 0.8 }, { WithCarbs, 0, 2 }, { Whole, 1, 1 },
     };
 
+    public static TheoryData<string, string, double, double> UploadsOverEachVersion
+    {
+        get
+        {
+            var each = new TheoryData<string, string, double, double>();
+            foreach (var version in new[] { "v1", "v3" })
+            {
+                each.Add(version, Aaps, 0, 1.5);
+                each.Add(version, CarePortal, 1.2, 0.8);
+                each.Add(version, WithCarbs, 0, 2);
+                each.Add(version, Whole, 1, 1);
+            }
+
+            return each;
+        }
+    }
+
     private static string Iso(DateTimeOffset at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
 
     private static JsonObject With(string document, string field, JsonNode? value)
@@ -132,35 +149,33 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
     }
 
     [Theory]
-    [MemberData(nameof(Uploads))]
-    public async Task One_upload_reads_back_as_sent_and_its_extended_part_is_a_bolus(string sent, double atOnce, double extended)
+    [MemberData(nameof(UploadsOverEachVersion))]
+    public async Task One_upload_reads_back_as_sent_and_its_extended_part_is_a_bolus(
+        string version, string sent, double atOnce, double extended)
     {
         await ScheduleAsync(0.5);
         var before = await DeliveredAsync();
 
-        foreach (var version in new[] { "v1", "v3" })
-        {
-            var id = await UploadAsync(version, With(sent, "_id", null));
+        var id = await UploadAsync(version, With(sent, "_id", null));
 
-            BeTheUpload((await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject, sent);
-            BeTheUpload((await ReadAsync("/api/v3/treatments")).Should().ContainSingle().Subject, sent);
-            (await SendAsync(HttpMethod.Get, "/api/v1/count/treatments/where"))![0]!["count"]!.GetValue<long>().Should().Be(1);
-            var part = (await V4Async("insulin/temp-basals")).Should().ContainSingle().Subject;
-            part["origin"]!.GetValue<string>().Should().Be("ExtendedBolus");
-            part["scheduledRate"]!.GetValue<double>().Should().Be(0.5);
-            (await V4Async("insulin/boluses")).Sum(b => b["insulin"]!.GetValue<double>()).Should().Be(atOnce);
-            (await V4Async("insulin/boluses")).Should().HaveCount(atOnce > 0 ? 1 : 0);
-            (await V4Async("nutrition/carbs")).Should().HaveCount(JsonNode.Parse(sent)!["carbs"] is null ? 0 : 1);
-            var delivered = await DeliveredAsync();
-            delivered.Bolus.Should().BeApproximately(before.Bolus + atOnce + extended, 0.011);
-            delivered.Basal.Should().BeApproximately(before.Basal, 0.011);
+        BeTheUpload((await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject, sent);
+        BeTheUpload((await ReadAsync("/api/v3/treatments")).Should().ContainSingle().Subject, sent);
+        (await SendAsync(HttpMethod.Get, "/api/v1/count/treatments/where"))![0]!["count"]!.GetValue<long>().Should().Be(1);
+        var part = (await V4Async("insulin/temp-basals")).Should().ContainSingle().Subject;
+        part["origin"]!.GetValue<int>().Should().Be((int)Nocturne.Core.Models.V4.TempBasalOrigin.ExtendedBolus);
+        part["scheduledRate"]!.GetValue<double>().Should().Be(0.5);
+        (await V4Async("insulin/boluses")).Sum(b => b["insulin"]!.GetValue<double>()).Should().Be(atOnce);
+        (await V4Async("insulin/boluses")).Should().HaveCount(atOnce > 0 ? 1 : 0);
+        (await V4Async("nutrition/carbs")).Should().HaveCount(JsonNode.Parse(sent)!["carbs"] is null ? 0 : 1);
+        var delivered = await DeliveredAsync();
+        delivered.Bolus.Should().BeApproximately(before.Bolus + atOnce + extended, 0.011);
+        delivered.Basal.Should().BeApproximately(before.Basal, 0.011);
 
-            await SendAsync(HttpMethod.Delete, $"/api/{version}/treatments/{id}");
-            (await ReadAsync("/api/v1/treatments")).Should().BeEmpty();
-            (await V4Async("insulin/temp-basals")).Should().BeEmpty();
-            (await V4Async("insulin/boluses")).Should().BeEmpty();
-            (await DeliveredAsync()).Should().Be(before);
-        }
+        await SendAsync(HttpMethod.Delete, $"/api/{version}/treatments/{id}");
+        (await ReadAsync("/api/v1/treatments")).Should().BeEmpty();
+        (await V4Async("insulin/temp-basals")).Should().BeEmpty();
+        (await V4Async("insulin/boluses")).Should().BeEmpty();
+        (await DeliveredAsync()).Should().Be(before);
     }
 
     [Fact]
@@ -190,7 +205,7 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
 
         var delivered = await DeliveredAsync();
         delivered.Bolus.Should().BeApproximately(1.5, 0.011);
-        delivered.Basal.Should().BeApproximately(23.5, 0.011);
+        delivered.Basal.Should().BeApproximately(13.5, 0.011, "a loop's basal is known from its first record on, and half an hour of it was zero");
     }
 
     /// <summary>The same delivery sent both ways, the temp basal with the bolus AAPS puts in it.</summary>
@@ -207,16 +222,14 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
 
         var delivered = await DeliveredAsync();
         delivered.Bolus.Should().BeApproximately(1.5, 0.011);
-        delivered.Basal.Should().BeApproximately(12, 0.011);
+        delivered.Basal.Should().BeApproximately(7, 0.011, "a loop's basal is known from its first record on");
     }
 
     [Theory]
     [MemberData(nameof(Uploads))]
-    public async Task An_edit_changes_both_parts(string sent, double atOnce, double extended)
+    public async Task An_edit_changes_both_parts(string sent, double atOnce, double _)
     {
         var id = await UploadAsync("v3", JsonNode.Parse(sent)!.AsObject());
-        _ = extended;
-
         await SendAsync(HttpMethod.Patch, $"/api/v3/treatments/{id}", new { duration = 30, notes = "stopped" });
 
         var served = (await ReadAsync("/api/v3/treatments")).Should().ContainSingle().Subject;

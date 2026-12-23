@@ -134,18 +134,21 @@ public sealed class BasalRecords
     /// the time before that a pump's, so a longer read judges an instant as a shorter one does. Pump records are read
     /// only to the window's end, so one between the window and a dose after it is not seen. With no dose read, the
     /// whole window is a pump's. A temp basal or an algorithm bolus makes the pump a closed loop, whose uploads may start
-    /// later than its use, so its time before the first of them is unknown. A temp basal's end and a suspension's
+    /// later than its use, so its time before the first of them is unknown. An extended bolus given beside the basal shows a
+    /// pump, and not a loop. A temp basal's end and a suspension's
     /// inferred end are not pump records.
     /// </remarks>
     private (IntervalSet OnInjections, IntervalSet Unknown) BasalRoute(IntervalSet window, long untilMills)
     {
         var readStart = ReadStart(From).ToMills();
-        var loop = _temps.Select(t => t.StartMills)
+        var extendedBoluses = _temps.Where(t => t.ExtendedBolusRate is not null).Select(t => t.StartMills).Where(at => at < untilMills);
+        var loop = _temps.Where(t => t.ExtendedBolusRate is null).Select(t => t.StartMills)
             .Concat(_algorithmBoluses.Select(at => at.ToMills()))
             .Where(at => at < untilMills)
             .ToList();
         var beforeLoop = loop.Count == 0 ? IntervalSet.Empty : IntervalSet.Of(From.ToMills(), loop.Min());
         var pump = loop
+            .Concat(extendedBoluses)
             .Concat(Suspensions.RecordedChanges.Where(at => at >= readStart && at < untilMills))
             .ToList();
         var doses = Doses().Where(at => at < untilMills).ToHashSet();

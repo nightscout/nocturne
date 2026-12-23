@@ -178,7 +178,7 @@ public class TempBasalRateReresolverTests
                 temps.Where(t => after is null || t.StartTimestamp > after.Value.Start).Take(limit).ToList());
         _tempBasals
             .Setup(r => r.SetScheduleDerivedRateAsync(It.IsAny<Guid>(), -50, 0.4, 0.5, 1.0, It.IsAny<CancellationToken>()))
-            .Callback((Guid id, double _, double? _, double? _, double? _, CancellationToken _) => written.Add(id))
+            .Callback((Guid id, double? _, double? _, double? _, double? _, CancellationToken _) => written.Add(id))
             .ReturnsAsync(true);
         _basalRates.AnswersBasalRates(_ => 1.0);
 

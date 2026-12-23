@@ -1327,7 +1327,11 @@ public class V4ToLegacyProjectionServiceTests
         _bolusRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(1);
         _bgCheckRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(4);
         _deviceEventRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(8);
-        _tempBasalRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(16);
+        _dbContext.TempBasals.AddRange(Enumerable.Range(0, 16).Select(i => new TempBasalEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = from.AddMinutes(i), Origin = nameof(TempBasalOrigin.ExtendedBolus),
+            CorrelationId = Guid.CreateVersion7(), ExtendedBolusRate = i % 2 == 0 ? 1 : null,
+        }));
         _dbContext.BolusCalculations.AddRange(Enumerable.Range(0, 32).Select(i => new BolusCalculationEntity
         {
             Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = from.AddMinutes(i), CorrelationId = Guid.CreateVersion7(),

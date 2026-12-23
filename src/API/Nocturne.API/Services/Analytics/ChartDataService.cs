@@ -325,14 +325,15 @@ public class ChartDataService : IChartDataService
     /// the end of the newest temp basal, or the start of an open one. A pump running its scheduled
     /// basal has no temp basal to show for it, which AAPS leaves for long stretches while its
     /// devicestatus keeps reporting the pump every loop, so the temp basals alone date the pump's
-    /// last contact to whenever the last one ended.
+    /// last contact to whenever the last one ended. An extended bolus given beside the basal runs for hours with no word
+    /// from the pump, so it counts at its start.
     /// </summary>
     internal static long? LastPumpSyncMills(IEnumerable<TempBasal> tempBasals, PumpSnapshot? latestPump)
     {
         long? latest = null;
         foreach (var tb in tempBasals)
         {
-            var end = tb.EndMills ?? tb.StartMills;
+            var end = tb.ExtendedBolusRate is null ? tb.EndMills ?? tb.StartMills : tb.StartMills;
             if (latest is null || end > latest)
                 latest = end;
         }

@@ -249,7 +249,11 @@ public sealed class InsulinDeliveryReader(
 
         var scheduled = new ScheduledBasal(profile.Segments, profile.Overrides);
         foreach (var tb in unfilled)
+        {
             tb.ScheduledRate = scheduled.At(tb.StartMills);
+            if (tb.ExtendedBolusRate is { } extended)
+                tb.Rate = (tb.ScheduledRate ?? 0) + extended;
+        }
     }
 
     private static bool MissesScheduledRate(TempBasal tempBasal) =>
