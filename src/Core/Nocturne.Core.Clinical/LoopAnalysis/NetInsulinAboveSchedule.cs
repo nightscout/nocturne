@@ -131,10 +131,11 @@ public sealed class NetInsulinAboveSchedule
             [.. scheduled.Where(s => s.End > s.Start).OrderBy(s => s.Start)])];
         _doses = [.. doses.Where(d => d.Units > 0).OrderBy(d => d.Mills)];
         _given = given is null ? _doses : [.. given.Where(d => d.Units > 0).OrderBy(d => d.Mills)];
+        TempBasal[] extended = [.. (temps ?? []).Where(t => t.Origin == TempBasalOrigin.ExtendedBolus)];
         _extendedBolusStarts =
         [
-            .. (temps ?? [])
-                .Where(t => t.Origin == TempBasalOrigin.ExtendedBolus)
+            .. extended
+                .Where(t => !IsRestOfACopy(t, extended))
                 .GroupBy(t => (t.Id, t.RecordStartMills))
                 .Select(record => record
                     .Where(t => GaveBolus(t.StartMills, t.EndMills!.Value))
@@ -154,6 +155,16 @@ public sealed class NetInsulinAboveSchedule
     /// pieces it runs in. Its insulin is in <see cref="Pieces"/>, so it is not among <see cref="Doses"/>.
     /// </summary>
     public IReadOnlyList<long> ExtendedBolusStarts => _extendedBolusStarts;
+
+    /// <summary>
+    /// Whether <paramref name="piece"/> is what clipping left of another stream's copy of a bolus among
+    /// <paramref name="extended"/> (<see cref="StatisticsService.MirrorSkewTolerance"/>), which gave the time before it.
+    /// </summary>
+    private static bool IsRestOfACopy(TempBasal piece, TempBasal[] extended) =>
+        piece.StartMills > piece.RecordStartMills
+        && extended.Any(t => t.Id != piece.Id
+            && t.StartMills < piece.StartMills
+            && Math.Abs(t.RecordStartMills - piece.RecordStartMills) <= StatisticsService.MirrorSkewTolerance.TotalMilliseconds);
 
     private bool GaveBolus(long start, long end)
     {

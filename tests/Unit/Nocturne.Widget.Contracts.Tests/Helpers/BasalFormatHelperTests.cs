@@ -15,7 +15,6 @@ public class BasalFormatHelperTests
     [Theory]
     [InlineData(BasalDeliveryOrigin.Algorithm, 1.125, "Temp basal 1.125 U/h")]
     [InlineData(BasalDeliveryOrigin.Manual, 0.025, "Temp basal 0.025 U/h")]
-    [InlineData(BasalDeliveryOrigin.ExtendedBolus, 2.0, "Temp basal 2 U/h")]
     [InlineData(BasalDeliveryOrigin.Algorithm, 0.0, "Temp basal 0 U/h")]
     [InlineData(BasalDeliveryOrigin.Scheduled, 0.8, "Basal 0.8 U/h")]
     [InlineData(BasalDeliveryOrigin.Inferred, 0.8, "Basal 0.8 U/h")]

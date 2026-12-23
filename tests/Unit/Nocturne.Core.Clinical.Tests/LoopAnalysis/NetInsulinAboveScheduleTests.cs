@@ -237,6 +237,33 @@ public class NetInsulinAboveScheduleTests
     }
 
     [Fact]
+    public void ExtendedBolusStarts_HoldOneStartForABolusAnotherDeviceCopied()
+    {
+        var own = Temp(0, 60, 3.0, TempBasalOrigin.ExtendedBolus);
+        var copy = Temp(1, 60, 3.0, TempBasalOrigin.ExtendedBolus);
+        (own.Id, copy.Id, copy.Device) = (Guid.NewGuid(), Guid.NewGuid(), "mirror");
+        var (clipped, _) = NetInsulinAboveSchedule.ClipTempBasals([own, copy], PumpSuspensions.None, T0Mills + 2 * Hour);
+        clipped.Should().HaveCount(2, "the copy outlasts the bolus by a minute");
+
+        new NetInsulinAboveSchedule(
+                clipped.Select(t => new DeliveredBasalSegment(t.StartMills, t.EndMills!.Value, 3.0, BasalDeliveryOrigin.ExtendedBolus)),
+                [new(T0Mills, T0Mills + 2 * Hour, 1.0)], [], temps: clipped)
+            .ExtendedBolusStarts.Should().Equal(clipped.Min(t => t.StartMills));
+    }
+
+    [Fact]
+    public void ExtendedBolusStarts_HoldABolusOnceWhenASuspensionCutsIt()
+    {
+        var bolus = Temp(0, 60, 3.0, TempBasalOrigin.ExtendedBolus);
+        var (first, rest) = (bolus.WithSpan(T0Mills, T0Mills + 20 * Minute), bolus.WithSpan(T0Mills + 30 * Minute, T0Mills + Hour));
+
+        new NetInsulinAboveSchedule(
+                new[] { first, rest }.Select(t => new DeliveredBasalSegment(t.StartMills, t.EndMills!.Value, 3.0, BasalDeliveryOrigin.ExtendedBolus)),
+                [new(T0Mills, T0Mills + Hour, 1.0)], [], temps: [first, rest])
+            .ExtendedBolusStarts.Should().Equal(T0Mills);
+    }
+
+    [Fact]
     public void OverrideScaleFactor_ScalesTheBaseline()
     {
         var baseline = new ScheduledBasal(

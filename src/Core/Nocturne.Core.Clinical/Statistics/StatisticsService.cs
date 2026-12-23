@@ -2374,7 +2374,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// How far after an open temp basal another stream may stamp its copy of that same temp: two
     /// loop cycles. See <see cref="ClipOverlappingTempBasals"/>.
     /// </summary>
-    private static readonly TimeSpan MirrorSkewTolerance = TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan MirrorSkewTolerance = TimeSpan.FromMinutes(10);
 
     /// <summary>
     /// Where to start reading temp basals for a window starting at <paramref name="windowStart"/>:

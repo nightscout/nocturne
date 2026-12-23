@@ -120,7 +120,6 @@ function cobPill(
 const TEMP_ORIGINS: readonly (BasalDeliveryOrigin | undefined)[] = [
   BasalDeliveryOrigin.Algorithm,
   BasalDeliveryOrigin.Manual,
-  BasalDeliveryOrigin.ExtendedBolus,
 ];
 
 /** A pump's own rate comes before a long-acting dose, and the dose before the schedule's rate. */

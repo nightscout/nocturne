@@ -291,7 +291,10 @@ public sealed class CurrentBasalReader(
         new()
         {
             Rate = ScaledRounding.Round(rate, RateDigits),
-            Origin = piece.Origin.ToDeliveryOrigin(),
+            // An installed widget drops a whole summary that names an origin it does not know
+            Origin = piece.Origin == TempBasalOrigin.ExtendedBolus
+                ? BasalDeliveryOrigin.Manual
+                : piece.Origin.ToDeliveryOrigin(),
             StartMills = piece.RecordStartMills,
             EndMills = RecordOf(piece, records)?.EndMills,
         };

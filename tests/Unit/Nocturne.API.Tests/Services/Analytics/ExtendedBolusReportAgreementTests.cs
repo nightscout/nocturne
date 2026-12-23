@@ -57,14 +57,23 @@ public class ExtendedBolusReportAgreementTests
             [], [], temps, PumpSuspensions.None, [], Start, Start.AddDays(1), To);
     }
 
-    private static async Task<DailyProfileRange> DailyProfileAsync(BasalSegment[] schedule)
+    /// <summary>The schedule cut to the window asked for, as the service cuts it.</summary>
+    private static IBasalSegmentService Segments(BasalSegment[] schedule)
     {
         var segments = new Mock<IBasalSegmentService>();
         segments
             .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .Returns((long _, long _, CancellationToken _) => schedule.ToAsyncEnumerable());
+            .Returns((long from, long to, CancellationToken _) => schedule
+                .Where(s => s.EndMills > from && s.StartMills < to)
+                .Select(s => s with { StartMills = Math.Max(s.StartMills, from), EndMills = Math.Min(s.EndMills, to) })
+                .ToAsyncEnumerable());
+        return segments.Object;
+    }
+
+    private static async Task<DailyProfileRange> DailyProfileAsync(BasalSegment[] schedule)
+    {
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(Day(), PumpSuspensions.None, To);
-        var series = await new BasalSeriesBuilder(segments.Object, NullLogger<BasalSeriesBuilder>.Instance)
+        var series = await new BasalSeriesBuilder(Segments(schedule), NullLogger<BasalSeriesBuilder>.Instance)
             .BuildAsync(clipped, From, To, []);
         var insulin = LoopAnalysisService.NetInsulinOf(
             NetInsulinAboveSchedule.DeliveredFromSeries(series, To, evidence),
@@ -136,27 +145,32 @@ public class ExtendedBolusReportAgreementTests
         profile.Slots.Sum(s => s.ManualBoluses!.EventsPerDay).Should().Be(0);
     }
 
+    private static async Task<BasalPoint> FirstPointAsync(BasalSegment[] schedule, TempBasal temp, long from) =>
+        (await new BasalSeriesBuilder(Segments(schedule), NullLogger<BasalSeriesBuilder>.Instance)
+            .BuildAsync([temp], from, temp.EndMills!.Value, [])).Single();
+
     [Fact]
     public async Task TheChartSplitsTheExtendedBolusFromTheScheduleUnderIt()
     {
-        var segments = new Mock<IBasalSegmentService>();
-        var schedule = Schedule;
-        segments
-            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .Returns((long _, long _, CancellationToken _) => schedule.ToAsyncEnumerable());
-        var builder = new BasalSeriesBuilder(segments.Object, NullLogger<BasalSeriesBuilder>.Instance);
-        async Task<BasalPoint> PointAsync(TempBasal temp) =>
-            (await builder.BuildAsync([temp], temp.StartMills, temp.EndMills!.Value, [])).Single();
-
-        var split = await PointAsync(Temp(10, 12, 2.5, TempBasalOrigin.ExtendedBolus));
+        var extended = Temp(10, 12, 2.5, TempBasalOrigin.ExtendedBolus);
+        var split = await FirstPointAsync(Schedule, extended, extended.StartMills);
         (split.Origin, split.Rate, split.ScheduledRate, split.ExtendedBolusRate, split.FillColor).Should().Be(
             (BasalDeliveryOrigin.ExtendedBolus, 2.5, 1.0, 1.5, ChartColor.InsulinExtendedBolus));
-        var manual = await PointAsync(Temp(10, 12, 2.5, TempBasalOrigin.Manual));
+
+        var manual = await FirstPointAsync(Schedule, Temp(10, 12, 2.5, TempBasalOrigin.Manual), extended.StartMills);
         (manual.ExtendedBolusRate, manual.FillColor).Should().Be((null, ChartColor.InsulinTempBasal));
 
-        schedule = [];
-        var whole = await PointAsync(Temp(10, 12, 2.5, TempBasalOrigin.ExtendedBolus));
+        var whole = await FirstPointAsync([], extended, extended.StartMills);
         (whole.Origin, whole.Rate, whole.ExtendedBolusRate, whole.FillColor).Should().Be(
             (BasalDeliveryOrigin.ExtendedBolus, 2.5, null, ChartColor.InsulinTempBasal));
+    }
+
+    [Fact]
+    public async Task AChartThatOpensInsideTheExtendedBolusSplitsItAsAnyOther()
+    {
+        var opens = From + 11 * Hour + Hour / 2;
+        var point = await FirstPointAsync(Schedule, Temp(10, 12, 2.5, TempBasalOrigin.ExtendedBolus), opens);
+
+        (point.Timestamp, point.ScheduledRate, point.ExtendedBolusRate).Should().Be((opens, 1.0, 1.5));
     }
 }

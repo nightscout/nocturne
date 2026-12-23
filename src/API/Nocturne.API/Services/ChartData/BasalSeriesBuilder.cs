@@ -36,7 +36,7 @@ internal sealed class BasalSeriesBuilder(
         logger.LogDebug("Building basal series from {Count} TempBasal records", sorted.Count);
 
         var scheduled = new ScheduledBasal(
-            await basalSegmentService.GetSegmentsAsync(startTime, endTime, ct).ToListAsync(ct),
+            await basalSegmentService.GetSegmentsAsync(ScheduledBasal.ReadStart(sorted, startTime), endTime, ct).ToListAsync(ct),
             overrides);
         var segments = scheduled.Segments([]);
         var cursor = 0;

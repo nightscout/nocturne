@@ -39,7 +39,17 @@ public sealed class ScheduledBasal
     /// reports none the rate at its start, since it runs at that rate plus the bolus until it ends.
     /// </summary>
     private double? Measured(TempBasal temp) =>
-        temp.ScheduledRate ?? (temp.Origin == TempBasalOrigin.ExtendedBolus ? At(temp.RecordStartMills) : null);
+        temp.ScheduledRate ?? (IsMeasuredAtItsStart(temp) ? At(temp.RecordStartMills) : null);
+
+    private static bool IsMeasuredAtItsStart(TempBasal temp) =>
+        temp.ScheduledRate is null && temp.Origin == TempBasalOrigin.ExtendedBolus;
+
+    /// <summary>
+    /// Where the profile and the overrides must be read from to measure <paramref name="temps"/> from
+    /// <paramref name="start"/> on: earlier than it when an extended bolus that is measured at its own start began before.
+    /// </summary>
+    public static long ReadStart(IEnumerable<TempBasal> temps, long start) =>
+        temps.Where(IsMeasuredAtItsStart).Select(t => t.RecordStartMills).Append(start).Min();
 
     /// <summary>The rate at <paramref name="mills"/> where no temp basal reports one, or null outside the profile.</summary>
     public double? At(long mills)
