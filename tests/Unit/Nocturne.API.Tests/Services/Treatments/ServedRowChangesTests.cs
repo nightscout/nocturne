@@ -254,6 +254,48 @@ public sealed class ServedRowChangesTests : IDisposable
         Held().Sum(t => t.Carbs ?? 0).Should().Be(0);
     }
 
+    /// <summary>The entry dialog deletes the parts of a meal, and restores them, in requests of their own at once.</summary>
+    [Fact]
+    public async Task A_meal_whose_halves_are_deleted_and_restored_at_once_is_told_as_reads_serve_it()
+    {
+        await UploadAsync(Dose("Meal Bolus", First));
+        var bolus = await SingleIdAsync(db => db.Boluses.Select(b => b.Id));
+        var carbs = await SingleIdAsync(db => db.CarbIntakes.Select(c => c.Id));
+
+        await AtOnceAsync(
+            (typeof(Bolus), bolus, () => _boluses.DeleteAsync(bolus, WriteOrigin.Live)),
+            (typeof(CarbIntake), carbs, () => _carbs.DeleteAsync(carbs, WriteOrigin.Live)));
+
+        await HoldsWhatReadsServeAsync(0);
+
+        await AtOnceAsync(
+            (typeof(Bolus), bolus, () => _boluses.RestoreAsync(bolus, WriteOrigin.Live)),
+            (typeof(CarbIntake), carbs, () => _carbs.RestoreAsync(carbs, WriteOrigin.Live)));
+
+        await HoldsWhatReadsServeAsync(1);
+    }
+
+    /// <summary>The first commits, and is told, once the second has read what clients hold, or cannot; then the second commits.</summary>
+    private async Task AtOnceAsync((Type Model, Guid Id, Func<Task> Write) first, (Type Model, Guid Id, Func<Task> Write) second)
+    {
+        var firstRead = new TaskCompletionSource();
+        var secondRead = new TaskCompletionSource();
+        var one = DeleteAsync(first.Model, first.Id, async () =>
+        {
+            firstRead.SetResult();
+            await Task.WhenAny(secondRead.Task, Task.Delay(TimeSpan.FromMilliseconds(500)));
+            await first.Write();
+        });
+        await firstRead.Task;
+        var other = DeleteAsync(second.Model, second.Id, async () =>
+        {
+            secondRead.SetResult();
+            await one;
+            await second.Write();
+        });
+        await Task.WhenAll(one, other);
+    }
+
     [Fact]
     public async Task A_v4_delete_of_a_doses_note_updates_the_dose()
     {

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Contracts.Events;
@@ -36,6 +37,19 @@ internal sealed class ServedRowChanges(
     /// <summary>Rows whose treatments are read together.</summary>
     internal const int RowsPerRead = 1_000;
 
+    /// <summary>
+    /// Held by a tenant's write from the first read to the send. The halves of a meal deleted in two requests at once
+    /// would each compare with a read the other is missing from, and neither would tell of the carbs left between them.
+    /// In-process, so two API processes can still cross.
+    /// </summary>
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Gates = new();
+
+    /// <summary>
+    /// How long a write waits for the one before it, which can be waiting for an upstream. It then goes on: a delete is
+    /// worth more than the order of its events.
+    /// </summary>
+    private static readonly TimeSpan TurnWithin = TimeSpan.FromSeconds(10);
+
     /// <summary>The audit actor of the reads made for a history-clamped caller.</summary>
     private const string Actor = "treatment-row-changes";
 
@@ -52,11 +66,33 @@ internal sealed class ServedRowChanges(
     public async Task<T> AnnounceAsync<T>(
         Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct)
     {
+        var named = await ReadAsync(
+            async _ => (IReadOnlyList<StoredTreatmentRow>)
+                [.. (await rows()).Where(r => LegacyTreatmentTables.Models.Contains(r.Model)).Distinct()],
+            []);
+        if (named.Count == 0)
+            return await write();
+
+        var gate = Gates.GetOrAdd(services.GetService<ITenantAccessor>()?.TenantId ?? Guid.Empty, _ => new SemaphoreSlim(1, 1));
+        var entered = await gate.WaitAsync(TurnWithin, ct);
+        try
+        {
+            return await AnnounceNamedAsync(named, write, ct);
+        }
+        finally
+        {
+            if (entered)
+                gate.Release();
+        }
+    }
+
+    private async Task<T> AnnounceNamedAsync<T>(IReadOnlyList<StoredTreatmentRow> named, Func<Task<T>> write, CancellationToken ct)
+    {
         var before = await ReadAsync(
             async projection =>
             {
                 List<ServedRows> served = [];
-                foreach (var chunk in (await rows()).Where(r => LegacyTreatmentTables.Models.Contains(r.Model)).Distinct().Chunk(RowsPerRead))
+                foreach (var chunk in named.Chunk(RowsPerRead))
                     served.Add(await projection.GetServedAroundAsync(chunk, ct));
                 return served;
             },
