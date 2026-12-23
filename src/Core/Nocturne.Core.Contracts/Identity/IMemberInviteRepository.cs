@@ -64,7 +64,10 @@ public interface IMemberInviteRepository
     /// <summary>The invites of <paramref name="tenantId"/> with their uses, newest first.</summary>
     Task<IReadOnlyList<MemberInviteRecord>> GetForTenantAsync(Guid tenantId, CancellationToken ct);
 
-    /// <summary>Revokes invite <paramref name="inviteId"/> of <paramref name="tenantId"/> at <paramref name="now"/>.</summary>
+    /// <summary>
+    /// Revokes invite <paramref name="inviteId"/> of <paramref name="tenantId"/> at <paramref name="now"/>, in one
+    /// statement conditioned on it not being revoked, so of two revocations at once one is stored and audited.
+    /// </summary>
     Task<MemberInviteRevocation> RevokeAsync(Guid inviteId, Guid tenantId, DateTime now, CancellationToken ct);
 
     /// <summary>

@@ -78,8 +78,7 @@ public class TargetRangeResolverTests : IDisposable
     [Fact]
     public async Task RangeReturnsBothTargetsFromOneResolution()
     {
-        _activeProfileResolver.Setup(r => r.GetActiveProfileNameAsync(NoonMills, default))
-            .ReturnsAsync("Night");
+        _activeProfileResolver.SetupActive("Night");
         var schedule = MakeSchedule((0, 80.0, 120.0), (6 * 3600, 90.0, 130.0));
         _repo.Setup(r => r.GetByProfileNameAsync("Night", default))
             .ReturnsAsync(new[] { schedule });
@@ -88,8 +87,9 @@ public class TargetRangeResolverTests : IDisposable
 
         low.Should().Be(90.0);
         high.Should().Be(130.0);
-        _activeProfileResolver.Verify(r => r.GetActiveProfileNameAsync(NoonMills, default), Times.Once);
-        _activeProfileResolver.Verify(r => r.GetCircadianAdjustmentAsync(NoonMills, default), Times.Once);
+        _activeProfileResolver.Verify(
+            r => r.GetActiveAtAsync(It.Is<IReadOnlyList<long>>(times => times.SequenceEqual(new[] { NoonMills })), default),
+            Times.Once);
     }
 
     [Fact]
@@ -98,8 +98,7 @@ public class TargetRangeResolverTests : IDisposable
         var schedule = MakeSchedule((0, 80.0, 120.0));
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(new[] { schedule });
-        _activeProfileResolver.Setup(r => r.GetCircadianAdjustmentAsync(NoonMills, default))
-            .ReturnsAsync(new CircadianAdjustment(200, 0));
+        _activeProfileResolver.SetupActive(adjustment: new CircadianAdjustment(200, 0));
 
         var low = await _sut.GetLowBGTargetAsync(NoonMills);
         var high = await _sut.GetHighBGTargetAsync(NoonMills);
@@ -152,8 +151,7 @@ public class TargetRangeResolverTests : IDisposable
     [Fact]
     public async Task UsesActiveProfileNameWhenSpecProfileIsNull()
     {
-        _activeProfileResolver.Setup(r => r.GetActiveProfileNameAsync(NoonMills, default))
-            .ReturnsAsync("Night");
+        _activeProfileResolver.SetupActive("Night");
         var schedule = MakeSchedule((0, 100.0, 140.0));
         _repo.Setup(r => r.GetByProfileNameAsync("Night", default))
             .ReturnsAsync(new[] { schedule });
@@ -260,8 +258,7 @@ public class TargetRangeResolverTests : IDisposable
     public async Task TheSnapshotsZoneComesBetweenThePatientsAndTheProfiles()
     {
         ProfileSettingsZone(Sydney);
-        _activeProfileResolver.Setup(r => r.GetActiveSchedulesAsync(NoonMills, default))
-            .ReturnsAsync(new ProfileActivationSnapshot { Targets = ByThreeClocks().Entries, Timezone = LosAngeles });
+        _activeProfileResolver.SetupActive(schedules: new ProfileActivationSnapshot { Targets = ByThreeClocks().Entries, Timezone = LosAngeles });
 
         (await _sut.FindBGTargetEntryAsync(NoonMills))!.Low.Should().Be(80.0);
 
@@ -275,8 +272,7 @@ public class TargetRangeResolverTests : IDisposable
     public async Task TheActivationsTimeshiftMovesTheTimeOfDayAndItsPercentageDoesNot()
     {
         StoredSchedule(ByThreeClocks());
-        _activeProfileResolver.Setup(r => r.GetCircadianAdjustmentAsync(NoonMills, default))
-            .ReturnsAsync(new CircadianAdjustment(200, 8 * 3_600_000L));
+        _activeProfileResolver.SetupActive(adjustment: new CircadianAdjustment(200, 8 * 3_600_000L));
 
         var entry = await _sut.FindBGTargetEntryAsync(NoonMills);
 
@@ -288,8 +284,7 @@ public class TargetRangeResolverTests : IDisposable
     public async Task TheActivationsSnapshotIsReadInPlaceOfTheStoredSchedule()
     {
         StoredSchedule(MakeSchedule((0, 80.0, 120.0)));
-        _activeProfileResolver.Setup(r => r.GetActiveSchedulesAsync(NoonMills, default))
-            .ReturnsAsync(new ProfileActivationSnapshot { Targets = MakeSchedule((0, 100.0, 140.0)).Entries });
+        _activeProfileResolver.SetupActive(schedules: new ProfileActivationSnapshot { Targets = MakeSchedule((0, 100.0, 140.0)).Entries });
 
         (await _sut.FindBGTargetRangeAsync(NoonMills)).Should().Be((100.0, 140.0));
         _repo.Verify(r => r.GetByProfileNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never,
@@ -300,8 +295,7 @@ public class TargetRangeResolverTests : IDisposable
     public async Task ASnapshotWithoutTargetsGivesNoEntryEvenWhenAStoredScheduleExists()
     {
         StoredSchedule(MakeSchedule((0, 80.0, 120.0)));
-        _activeProfileResolver.Setup(r => r.GetActiveSchedulesAsync(NoonMills, default))
-            .ReturnsAsync(new ProfileActivationSnapshot { Basal = [new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }] });
+        _activeProfileResolver.SetupActive(schedules: new ProfileActivationSnapshot { Basal = [new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }] });
 
         (await _sut.FindBGTargetEntryAsync(NoonMills)).Should().BeNull();
         (await _sut.FindBGTargetRangeAsync(NoonMills)).Should().BeNull();
@@ -383,8 +377,7 @@ public class TargetRangeResolverTests : IDisposable
         StoredSchedule(MakeSchedule((3600, 70.0, 180.0), (2 * 3600 + 1800, 80.0, 180.0), (22 * 3600, 90.0, 180.0)));
         PatientZone(Sydney);
         var shift = timeshift == 0 ? null : new CircadianAdjustment(100, timeshift);
-        _activeProfileResolver.Setup(r => r.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(shift);
+        _activeProfileResolver.SetupActive(adjustment: shift);
         Spans(new ProfileSpan("Default", 0, null, shift));
 
         var at = Utc(start);

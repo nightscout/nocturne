@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import { Button } from "#lib/components/ui/button/index.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
 
@@ -39,7 +40,11 @@
         <ArrowLeft class="w-4 h-4" />
         Back to sign-in
       </Button>
-      <p class="text-sm text-muted-foreground">Last updated: February 21, 2026</p>
+      {#if page.route.id === "/(legal)/terms"}
+        <p class="text-sm text-muted-foreground">Last updated: December 24, 2026</p>
+      {:else}
+        <p class="text-sm text-muted-foreground">Last updated: February 21, 2026</p>
+      {/if}
     </div>
   </footer>
 </div>
