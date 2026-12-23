@@ -3,6 +3,7 @@ using Moq;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Connectors;
@@ -186,6 +187,46 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         newest.ArrivedAt.Should().Be(At(9), "a report dated before it was stored arrived at its timestamp");
         tooOld.Should().BeNull("a report dated before the instant asked from is not read");
         notStoredYet.Should().BeNull("a row stored after the instant read was not there then");
+    }
+
+    [Fact]
+    public async Task GetWindowAsync_AnswersEveryInstantOfTheWindowAsGetNewestAsyncDoes()
+    {
+        await using var store = await OpenAsync();
+        var reports = Reports(store);
+        var (lower, higher) = Ids();
+        var now = DateTime.UtcNow;
+        await reports.BulkCreateAsync(
+        [
+            Report(now.AddMinutes(-9)),
+            Report(now.AddMinutes(-7), SensorState.Ok, id: lower),
+            Report(now.AddMinutes(-7), SensorState.Error, id: higher),
+            Report(now.AddMinutes(-5), state: null),
+            Report(now.AddMinutes(-4), dataSource: "nightscout"),
+            Report(now.AddMinutes(-3), device: "CareLink Guardian"),
+        ], WriteOrigin.Live);
+        await reports.BulkCreateAsync([Report(now.AddMinutes(2), SensorState.Error)], WriteOrigin.Live);
+        await reports.BulkCreateAsync([Report(now.AddMinutes(1), SensorState.Ok)], WriteOrigin.Live);
+        var deleted = Report(now.AddMinutes(-1));
+        await reports.BulkCreateAsync([deleted], WriteOrigin.Live);
+        await reports.DeleteByCorrelationIdAsync(deleted.CorrelationId!.Value, WriteOrigin.Live);
+        var stored = (await reports.GetWindowAsync(now.AddMinutes(-30), Later)).Select(r => r.Report.CreatedAt).Order().ToList();
+        store.Recorder.Clear();
+
+        var window = await reports.GetWindowAsync(now.AddMinutes(-30), Later);
+
+        store.Recorder.Count("SELECT").Should().Be(1);
+        DateTime[] instants = [stored[0].AddMilliseconds(-1), .. stored, Later];
+        var found = 0;
+        foreach (var asOf in instants)
+            foreach (var since in new[] { -30, -8, -6, -2, 0 }.Select(m => now.AddMinutes(m)))
+                foreach (var (device, source) in new[] { (CareLinkDevice, CareLinkSource), (CareLinkDevice, "nightscout"), ("CareLink Guardian", CareLinkSource), ("other", "other") })
+                {
+                    var newest = await reports.GetNewestAsync(device, source, since, asOf);
+                    window.NewestOf(device, source, since, asOf).Should().BeEquivalentTo(newest, $"{device} {source} {since:O} {asOf:O}");
+                    found += newest is null ? 0 : 1;
+                }
+        found.Should().BeGreaterThan(20);
     }
 
     [Theory]

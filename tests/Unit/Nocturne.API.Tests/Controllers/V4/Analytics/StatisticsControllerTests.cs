@@ -2308,8 +2308,8 @@ public partial class StatisticsControllerTests
 
         var payload = result.Result.Should().BeOfType<OkObjectResult>().Subject
             .Value.Should().BeOfType<MultiPeriodStatistics>().Subject;
-        var periods = new[] { payload.LastDay, payload.Last3Days, payload.LastWeek, payload.LastMonth, payload.Last90Days };
-        periods.Select(p => p.Reliability!.RecommendedMinimumDays).Should().Equal(1, 3, 7, 14, 14);
+        var periods = new[] { payload.LastDay, payload.Last3Days, payload.LastWeek, payload.Last14Days, payload.LastMonth, payload.Last90Days };
+        periods.Select(p => p.Reliability!.RecommendedMinimumDays).Should().Equal(1, 3, 7, 14, 14, 14);
     }
 
     [Fact]
@@ -3522,11 +3522,11 @@ public partial class StatisticsControllerTests
     {
         var now = DefaultNow.UtcDateTime;
         SetupGlucose(new[] { TimeSpan.FromHours(1), TimeSpan.FromHours(2), TimeSpan.FromDays(2),
-                TimeSpan.FromDays(5), TimeSpan.FromDays(20), TimeSpan.FromDays(60) }
+                TimeSpan.FromDays(5), TimeSpan.FromDays(10), TimeSpan.FromDays(20), TimeSpan.FromDays(60) }
             .Concat(Enumerable.Range(1, 10).Select(i => TimeSpan.FromMinutes(5 * i)))
             .Select(age => new SensorGlucose { Timestamp = now - age, Mgdl = 120 }).ToList());
         SetupEmptyTreatments();
-        var ages = new[] { TimeSpan.FromHours(1), TimeSpan.FromDays(2), TimeSpan.FromDays(60) };
+        var ages = new[] { TimeSpan.FromHours(1), TimeSpan.FromDays(2), TimeSpan.FromDays(10), TimeSpan.FromDays(60) };
         SetupBoluses(BolusKind.Manual, ages.Select(a => new Bolus { Timestamp = now - a, Insulin = 1 }));
         SetupBoluses(BolusKind.Algorithm, ages.Select(a => new Bolus { Timestamp = now - a, Insulin = 1, Kind = BolusKind.Algorithm }));
         _carbIntakeRepoMock
@@ -3562,15 +3562,15 @@ public partial class StatisticsControllerTests
 
         var payload = result.Result.Should().BeOfType<OkObjectResult>().Subject
             .Value.Should().BeOfType<MultiPeriodStatistics>().Subject;
-        var periods = new[] { payload.LastDay, payload.Last3Days, payload.LastWeek, payload.LastMonth, payload.Last90Days };
-        periods.Select(p => p!.EntryCount).Should().Equal(12, 13, 14, 15, 16);
-        periods.Select(p => p!.TreatmentCount).Should().Equal(2, 4, 4, 4, 6);
-        periods.Select(p => p!.InsulinDelivery!.TotalCarbs).Should().Equal(10, 20, 20, 20, 30);
-        periods.Select(p => p!.InsulinDelivery!.BasalCount).Should().Equal(2, 4, 4, 4, 6);
-        periods.Select(p => p!.InsulinDelivery!.ManualBolusCount).Should().Equal(1, 2, 2, 2, 3);
-        periods.Select(p => p!.InsulinDelivery!.AutomaticBolusCount).Should().Equal(1, 2, 2, 2, 3);
-        periods.Select(p => p!.InsulinDelivery!.TotalBasal).Should().Equal(11, 22, 22, 22, 33);
-        periods.Select(p => p!.InsulinDelivery!.TotalBolus).Should().Equal(2, 4, 4, 4, 6);
+        var periods = new[] { payload.LastDay, payload.Last3Days, payload.LastWeek, payload.Last14Days, payload.LastMonth, payload.Last90Days };
+        periods.Select(p => p!.EntryCount).Should().Equal(12, 13, 14, 15, 16, 17);
+        periods.Select(p => p!.TreatmentCount).Should().Equal(2, 4, 4, 6, 6, 8);
+        periods.Select(p => p!.InsulinDelivery!.TotalCarbs).Should().Equal(10, 20, 20, 30, 30, 40);
+        periods.Select(p => p!.InsulinDelivery!.BasalCount).Should().Equal(2, 4, 4, 6, 6, 8);
+        periods.Select(p => p!.InsulinDelivery!.ManualBolusCount).Should().Equal(1, 2, 2, 3, 3, 4);
+        periods.Select(p => p!.InsulinDelivery!.AutomaticBolusCount).Should().Equal(1, 2, 2, 3, 3, 4);
+        periods.Select(p => p!.InsulinDelivery!.TotalBasal).Should().Equal(11, 22, 22, 33, 33, 44);
+        periods.Select(p => p!.InsulinDelivery!.TotalBolus).Should().Equal(2, 4, 4, 6, 6, 8);
 
         _glucoseRepoMock.Verify(r => r.GetForAnalyticsAsync(
             It.Is<DateTime?>(d => d < now.AddDays(-89)), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),

@@ -189,7 +189,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
             return wholeValue;
 
         // Try to parse as number
-        if (double.TryParse(rawValue, out var numValue))
+        if (double.TryParse(rawValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var numValue))
             return double.IsFinite(numValue)
                 ? numValue
                 : throw new V3InvalidRequestException("Invalid request parameters");

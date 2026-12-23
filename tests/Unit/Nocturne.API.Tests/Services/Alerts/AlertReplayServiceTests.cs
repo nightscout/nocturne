@@ -24,6 +24,7 @@ namespace Nocturne.API.Tests.Services.Alerts;
 [Trait("Category", "Unit")]
 public class AlertReplayServiceTests
 {
+    private readonly Mock<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository> _sensorStates = new() { DefaultValue = DefaultValue.Mock };
     private readonly Mock<IAlertRepository> _alertRepository = new();
     private readonly Mock<IDndWindowRepository> _dndWindows = new();
     private readonly Mock<ITenantAlertSettingsRepository> _alertSettings = new();
@@ -88,7 +89,7 @@ public class AlertReplayServiceTests
             new Mock<Nocturne.Core.Contracts.Sleep.ISleepService>().Object,
             new Mock<Nocturne.Core.Contracts.Repositories.ITrackerRepository>().Object,
             _reservoirEstimation.Object,
-            Mock.Of<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository>(),
+            _sensorStates.Object,
             Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(stateSpans: _suspensionStore.Object),
             Mock.Of<Nocturne.Core.Contracts.Health.IFluidIntakeService>(),
@@ -375,6 +376,39 @@ public class AlertReplayServiceTests
         valueless.LastReadingAt.Should().Be(windowStart.AddMinutes(5));
         valueless.SensorState.Should().Be(new SensorStateSnapshot(SensorState.NoValue, windowStart.AddMinutes(10)));
         At(20).Should().Match<SensorContext>(c => c.LatestValue == 80m && c.SensorState == null && c.LastReadingAt == windowStart.AddMinutes(20));
+    }
+
+    [NativeFact]
+    public async Task The_sensors_reports_are_read_once_and_each_tick_carries_the_one_it_knew()
+    {
+        var windowStart = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { ThresholdRule(Guid.NewGuid(), "<", 70m) });
+        var readings = Enumerable.Range(0, 6).Select(i => Reading(windowStart.AddMinutes(5 * i), 100)).ToArray();
+        foreach (var reading in readings)
+            (reading.Device, reading.DataSource) = ("cgm", "connector");
+        SetupReadings(readings);
+        var reportedAt = windowStart.AddMinutes(10);
+        _sensorStates
+            .Setup(r => r.GetWindowAsync(
+                windowStart - SensorStateReports.MaxAge, windowStart.AddMinutes(30), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ArrivedSensorStateReport(
+                new SensorStateReport { Device = "cgm", DataSource = "connector", Timestamp = reportedAt, CreatedAt = reportedAt, State = SensorState.Error },
+                reportedAt)]);
+        var engine = new CapturingReplayEngine();
+        var sut = new AlertReplayService(
+            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
+
+        await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(30), CancellationToken.None);
+
+        engine.Input!.Ticks.Should().HaveCount(6);
+        engine.Input.Ticks.Where(t => t.Context.SensorState is { State: SensorState.Error }).Select(t => t.At)
+            .Should().Equal(engine.Input.Ticks.Select(t => t.At)
+                .Where(at => at >= reportedAt && at <= reportedAt + SensorStateReports.MaxAge));
+        _sensorStates.Verify(r => r.GetWindowAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _sensorStates.VerifyNoOtherCalls();
     }
 
     /// <summary>

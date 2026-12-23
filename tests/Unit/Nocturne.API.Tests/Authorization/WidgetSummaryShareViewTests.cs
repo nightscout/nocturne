@@ -72,6 +72,7 @@ public class WidgetSummaryShareViewTests
         ["V4OnBoardDetail.Device"] = Never,
         ["V4OnBoardDetail.BasalIob"] = OnBoard,
         ["V4OnBoardDetail.HoldsUntilMills"] = OnBoard,
+        ["V4OnBoardDetail.ExtendedBolusCountedWhole"] = Never,
 
         ["V4BasalStatus.Rate"] = Treatments,
         ["V4BasalStatus.Origin"] = Treatments,
