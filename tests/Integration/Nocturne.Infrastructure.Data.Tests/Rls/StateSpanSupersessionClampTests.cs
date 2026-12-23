@@ -757,10 +757,35 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         row.StartTimestamp = now.AddHours(movedToHours);
         settlement.Take(row, Sent("tt-superseder", row.StartTimestamp, null), SpanEndBy.Person);
 
-        var neighbours = await settlement.SaveAsync(ctx.SaveChangesAsync, CancellationToken.None);
+        var neighbours = await settlement.SaveAsync(CancellationToken.None);
 
         neighbours.Select(s => s.Id).Should().Equal(returned ? [older] : Array.Empty<Guid>());
         (await ReadAsync(older)).EndTimestamp.Should().BeCloseTo(now.AddHours(movedToHours), TimeSpan.FromMilliseconds(1));
+    }
+
+    /// <summary>
+    /// An open span the clamp shows is sent again with an end from before the window. PostgreSQL checks the row an
+    /// update leaves against the read policy, which no longer shows it.
+    /// </summary>
+    [Theory]
+    [InlineData(Writer.Upsert)]
+    [InlineData(Writer.Fold)]
+    [InlineData(Writer.Rewrite)]
+    [InlineData(Writer.Edit)]
+    public async Task ClampedWriter_EndsAVisibleSpanBeforeTheWindow(Writer writer)
+    {
+        var now = RecordTime.AtMillisecond(DateTime.UtcNow);
+        var open = Guid.NewGuid();
+        await DeleteUnkeyedSpansAsync();
+        await SeedAsync(Legacy(open, "tt-open", now.AddDays(-3), null, null));
+        var sent = Sent("tt-open", now.AddDays(-3), now.AddDays(-2));
+        sent.Id = "tt-open";
+
+        await WriteAsync(writer, clamped: true, sent);
+
+        (await ReadAsync(open)).EndTimestamp.Should().Be(now.AddDays(-2));
+        await using var scope = _provider.CreateAsyncScope();
+        (await ClampedRepository(scope).GetStateSpanByIdAsync("tt-open")).Should().BeNull("the write lifts no later read");
     }
 
     private static DateTime? At(double? hours) => hours is { } h ? Origin.AddHours(h) : null;
@@ -807,10 +832,12 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         await seed.StateSpans.Where(s => s.LegacyId == null).ExecuteDeleteAsync();
     }
 
-    private async Task WriteAsync(Writer writer, params StateSpan[] spans)
+    private Task WriteAsync(Writer writer, params StateSpan[] spans) => WriteAsync(writer, clamped: false, spans);
+
+    private async Task WriteAsync(Writer writer, bool clamped, params StateSpan[] spans)
     {
         await using var scope = _provider.CreateAsyncScope();
-        var repository = Repository(scope);
+        var repository = clamped ? ClampedRepository(scope) : Repository(scope);
         switch (writer)
         {
             case Writer.Upsert:

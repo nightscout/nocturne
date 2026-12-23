@@ -435,8 +435,7 @@ public class StateSpanRepository : IStateSpanRepository
         foreach (var (entity, sent) in mapped)
             settlement.Take(entity, sent, SpanEndBy.Fold);
 
-        var neighbours = await settlement.SaveAsync(
-            token => db.WriteWithHistoryClampLiftedAsync(db.SaveChangesAsync, token), cancellationToken);
+        var neighbours = await settlement.SaveAsync(cancellationToken);
         var changed = updated.OfType<StateSpanEntity>().Distinct().Where(settlement.Wrote);
         IReadOnlyList<StateSpan?> committed = [.. updated.Select(e => e is null ? null : settlement.Answer(e))];
         await PublishCommittedAsync(
@@ -489,7 +488,7 @@ public class StateSpanRepository : IStateSpanRepository
             foreach (var row in rows)
                 settlement.Take(row, sent[row.LegacyId!], SpanEndBy.Upload);
 
-            var neighbours = await settlement.SaveAsync(db.SaveChangesAsync, ct);
+            var neighbours = await settlement.SaveAsync(ct);
             return (
                 Written: rows.Select(r => r.LegacyId!).ToList(),
                 Updated: (IReadOnlyList<WrittenSpan>)[.. rows.Where(settlement.Wrote).Select(row => new WrittenSpan(row, settlement.Answer(row)))],
@@ -828,17 +827,13 @@ public class StateSpanRepository : IStateSpanRepository
                 governingByOriginalId[stateSpan.OriginalId!] = entity;
         }
 
-        async Task<int> SaveAsync(CancellationToken token) => hidden.Count == 0
-            ? await db.SaveChangesAsync(token)
-            : await db.WriteWithHistoryClampLiftedAsync(db.SaveChangesAsync, token);
-
         void RefuseMovedIntoWindow()
         {
             if (AnyInWindow(hidden, db.Clock.GetUtcNow().UtcDateTime))
                 throw new HistoryClampRefusalException();
         }
 
-        var neighbours = await settlement.SaveAsync(SaveAsync, cancellationToken, RefuseMovedIntoWindow);
+        var neighbours = await settlement.SaveAsync(cancellationToken, RefuseMovedIntoWindow);
 
         IReadOnlyList<StateSpanUpsert> committed =
             [.. written.Select(w => new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Row, w.Sent) : settlement.Answer(w.Row), w.Outcome, w.Held))];
@@ -1074,7 +1069,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// policy: a live span still open, or ended at or after the window's start.
     /// </summary>
     internal static bool AnyInWindow(IEnumerable<StateSpanEntity> rows, DateTime now) =>
-        rows.Any(row => row.DeletedAt is null && (row.EndTimestamp is not { } end || end >= now - HistoryClamp.Window));
+        rows.Any(row => row.DeletedAt is null && HistoryClamp.Shows(row.EndTimestamp, now));
 
     /// <summary>
     /// What an upsert answers for a row the clamp hid before the write: the span <paramref name="sent"/> as it
@@ -1170,7 +1165,7 @@ public class StateSpanRepository : IStateSpanRepository
             throw new DataExclusionWithoutEndException();
         if (keepRecordId)
             entity.LegacyId = legacyId;
-        var neighbours = await settlement.SaveAsync(db.SaveChangesAsync, cancellationToken);
+        var neighbours = await settlement.SaveAsync(cancellationToken);
         var edited = settlement.Answer(entity);
         await PublishAsync(ChangeOf(
             origin, updated: settlement.Wrote(entity) ? [new WrittenSpan(entity, edited)] : [], deleted: vacated, neighbours: neighbours));

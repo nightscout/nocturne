@@ -73,8 +73,11 @@ internal sealed class StateSpanSettlement(
     /// A tracked span the release wrote takes the release's end and pointer when the write left both as it
     /// read them. Otherwise the write's, which <see cref="Take"/> judged against the superseder the span named
     /// before the release, are written over the release's.
+    /// <para>
+    /// The save runs with the caller's history clamp lifted (<see cref="HistoryClampLiftExtensions"/>): the rows
+    /// it writes were read under the clamp or by a key the writer sent, and one may now end before the window.
+    /// </para>
     /// </remarks>
-    /// <param name="save">Saves the tracked changes.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <param name="check">Judges the rows once their ends are final, and throws to leave the store as it was.</param>
     /// <returns>
@@ -82,7 +85,7 @@ internal sealed class StateSpanSettlement(
     /// write did not take. They are read under the caller's own history clamp, so one it hides is not among them.
     /// </returns>
     public async Task<IReadOnlyList<StateSpanEntity>> SaveAsync(
-        Func<CancellationToken, Task<int>> save, CancellationToken ct, Action? check = null)
+        CancellationToken ct, Action? check = null)
     {
         HashSet<Guid> moved = [.. _taken.Keys
             .Where(r => _before.TryGetValue(r.Id, out var before) && Moved(before, r))
@@ -109,7 +112,7 @@ internal sealed class StateSpanSettlement(
         {
             // Stryker disable once Statement : only PostgreSQL hides a row from the writer; HistoryClampedResendIntegrationTests and StateSpanSupersessionClampTests pin the refusal, which Stryker.NET does not run
             check?.Invoke();
-            await save(ct);
+            await SaveLiftedAsync(ct);
             return [];
         }
 
@@ -125,7 +128,7 @@ internal sealed class StateSpanSettlement(
             var released = await ctx.ReopenSupersededAsync(
                 [.. moved, .. endingNothing], StateSpanSupersessionExtensions.ReleaseCause.Rewritten, token);
             ctx.TakeReleased(released);
-            await save(token);
+            await SaveLiftedAsync(token);
             var settled = await ctx.SupersedeByArrivedAsync(arrived, asGiven: false, token);
             ctx.AcceptWrittenEnds(settled, [.. ctx.ChangeTracker.Entries<StateSpanEntity>().Select(e => e.Entity)]);
             // Stryker disable once Statement : only PostgreSQL hides a row from the writer; HistoryClampedResendIntegrationTests and StateSpanSupersessionClampTests pin the refusal, which Stryker.NET does not run
@@ -148,6 +151,9 @@ internal sealed class StateSpanSettlement(
             return neighbours;
         }, ct: ct);
     }
+
+    private Task<int> SaveLiftedAsync(CancellationToken ct) =>
+        ctx.WriteWithHistoryClampLiftedAsync(ctx.SaveChangesAsync, ct);
 
     /// <summary>
     /// What the writer is answered, and what is published, for a row it took, once saved: the row as stored.
