@@ -61,6 +61,30 @@ public class CarbDecayTests
     }
 
     [Fact]
+    public async Task ABolusPastItsAction_ChangesNothingAboutTheDelay()
+    {
+        var snapshot = Snapshot([(0, 50)], [(0, 20)]);
+
+        var result = await CobAsync(snapshot, [Carbs(90, 30)], [BolusOf(300, 1), BolusOf(90, 12)]);
+
+        Assert.Equal(Now + 10 * Minute, result.DecayedBy);
+        Assert.Equal(5, result.Cob, 9);
+    }
+
+    [Fact]
+    public async Task AnEntryOfNoCarbs_IsNoMeal()
+    {
+        var snapshot = Snapshot([(0, 50)], [(0, 10)]);
+
+        var afterAMeal = await CobAsync(snapshot, [Carbs(60, 40), Carbs(5, 0)]);
+        var alone = await Calculator(snapshot, _ => null)
+            .CalculateFromTreatmentsAsync([Carbs(10, 0)], [], null, PumpSuspensions.None, Now);
+
+        Assert.Equal(40, afterAMeal.LastCarbs!.Carbs);
+        Assert.Equal(0, alone!.Cob);
+    }
+
+    [Fact]
     public async Task TheDelayReadsTheRatioAndSensitivityOfTheMeal_AndTheCarbImpactThoseOfNow()
     {
         // Eaten at 14:40, before both schedules change at 15:00. 40 g end 70 minutes from now without

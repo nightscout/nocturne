@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -56,6 +57,22 @@ public class NetBasalInsulinTests
     }
 
     [Fact]
+    public async Task TheLastBolus_IsTheNewestWithUnits_AndIsNamedWhileTheInsulinOnBoardIsUnknown()
+    {
+        var calculator = Calculator(MockBasalSegments.None(), dia: null);
+        List<Bolus> boluses =
+        [
+            new() { Timestamp = At(Now - 120 * Minute), Insulin = 3 },
+            new() { Timestamp = At(Now - 5 * Minute), Insulin = 0 },
+        ];
+
+        var result = await calculator.CalculateFromTreatmentsAsync(boluses, null, PumpSuspensions.None, Now);
+
+        Assert.Null(result.Iob);
+        Assert.Equal(3, result.LastBolus!.Insulin);
+    }
+
+    [Fact]
     public async Task AnOverrideThatEnded_ScalesTheScheduleOnlyWhileItRan()
     {
         var spans = new[]
@@ -74,6 +91,18 @@ public class NetBasalInsulinTests
             await ScheduledBasal.OverridesAsync(MockStateSpans.With(spans).Object, Now - 120 * Minute, Now, default));
 
         Assert.Equal([1, 2, 1], new[] { 90, 45, 15 }.Select(minutes => scheduled.At(Now - minutes * Minute)));
+    }
+
+    [Theory]
+    [InlineData(BasalDeliveryOrigin.Inferred)]
+    [InlineData(BasalDeliveryOrigin.Suspended)]
+    public void NetInsulin_BelowTheSchedule_IsNegative(BasalDeliveryOrigin origin)
+    {
+        var net = new NetInsulinAboveSchedule(
+                [new DeliveredBasalSegment(Now, Now + 30 * Minute, 0.4, origin)], [new RateSegment(Now, Now + 60 * Minute, 1)], [])
+            .Over(Now, Now + 60 * Minute);
+
+        Assert.Equal(-0.3, net.Total, 9);
     }
 
     [Theory]
@@ -97,9 +126,9 @@ public class NetBasalInsulinTests
         Assert.Equal(4 * Activity(1)!.Value, Activity(4)!.Value, 9);
     }
 
-    private static IobCalculator Calculator(Mock<IBasalSegmentService> segments) => new(
+    private static IobCalculator Calculator(Mock<IBasalSegmentService> segments, double? dia = 3) => new(
         Mock.Of<ITherapySettingsResolver>(r =>
-            r.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()) == Task.FromResult<double?>(3)),
+            r.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()) == Task.FromResult(dia)),
         Mock.Of<ISensitivityResolver>(),
         segments.Object,
         Mock.Of<IApsSnapshotRepository>(),

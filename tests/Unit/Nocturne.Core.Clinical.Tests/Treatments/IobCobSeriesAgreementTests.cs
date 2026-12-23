@@ -70,6 +70,19 @@ public class IobCobSeriesAgreementTests
         Assert.Equal([IobCobSource.Calculated, IobCobSource.Device], ticks.Select(t => t.IobSource));
     }
 
+    [Fact]
+    public void NoDia_ATempBasalLeavesTheTicksPastItsReachKnown()
+    {
+        var noDia = new TherapySnapshot(null, null, null, null, 0, null, null);
+
+        var ticks = IobCobSeries.Build(
+            Iob, Cob, [], [], [Temp(Now - 8 * Hour, Now - 7 * Hour, rate: 2)], PumpSuspensions.None,
+            new TherapyTimeline([new TherapySegment(Now - 24 * Hour, Now + 24 * Hour, noDia)]),
+            Scheduled(), null, Now, Now + 2 * Hour, Now, 2 * Hour);
+
+        Assert.Equal([null, 0.0], ticks.Select(t => t.Iob));
+    }
+
     private static readonly IobCalculator Iob = NewIob();
     private static readonly CobCalculator Cob = new(
         Iob,
