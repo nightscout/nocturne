@@ -151,6 +151,9 @@ pub struct SensorContext {
     pub target_low: Option<Decimal>,
     /// The high end of the same range.
     pub target_high: Option<Decimal>,
+    /// The first instant after `now` at which that range, and with it
+    /// `glucose_bucket`, can be another with no write (engine-semantics.md §4).
+    pub target_range_holds_until: Option<DateTime<Utc>>,
     pub last_carb_at: Option<DateTime<Utc>>,
     pub last_bolus_at: Option<DateTime<Utc>>,
     /// The latest fluid intake a person logged.
@@ -347,6 +350,7 @@ struct WireContext {
     target_low: Option<Number>,
     #[serde(default)]
     target_high: Option<Number>,
+    target_range_holds_until: Option<DateTime<Utc>>,
     #[serde(default)]
     last_carb_at: Option<DateTime<Utc>>,
     #[serde(default)]
@@ -695,6 +699,10 @@ impl SensorContext {
             glucose_bucket: w.glucose_bucket.and_then(|s| GlucoseBucket::from_name(&s)),
             target_low: opt_dec(w.target_low.as_ref(), "target_low")?,
             target_high: opt_dec(w.target_high.as_ref(), "target_high")?,
+            target_range_holds_until: opt_ts(
+                w.target_range_holds_until,
+                "target_range_holds_until",
+            )?,
             last_carb_at: opt_ts(w.last_carb_at, "last_carb_at")?,
             last_bolus_at: opt_ts(w.last_bolus_at, "last_bolus_at")?,
             last_fluid_at: opt_ts(w.last_fluid_at, "last_fluid_at")?,

@@ -207,6 +207,10 @@ pub fn replay(
 
     for tick in ticks {
         run.step_until(tick.at)?;
+        let range_moved = run
+            .ctx
+            .target_range_holds_until
+            .is_some_and(|until| until <= tick.at);
         let mut ctx = tick.context;
         ctx.active_alerts = std::mem::take(&mut run.ctx.active_alerts);
         if ctx.last_reading_at.is_none() && ctx.latest_timestamp.is_none() {
@@ -214,7 +218,7 @@ pub fn replay(
         }
         run.ctx = ctx;
         run.suppressed = tick.suppressed_rule_ids;
-        run.tick(tick.at, tick.reading);
+        run.tick(tick.at, tick.reading, range_moved);
     }
     if let Some(until) = options.until {
         run.step_until(until)?;
@@ -251,9 +255,12 @@ struct Prepared<'a> {
     /// It reads a fact other than glucose, the time zone, the sensor's state
     /// and the target range, which a write between readings moves. The
     /// sensor's state moves with a reading, or through device-status writes
-    /// that evaluate nothing; the time zone and the target range move between
-    /// readings with the clock, which evaluates nothing live.
+    /// that evaluate nothing; the time zone moves between readings with the
+    /// clock, which evaluates nothing live.
     reads_other_facts: bool,
+    /// The live sweep evaluates it where the target range can have moved
+    /// (engine-semantics.md §5.1).
+    reads_target_range: bool,
     reads_active_alerts: bool,
     /// When a host next has to evaluate it, or for a rule the sweep does not
     /// evaluate, close its elapsed hysteresis window.
@@ -279,6 +286,7 @@ impl<'a> Prepared<'a> {
                         | ContextFact::TargetRange
                 )
             }),
+            reads_target_range: reads.contains(&ContextFact::TargetRange),
             reads_active_alerts: reads.contains(&ContextFact::ActiveAlerts),
             due: None,
             steps: 0,
@@ -300,15 +308,18 @@ struct Run<'a> {
 impl Run<'_> {
     /// A reading evaluates every rule. A sample is a sweep: it closes each
     /// elapsed hysteresis window, then evaluates the rules the live sweep
-    /// evaluates and those reading a fact a write may have moved.
-    fn tick(&mut self, at: DateTime<Utc>, reading: bool) {
+    /// evaluates and those reading a fact a write may have moved, or the target
+    /// range where the context before this tick's no longer vouches for it
+    /// (`range_moved`).
+    fn tick(&mut self, at: DateTime<Utc>, reading: bool, range_moved: bool) {
         let mut outcomes = Vec::new();
         for i in 0..self.rules.len() {
             let Some(p) = self.rules.get_mut(i) else {
                 continue;
             };
             p.steps = 0;
-            let evaluated = p.wall_clock || p.reads_other_facts;
+            let evaluated =
+                p.wall_clock || p.reads_other_facts || (range_moved && p.reads_target_range);
             if p.body.is_none() {
                 outcomes.push(ReplayRuleTick {
                     rule_id: p.rule.id,

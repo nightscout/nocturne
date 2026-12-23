@@ -353,7 +353,11 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
         half_present(sensor_state()),
         half_present(prediction_curves()),
         half_present(aps_determination()),
-        (half_present(quantity()), half_present(quantity())),
+        (
+            half_present(quantity()),
+            half_present(quantity()),
+            half_present(at(60)),
+        ),
         half_present(glucose_series()),
     )
         .prop_map(
@@ -375,7 +379,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                 sensor_state,
                 curves,
                 determination,
-                (target_low, target_high),
+                (target_low, target_high, target_range_holds_until),
                 series,
             )| {
                 object(vec![
@@ -419,6 +423,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                     ("glucose_bucket", bucket),
                     ("target_low", target_low),
                     ("target_high", target_high),
+                    ("target_range_holds_until", target_range_holds_until),
                     ("last_carb_at", carb),
                     ("last_bolus_at", bolus),
                     ("last_fluid_at", fluid),
