@@ -176,6 +176,16 @@ alone is sent again, since it names other parts. Fixing one of two broken trees 
 broken tree, or a tree that newly cannot be evaluated, sends it again. It is resolved as the
 body's notice is. A rule whose body cannot be evaluated either is sent only the body's notice.
 
+A rule body can also name, in an `alert_state` leaf, a rule that is gone. The engine reads one tree at a
+time and cannot see it, so the host finds it (`RuleReferenceResolver.MissingTargets`) and reports it as
+an issue of the body with the reason `not_found` on `alert_id`. The host leaves such a rule out of
+evaluation (§7), and it can only be made to fire by an edit, so it is treated as a body that cannot be
+evaluated: its recipients are sent the `unevaluable` notice for that version of the body, the rule's
+stored problems list it, and it does not count as covering lows. A save that leaves the rule on, and the
+switch or setup save that turns it on, are refused with a 400; a save that leaves it off is not. A delete
+takes the lock those writes check under, so it cannot land between the check and the save. A rule that reads one
+that is only turned off is left out of evaluation too, and is not reported.
+
 An auto-resolve or snooze tree can also name, in an `alert_state` leaf, a rule that is deleted. The leaf
 would read as not firing (§3), so `not(alert_state X firing)` would resolve each alert as it opens. The
 engine reads one tree at a time and cannot see that the rule is gone, so the host treats such a tree as
@@ -2250,8 +2260,9 @@ duplicate channel that a rule save dropped. Otherwise it is `Level n became reac
 level n it sends at, which covers the row of a channel above that level and a row whose place
 another row of the same type and destination already answered. The pending row of a channel that is
 no longer among the rule's channels is settled with the reason `The channel was removed from the
-rule`. A rule save replaces every channel with a new id, so a channel is known across saves by its
-type and destination: the row of a replaced channel is a row of every channel that now holds its
+rule`. A rule save writes a channel over the stored one of its type and destination, which keeps its id,
+and deletes a channel it does not name. One added again later has a new id, so a channel is also known by
+its type and destination: the row of a deleted channel is a row of every channel that now holds its
 type and destination. A delivered or failed one means none of them is owed in the rerun, and a
 pending one is reused by the first of them in sort order while the others are not owed, since
 channels of one type and destination reach the same place. A row that matches no channel of the rule

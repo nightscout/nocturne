@@ -130,7 +130,6 @@ public class BodyWeightController(IBodyWeightService bodyWeightService)
     /// </summary>
     [HttpPut("{id}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetBodyWeights"])]
     [ProducesResponseType(typeof(BodyWeight), 200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]
