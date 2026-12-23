@@ -185,8 +185,11 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
     /// <summary>Which way a figure is better, or neither.</summary>
     internal enum Better { Neither, Higher, Lower }
 
-    /// <summary>How one figure of the comparison is shown: its row key, group, words, unit and which way is better.</summary>
-    /// <param name="Insulin">Read from insulin and carb records, so left out without <see cref="Scope.TreatmentsRead"/>.</param>
+    /// <summary>
+    /// How one figure of the comparison is shown: its row key, group, words, unit and which way is better. An
+    /// <paramref name="Insulin"/> figure is read from insulin and carb records, so it is left out without
+    /// <see cref="Scope.TreatmentsRead"/>.
+    /// </summary>
     internal sealed record Figure(
         PeriodComparisonMetric Metric,
         string Key,

@@ -1037,10 +1037,10 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
     /// <summary>
     /// A V3 history read of a collection whose service returns the records alone: the cursor is the
-    /// newest record's <paramref name="clock"/>, or none for an empty page.
+    /// newest record's <paramref name="clock"/>, its history clock in Unix milliseconds, or none for an
+    /// empty page. <paramref name="read"/> reads the records modified after a cursor, up to a limit, oldest
+    /// clock first or last as the collection serves them.
     /// </summary>
-    /// <param name="read">Reads the records modified after a cursor, up to a limit, oldest clock first or last as the collection serves them.</param>
-    /// <param name="clock">The record's history clock in Unix milliseconds.</param>
     /// <inheritdoc cref="CreateV3HistoryResponseAsync{TRecord}"/>
     protected Task<ActionResult> CreateV3ClockHistoryResponseAsync<TRecord>(
         string collection,

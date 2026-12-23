@@ -370,6 +370,29 @@ public record CreateOidcProviderRequest(
     AppleProviderSettings? Apple = null,
     bool? TrustEmailForAccountMatching = null);
 
+/// <param name="Name">The name people see for the provider.</param>
+/// <param name="IssuerUrl">
+/// For OpenID Connect, the base URL of the discovery document. For plain OAuth2, the URL that names the provider in the
+/// identities it signs in, such as <c>https://github.com</c>.
+/// </param>
+/// <param name="ClientId">The ID the provider gave this app. For Apple, the Services ID.</param>
+/// <param name="ClientSecret">The secret the provider gave this app; for Apple, the <c>.p8</c> private key. Null keeps the stored one.</param>
+/// <param name="Scopes">The OAuth2 scopes a sign-in asks the provider for. Null keeps the stored ones.</param>
+/// <param name="ClaimMappings">The Nocturne claim name for each claim name of the provider. Null keeps the stored ones.</param>
+/// <param name="DefaultRoles">The roles a new user from this provider gets. Null keeps the stored ones.</param>
+/// <param name="IsEnabled">Whether people can sign in through the provider; true when left out.</param>
+/// <param name="DisplayOrder">The provider's place on the sign-in page, lowest first; 0 when left out.</param>
+/// <param name="Icon">An icon URL or CSS class for the sign-in button. Null removes the stored one.</param>
+/// <param name="ButtonColor">The color of the sign-in button. Null removes the stored one.</param>
+/// <param name="ProviderType">
+/// The protocol the provider speaks, which decides whether <paramref name="OAuth2"/> or <paramref name="Apple"/> is
+/// needed. OpenID Connect when left out.
+/// </param>
+/// <param name="OAuth2">The endpoints and claims of a plain OAuth2 provider, which needs them. Null removes the stored ones.</param>
+/// <param name="Apple">
+/// The Apple Developer account values a Sign in with Apple provider signs its secret with, which needs them. Null
+/// removes the stored ones.
+/// </param>
 /// <param name="TrustEmailForAccountMatching">
 /// Null keeps the stored setting, or takes the default of a new <paramref name="IssuerUrl"/>: the
 /// stored one was chosen for the old issuer.

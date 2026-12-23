@@ -34,8 +34,8 @@ public static partial class ExternalNotificationRules
 
     /// <summary>
     /// Checks the request's text, link and expiry, and gives the expiry the notice is stored with.
+    /// <paramref name="linkDomains"/> are the domains the sender may link to; empty allows no link.
     /// </summary>
-    /// <param name="linkDomains">The domains the sender may link to; empty allows no link.</param>
     /// <returns>The refusal, or null when the request may be sent.</returns>
     public static ExternalNotificationRefusal? Validate(
         ExternalNotificationRequest request,
@@ -110,9 +110,9 @@ public static partial class ExternalNotificationRules
 
     /// <summary>
     /// Checks the urgency the sender asks for, and gives the urgency the notice is sent with:
-    /// information when the request names none.
+    /// information when the request names none. <paramref name="highest"/> is the most this sender may ask for
+    /// (<see cref="ExternalNotificationSender.HighestUrgency"/>).
     /// </summary>
-    /// <param name="highest">The most this sender may ask for (<see cref="ExternalNotificationSender.HighestUrgency"/>).</param>
     /// <returns>The refusal, or null when the notice may be sent with <paramref name="urgency"/>.</returns>
     public static ExternalNotificationRefusal? ValidateUrgency(
         ExternalNotificationUrgency? requested,

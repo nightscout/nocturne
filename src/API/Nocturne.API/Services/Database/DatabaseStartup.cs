@@ -107,9 +107,11 @@ internal static class DatabaseStartup
         }
     }
 
-    /// <summary>The steps against the database, as the API runs them.</summary>
-    /// <param name="requireOverlapSafe">The <c>migrate</c> step refuses a pending migration not declared
-    /// overlap-safe (<c>migrate --require-overlap-safe</c>).</param>
+    /// <summary>
+    /// The steps against the database, as the API runs them. With <paramref name="requireOverlapSafe"/>
+    /// (<c>migrate --require-overlap-safe</c>), the <c>migrate</c> step refuses a pending migration not declared
+    /// overlap-safe.
+    /// </summary>
     internal static DatabaseSteps Production(IServiceProvider services, string migrator, bool requireOverlapSafe = false)
     {
         var logger = Logger(services);
@@ -209,12 +211,19 @@ internal static class DatabaseStartup
 /// which refuses a database a newer build migrated and waits for each lock a bounded time. Returns the
 /// applied migrations newer than this build.</param>
 /// <param name="Verify">Refuses a pending migration. Returns the applied migrations newer than this build.</param>
+/// <param name="Reconcile">Brings what is derived from this build's code into line with it: the share policies, the
+/// tenant tables' storage parameters and the team membership reasons.</param>
 /// <param name="MarkInterruptedJobs">Ends the connector resets an older version left live, which nothing
 /// can run again. A job the job ledger runs is resumed instead.</param>
 /// <param name="ProtectKeyRing">Brings the stored Data Protection key ring under its secret
 /// (<see cref="KeyRingProtection"/>). It runs after the migrations, which create its table, and before
 /// anything protects or unprotects a payload: given a key it cannot decrypt, Data Protection makes a new
 /// key and carries on, which leaves every stored payload unreadable while the server looks healthy.</param>
+/// <param name="ValidateConfiguration">Checks row-level security, ownership, default privileges and the context pool's
+/// isolation under the app role.</param>
+/// <param name="SyncConfigProviders">Writes the rows of the OIDC providers the configuration defines, which foreign keys
+/// reference. Only a start runs it.</param>
+/// <param name="RunDataPasses">Rewrites rows into the format this build reads.</param>
 internal sealed record DatabaseSteps(
     Func<bool, CancellationToken, Task<IReadOnlyList<string>>> Migrate,
     Func<CancellationToken, Task<IReadOnlyList<string>>> Verify,

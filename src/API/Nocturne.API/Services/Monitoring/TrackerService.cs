@@ -129,7 +129,10 @@ public enum TrackerCompletionOutcome
     AlreadyCompleted,
 }
 
-/// <param name="Completed">The completed run, when <paramref name="Outcome"/> is Completed.</param>
+/// <summary>
+/// What a completion came to; <paramref name="Completed"/> is the completed run, when <paramref name="Outcome"/> is
+/// Completed.
+/// </summary>
 public sealed record TrackerCompletion(TrackerCompletionOutcome Outcome, TrackerInstance? Completed = null);
 
 /// <inheritdoc />

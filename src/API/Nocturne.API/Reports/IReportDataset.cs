@@ -416,9 +416,21 @@ internal interface IReportDataset
 }
 
 /// <summary>One read of a dataset, for a panel or a layer.</summary>
+/// <param name="Parameters">The dataset's query, as the spec gives it.</param>
 /// <param name="Kind">The kind of panel the rows are for; a chart's layers and sources read as <see cref="ReportPanelKind.Chart"/>.</param>
+/// <param name="From">The start of the range, already cut to the last 24 hours for a history-clamped caller.</param>
+/// <param name="To">The end of the range.</param>
+/// <param name="UseMmol">Whether glucose values are given in mmol/L rather than mg/dL.</param>
+/// <param name="GrantedScopes">The caller's scopes, which decide the fields the read may fill.</param>
+/// <param name="Services">The scope the dataset takes its services from, whose database context is the caller's.</param>
+/// <param name="ReadLog">Where the dataset records what it read, for the read audit.</param>
+/// <param name="HistoryClamped">Whether the caller reads only the last 24 hours.</param>
+/// <param name="RunCache">The reads the run shares between its panels; null outside a run.</param>
 /// <param name="Now">The instant the runner resolved <see cref="From"/> and <see cref="To"/> against; null outside a run.</param>
 /// <param name="X">The field a chart layer lays along, for a dataset whose rows take the shape they are drawn in.</param>
+/// <param name="Zone">The tenant's time zone, for times written in words; those are in UTC when it is null.</param>
+/// <param name="Fields">The fields the read is for, so a dataset can skip work no one draws; null when none are named.</param>
+/// <param name="Whole">Whether to read every row, for a derived source, rather than thin the rows to a point budget.</param>
 /// <param name="Hour12">Whether the tenant reads a 12-hour clock, for times written in words; null when it chose none.</param>
 /// <param name="Region">The reader's region format, for the order dates are written in (<see cref="ReportClock"/>); null for none.</param>
 /// <param name="A1cMmolMol">Whether the caller reads HbA1c in mmol/mol (IFCC) rather than percent (NGSP).</param>
@@ -613,15 +625,19 @@ internal sealed partial record ReportBandSpan(string Label, string Low, string H
     private static partial System.Text.RegularExpressions.Regex Percentile();
 }
 
-/// <summary>An event cohort a panel asked for: its number (1 to 6, in the order sent) and the label that names its filter.</summary>
-/// <param name="Omitted">Why the group is not shown, or null when it is.</param>
+/// <summary>
+/// An event cohort a panel asked for: its number (1 to 6, in the order sent), the label that names its filter, and in
+/// <paramref name="Omitted"/> why the group is not shown, or null when it is.
+/// </summary>
 internal sealed record ReportCohort(
     int Number,
     string Label,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReportCohortOmission? Omitted = null);
 
-/// <summary>Why an asked event group is not shown, as data.</summary>
-/// <param name="Reason"><c>scope</c>: the token lacks <paramref name="Scope"/>; <c>sibling</c>: an all-others group whose group <paramref name="Group"/> is not shown.</param>
+/// <summary>
+/// Why an asked event group is not shown, as data. <paramref name="Reason"/> is <c>scope</c> when the token lacks
+/// <paramref name="Scope"/>, or <c>sibling</c> for an all-others group whose group <paramref name="Group"/> is not shown.
+/// </summary>
 internal sealed record ReportCohortOmission(
     string Reason,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Scope = null,
@@ -654,8 +670,10 @@ internal sealed record ReportOmittedField(string Field, string Scope)
     public static string Line(IEnumerable<string> fields) => $"Fields omitted: {string.Join(", ", fields)} (scope not granted).";
 }
 
-/// <summary>A treatment marker on a markers layer: when, which, and its amount (units of insulin, grams of carbs, glucose).</summary>
-/// <param name="Automatic">A bolus the algorithm gave, drawn outlined as the dashboard draws it.</param>
+/// <summary>
+/// A treatment marker on a markers layer: when, which, and its amount (units of insulin, grams of carbs, glucose). An
+/// <paramref name="Automatic"/> one is a bolus the algorithm gave, drawn outlined as the dashboard draws it.
+/// </summary>
 internal sealed record ReportMarker(long Time, ReportMarkerKind Kind, double Amount, bool Automatic = false);
 
 /// <summary>How the rows were spaced: the interval asked for and the one the point budget allowed.</summary>

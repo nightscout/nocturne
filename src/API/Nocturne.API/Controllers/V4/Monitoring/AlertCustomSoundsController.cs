@@ -38,8 +38,6 @@ public class AlertCustomSoundsController : ControllerBase
     /// <summary>
     /// Initializes a new instance of <see cref="AlertCustomSoundsController"/>.
     /// </summary>
-    /// <param name="contextFactory">Tenant-scoped factory for creating <see cref="NocturneDbContext"/> instances.</param>
-    /// <param name="logger">Logger instance.</param>
     public AlertCustomSoundsController(
         INocturneDbContextFactory contextFactory,
         ILogger<AlertCustomSoundsController> logger,

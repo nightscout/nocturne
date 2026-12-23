@@ -5,11 +5,9 @@ namespace Nocturne.API.Reports;
 /// <summary>
 /// One figure the view prints under a panel, label above value: its words, its value as the API
 /// wrote it, its unit (printed muted, apart from the value) and an optional short note under it.
+/// <paramref name="About"/> are the fields the figure is about (<see cref="ReportAbout"/>): a chart layer prints it only
+/// when it draws every one of them. Null for a figure only a table or tiles panel prints.
 /// </summary>
-/// <param name="About">
-/// The fields the figure is about (<see cref="ReportAbout"/>): a chart layer prints it only when it draws
-/// every one of them. Null for a figure only a table or tiles panel prints.
-/// </param>
 internal sealed record ReportFact(string Label, string Value, string? Unit = null, string? Note = null,
     [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlyList<string>? About = null)
 {
@@ -77,9 +75,9 @@ internal static class ReportFacts
 /// <summary>
 /// How a report writes the dates and times in its sentences, facts and subtitles: in the tenant's zone, in the order
 /// the reader's region writes a date (with English month names, as the sentences are English) and with the reader's
-/// clock. A reader with no region gets ISO dates, and one with no clock a 24-hour clock.
+/// clock. A reader with no region gets ISO dates, and one with no clock a 24-hour clock. <paramref name="Region"/> is a
+/// region format tag, as the display preferences hold it (<c>en-US</c>, <c>de-DE</c>).
 /// </summary>
-/// <param name="Region">A region format tag, as the display preferences hold it (<c>en-US</c>, <c>de-DE</c>).</param>
 internal sealed record ReportClock(TimeZoneInfo? Zone = null, bool? Hour12 = null, string? Region = null)
 {
     public static readonly ReportClock Utc = new();

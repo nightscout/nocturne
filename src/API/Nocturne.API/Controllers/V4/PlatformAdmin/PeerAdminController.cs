@@ -218,6 +218,9 @@ public class PeerAdminController(
 }
 
 /// <param name="Address">The server's address, <c>https://host[:port]</c>.</param>
+/// <param name="Disposition">
+/// <c>listed</c> admits the server when only listed servers are admitted; <c>blocked</c> refuses it under every policy.
+/// </param>
 public sealed record UpsertPeerAddressRuleRequest(string Address, PeerAddressDisposition Disposition);
 
 /// <param name="KeyIds">

@@ -148,11 +148,17 @@ internal sealed record ReportPanelResult
 }
 
 /// <summary>One track of a chart: its layers over its horizontal axis.</summary>
+/// <param name="Id">The track's id in the spec.</param>
+/// <param name="Title">
+/// The title the spec gives it. For a track without one, the names of the layers it draws on an axis when the chart has
+/// several tracks, else null.
+/// </param>
 /// <param name="Height">The track's share of the chart's height.</param>
 /// <param name="XKind">
 /// The axis every layer of the track is drawn along (<see cref="ReportAxes"/>); a layer along days on a track along time
 /// covers each day from its midnight.
 /// </param>
+/// <param name="Layers">The track's layers in the spec's order, one that could not be shown included.</param>
 internal sealed record ReportTrackResult(string Id, string? Title, double Height, ReportXKind XKind, IReadOnlyList<ReportLayerResult> Layers);
 
 /// <summary>Which vertical axis a layer is drawn on.</summary>

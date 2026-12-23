@@ -228,12 +228,10 @@ public sealed class RelaySocketSession(
 
     /// <summary>
     /// Sends a frame that the relay answers with a frame carrying the same <paramref name="id"/>
-    /// (a <c>send_result</c> or a <c>link_result</c>), and returns that answer.
-    /// </summary>
-    /// <param name="control">
-    /// Whether the frame counts against the relay's budget for frames other than sends
+    /// (a <c>send_result</c> or a <c>link_result</c>), and returns that answer. <paramref name="control"/> says
+    /// whether the frame counts against the relay's budget for frames other than sends
     /// (<see cref="RelayProtocol.ControlBudget"/>).
-    /// </param>
+    /// </summary>
     /// <exception cref="RelaySessionEndedException">
     /// The socket closed before the answer came, or failed the send, which ends the session so that
     /// the frame goes again on the next socket.
@@ -523,8 +521,8 @@ public sealed class RelaySocketSession(
     /// <summary>
     /// Sends one frame. A send the socket fails ends the session, and so does one whose cancellation
     /// costs the socket, as <see cref="ClientWebSocket"/> aborts when a send in progress is cancelled.
+    /// <paramref name="ct"/> must be cancelled when the session ends, so that a frame waiting its turn is not tried.
     /// </summary>
-    /// <param name="ct">Must be cancelled when the session ends, so that a frame waiting its turn is not tried.</param>
     /// <exception cref="OperationCanceledException">
     /// <paramref name="ct"/> was cancelled, by its caller or by the end of the session.
     /// </exception>

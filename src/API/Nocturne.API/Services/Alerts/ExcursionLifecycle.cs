@@ -58,8 +58,11 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
     public RustTrackerActResponse Ask(RustTrackerState? tracker, RustLifecycleAction action, DateTime now) =>
         RustAlertEngine.TrackerAct(new RustTrackerActRequest { Tracker = tracker, Now = Utc(now), Action = action });
 
-    /// <param name="ruleId">The excursion's rule; required by an action that carries a supersession.</param>
-    /// <param name="renotify">The rule's repeat policy, which a repeat and every re-notification's level read.</param>
+    /// <summary>
+    /// What <paramref name="action"/> makes of the excursion, as the engine decides it.
+    /// <paramref name="ruleId"/>, the excursion's rule, is required by an action that carries a supersession.
+    /// <paramref name="renotify"/> is the rule's repeat policy, which a repeat and every re-notification's level read.
+    /// </summary>
     public RustTrackerActResponse Act(
         RustTrackerState? tracker, RustLifecycleAction action, DateTime now, Guid? ruleId = null,
         RustRenotify? renotify = null) =>

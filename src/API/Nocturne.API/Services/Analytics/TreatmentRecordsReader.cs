@@ -21,10 +21,10 @@ public enum TreatmentRecordKind
 
 /// <summary>
 /// What <see cref="TreatmentRecordsReader.ReadAsync"/> read: a list per kind, newest first, empty for a kind it did
-/// not read.
+/// not read. <paramref name="Read"/> has the kinds it read: those asked for that the caller's scopes allow.
+/// <paramref name="Limited"/> has the kinds whose read stopped at <see cref="TreatmentRecordsReader.RecordLimit"/>, so
+/// their lists hold only the latest records.
 /// </summary>
-/// <param name="Read">The kinds it read: those asked for that the caller's scopes allow.</param>
-/// <param name="Limited">The kinds whose read stopped at <see cref="TreatmentRecordsReader.RecordLimit"/>, so their lists hold only the latest records.</param>
 public sealed record TreatmentRecords(
     IReadOnlySet<TreatmentRecordKind> Read,
     IReadOnlySet<TreatmentRecordKind> Limited,

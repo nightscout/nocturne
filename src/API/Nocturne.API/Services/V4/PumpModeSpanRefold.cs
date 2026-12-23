@@ -123,10 +123,10 @@ internal static class PumpModeSpanRefold
     /// One run of the rebuild of the window starting at <paramref name="startMinute"/>: the reset when
     /// <paramref name="at"/> is unset, else the fold of the uploads stored after it.
     /// </summary>
-    /// <param name="moveEndsWithStarts">
-    /// What <see cref="IStateSpanRepository.KeepPumpModeSpanEndsAsync"/> is given: true for a rebuild after the
-    /// clocks the spans start at were corrected.
-    /// </param>
+    /// <remarks>
+    /// <paramref name="moveEndsWithStarts"/> is what <see cref="IStateSpanRepository.KeepPumpModeSpanEndsAsync"/> is given:
+    /// true for a rebuild after the clocks the spans start at were corrected.
+    /// </remarks>
     public static async Task<JobOutcome> RunAsync(
         JobRun run, int startMinute, DateTimeOffset? at, PumpFoldSpans spans, bool moveEndsWithStarts, int inputsPerRun,
         ILogger logger, CancellationToken ct)

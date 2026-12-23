@@ -12,10 +12,11 @@ internal static class ForwardedRequestMessage
 {
     internal const string ApiSecretHeader = "api-secret";
 
-    /// <param name="lead">
-    /// Runs before the caller's headers are copied, so a header the sender adds and the caller also
-    /// carries lists the sender's value first.
-    /// </param>
+    /// <summary>
+    /// The message that sends <paramref name="request"/> to <paramref name="requestUri"/>. <paramref name="lead"/>
+    /// runs before the caller's headers are copied, so a header the sender adds and the caller also carries
+    /// lists the sender's value first.
+    /// </summary>
     internal static HttpRequestMessage Build(
         ClonedRequest request,
         Uri requestUri,

@@ -635,10 +635,10 @@ public partial class TenantOverviewService : ITenantOverviewService
             .ToList();
     }
 
-    /// <summary>What the caller may see of one tenant's item, and the clamp it is read under.</summary>
-    /// <param name="Goals">
-    /// The read asked for goals, and the caller may read reports there, as the person's own goals read needs.
-    /// </param>
+    /// <summary>
+    /// What the caller may see of one tenant's item, and the clamp it is read under. <paramref name="Goals"/> is true
+    /// when the read asked for goals and the caller may read reports there, as the person's own goals read needs.
+    /// </summary>
     private readonly record struct ItemAccess(bool Alerts, bool Therapy, bool Devices, bool Goals, bool HistoryClamped)
     {
         public static ItemAccess Of(GlucoseReadTenant readable, bool credentialLimitTo24Hours, bool goals = false) => new(

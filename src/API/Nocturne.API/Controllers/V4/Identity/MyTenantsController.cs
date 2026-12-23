@@ -364,7 +364,12 @@ public sealed record PeopleOverviewRequest(Guid? Group, OverviewRuleSet? Rules, 
 }
 
 /// <summary>A read of the period statistics of the people the caller follows.</summary>
+/// <param name="Group">
+/// One of the caller's groups (<see cref="MyTenantsController.GetGroups"/>); 404 for any other. Everyone the caller
+/// follows when left out.
+/// </param>
 /// <param name="Days">The length of the period: 14, 30 or 90.</param>
-/// <inheritdoc cref="PeopleOverviewRequest"/>
+/// <param name="Rules">The flag rules judged beside the fixed reasons; the fixed reasons only when left out.</param>
+/// <param name="Query">The slice of them to read; everyone, in the read's own order, when left out.</param>
 public sealed record PeopleReviewRequest(
     Guid? Group, [property: Required] int Days, OverviewRuleSet? Rules, PeopleQuery? Query);

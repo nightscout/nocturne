@@ -212,9 +212,9 @@ internal sealed class EventResponseDataset : ReportDataset<EventResponseParamete
 
     /// <summary>
     /// The event groups as computed for a request: the report narrowed for the caller, each shown
-    /// group's label and its number as asked, and the notes on the groups left out.
+    /// group's label and its number as asked, and the notes on the groups left out. <paramref name="Cohorts"/> holds every
+    /// asked group with its label, and why it is not shown where it is not.
     /// </summary>
-    /// <param name="Cohorts">Every asked group with its label, and why it is not shown where it is not.</param>
     internal sealed record EventRun(
         EventResponseReport Report,
         IReadOnlyDictionary<int, string> Labels,
@@ -572,9 +572,9 @@ internal sealed class EventResponseDataset : ReportDataset<EventResponseParamete
     /// <summary>
     /// A cohort's kind and the filter that sets it apart: "Meal: Penne or Rice, 06:00-10:00, Mon Tue",
     /// "Exercise start: no carbs in the 4 hours before", "Meal: all others", or "Meal: all" with no
-    /// filter, so two cohorts of one kind never read the same.
+    /// filter, so two cohorts of one kind never read the same. Without <paramref name="foodRead"/>, the token's
+    /// right to read foods, a food filter is named, not its foods.
     /// </summary>
-    /// <param name="foodRead">The token reads foods; without it a food filter is named, not its foods.</param>
     internal static string CohortLabel(
         EventCohortDefinition cohort, IReadOnlyDictionary<Guid, string> foodNames, bool foodRead = true, bool useMmol = false)
     {
