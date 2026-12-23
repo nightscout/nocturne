@@ -66,6 +66,13 @@ public interface IApsSnapshotRepository : ILegacyKeyedRepository<ApsSnapshot>
     Task<IReadOnlyList<ApsLoopCycle>> GetLoopCyclesAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <summary>
+    /// The cycles of <see cref="GetLoopCyclesAsync"/> with what each took from its stored suggestion. The
+    /// database reads the suggestion of every cycle for it, which is most of the time of the read.
+    /// </summary>
+    /// <inheritdoc cref="GetLoopCyclesAsync" path="/param"/>
+    Task<IReadOnlyList<ApsSuggestedLoopCycle>> GetSuggestedLoopCyclesAsync(DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <summary>
     /// Sets <see cref="ApsSnapshot.ClosedLoop"/> on the Loop snapshots in a time window to the
     /// <c>dosingEnabled</c> of the newest Loop settings (therapy settings carrying it) starting at or
     /// before each one, or to null when none does.
