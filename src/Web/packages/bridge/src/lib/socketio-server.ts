@@ -1628,9 +1628,10 @@ class SocketIOServer {
 
   /**
    * Nightscout v3 `/alarm` namespace. AAPS connects to `<url>/alarm` and emits
-   * `subscribe` with its access token, a web client with its API secret or JWT; thereafter it receives `alarm`,
-   * `urgent_alarm`, `announcement`, and `clear_alarm` events. It may also emit a
-   * positional `ack` (level, group, silenceTime) to silence an alarm.
+   * `subscribe` with its access token, a web client with its API secret or JWT;
+   * thereafter it receives `alarm`, `urgent_alarm`, `announcement`, and
+   * `clear_alarm` events. It may also emit a positional `ack` (level, group,
+   * silenceTime) to silence an alarm.
    *
    * `onAlarmAck` is invoked when a client acks an alarm; it defaults to a no-op
    * log because forwarding to the API's AlarmHub requires the per-tenant
