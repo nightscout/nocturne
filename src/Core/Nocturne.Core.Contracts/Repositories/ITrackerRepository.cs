@@ -131,6 +131,24 @@ public interface ITrackerRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Sets which definition a run is of, and its notes; its times, its reason and what started or
+    /// completed it stay. Call it under the lock of the definition it is of now
+    /// (<see cref="ExecuteUnderDefinitionLockAsync{T}"/>).
+    /// </summary>
+    /// <returns>
+    /// The run as stored, or null, changing nothing, when there is no run <paramref name="instanceId"/>
+    /// of <paramref name="fromDefinitionId"/> with this <paramref name="completedAt"/>.
+    /// </returns>
+    Task<TrackerInstance?> CorrectInstanceAsync(
+        Guid instanceId,
+        Guid fromDefinitionId,
+        DateTime? completedAt,
+        Guid definitionId,
+        string? startNotes,
+        string? completionNotes,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The running instances, of any definition, whose <see cref="TrackerInstance.StartTreatmentId"/>
     /// is one of <paramref name="startTreatmentIds"/>.
     /// </summary>
@@ -152,10 +170,15 @@ public interface ITrackerRepository
     /// </summary>
     Task<IReadOnlyList<Guid>?> GetDeviceEventCopiesAsync(Guid eventId, CancellationToken cancellationToken = default);
 
-    /// <summary>Whether a run of <paramref name="definitionId"/> was completed after <paramref name="at"/>.</summary>
+    /// <summary>
+    /// Whether a run of <paramref name="definitionId"/> was completed after <paramref name="at"/>, or one
+    /// that <paramref name="startTreatmentId"/> started, of any definition: a person may since have moved
+    /// it (<see cref="CorrectInstanceAsync"/>).
+    /// </summary>
     Task<bool> HasRunEndedAfterAsync(
         Guid definitionId,
         DateTime at,
+        string? startTreatmentId = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -189,8 +212,10 @@ public interface ITrackerRepository
 
     /// <summary>
     /// Undoes an end: reopens the runs of <paramref name="definitionId"/> that one of
-    /// <paramref name="completeTreatmentIds"/> completed, except a run a later run of the definition
-    /// has followed, which makes it history. Call it under the definition's lock
+    /// <paramref name="completeTreatmentIds"/> completed. Not reopened are a run that a later run of the
+    /// definition has followed, which makes it history, also when a person has since moved that later
+    /// run to another definition of its category (<see cref="CorrectInstanceAsync"/>), and a run whose definition has
+    /// another one running. Call it under the definition's lock
     /// (<see cref="ExecuteUnderDefinitionLockAsync{T}"/>).
     /// </summary>
     /// <returns>The reopened runs; empty when nothing was reopened.</returns>
