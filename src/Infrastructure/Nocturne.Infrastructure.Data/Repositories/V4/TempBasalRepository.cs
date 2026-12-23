@@ -232,6 +232,45 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     }
 
     /// <inheritdoc />
+    public async Task<int> CompleteAsync(
+        IReadOnlyCollection<TempBasal> completed, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (completed.Count == 0)
+            return 0;
+
+        var suspended = nameof(TempBasalOrigin.Suspended);
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var stamp = DateTime.UtcNow;
+        var written = await ctx.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                List<Guid> ids = [];
+                foreach (var row in completed)
+                {
+                    var updated = await ctx.TempBasals
+                        .Where(t => t.Id == row.Id && t.DeletedAt == null && t.Origin != suspended
+                            && t.Rate == null && t.ScheduledRate == null && t.Percent == null)
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(t => t.Rate, row.Rate)
+                            .SetProperty(t => t.ScheduledRate, row.ScheduledRate)
+                            .SetProperty(t => t.SysUpdatedAt, stamp), token);
+                    if (updated > 0)
+                        ids.Add(row.Id);
+                }
+
+                return ids;
+            },
+            standsWithoutCheck: ids => ids.Count == 0,
+            ct: ct);
+        if (written.Count == 0)
+            return 0;
+
+        var rows = await ctx.TempBasals.AsNoTracking().Where(t => written.Contains(t.Id)).ToListAsync(ct);
+        await RaiseBroadcastAsync([], [.. rows.Select(ToDomain)], [], origin, ct, hidden: HiddenCopies(rows));
+        return written.Count;
+    }
+
+    /// <inheritdoc />
     public async Task<int> StampScheduledRatesAsync(
         string source, Func<DateTime, double> scheduledRateAt, CancellationToken ct = default)
     {

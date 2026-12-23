@@ -71,6 +71,29 @@ public interface ITreatmentPublisher
         Func<string, SourcePosition?>? positionOf = null);
 
     /// <summary>
+    /// Gives each live temp basal of <paramref name="source"/> stored with no rate the rate the record of its
+    /// legacy id now has, which a publish skips. Nothing known is replaced, a rate of 0 included.
+    /// </summary>
+    /// <remarks>
+    /// For a source that reports a rate only as a difference from the schedule in force when it is read, so a
+    /// record carries that schedule, not the one its span ran under. A rate is therefore filled only when, of the
+    /// rows stored for <paramref name="records"/>, the last one before it with a known
+    /// <see cref="TempBasal.ScheduledRate"/> has the same one: the schedule then reads the same on both sides of
+    /// the gap. Without such a row, or when the two differ, the rate stays unknown. A schedule that changed and
+    /// changed back inside the gap is not seen.
+    /// </remarks>
+    /// <param name="records">The spans, as the source now reads them.</param>
+    /// <param name="source">The source whose rows are completed.</param>
+    /// <param name="origin">How the write is announced.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Whether the store took the write.</returns>
+    Task<bool> CompleteTempBasalsAsync(
+        IEnumerable<TempBasal> records,
+        string source,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Moves each live temp basal of <paramref name="source"/> that a record names by legacy id to the
     /// record's start, end and offset, where they differ. It only updates rows: for a source whose stored
     /// times it now reads otherwise, which a publish never overwrites.

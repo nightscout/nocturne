@@ -11,6 +11,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.TestDoubles;
 
@@ -34,13 +35,14 @@ internal sealed class SqliteTreatmentStore : IDisposable
                     await act();
                 return (Func<long, double?>)(_ => null);
             });
+        TempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, Changes);
         Publisher = new TreatmentPublisher(
             Mock.Of<ITreatmentService>(),
             TestLegacyRepositories.Of(
                 boluses: new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance),
                 carbIntakes: new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance),
                 bgChecks: new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance),
-                tempBasals: new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance)),
+                tempBasals: TempBasals),
             Mock.Of<IBasalInjectionRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
             basalRates.Object,
@@ -55,6 +57,11 @@ internal sealed class SqliteTreatmentStore : IDisposable
     public NocturneDbContext Context { get; }
 
     public TreatmentPublisher Publisher { get; }
+
+    public TempBasalRepository TempBasals { get; }
+
+    /// <summary>What the temp basal writes announced.</summary>
+    public RecordingRecordChanges Changes { get; } = new();
 
     /// <summary>Runs while the publisher looks up the scheduled rates of spans it is about to write.</summary>
     public Func<Task>? WhileSettling { get; set; }

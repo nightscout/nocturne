@@ -152,6 +152,68 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             records, _repositories.TempBasals, source, origin, cancellationToken,
             beforeWrite: recordList => ReconcileTempBasalWindowAsync(recordList, source, kept, reconcile, positionOf, cancellationToken));
 
+    public async Task<bool> CompleteTempBasalsAsync(
+        IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        var reported = StoredRedate.ByLegacyId(records.Where(record => record is { Rate: not null, ScheduledRate: not null }));
+        if (reported.Count == 0)
+            return true;
+
+        List<TempBasal> completed = [];
+        try
+        {
+            var stored = await StoredRedate.ReadAsync(_repositories.TempBasals, reported.Keys, source, cancellationToken);
+            completed = WithRatesFilled(stored, reported);
+            if (completed.Count == 0)
+                return true;
+
+            using (PushSystemAudit())
+            {
+                var written = await _repositories.TempBasals.CompleteAsync(completed, origin, cancellationToken);
+                Logger.LogInformation(
+                    "Gave {Count} stored temp basals of {Source} the rate they were stored without", written, source);
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            LogPublishFailure(ex, completed, source);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The rows of <paramref name="stored"/> whose unknown rate <paramref name="reported"/> gives, with it set, by the
+    /// rule of <see cref="ITreatmentPublisher.CompleteTempBasalsAsync"/>.
+    /// </summary>
+    private static List<TempBasal> WithRatesFilled(
+        Dictionary<string, TempBasal> stored, Dictionary<string, TempBasal> reported)
+    {
+        List<TempBasal> filled = [];
+        double? scheduledBefore = null;
+        foreach (var (legacyId, row) in stored.OrderBy(pair => pair.Value.StartTimestamp))
+        {
+            if (row.ScheduledRate is { } known)
+            {
+                scheduledBefore = known;
+                continue;
+            }
+
+            if (row is not { Rate: null, Percent: null, Origin: not TempBasalOrigin.Suspended }
+                || !reported.TryGetValue(legacyId, out var record)
+                || scheduledBefore is null
+                || scheduledBefore != record.ScheduledRate)
+                continue;
+
+            row.Rate = record.Rate;
+            row.ScheduledRate = record.ScheduledRate;
+            filled.Add(row);
+        }
+
+        return filled;
+    }
+
     public Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records, string source, CancellationToken cancellationToken = default,
         DateTime? keepLengthAt = null)

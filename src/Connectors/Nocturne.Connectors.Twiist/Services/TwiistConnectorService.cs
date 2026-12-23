@@ -196,8 +196,15 @@ public class TwiistConnectorService
             .Concat(_tempBasalMapper.MapSuspensions(status.InsulinHistory))
             .ToList();
 
-        await PublishRecordTypeAsync(result, activeTypes,
-            tempBasals, config, cancellationToken);
+        // Every package holds the last hours again, so an interval first read without a scheduled rate can still get its rate.
+        await PublishRecordTypeAsync(result, activeTypes, tempBasals, config, cancellationToken,
+            publish: Recorrecting
+                ? null
+                : async (publisher, spans, source, origin, token) =>
+                {
+                    var completed = await publisher.Treatments.CompleteTempBasalsAsync(spans, source, origin, token);
+                    return await publisher.Treatments.PublishTempBasalsAsync(spans, source, origin, token) && completed;
+                });
     }
 
     /// <summary>
