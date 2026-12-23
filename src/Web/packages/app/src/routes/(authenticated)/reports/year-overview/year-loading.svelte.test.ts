@@ -35,6 +35,7 @@ import { createQueryResource } from "#lib/test-stubs/remote-resource.js";
 
 let intersect: IntersectionObserverCallback;
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2025, 5, 1) });
   requests.metadata.mockReset();
   requests.metadata.mockResolvedValue({
     years: [2023, 2024, 2025],
@@ -53,7 +54,10 @@ beforeEach(() => {
     }
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function enter(...years: number[]) {
   const entries = years.map((year) => ({
@@ -73,6 +77,27 @@ describe("year overview page loading", () => {
     render(Harness);
 
     await expect.element(page.getByTestId("bands-2025")).toHaveTextContent("50,63,140,260");
+  });
+
+  it("asks for the current year before the list of years arrives", async () => {
+    requests.metadata.mockImplementation(() => new Promise(() => {}));
+    requests.daily.mockImplementation(() => new Promise(() => {}));
+    render(Harness);
+
+    await vi.waitFor(() => expect(requests.daily).toHaveBeenCalledOnce());
+    expect(requests.daily.mock.calls[0][0].year).toBe(2025);
+  });
+
+  it("loads the newest year with data when the current year has none", async () => {
+    requests.metadata.mockResolvedValue({ years: [2023, 2024], availableDataSources: [] });
+    requests.daily.mockImplementation(async ({ year }: { year: number }) => ({
+      days: year === 2025 ? [] : [{ date: `${year}-01-01`, totalCarbs: 45 }],
+    }));
+    requests.gri.mockResolvedValue({ periods: [] });
+    render(Harness);
+
+    await expect.element(page.getByTestId("year-2024")).toHaveTextContent("2024-01-01");
+    expect(document.querySelector("[data-year='2025']")).toBeNull();
   });
 
   it("waits for metadata when Print is clicked before discovery finishes", async () => {
