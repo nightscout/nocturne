@@ -183,7 +183,8 @@ public class OidcSignInCompletionTests
         _steps.Should().Equal("session", "last-login", "audit:login");
         _sessions.Verify(s => s.IssueSessionAsync(
             _subject.Id,
-            new SessionContext("sid", "Firefox on Linux", Ip, Agent),
+            new SessionContext(
+                "sid", "Firefox on Linux", Ip, Agent, null, new SignInProof(new SignInFactor.OidcIdentity(_identityId))),
             It.IsAny<CancellationToken>()));
         _rows.Should().ContainSingle().Which.Should().Be(
             (AuthAuditEventType.Login, (Guid?)_subject.Id, true, (string?)null, (string?)"""{"method":"oidc"}"""));

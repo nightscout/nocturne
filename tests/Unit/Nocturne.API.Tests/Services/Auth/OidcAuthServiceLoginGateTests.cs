@@ -47,6 +47,8 @@ public class OidcAuthServiceLoginGateTests
         _totpService
             .Setup(t => t.GetSecondFactorRequirementAsync(It.IsAny<Guid>(), It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.NotEnrolled);
+        _subjectService.Setup(s => s.FindOidcIdentityIdAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(Guid.CreateVersion7());
 
         var options = Options.Create(new OidcOptions());
         _service = new OidcAuthService(
@@ -110,12 +112,8 @@ public class OidcAuthServiceLoginGateTests
         return subject;
     }
 
-    private readonly Guid _identityId = Guid.CreateVersion7();
-
     private void SetupSessionIssuance()
     {
-        _subjectService.Setup(s => s.FindOidcIdentityIdAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>()))
-            .ReturnsAsync(_identityId);
         _subjectService.Setup(s => s.UpdateLastLoginAsync(It.IsAny<Guid>())).Returns(Task.CompletedTask);
         _subjectService.Setup(s => s.GetSubjectPermissionsAsync(It.IsAny<Guid>())).ReturnsAsync(new List<string>());
         _subjectService.Setup(s => s.GetSubjectRolesAsync(It.IsAny<Guid>())).ReturnsAsync(new List<string>());

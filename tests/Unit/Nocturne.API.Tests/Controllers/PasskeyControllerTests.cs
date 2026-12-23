@@ -2924,7 +2924,7 @@ public class PasskeyControllerTests : IDisposable
                 await SeedMembershipAsync(inviteeId, _tenantId);
                 return new AcceptMemberInviteResult(true, MembershipId: Guid.CreateVersion7());
             });
-        StubRegistrationChallengeMintedFor(inviteeId, PasskeyRegistrationFlow.MemberInvite);
+        var passkey = StubRegistrationChallengeMintedFor(inviteeId, PasskeyRegistrationFlow.MemberInvite);
         RecordSignInSteps(inviteeId, steps);
 
         var result = await InviteCompleteAsync("invitee", inviteService);
@@ -2936,7 +2936,9 @@ public class PasskeyControllerTests : IDisposable
             });
         steps.Should().Equal("accept", "session", "last-login", $"audit:{AuthAuditEventType.Login}", "codes");
         _totpService.Verify(s => s.GetSecondFactorRequirementAsync(inviteeId, null), Times.Once);
-        var invitePasskey = new SessionContext(DeviceDescription: "Invite Passkey", IpAddress: ClientIp, UserAgent: ClientAgent);
+        var invitePasskey = new SessionContext(
+            DeviceDescription: "Invite Passkey", IpAddress: ClientIp, UserAgent: ClientAgent,
+            Proof: new SignInProof(new SignInFactor.Passkey(passkey)));
         _sessionService.Verify(s => s.IssueSessionAsync(inviteeId, invitePasskey, It.IsAny<CancellationToken>()));
         rows.Should().ContainSingle().Which.Should().Be(
             new AuditRow(AuthAuditEventType.Login, inviteeId, true, ClientIp, ClientAgent, null, InviteRow));
@@ -2952,7 +2954,7 @@ public class PasskeyControllerTests : IDisposable
         var steps = new List<string>();
         var rows = RecordRows(_auditService, steps);
         var ownerId = await SeedEnrollingSubjectAsync("founder");
-        StubRegistrationChallengeMintedFor(ownerId, PasskeyRegistrationFlow.CreationLink);
+        var passkey = StubRegistrationChallengeMintedFor(ownerId, PasskeyRegistrationFlow.CreationLink);
         var tenantId = Guid.CreateVersion7();
         var invites = StubCreationLink(ownerId, async () =>
         {
@@ -2971,7 +2973,9 @@ public class PasskeyControllerTests : IDisposable
         response.TenantRefusal.Should().BeNull();
         steps.Should().Equal("create", "session", "last-login", $"audit:{AuthAuditEventType.Login}", "codes");
         _totpService.Verify(s => s.GetSecondFactorRequirementAsync(ownerId, null), Times.Once);
-        var invitePasskey = new SessionContext(DeviceDescription: "Invite Passkey", IpAddress: ClientIp, UserAgent: ClientAgent);
+        var invitePasskey = new SessionContext(
+            DeviceDescription: "Invite Passkey", IpAddress: ClientIp, UserAgent: ClientAgent,
+            Proof: new SignInProof(new SignInFactor.Passkey(passkey)));
         _sessionService.Verify(s => s.IssueSessionAsync(ownerId, invitePasskey, It.IsAny<CancellationToken>()));
         rows.Should().ContainSingle().Which.Should().Be(
             new AuditRow(AuthAuditEventType.Login, ownerId, true, ClientIp, ClientAgent, null, CreationLinkRow));
@@ -4383,7 +4387,8 @@ public class PasskeyControllerTests : IDisposable
 
         rows.Should().Equal(new AuditRow(AuthAuditEventType.Login, subjectId, success, ClientIp, ClientAgent, null, details));
         _sessionService.Verify(s => s.IssueSessionAsync(
-                subjectId, new SessionContext(null, "Passkey", ClientIp, ClientAgent, null),
+                subjectId, new SessionContext(
+                    null, "Passkey", ClientIp, ClientAgent, null, new SignInProof(new SignInFactor.Passkey(_assertedPasskey))),
                 It.IsAny<CancellationToken>()),
             success ? Times.Once() : Times.Never());
     }
