@@ -806,6 +806,7 @@ public class AlexaService : IAlexaService
     {
         var ddata = await _ddata.GetDDataAsync(
             request.Now.ToUnixTimeMilliseconds(),
+            DDataCollections.DeviceStatus,
             request.CancellationToken
         );
         return ddata.DeviceStatus.OrderByDescending(status => status.Mills);
