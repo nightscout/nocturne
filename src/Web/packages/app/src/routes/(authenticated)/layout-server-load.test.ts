@@ -8,9 +8,13 @@ vi.mock("$app/env", () => ({
   building: false,
   dev: false,
 }));
+vi.mock("#lib/api/generated/dataOverviews.generated.remote.js", () => ({
+  getAvailableYears: async () => ({ years: [2025] }),
+  getYearSummary: async () => ({ dailySummary: { days: [] } }),
+}));
 import { isRedirect, type Cookies } from "@sveltejs/kit";
 import { classifyHost, isTenantlessHost } from "#lib/server/tenantless-host.js";
-import type { YearOverviewOpening } from "#lib/server/page-opening.js";
+import { openingKey, type PageOpening } from "#lib/reports/opening.js";
 import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
 import { SHARE_UNAVAILABLE_PATH } from "#lib/share-host.js";
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
@@ -169,10 +173,6 @@ async function runLoad(situation: Situation) {
           return answer;
         },
       },
-      dataOverview: {
-        getAvailableYears: async () => ({ years: [2025] }),
-        getYearSummary: async () => ({ dailySummary: { days: [] } }),
-      },
       passkey: {
         getAuthStatus: async () => {
           if (typeof situation.authStatus === "number") throw { status: situation.authStatus };
@@ -208,13 +208,13 @@ async function runLoad(situation: Situation) {
 /** The page data the load returned, for situations that render rather than redirect. */
 async function loadedData(situation: Situation): Promise<{
   canViewRealtimeData: boolean;
-  opening: YearOverviewOpening | null;
+  opening: PageOpening | null;
   user: { name: string } | null;
   tenantTargets: { slug: string; displayName: string | null }[];
 }> {
   return (await runLoad(situation)) as {
     canViewRealtimeData: boolean;
-    opening: YearOverviewOpening | null;
+    opening: PageOpening | null;
     user: { name: string } | null;
     tenantTargets: { slug: string; displayName: string | null }[];
   };
@@ -591,7 +591,9 @@ describe("(authenticated) layout load — the reads a page opens with", () => {
   it("sends them with the document of the page", async () => {
     const { opening } = await loadedData(yearOverview);
 
-    await expect(opening?.years).resolves.toEqual({ years: [2025] });
+    await expect(opening?.answers[openingKey("getAvailableYears")]).resolves.toEqual({
+      years: [2025],
+    });
     expect(trackedUrlReads).toEqual([]);
   });
 

@@ -97,7 +97,7 @@
             aidSystemMetrics: aidSystemMetrics.current,
           }));
         },
-        14
+        { defaultDays: 14 }
       ),
     {
       errorTitle: "Error loading IDP report",

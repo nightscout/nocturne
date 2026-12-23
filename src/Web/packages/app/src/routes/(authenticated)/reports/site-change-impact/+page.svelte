@@ -22,17 +22,20 @@
   import { getSiteChangeImpactReport } from "#lib/api/reports.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
 
   // Get shared date params from context (set by reports layout)
   // Default: 30 days to capture multiple site changes for meaningful analysis
   const reportsParams = requireDateParamsContext(30);
 
+  const readImpact = documentAnswers().over("getSiteChangeImpactReport", getSiteChangeImpactReport);
+
   // Create resource with automatic layout registration; `date` carries the
   // selected range so the header matches the window that was queried.
-  const siteChangeResource = contextResource(
-    () => getSiteChangeImpactReport(reportsParams.dateRangeInput),
-    { errorTitle: "Error loading site change data", dateParams: reportsParams }
-  );
+  const siteChangeResource = contextResource(() => readImpact(reportsParams.dateRangeInput), {
+    errorTitle: "Error loading site change data",
+    dateParams: reportsParams,
+  });
 
   const canReadSiteChanges = $derived(
     satisfiesScope(page.data.effectivePermissions ?? [], "devices.read")

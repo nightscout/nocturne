@@ -39,6 +39,7 @@
   } from "#lib/api/reports.remote.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
 
   // Get shared date params from context (set by reports layout)
   // Default: 30 days for insulin delivery analysis (TDD and ratios benefit from more data)
@@ -47,21 +48,26 @@
   // The picked days, read in the patient's zone by the server.
   const range = $derived({ from: reportsParams.fromDay, to: reportsParams.toDay });
 
+  const sent = documentAnswers();
+  const readRatios = sent.over("getDailyBasalBolusReport", getDailyBasalBolusReport);
+  const readInsulin = sent.over("getInsulinDeliveryReport", getInsulinDeliveryReport);
+  const readHourly = sent.over("getHourlyDeliveryReport", getHourlyDeliveryReport);
+
   // contextResource keeps a resolved response across superseded query instances; a bare
   // $derived query strands it on a superseded one (sveltejs/kit#14915).
-  const dailyRatiosResource = contextResource(() => getDailyBasalBolusReport(range), {
+  const dailyRatiosResource = contextResource(() => readRatios(range), {
     errorTitle: "Error loading insulin delivery data",
   });
 
   // Headline insulin figures for the selected range.
-  const insulinResource = contextResource(() => getInsulinDeliveryReport(range), {
+  const insulinResource = contextResource(() => readInsulin(range), {
     errorTitle: "Error loading insulin delivery data",
     dateParams: reportsParams,
   });
 
   // Hourly delivery pattern with automatic layout registration. Computed
   // backend-side from pump-confirmed records, bucketed by the user's timezone.
-  const hourlyDeliveryResource = contextResource(() => getHourlyDeliveryReport(range), {
+  const hourlyDeliveryResource = contextResource(() => readHourly(range), {
     errorTitle: "Error loading insulin delivery data",
   });
   const hourlyDelivery = $derived(hourlyDeliveryResource.current);

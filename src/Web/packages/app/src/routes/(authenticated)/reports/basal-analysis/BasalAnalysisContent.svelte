@@ -22,6 +22,7 @@
   import ReportsSkeleton from "#lib/components/reports/ReportsSkeleton.svelte";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { getBasalAnalysisReport, getHourlyDeliveryReport } from "#lib/api/reports.remote.js";
 
   interface Props {
@@ -35,8 +36,9 @@
   // inside $derived and polling .loading/.current can strand the resolved
   // response on a superseded instance (sveltejs/kit#14915), leaving .loading
   // stuck at true and the page blank. Component-level instances avoid the race.
-  const hourlyDeliveryQuery = getHourlyDeliveryReport(range);
-  const analysisQuery = getBasalAnalysisReport(range);
+  const sent = documentAnswers();
+  const hourlyDeliveryQuery = sent.over("getHourlyDeliveryReport", getHourlyDeliveryReport)(range);
+  const analysisQuery = sent.over("getBasalAnalysisReport", getBasalAnalysisReport)(range);
 
   const hourlyDelivery = $derived(hourlyDeliveryQuery.current);
 
