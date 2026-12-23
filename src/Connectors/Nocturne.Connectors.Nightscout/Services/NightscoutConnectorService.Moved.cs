@@ -128,6 +128,54 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             LookUpMoved<T>(), cancellationToken, maxAttempts: maxAttempts);
 
     /// <summary>
+    ///     The most values one <c>[$in]</c> lists, as many as <see cref="IdsPerFind"/> allows a find.
+    /// </summary>
+    private const int ValuesPerFind = 20;
+
+    /// <summary>
+    ///     Up to <see cref="ValuesPerFind"/> of <paramref name="served"/>, those nearest in time to each of
+    ///     <paramref name="times"/> in turn: a source changes the form it stores an <c>_id</c> in when it is upgraded or
+    ///     the uploader changes, so the documents beside a missing one are the most like it.
+    /// </summary>
+    private static string[] Nearest(IReadOnlyDictionary<string, DateTime> served, IReadOnlyList<DateTime> times) =>
+    [
+        .. times
+            .SelectMany(at => served.OrderBy(s => (s.Value - at).Duration()).Take(ValuesPerFind).Select((s, rank) => (s.Key, rank)))
+            .OrderBy(s => s.rank).Select(s => s.Key).Distinct(StringComparer.Ordinal).Take(ValuesPerFind),
+    ];
+
+    /// <summary>
+    ///     Whether the source cannot find by <c>_id</c> one of <paramref name="served"/>, documents it has just served
+    ///     under a 24-hex one. 15.0.7 and 15.0.8 cast such a value to an ObjectId in every find, so they do not find a
+    ///     document that has it as a string, though they serve it, and nothing they answer shows such a document gone.
+    /// </summary>
+    /// <remarks>
+    ///     Up to 15.0.6 an <c>[$in]</c> finds the strings and a plain find the ObjectIds; on 15.0.7 and 15.0.8 both find
+    ///     the ObjectIds; from 15.0.9 both find either. So the ids an <c>[$in]</c> leaves out are all of one form, and a
+    ///     plain find of one of them decides. A missing string <c>_id</c> with only ObjectIds beside it is not told
+    ///     from a deleted ObjectId.
+    /// </remarks>
+    private async Task<bool> HidesAnyOfAsync<T>(string collection, string[] served, CancellationToken cancellationToken)
+        where T : ProcessableDocumentBase
+    {
+        const string operation = "CompareIds";
+        if (served.Length == 0)
+            return false;
+
+        var found = await FetchDocumentsAsync<T>(
+            $"/api/v1/{collection}.json?count={ValuesPerFind}" + FindIn("_id", served), operation, cancellationToken);
+        var left = served.FirstOrDefault(id => !Holds(found, id));
+        return left is not null && !Holds(
+            await FetchDocumentsAsync<T>(
+                $"/api/v1/{collection}.json?count=1&find[_id]={Uri.EscapeDataString(left)}", operation, cancellationToken),
+            left);
+
+        static bool Holds(Served<T> answer, string id) =>
+            answer.Documents.Any(d => string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase))
+            || answer.Unreadable.Any(d => MayBe(d, id));
+    }
+
+    /// <summary>
     ///     Takes what a find for <paramref name="asked"/> served. An id a document names, or an unreadable one may, is
     ///     held. A document that names none of them comes from a source that ignored the find, and a full page can have
     ///     left one out, so either proves nothing and holds every id asked for.

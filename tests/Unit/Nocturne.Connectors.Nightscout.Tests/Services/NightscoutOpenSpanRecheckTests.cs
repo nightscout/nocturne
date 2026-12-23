@@ -675,7 +675,7 @@ public class NightscoutOpenSpanRecheckTests
         result.Success.Should().BeTrue();
         harness.Upstream.IdReads.Should().Contain(q => q.Contains($"find[_id]={StoredHidden}"),
             "the find by id is tried first, and a release that casts the id does not return it");
-        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([StoredGone]);
+        harness.Deleted.Should().BeEmpty("the other missing one may be under such an id as well");
     }
 
     /// <summary>An ObjectId stored in upper case is still an ObjectId, so the lookup asks for it and finds the source's copy.</summary>
