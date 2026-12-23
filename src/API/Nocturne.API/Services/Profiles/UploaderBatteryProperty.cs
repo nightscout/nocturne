@@ -55,7 +55,10 @@ internal static class UploaderBatteryProperty
     /// <summary>Writes the fields <c>upbat.js</c> adds to a status's uploader; none for 0% without a voltage.</summary>
     public static void Stamp(JsonObject uploader, DeviceStatus status)
     {
-        if (status.Uploader?.Battery is not { } battery || Reading(status) is not var reading || Level(reading) is not { } level)
+        if (status.Uploader?.Battery is not { } battery)
+            return;
+        var reading = Reading(status);
+        if (Level(reading) is not { } level)
             return;
 
         uploader["value"] = battery == 0 ? Volts(reading) : battery;

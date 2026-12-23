@@ -24,6 +24,9 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
 {
     private const string XDripHeartRateType = "hr-bpm";
 
+    /// <summary>xDrip's own spelling of a record's time.</summary>
+    private const string XDripTimeKey = "timeStamp";
+
     private readonly IActivityRecordRepository _records;
     private readonly IStateSpanRepository _stateSpanRepository;
     private readonly ISleepService _sleepService;
@@ -359,6 +362,8 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
 
         if (heartRate.Device != null)
             activity.AdditionalProperties["device"] = heartRate.Device;
+        if (string.Equals(heartRate.Type, XDripHeartRateType, StringComparison.OrdinalIgnoreCase))
+            activity.AdditionalProperties[XDripTimeKey] = heartRate.Mills;
 
         return activity;
     }
@@ -368,7 +373,10 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     /// for backward-compatible GET responses on the v1/v3 activities endpoint.
     /// </summary>
     /// <param name="stepCount">The v4 step-count record to reverse-map.</param>
-    /// <returns>An <see cref="Activity"/> with <c>metric</c> and <c>source</c> in its additional properties.</returns>
+    /// <returns>
+    /// An <see cref="Activity"/> with <c>metric</c> and <c>source</c> in its additional properties, and for an
+    /// xDrip record the <c>steps</c> and <c>timeStamp</c> it was sent with.
+    /// </returns>
     internal static Activity StepCountToActivity(StepCount stepCount)
     {
         var activity = new Activity
@@ -388,6 +396,11 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
 
         if (stepCount.Device != null)
             activity.AdditionalProperties["device"] = stepCount.Device;
+        if (stepCount.IsPossibleRunningTotal())
+        {
+            activity.AdditionalProperties["steps"] = stepCount.Metric;
+            activity.AdditionalProperties[XDripTimeKey] = stepCount.Mills;
+        }
 
         return activity;
     }

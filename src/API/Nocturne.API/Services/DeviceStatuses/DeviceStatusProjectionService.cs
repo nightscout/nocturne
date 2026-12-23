@@ -340,7 +340,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
                 anchor.UtcOffset, anchor.Device)
             : extras is not null
                 ? NewStatus(extras.Id.ToString(), extras.Timestamp, extras.CreatedAt,
-                    utcOffset: null, device: null)
+                    extras.UtcOffset, extras.Device)
                 : throw new ArgumentException("At least one snapshot must be non-null");
 
         ds.SrvModified = new[] { aps?.ModifiedAt, pump?.ModifiedAt, uploader?.ModifiedAt, extras?.ModifiedAt }.Max()!.Value.ToMills();

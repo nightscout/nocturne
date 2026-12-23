@@ -158,6 +158,46 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         store.Recorder.Count("SELECT").Should().Be(1);
     }
 
+    /// <summary>
+    /// A row stored before its device and the unmodelled rig keys were kept has neither, and its re-send, which now
+    /// carries both, must not become a second row.
+    /// </summary>
+    [Fact]
+    public async Task FindStoredAsync_MatchesARowStoredBeforeItsDeviceAndRigKeysWereKept()
+    {
+        await using var store = await OpenAsync();
+        var repository = new DeviceStatusExtrasRepository(store.Factory, new SystemAuditContext(), NullLogger<DeviceStatusExtrasRepository>.Instance);
+        await repository.BulkCreateAsync(
+            [Extras(At(1), new() { ["xdripjs"] = new { state = 6, stateString = (string?)null, voltagea = (double?)null, voltageb = (double?)null } })],
+            WriteOrigin.Live);
+        await repository.BulkCreateAsync([Rig(At(2), "rig-a", "A")], WriteOrigin.Live);
+
+        var found = await repository.FindStoredAsync(
+        [
+            Rig(At(1), "rig-a", "A"),
+            Rig(At(2), "rig-a", "A"),
+            Rig(At(2), "rig-b", "A"),
+            Rig(At(2), "rig-a", "B"),
+            Rig(At(1), "rig-a", "A", state: 7),
+        ]);
+
+        found.Select(f => f is not null).Should().Equal(true, true, false, false, false);
+
+        static DeviceStatusExtras Rig(DateTime at, string device, string txId, int state = 6)
+        {
+            var extras = Extras(at, new()
+            {
+                ["xdripjs"] = new XDripJsStatus
+                {
+                    State = state,
+                    ExtensionData = new() { ["txId"] = System.Text.Json.JsonSerializer.SerializeToElement(txId) },
+                },
+            });
+            extras.Device = device;
+            return extras;
+        }
+    }
+
     [Fact]
     public async Task GetNewestAsync_ReadsTheNewestSinceStoredByOfTheDeviceAndSourceOnly()
     {

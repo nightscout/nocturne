@@ -175,6 +175,13 @@ public class DeviceStatusController : ControllerBase
                 {
                     deviceStatus.Id = MongoObjectId.NewObjectId();
                 }
+                // NIGHTSCOUT-COMPAT: 15.0.9 overwrites utcOffset with the offset of created_at, 0 for one
+                // in UTC. A client's own utcOffset is kept when its created_at names no offset.
+                if (UploaderTimestamp.TryParse(deviceStatus.CreatedAt, out var named, out var zone)
+                    && zone == TimestampZone.Offset)
+                {
+                    deviceStatus.UtcOffset = (int)named.Offset.TotalMinutes;
+                }
             }
 
             var createdArray = (await _deviceStatuses.CreateDeviceStatusesAsync(
