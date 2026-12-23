@@ -11,7 +11,7 @@ namespace Nocturne.API.Filters;
 /// Unix seconds or ISO 8601 text, whose offset becomes a missing <c>utcOffset</c>.
 /// </summary>
 /// <remarks>
-/// A body whose <c>date</c> is already in milliseconds, is absent or gives no time reaches the action as it was sent.
+/// A body whose <c>date</c> is already in milliseconds, is absent, or gives no time that can be stored, reaches the action as it was sent.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class V3UploadDateAttribute : Attribute, IAsyncResourceFilter
@@ -49,13 +49,16 @@ public sealed class V3UploadDateAttribute : Attribute, IAsyncResourceFilter
         }
     }
 
+    private static readonly long LastStoredMills = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+
     /// <summary>The document with its <c>date</c> in milliseconds, or null when there is nothing to change.</summary>
     internal static byte[]? WithDateInMills(JsonElement document)
     {
         if (document.ValueKind != JsonValueKind.Object
             || !document.TryGetProperty("date", out var date)
             || (date.ValueKind == JsonValueKind.Number && date.TryGetInt64(out var mills) && mills >= V3UploadTime.MinMills)
-            || V3UploadTime.Read(date) is not { } time)
+            || V3UploadTime.Read(date) is not { } time
+            || time.Mills > LastStoredMills)
             return null;
 
         using var stream = new MemoryStream();

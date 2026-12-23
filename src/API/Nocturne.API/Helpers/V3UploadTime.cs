@@ -13,7 +13,8 @@ internal static class V3UploadTime
     /// <summary>The year 2000. A smaller number is read as seconds.</summary>
     internal const long MinMills = 946_684_800_000;
 
-    private const long MaxMills = 253_402_300_799_999;
+    /// <summary>The last instant a JavaScript date holds, which is later than a stored time can be.</summary>
+    private const double MaxMills = 8.64e15;
 
     /// <summary>
     /// The instant and its offset in minutes, or null when the value gives none. A number is read in the
