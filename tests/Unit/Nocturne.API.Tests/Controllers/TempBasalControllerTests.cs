@@ -198,6 +198,26 @@ public class TempBasalControllerTests
     }
 
     [Fact]
+    public async Task CreateBulk_Cancel_EndsTheTempThatDelivers_BesideACopyThatStartedWithIt()
+    {
+        TempBasal Stored(string device, TempBasalOriginEvidence? evidence) => new()
+        {
+            Id = Guid.NewGuid(),
+            Device = device,
+            OriginEvidence = evidence,
+            StartTimestamp = T0.UtcDateTime.AddMinutes(-20),
+            EndTimestamp = T0.UtcDateTime.AddMinutes(40),
+            Rate = 1.0,
+        };
+        TempBasal[] stored = [Stored("copy", null), Stored("loop", TempBasalOriginEvidence.Snapshot)];
+        PumpDeliveryStores.HoldTempBasals(_repo, stored);
+
+        await _controller.CreateBulk([Request(isCancel: true)], CancellationToken.None);
+
+        stored.Should().OnlyContain(t => t.EndTimestamp == T0.UtcDateTime);
+    }
+
+    [Fact]
     public async Task CreateBulk_ProcessesItemsInTimestampOrder()
     {
         // A batch that starts a temp basal and cancels it later must apply the start first,

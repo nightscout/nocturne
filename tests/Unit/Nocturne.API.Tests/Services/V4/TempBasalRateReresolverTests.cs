@@ -151,6 +151,37 @@ public class TempBasalRateReresolverTests
     }
 
     [Fact]
+    public async Task AZeroTemp_StillFollowsTheScheduledRateItWithholds()
+    {
+        var zero = Derived(VersionStart.AddDays(1), 0, percent: -100);
+        zero.ScheduledRate = 1.0;
+        _tempBasals
+            .Setup(r => r.GetScheduleDerivedAsync(VersionStart, NextVersionStart, null, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([zero]);
+        _basalRates.AnswersBasalRates(_ => 1.2);
+
+        await Reresolver().AfterSchedulesWrittenAsync([("Day", VersionStart)], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.SetScheduleDerivedRateAsync(zero.Id, -100, 0, 0, 1.2, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task MoreTempsThanOnePageHolds_AreAllReresolved()
+    {
+        var temps = Enumerable.Range(1, 1000).Select(i => Derived(VersionStart.AddMinutes(i), 0.4)).ToList();
+        _tempBasals
+            .Setup(r => r.GetScheduleDerivedAsync(VersionStart, NextVersionStart, It.IsAny<(DateTime, Guid)?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? _, DateTime? _, (DateTime Start, Guid)? after, int limit, CancellationToken _) =>
+                temps.Where(t => after is null || t.StartTimestamp > after.Value.Start).Take(limit).ToList());
+        _basalRates.AnswersBasalRates(_ => 1.0);
+
+        await Reresolver().AfterSchedulesWrittenAsync([("Day", VersionStart)], CancellationToken.None);
+
+        _tempBasals.Verify(
+            r => r.SetScheduleDerivedRateAsync(It.IsAny<Guid>(), -50, 0.4, 0.5, 1.0, It.IsAny<CancellationToken>()), Times.Exactly(1000));
+    }
+
+    [Fact]
     public async Task AFailureWhileReresolving_DoesNotFailTheWrite()
     {
         _tempBasals
