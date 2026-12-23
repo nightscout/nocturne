@@ -45,8 +45,6 @@ public sealed class RequiredBodyPropertyOperationProcessor : IOperationProcessor
             RequireProperties(context, type);
             if (type.BaseType is { } inherited)
                 pending.Enqueue(inherited);
-            foreach (var derived in type.GetCustomAttributes<JsonDerivedTypeAttribute>())
-                pending.Enqueue(derived.DerivedType);
             foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
                 pending.Enqueue(property.PropertyType);
         }

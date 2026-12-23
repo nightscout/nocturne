@@ -195,22 +195,22 @@ internal static class ReportGrid
         switch (kind)
         {
             case ReportXKind.Time:
-                {
-                    var slots = new List<long>();
-                    for (var slot = TimeSlot(fromMills, step, zone); slot < toMills; slot = NextTimeSlot(slot, step, zone))
-                        slots.Add(slot);
-                    keys = [.. slots];
-                    break;
-                }
+            {
+                var slots = new List<long>();
+                for (var slot = TimeSlot(fromMills, step, zone); slot < toMills; slot = NextTimeSlot(slot, step, zone))
+                    slots.Add(slot);
+                keys = [.. slots];
+                break;
+            }
             case ReportXKind.TimeOfDay:
                 keys = [.. Enumerable.Range(0, (1440 + step - 1) / step).Select(i => (long)i * step)];
                 break;
             case ReportXKind.Offset:
-                {
-                    var all = series.SelectMany(s => s.Values.Keys).ToList();
-                    keys = all.Count == 0 ? [] : [.. Enumerable.Range(0, (int)((all.Max() - all.Min()) / step) + 1).Select(i => all.Min() + (long)i * step)];
-                    break;
-                }
+            {
+                var all = series.SelectMany(s => s.Values.Keys).ToList();
+                keys = all.Count == 0 ? [] : [.. Enumerable.Range(0, (int)((all.Max() - all.Min()) / step) + 1).Select(i => all.Min() + (long)i * step)];
+                break;
+            }
             default:
                 keys = [.. series.SelectMany(s => s.Values.Keys).Distinct().Order()];
                 break;

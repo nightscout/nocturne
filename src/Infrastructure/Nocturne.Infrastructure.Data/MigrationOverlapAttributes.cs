@@ -3,9 +3,9 @@ namespace Nocturne.Infrastructure.Data;
 /// <summary>
 /// Declares a migration safe to apply while an older version still serves: every version this build
 /// upgrades from, not only the one just before, keeps reading and writing correctly on the migrated
-/// schema, and the rows it writes afterwards need nothing the migration would have done to them. Adding a nullable column, a column
-/// with a constant default, a table with its row level security, or an index built concurrently is
-/// safe. Removing, renaming, retyping, tightening or rewriting what an older version reads or writes,
+/// schema, and the rows it writes afterwards need nothing the migration would have done to them.
+/// Adding a nullable column, a column with a constant default, a table with its row level security,
+/// or an index built concurrently is safe. Removing, renaming, retyping, tightening or rewriting what an older version reads or writes,
 /// or changing a policy of an existing table, is not (<see cref="NotOverlapSafeAttribute"/>).
 /// </summary>
 /// <remarks>
@@ -17,8 +17,10 @@ namespace Nocturne.Infrastructure.Data;
 /// Not safe, and easy to miss:
 /// <list type="bullet">
 /// <item><description>a dropped unique index: an older version's upsert on it fails with 42P10;</description></item>
-/// <item><description>a column with a volatile default (<c>gen_random_uuid()</c>): it rewrites the table under a lock;</description></item>
-/// <item><description>a required column made nullable, once the new code writes nulls an older version cannot read;</description></item>
+/// <item><description>a column with a volatile default (<c>gen_random_uuid()</c>): it rewrites the table
+/// under a lock;</description></item>
+/// <item><description>a required column made nullable, once the new code writes nulls an older version
+/// cannot read;</description></item>
 /// <item><description>a backfill, a move to another table or a delete: an older version still writes the old shape or
 /// the deleted row, and nothing revisits it;</description></item>
 /// <item><description>a new meaning for a stored value, which no guard sees.</description></item>

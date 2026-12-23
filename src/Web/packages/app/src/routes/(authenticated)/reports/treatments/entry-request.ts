@@ -21,8 +21,8 @@ function common(data: EntryRecord["data"]) {
 }
 
 /** The API refuses an injection without its units. */
-function injectedUnits(units: number | undefined): number {
-  if (units === undefined) throw new Error("A long-acting injection has no units");
+function injectedUnits(units: number | null | undefined): number {
+  if (units == null) throw new Error("A long-acting injection has no units");
   return units;
 }
 
