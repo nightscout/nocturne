@@ -91,8 +91,22 @@ public class NotificationAckRequest
     [JsonPropertyName("time")]
     public int? Time { get; set; }
 
-    [JsonPropertyName("sendClear")]
-    public bool? SendClear { get; set; }
+    /// <summary>The all-clear to send once the alarm is silenced; none when null.</summary>
+    [JsonPropertyName("clear")]
+    public AlarmClearReach? Clear { get; set; }
+}
+
+/// <summary>Which alarms an all-clear dismisses. A client that hears one dismisses every alarm it holds.</summary>
+public enum AlarmClearReach
+{
+    /// <summary>Every client's, when nothing sounds any more.</summary>
+    Every,
+
+    /// <summary>
+    /// Only the web app's overlay, which holds the alarms raised through v2 notifications and none of the
+    /// alert engine's: an engine alarm still sounds, or its own all-clear has gone out.
+    /// </summary>
+    WebOverlay,
 }
 
 /// <summary>
@@ -102,6 +116,13 @@ public class NotificationAckResponse
 {
     [JsonPropertyName("success")]
     public bool Success { get; set; }
+
+    /// <summary>
+    /// Whether an alarm the acknowledgment named still sounds. False on a refusal that leaves nothing
+    /// sounding, such as a second acknowledgment of a silenced alarm.
+    /// </summary>
+    [JsonIgnore]
+    public bool StillSounds { get; set; }
 
     [JsonPropertyName("message")]
     public string Message { get; set; } = string.Empty;

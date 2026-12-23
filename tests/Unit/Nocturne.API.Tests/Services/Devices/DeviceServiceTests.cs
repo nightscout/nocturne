@@ -74,6 +74,39 @@ public class DeviceServiceTests
             Times.Never);
     }
 
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(129, 6)]
+    [InlineData(6, 129)]
+    public async Task ResolveAsync_ATypeOrSerialLongerThanItsColumn_IsNoDeviceAndIsNotLookedUp(int typeLength, int serialLength)
+    {
+        var result = await _service.ResolveAsync(
+            DeviceCategory.InsulinPump, new string('t', typeLength), new string('s', serialLength), 1000);
+
+        result.Should().BeNull();
+        _mockRepository.Verify(
+            r => r.FindByIdentitiesAsync(It.IsAny<IReadOnlyCollection<(DeviceCategory, string, string)>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        _mockRepository.Verify(
+            r => r.CreateAsync(It.IsAny<Device>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task ResolveAsync_ATypeAndSerialAsLongAsTheirColumns_ResolveADevice()
+    {
+        var type = new string('t', 128);
+        var serial = new string('s', 128);
+        _mockRepository
+            .Setup(r => r.FindByIdentitiesAsync(DeviceRepositoryMatchers.Naming(DeviceCategory.InsulinPump, type, serial), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DeviceRepositoryMatchers.Found((Device?)null));
+        _mockRepository
+            .Setup(r => r.CreateAsync(It.IsAny<Device>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Device device, WriteOrigin _, CancellationToken _) => device);
+
+        (await _service.ResolveAsync(DeviceCategory.InsulinPump, type, serial, 1000)).Should().NotBeNull();
+    }
+
     [Fact]
     [Trait("Category", "Unit")]
     public async Task ResolveAsync_NewDevice_CreatesAndReturnsId()

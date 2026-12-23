@@ -1,7 +1,7 @@
 <!--
   A goal over time, as a custom report the API runs: the goal's fact over its own number of days, at each week, as a
   line, and the goal as dashed steps with each reached step marked. The chart runs on past today, with the time after
-  today shaded and the due date named. Every value is the API's. The goal's steps are in the chart's own ink, as the
+  today shaded, and the goal's pin where its step meets the due date. Every value is the API's. The goal's steps are in the chart's own ink, as the
   pin is on the strip, and the line of a fact with no colour is in muted ink, so the two are never one ink. A run that
   fails says so here, and the page around it stays.
 
@@ -18,7 +18,7 @@
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { chartFormat } from "#lib/utils/formatting.js";
   import { getLocalDayBoundariesUtc } from "#lib/utils/timezone.js";
-  import { dueDate } from "./goal-phrases.svelte.js";
+  import { dueDate, pinHead } from "./goal-phrases.svelte.js";
   import {
     forCard,
     GOAL_LAYER,
@@ -64,7 +64,11 @@
       nowLabel: "Today",
       mark:
         due !== undefined && goal.dueOn
-          ? { at: due, label: `Due ${dueDate(goal.dueOn)}` }
+          ? {
+              at: due,
+              label: `Due ${dueDate(goal.dueOn)}`,
+              pin: { layer: GOAL_LAYER, head: pinHead(goal) },
+            }
           : undefined,
     };
   });

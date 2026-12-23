@@ -36,13 +36,16 @@ public class PredictionAsOfTests
     public async Task OrefIsGivenTheReadingsNewestFirst_WithoutThoseOfZero()
     {
         var run = new Run(
+            new Entry { Mgdl = 110, Mills = AsOfMills - 25 * Minute },
+            new Entry { Mgdl = 120, Mills = AsOfMills - 20 * Minute },
+            new Entry { Mgdl = 130, Mills = AsOfMills - 15 * Minute },
             new Entry { Mgdl = 140, Mills = AsOfMills - 10 * Minute },
             new Entry { Mgdl = 0, Mills = AsOfMills - 5 * Minute },
             new Entry { Mgdl = 150, Mills = AsOfMills });
 
         await run.Service.GetPredictionsAsync(asOf: AsOf);
 
-        run.Service.Readings.Select(r => r.Sgv).Should().Equal(150, 140);
+        run.Service.Readings.Select(r => r.Sgv).Should().Equal(150, 140, 130, 120, 110);
     }
 
     /// <summary>The stand-in stays in what oref is given, so an alert that reads the forecast still has one.</summary>
@@ -54,12 +57,13 @@ public class PredictionAsOfTests
     public async Task AForecastFromAStandIn_IsMadeFromItAndMarked(int minutesAgo, string? side, bool estimate)
     {
         var standIn = new Entry { Mgdl = 401, Mills = AsOfMills - minutesAgo * Minute, OutsideSensorRange = side };
-        var run = new Run(minutesAgo == 0 ? [standIn] : [new Entry { Mgdl = 150, Mills = AsOfMills }, standIn]);
+        Entry[] measured = [new Entry { Mgdl = 150, Mills = AsOfMills }, new Entry { Mgdl = 150, Mills = AsOfMills - 5 * Minute }];
+        var run = new Run([.. measured.Where(e => e.Mills != standIn.Mills), standIn]);
 
         var forecast = await run.Service.GetPredictionsAsync(asOf: AsOf);
 
         forecast.IsEstimate.Should().Be(estimate);
-        run.Service.Readings.Select(r => r.Sgv).Should().Contain(401);
+        forecast.CurrentBg.Should().Be(minutesAgo == 0 ? 401 : 150, "the stand-in is still what the forecast starts from");
     }
 
     private sealed class Run
@@ -67,7 +71,7 @@ public class PredictionAsOfTests
         public Run(params Entry[] readings)
         {
             if (readings.Length == 0)
-                readings = [new Entry { Mgdl = 150, Mills = AsOfMills }];
+                readings = Enumerable.Range(0, 5).Select(i => new Entry { Mgdl = 150, Mills = AsOfMills - i * 5 * Minute }).ToArray();
 
             double? At(double value, long time, string? profile)
             {
@@ -83,7 +87,7 @@ public class PredictionAsOfTests
             var treatments = new Mock<ITreatmentService>();
             treatments.Setup(t => t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
                 .Callback((long from, long to, CancellationToken _) => TreatmentRange = (from, to))
-                .ReturnsAsync([]);
+                .ReturnsAsync([new Treatment { Carbs = 20, Mills = AsOfMills }]);
             var iobCob = new Mock<IIobCobReader>();
             iobCob.Setup(r => r.ReadInputsAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
                 .Callback((long at, CancellationToken _) => TimesRead.Add(at))
@@ -144,12 +148,6 @@ public class PredictionAsOfTests
 
         internal override string? OrefVersion() => "test";
 
-        internal override OrefModels.GlucoseStatus? CalculateGlucoseStatus(IEnumerable<OrefModels.GlucoseReading> readings)
-        {
-            Readings = readings.ToList();
-            return new OrefModels.GlucoseStatus { Glucose = 150 };
-        }
-
         internal override OrefModels.IobData? CalculateIob(
             OrefModels.OrefProfile profile, List<OrefModels.OrefTreatment> orefTreatments, DateTimeOffset now)
         {
@@ -161,6 +159,7 @@ public class PredictionAsOfTests
             OrefModels.OrefProfile profile, List<OrefModels.GlucoseReading> glucose,
             List<OrefModels.OrefTreatment> orefTreatments, DateTimeOffset now)
         {
+            Readings = glucose;
             TimesGiven.Add(("cob", now));
             return new OrefModels.CobResult();
         }

@@ -109,7 +109,7 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
             return;
         excursion.AcknowledgedAt = post.AcknowledgedAt;
         excursion.AcknowledgedBy = acknowledgedBy;
-        excursion.AcknowledgedApp = string.IsNullOrWhiteSpace(origin?.App) ? null : origin.App.Trim();
+        excursion.AcknowledgedApp = origin?.AppName;
         excursion.AcknowledgementGivenAt = post.AcknowledgedAt is { } arrivedAt
             ? origin?.CredibleGivenAt(excursion.StartedAt, arrivedAt)
             : null;

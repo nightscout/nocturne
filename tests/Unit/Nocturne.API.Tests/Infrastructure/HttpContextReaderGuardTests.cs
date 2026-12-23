@@ -55,7 +55,7 @@ public class HttpContextReaderGuardTests
         // disconnect). SignalR runs those one at a time while the transport holds the upgrade request
         // or its long-polling copy. Work off them reads what the connection holds instead
         // (HubConnectionReader.Held, HubAuthorizationState.Granted).
-        "src/API/Nocturne.API/Hubs/AlertHub.cs: AlertHub.Acknowledge",
+        "src/API/Nocturne.API/Hubs/AlertHub.cs: AlertHub.AnswerAllAsync",
         "src/API/Nocturne.API/Hubs/DataHub.cs: DataHub.Authorize",
         "src/API/Nocturne.API/Hubs/DataHub.cs: DataHub.LoadRetro",
         "src/API/Nocturne.API/Hubs/HomeAssistantHub.cs: HomeAssistantHub.Acknowledge",

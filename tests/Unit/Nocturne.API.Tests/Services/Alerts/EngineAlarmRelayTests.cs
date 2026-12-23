@@ -58,6 +58,24 @@ public class EngineAlarmRelayTests
         alarm.Notify.Clear.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(RuleScopeClass.Low, "low")]
+    [InlineData(RuleScopeClass.High, "high")]
+    [InlineData(RuleScopeClass.Composite, "threshold")]
+    [InlineData(RuleScopeClass.Undirected, "threshold")]
+    public async Task An_alarm_with_one_glucose_direction_is_named_by_it(RuleScopeClass scope, string eventName)
+    {
+        var raised = EngineAlarmRelay.Map(
+            Payload(AlertRuleSeverity.Critical) with { AlertType = AlertConditionType.Threshold, ScopeClass = scope },
+            useMmol: false, At)!;
+        await _tenant.SeedAsync(scopeClass: scope);
+        var replayed = await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None);
+
+        raised.Notify.EventName.Should().Be(eventName);
+        raised.Notify.Plugin.Should().Be("threshold");
+        replayed!.Notify.EventName.Should().Be(eventName);
+    }
+
     [Fact]
     public void A_warning_rule_raises_an_alarm()
     {
@@ -111,6 +129,17 @@ public class EngineAlarmRelayTests
     public async Task Raising_an_info_rule_sends_nothing()
     {
         await _tenant.Relay().RaiseAsync(Payload(AlertRuleSeverity.Info), CancellationToken.None);
+
+        _tenant.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Raising_a_notice_about_a_rule_sends_nothing_however_severe_the_rule()
+    {
+        var notices = Enum.GetValues<AlertPayloadKind>().Where(k => k != AlertPayloadKind.Excursion);
+
+        foreach (var kind in notices)
+            await _tenant.Relay().RaiseAsync(Payload(AlertRuleSeverity.Critical, mgdl: null) with { Kind = kind }, CancellationToken.None);
 
         _tenant.Sent.Should().BeEmpty();
     }
@@ -199,6 +228,7 @@ public class EngineAlarmRelayTests
     [Fact]
     public async Task A_change_to_an_excursion_that_raised_no_alarm_sends_no_all_clear()
     {
+        await _tenant.SeedAsync(AlertRuleSeverity.Critical, "Ended earlier", resolved: true);
         var info = await _tenant.SeedAsync(AlertRuleSeverity.Info, "Note");
         var test = await _tenant.SeedAsync(AlertRuleSeverity.Critical, isTest: true);
         await _tenant.ResolveAsync(info.ExcursionId);

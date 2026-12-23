@@ -17,6 +17,7 @@ internal static class AlertPayloads
         DateTime now) => new()
     {
         AlertType = rule.ConditionType,
+        ScopeClass = rule.ScopeClass,
         RuleName = rule.Name,
         GlucoseValue = context.LatestValue,
         OutsideSensorRange = context.LatestOutsideSensorRange,

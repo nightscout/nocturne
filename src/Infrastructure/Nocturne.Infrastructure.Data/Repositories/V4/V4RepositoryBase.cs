@@ -509,7 +509,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IQueryable<TEntity> query, DateTime? from, DateTime? to, string? device)
     {
         query = query.InWindow(from, to);
-        if (device != null) query = query.Where(e => e.Device == device);
+        if (ColumnText.DeviceOrApp(device) is { } stored) query = query.Where(e => e.Device == stored);
         return query;
     }
 
@@ -527,7 +527,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var query = ctx.Set<TEntity>().AsNoTracking()
             .Where(e => e.Timestamp >= from && e.Timestamp < to);
-        if (device != null) query = query.Where(e => e.Device == device);
+        if (ColumnText.DeviceOrApp(device) is { } stored) query = query.Where(e => e.Device == stored);
         var entity = await query
             .OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id)
             .FirstOrDefaultAsync(ct);
@@ -1117,7 +1117,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var before = ToDomain(entity);
         WriteOnto(entity, () => entity.EditKeepingSyncKey(() => ApplyUpdate(entity, model)));
         SettleDeviceLink(entity);
-        V4RecordTables.CutRecordTimes(ctx.Entry(entity));
+        ctx.CutToStored(ctx.Entry(entity));
         var materiallyChanged = HasMaterialChange(ctx, entity);
         List<Guid> promoted = [];
         await SaveWriteAsync(ctx, entity, before.Timestamp, promoted, ct);
@@ -1558,7 +1558,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 SentForHidden[entity] = sentForHidden;
 
             var entry = ctx.Entry(entity);
-            V4RecordTables.CutRecordTimes(entry);
+            ctx.CutToStored(entry);
             if (NocturneDbContext.WritesNothing(entry))
             {
                 Unchanged.Add(entity);

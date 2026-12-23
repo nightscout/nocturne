@@ -25,6 +25,30 @@ public class PredictionService : IPredictionService
     /// <summary>The highest minimum insulin action time of oref's curves, in hours. oref raises a shorter time to the minimum of its curve.</summary>
     private const double OrefMinimumDiaHours = 5.0;
 
+    /// <summary>How long after they are eaten oref counts carbs.</summary>
+    private static readonly TimeSpan OrefCarbWindow = TimeSpan.FromHours(6);
+
+    /// <summary>The smallest carb entry oref counts, in grams.</summary>
+    private const double OrefLeastCarbs = 1;
+
+    /// <summary>With fewer readings, how much of the carbs was absorbed is not known.</summary>
+    private const int LeastReadingsForCob = 5;
+
+    /// <summary>
+    /// How old the newest reading may be for COB to be known: oref counts nothing as absorbed after it. Some
+    /// sources deliver a reading 20 minutes late.
+    /// </summary>
+    private static readonly TimeSpan CobReadingAge = TimeSpan.FromMinutes(30);
+
+    /// <summary>The minutes to the peak of oref's ultra-rapid curve.</summary>
+    private const int UltraRapidPeak = 55;
+
+    /// <summary>How many of the latest readings are searched for the newest one with a value.</summary>
+    private const int LatestReadings = 10;
+
+    /// <summary>Above a reading each minute for <see cref="OrefCarbWindow"/> and <see cref="OrefGlucose.StatusWindow"/>.</summary>
+    private const int MaxReadings = 1000;
+
     private readonly IEntryService _entries;
     private readonly ITreatmentService _treatments;
     private readonly IIobCobReader _iobCob;
@@ -83,42 +107,18 @@ public class PredictionService : IPredictionService
             throw new NoForecastToGiveException("The oref library is not available");
         }
 
-        // Fetch recent glucose readings (last 10 entries at-or-before the anchor for delta
-        // calculation). ToMills bounds the query at the anchor so an as-of replay sees only
-        // readings the user would have had at that moment.
-        var glucoseEntries = await _entries.QueryEntriesAsync(
-            new EntryQuery { Type = "sgv", Count = 10, ToMills = nowMills },
-            cancellationToken);
+        // The upper bound is the anchor, so an as-of replay sees only readings the user would have had at that moment.
+        var latest = (await _entries.QueryEntriesAsync(
+            new EntryQuery { Type = "sgv", Count = LatestReadings, ToMills = nowMills }, cancellationToken)).ToList();
 
-        if (!glucoseEntries.Any())
+        if (latest.Count == 0)
         {
             throw new NoForecastToGiveException("No glucose readings available for predictions");
         }
 
-        // Convert to oref glucose readings
-        var orefGlucose = glucoseEntries
-            .Where(e => e.GlucoseMgdl() > 0)
-            .OrderByDescending(e => e.Mills)
-            .Select(e => new OrefModels.GlucoseReading
-            {
-                Sgv = e.GlucoseMgdl(),
-                Date = e.Mills,
-                Direction = e.Direction
-            })
-            .ToList();
-
-        if (!orefGlucose.Any())
+        if (latest.Where(e => e.GlucoseMgdl() > 0).Select(e => (long?)e.Mills).Max() is not { } newestMills)
         {
             throw new NoForecastToGiveException("No valid glucose readings available");
-        }
-
-        // Calculate glucose status (delta, avgdelta)
-        var glucoseStatus = CalculateGlucoseStatus(orefGlucose);
-        _logger.LogInformation("[Predictions] GlucoseStatus: glucose={Glucose}, delta={Delta}, status={HasStatus}",
-            glucoseStatus?.Glucose ?? 0, glucoseStatus?.Delta ?? 0, glucoseStatus != null);
-        if (glucoseStatus == null)
-        {
-            throw new NoForecastToGiveException("The glucose status could not be calculated");
         }
 
         // Fetch treatments in the 24h window ending at the anchor. 24h matches what
@@ -129,6 +129,35 @@ public class PredictionService : IPredictionService
             fromMills: now.AddHours(-24).ToUnixTimeMilliseconds(),
             toMills: nowMills,
             cancellationToken);
+
+        var oldestNeeded = treatments
+            .Where(t => CarbsCount(t.Carbs, t.Mills, nowMills))
+            .Select(t => t.Mills)
+            .Append(newestMills)
+            .Min();
+        var glucoseEntries = await _entries.QueryEntriesAsync(
+            new EntryQuery
+            {
+                Type = "sgv",
+                Count = MaxReadings,
+                FromMills = oldestNeeded - (long)OrefGlucose.StatusWindow.TotalMilliseconds,
+                ToMills = nowMills,
+            },
+            cancellationToken);
+
+        var orefGlucose = OrefGlucose.EveryFiveMinutes(glucoseEntries
+            .Where(e => e.GlucoseMgdl() > 0)
+            .Select(e => new OrefModels.GlucoseReading
+            {
+                Sgv = e.GlucoseMgdl(),
+                Date = e.Mills,
+                Direction = e.Direction
+            }));
+
+        var glucoseStatus = OrefGlucose.StatusOf(orefGlucose)
+            ?? throw new NoForecastToGiveException("No reading shortly before the newest one to compare it with");
+        _logger.LogInformation("[Predictions] GlucoseStatus: glucose={Glucose}, delta={Delta}",
+            glucoseStatus.Glucose, glucoseStatus.Delta);
 
         var profile = await GetProfileAsync(profileId, nowMills, cancellationToken);
         var hasCarbRatio = profile.CarbRatio is not null;
@@ -159,7 +188,7 @@ public class PredictionService : IPredictionService
         var iobData = CalculateIob(profile, orefTreatments, now)
             ?? throw new NoForecastToGiveException("oref could not calculate IOB, so there is no forecast");
 
-        double? cob = hasCarbRatio ? CalculateCob(profile, orefGlucose, orefTreatments, now)?.Cob ?? 0 : null;
+        var cob = hasCarbRatio ? CobOfEveryMeal(profile, orefGlucose, orefTreatments, now) : null;
 
         // Current temp basal (simplified - no active temp)
         var currentTemp = new OrefModels.CurrentTemp { Rate = profile.CurrentBasal, Duration = 0 };
@@ -182,10 +211,10 @@ public class PredictionService : IPredictionService
             Timestamp = now,
             CurrentBg = glucoseStatus.Glucose,
             Delta = glucoseStatus.Delta,
-            EventualBg = predictions?.EventualBg ?? glucoseStatus.Glucose,
+            EventualBg = predictions is null ? null : OrefGlucose.Eventual(glucoseStatus, iobData, profile.Sens),
             Iob = predictions?.Iob ?? iobData.Iob,
-            Cob = hasCarbRatio ? predictions?.Cob ?? cob : null,
-            CarbsNotCounted = !hasCarbRatio && treatments.Any(t => t.Carbs > 0),
+            Cob = cob is null ? null : predictions?.Cob ?? cob,
+            CarbsNotCounted = cob is null && treatments.Any(t => t.Carbs > 0),
             IsEstimate = ForecastEstimate.Of(glucoseEntries),
             SensitivityRatio = predictions?.SensitivityRatio,
             IntervalMinutes = 5,
@@ -195,10 +224,57 @@ public class PredictionService : IPredictionService
                 Default = predictions?.PredictedBg,
                 IobOnly = predictions?.PredBgsIob,
                 Uam = predictions?.PredBgsUam,
-                Cob = hasCarbRatio ? predictions?.PredBgsCob : null,
+                Cob = cob is null ? null : predictions?.PredBgsCob,
                 ZeroTemp = predictions?.PredBgsZt
             }
         };
+    }
+
+    private static bool CarbsCount(double? carbs, long mills, long nowMills) =>
+        carbs >= OrefLeastCarbs && mills >= nowMills - (long)OrefCarbWindow.TotalMilliseconds;
+
+    /// <summary>
+    /// Carbs on board from every carb entry that still counts, or null when the readings do not show how much
+    /// of them was absorbed.
+    /// </summary>
+    /// <remarks>
+    /// The library counts only the newest carb entry. As in oref0's <c>lib/meal/total.js</c>, each entry is taken
+    /// in turn as the meal, with all the carbs since it, and the highest answer holds. An answer for a meal from
+    /// before the first reading can only be too high, so it matters only when it is the highest.
+    /// </remarks>
+    private double? CobOfEveryMeal(
+        OrefModels.OrefProfile profile, List<OrefModels.GlucoseReading> readings,
+        List<OrefModels.OrefTreatment> treatments, DateTimeOffset now)
+    {
+        var nowMills = now.ToUnixTimeMilliseconds();
+        var meals = treatments
+            .Where(t => t.Mills is { } mills && CarbsCount(t.Carbs, mills, nowMills))
+            .OrderByDescending(t => t.Mills)
+            .ToList();
+        if (meals.Count == 0)
+            return 0;
+        if (readings.Count < LeastReadingsForCob || nowMills - readings[0].Date > (long)CobReadingAge.TotalMilliseconds)
+            return null;
+
+        var insulin = treatments.Where(t => t.Insulin is not null)
+            .Select(t => new OrefModels.OrefTreatment { EventType = t.EventType, Mills = t.Mills, Insulin = t.Insulin })
+            .ToList();
+        var carbs = 0.0;
+        var highest = 0.0;
+        var highestUnseen = 0.0;
+        foreach (var meal in meals)
+        {
+            carbs += meal.Carbs!.Value;
+            var sinceMeal = new OrefModels.OrefTreatment { EventType = meal.EventType, Mills = meal.Mills, Carbs = carbs };
+            if (CalculateCob(profile, readings, [.. insulin, sinceMeal], now)?.Cob is not { } cob)
+                return null;
+            if (readings[^1].Date <= meal.Mills)
+                highest = Math.Max(highest, cob);
+            else
+                highestUnseen = Math.Max(highestUnseen, cob);
+        }
+
+        return highestUnseen > highest ? null : highest;
     }
 
     /// <summary>
@@ -307,7 +383,8 @@ public class PredictionService : IPredictionService
             };
 
             if (curve != null) orefProfile.Curve = curve;
-            if (peak.HasValue) orefProfile.Peak = peak.Value;
+            // Without a peak the library works out COB with the rapid-acting one, whatever the curve.
+            orefProfile.Peak = peak ?? (curve == "ultra-rapid" ? UltraRapidPeak : null);
 
             return orefProfile;
         }
@@ -343,9 +420,6 @@ public class PredictionService : IPredictionService
     /// native calls, so tests hold whether or not the library is present.
     /// </summary>
     internal virtual string? OrefVersion() => OrefService.IsAvailable() ? OrefService.GetVersion() : null;
-
-    internal virtual OrefModels.GlucoseStatus? CalculateGlucoseStatus(IEnumerable<OrefModels.GlucoseReading> readings) =>
-        OrefService.CalculateGlucoseStatus(readings);
 
     internal virtual OrefModels.IobData? CalculateIob(
         OrefModels.OrefProfile profile, List<OrefModels.OrefTreatment> treatments, DateTimeOffset now) =>
