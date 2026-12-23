@@ -1,0 +1,190 @@
+using System.Text.Json;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Mappers.V4;
+
+namespace Nocturne.Infrastructure.Data.Extensions;
+
+/// <summary>
+/// The rule for a field a person changed on a connector's record: it keeps the person's value whatever the
+/// source sends for it later, and every other field follows the source.
+/// </summary>
+/// <remarks>
+/// Who writes decides, by the audit actor. A person (<see cref="AuditContextExtensions.IsPerson"/>) marks the fields
+/// they change in <see cref="IPersonEditedEntity.EditedFields"/>. A connector, or other work of the system, leaves
+/// the marked fields as they are. An uploader's or an API client's write is neither: it is stored whole, and a
+/// marked field it changes is no longer the person's.
+/// <para>
+/// A field that is not the person's to change (a key, provenance, a link to another record) is never marked, so it
+/// follows the source. Values that only mean something together are one field.
+/// </para>
+/// </remarks>
+public static class PersonEdits
+{
+    private static readonly Field<BolusEntity>[] BolusFields =
+    [
+        ..Header<BolusEntity>(),
+        Of<BolusEntity, double>(nameof(Bolus.Insulin), e => e.Insulin, (e, v) => e.Insulin = v),
+        Of<BolusEntity, double?>(nameof(Bolus.Programmed), e => e.Programmed, (e, v) => e.Programmed = v),
+        Of<BolusEntity, double?>(nameof(Bolus.Delivered), e => e.Delivered, (e, v) => e.Delivered = v),
+        Of<BolusEntity, string?>(nameof(Bolus.BolusType), e => e.BolusType, (e, v) => e.BolusType = v, UnlessLeftOut),
+        Of<BolusEntity, (bool Automatic, string Kind)>(
+            nameof(Bolus.Kind),
+            e => (e.Automatic, e.BolusKind),
+            (e, v) => (e.Automatic, e.BolusKind) = v,
+            (before, after) => IsAlgorithm(before) != IsAlgorithm(after)),
+        Of<BolusEntity, double?>(nameof(Bolus.Duration), e => e.Duration, (e, v) => e.Duration = v),
+        Of<BolusEntity, (string? Type, string? Context)>(
+            nameof(Bolus.InsulinType),
+            e => (e.InsulinType, e.InsulinContextJson),
+            (e, v) => (e.InsulinType, e.InsulinContextJson) = v,
+            IsAnotherInsulin),
+        Of<BolusEntity, double?>(nameof(Bolus.Unabsorbed), e => e.Unabsorbed, (e, v) => e.Unabsorbed = v, UnlessLeftOut),
+        Of<BolusEntity, Guid?>(nameof(Bolus.PatientDeviceId), e => e.PatientDeviceId, (e, v) => e.PatientDeviceId = v),
+    ];
+
+    private static readonly Field<CarbIntakeEntity>[] CarbIntakeFields =
+    [
+        ..Header<CarbIntakeEntity>(),
+        Of<CarbIntakeEntity, double>(nameof(CarbIntake.Carbs), e => e.Carbs, (e, v) => e.Carbs = v),
+        Of<CarbIntakeEntity, double?>(nameof(CarbIntake.CarbTime), e => e.CarbTime, (e, v) => e.CarbTime = v),
+        Of<CarbIntakeEntity, int?>(nameof(CarbIntake.AbsorptionTime), e => e.AbsorptionTime, (e, v) => e.AbsorptionTime = v),
+        Of<CarbIntakeEntity, double?>(nameof(CarbIntake.FatGrams), e => e.FatGrams, (e, v) => e.FatGrams = v, UnlessLeftOut),
+        Of<CarbIntakeEntity, double?>(nameof(CarbIntake.ProteinGrams), e => e.ProteinGrams, (e, v) => e.ProteinGrams = v, UnlessLeftOut),
+    ];
+
+    private static readonly Field<BGCheckEntity>[] BGCheckFields =
+    [
+        ..Header<BGCheckEntity>(),
+        Of<BGCheckEntity, (double Glucose, string? Units)>(
+            nameof(BGCheck.Glucose),
+            e => (e.Glucose, e.Units),
+            (e, v) => (e.Glucose, e.Units) = v,
+            (before, after) => before.Glucose != after.Glucose || IsMmol(before.Units) != IsMmol(after.Units)),
+        Of<BGCheckEntity, string?>(
+            nameof(BGCheck.GlucoseType), e => e.GlucoseType, (e, v) => e.GlucoseType = v,
+            (before, after) => UnlessLeftOut(before ?? nameof(GlucoseType.Finger), after)),
+    ];
+
+    private static readonly Field<DeviceEventEntity>[] DeviceEventFields =
+    [
+        ..Header<DeviceEventEntity>(),
+        Of<DeviceEventEntity, string>(nameof(DeviceEvent.EventType), e => e.EventType, (e, v) => e.EventType = v),
+        Of<DeviceEventEntity, string?>(
+            nameof(DeviceEvent.Notes), e => e.Notes, (e, v) => e.Notes = v,
+            (before, after) => (before ?? "") != (after ?? "")),
+        Of<DeviceEventEntity, Guid?>(nameof(DeviceEvent.PatientDeviceId), e => e.PatientDeviceId, (e, v) => e.PatientDeviceId = v),
+    ];
+
+    /// <summary>
+    /// Runs <paramref name="write"/>, which writes onto the stored <paramref name="row"/>, and settles the fields a
+    /// person changed for <paramref name="writer"/>. A row that keeps no edits is only written.
+    /// </summary>
+    internal static void Write(object row, IAuditContext? writer, Action write)
+    {
+        switch (row)
+        {
+            case BolusEntity bolus: Write(bolus, BolusFields, writer, write); break;
+            case CarbIntakeEntity carbIntake: Write(carbIntake, CarbIntakeFields, writer, write); break;
+            case BGCheckEntity check: Write(check, BGCheckFields, writer, write); break;
+            case DeviceEventEntity deviceEvent: Write(deviceEvent, DeviceEventFields, writer, write); break;
+            default: write(); break;
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="replacement"/> as <paramref name="writer"/> would have written it onto
+    /// <paramref name="stored"/>, with the edits it then holds: for a write that stores a new row in place of the
+    /// one it changes.
+    /// </summary>
+    public static CarbIntake Onto(CarbIntake stored, CarbIntake replacement, IAuditContext? writer)
+    {
+        var row = CarbIntakeMapper.ToEntity(stored);
+        Write(row, writer, () => CarbIntakeMapper.UpdateEntity(row, replacement));
+        var written = CarbIntakeMapper.ToDomainModel(row);
+        written.Id = replacement.Id;
+        return written;
+    }
+
+    private static void Write<T>(T row, Field<T>[] fields, IAuditContext? writer, Action write)
+        where T : IPersonEditedEntity
+    {
+        var ofConnector = DataSources.IsConnector(row.DataSource);
+        var edited = row.EditedFields ?? [];
+        var held = fields.Select(field => (field.Name, Value: field.Hold(row))).ToList();
+        write();
+
+        if (writer.IsPerson())
+        {
+            if (ofConnector)
+                edited = [.. edited.Union(held.Where(f => f.Value.Edited()).Select(f => f.Name)).Order(StringComparer.Ordinal)];
+        }
+        else if (writer.IsSystemWriter())
+        {
+            foreach (var (name, value) in held)
+                if (edited.Contains(name))
+                    value.PutBack();
+        }
+        else
+        {
+            edited = [.. edited.Except(held.Where(f => f.Value.Differs()).Select(f => f.Name))];
+        }
+
+        if (!edited.SequenceEqual(row.EditedFields ?? []))
+            row.EditedFields = edited.Length == 0 ? null : edited;
+    }
+
+    private static IEnumerable<Field<T>> Header<T>() where T : V4TimeSeriesEntityBase =>
+    [
+        Of<T, DateTime>(
+            nameof(V4RecordBase.Timestamp), e => e.Timestamp, (e, v) => e.Timestamp = v,
+            (before, after) => RecordTime.AtMillisecond(before) != RecordTime.AtMillisecond(after)),
+        Of<T, int?>(nameof(V4RecordBase.UtcOffset), e => e.UtcOffset, (e, v) => e.UtcOffset = v, UnlessLeftOut),
+    ];
+
+    /// <summary>
+    /// Whether the value changed to another one, for a field the web app's forms do not send, or send a default for: an
+    /// edit there of something else clears it, which is not the person's change.
+    /// </summary>
+    private static bool UnlessLeftOut<TValue>(TValue before, TValue after) =>
+        after is not null && !EqualityComparer<TValue>.Default.Equals(before, after);
+
+    private static bool IsAlgorithm((bool Automatic, string Kind) bolus) =>
+        bolus.Automatic || bolus.Kind == nameof(BolusKind.Algorithm);
+
+    private static bool IsMmol(string? units) => units == nameof(GlucoseUnit.Mmol);
+
+    /// <summary>
+    /// An edit that names the person's insulin carries its settings of today, so only another insulin is a change,
+    /// not newer settings or another spelling. An edit that names none says which insulin by its type alone.
+    /// </summary>
+    private static bool IsAnotherInsulin((string? Type, string? Context) before, (string? Type, string? Context) after) =>
+        InsulinOf(after.Context) is { } insulin
+            ? insulin != InsulinOf(before.Context)
+            : (before.Type ?? "") != (after.Type ?? "");
+
+    private static Guid? InsulinOf(string? context) =>
+        context is null ? null : JsonSerializer.Deserialize<TreatmentInsulinContext>(context)?.PatientInsulinId;
+
+    private static Field<T> Of<T, TValue>(
+        string name, Func<T, TValue> read, Action<T, TValue> write, Func<TValue, TValue, bool>? edited = null) =>
+        new(name, row =>
+        {
+            var before = read(row);
+            bool Differs() => !EqualityComparer<TValue>.Default.Equals(before, read(row));
+            return new HeldValue(
+                edited is null ? Differs : () => edited(before, read(row)), Differs, () => write(row, before));
+        });
+
+    /// <summary>A field a person can change; <c>Hold</c> takes its value from a row before a write.</summary>
+    private sealed record Field<T>(string Name, Func<T, HeldValue> Hold);
+
+    /// <param name="Edited">Whether what the row holds now is an edit of the held value, had a person written it.</param>
+    /// <param name="Differs">Whether the row holds anything else than the held value now.</param>
+    /// <param name="PutBack">Writes the held value onto the row again.</param>
+    private sealed record HeldValue(Func<bool> Edited, Func<bool> Differs, Action PutBack);
+}

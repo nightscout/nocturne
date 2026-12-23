@@ -130,7 +130,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     {
         var storedLegacyId = existing.LegacyId;
         var storedCorrelationId = existing.CorrelationId;
-        ApplySyncUpsert(existing, model);
+        WriteOnto(existing, () => ApplySyncUpsert(existing, model));
         if (!string.IsNullOrEmpty(storedLegacyId))
             existing.LegacyId = storedLegacyId;
         if (hidden)
