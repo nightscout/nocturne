@@ -26,17 +26,12 @@ public class OAuthTokenService : IOAuthTokenService
     private static readonly TimeSpan AuthorizationCodeLifetime = TimeSpan.FromMinutes(10);
 
     /// <summary>
-    /// How long a rotated refresh token stays redeemable. A client that sends parallel requests,
-    /// each refreshing on its 401 with the same token, must not lose its grant to its own race, so
-    /// within this window a rotated token may mint up to <see cref="MaxGraceRedemptions"/> sibling
-    /// successors (Okta's grace period, Auth0's reuse interval). A sibling starts a chain the
-    /// rotation link does not record, so the cap bounds how far a copied token can fork. Any other
-    /// presentation of a rotated token is reuse and revokes the grant.
+    /// A client that sends parallel requests, each refreshing on its 401 with the same token, must not
+    /// lose its grant to its own race, so a token rotated this recently may mint a sibling of its
+    /// replacement (Okta's grace period, Auth0's reuse interval). Past it, a rotated token is redeemed
+    /// only as <see cref="RefreshTokenStanding.AnswerLost"/>.
     /// </summary>
-    private static readonly TimeSpan RefreshReuseGrace = TimeSpan.FromSeconds(10);
-
-    /// <inheritdoc cref="RefreshReuseGrace"/>
-    private const int MaxGraceRedemptions = 1;
+    private static readonly RefreshReuseGrace ReuseGrace = new(TimeSpan.FromSeconds(10), Redemptions: 1);
 
     /// <param name="tokens">The stored codes and refresh tokens.</param>
     /// <param name="grants">The stored grants, for <see cref="LoadGrantAsync"/>.</param>
@@ -232,9 +227,13 @@ public class OAuthTokenService : IOAuthTokenService
             return OAuthTokenResult.Fail("invalid_grant", "Refresh token is invalid.");
         }
 
-        if (oauthToken.IsRevoked && !IsRotatedWithinGrace(oauthToken))
+        if (oauthToken.IsRevoked)
         {
-            return await RefuseRevokedAsync(oauthToken, ct);
+            var standing = await _tokens.JudgeRefreshTokenAsync(oauthToken.Id, ReuseGrace, UtcNow, ct);
+            if (!standing.IsRedeemable())
+            {
+                return await RefuseAsync(standing, oauthToken.GrantId, ct);
+            }
         }
 
         if (UtcNow >= oauthToken.ExpiresAt)
@@ -261,44 +260,35 @@ public class OAuthTokenService : IOAuthTokenService
             return SubjectNotFoundFailure();
         }
 
-        // Refused before the grace claim and the rotation, so the token stays as it was and
+        // Refused before the rotation, so the token stays as it was and
         // refreshes again once the subject is active.
         if (!subject.IsActive)
         {
             return RevokedGrantFailure();
         }
 
-        if (oauthToken.IsRevoked && !await TryRedeemWithinGraceAsync(oauthToken, ct))
-        {
-            return RevokedTokenFailure();
-        }
-
         var newRefreshToken = _jwtService.GenerateRefreshToken();
-        var successorId = await _tokens.StoreRefreshTokenAsync(
+        var redeemedAs = await _tokens.RotateRefreshTokenAsync(
+            oauthToken.Id,
             new NewOAuthRefreshToken(
                 oauthToken.Grant.TenantId,
                 oauthToken.GrantId,
                 _jwtService.HashRefreshToken(newRefreshToken),
                 UtcNow.AddDays(90)),
+            ReuseGrace,
+            UtcNow,
             ct);
 
-        // The successor exists before the claim links it, so the claim never leaves the token
-        // revoked without its replacement (see IOAuthTokenRepository.TryRotateRefreshTokenAsync).
-        if (!oauthToken.IsRevoked
-            && !await _tokens.TryRotateRefreshTokenAsync(oauthToken.Id, successorId, UtcNow, ct))
+        if (!redeemedAs.IsRedeemable())
         {
-            var winner = await _tokens.GetRefreshTokenAsync(oauthToken.Id, ct);
+            return await RefuseAsync(redeemedAs, oauthToken.GrantId, ct);
+        }
 
-            var refusal = winner is null ? RevokedTokenFailure()
-                : !IsRotatedWithinGrace(winner) ? await RefuseRevokedAsync(winner, ct)
-                : await TryRedeemWithinGraceAsync(winner, ct) ? null
-                : RevokedTokenFailure();
-
-            if (refusal is not null)
-            {
-                await _tokens.RevokeRefreshTokenAsync(successorId, UtcNow, ct);
-                return refusal;
-            }
+        if (redeemedAs != RefreshTokenStanding.Live)
+        {
+            _logger.LogWarning(
+                "Rotated refresh token {TokenId} redeemed again as {Standing} for grant {GrantId}",
+                oauthToken.Id, redeemedAs, oauthToken.GrantId);
         }
 
         // Update grant last used
@@ -369,47 +359,17 @@ public class OAuthTokenService : IOAuthTokenService
         OAuthTokenResult.Fail("server_error", "Subject not found.");
 
     /// <summary>
-    /// Whether <paramref name="token"/> was rotated, not revoked, within <see cref="RefreshReuseGrace"/>.
+    /// Refuses a token that is not redeemable. A reused one also revokes the grant; one signed out is
+    /// simply refused.
     /// </summary>
-    private bool IsRotatedWithinGrace(OAuthRefreshTokenRecord token) =>
-        token.ReplacedById != null && token.RevokedAt >= UtcNow - RefreshReuseGrace;
-
-    /// <summary>
-    /// Refuses a revoked token presented outside <see cref="RefreshReuseGrace"/>. A rotated one is
-    /// reuse and revokes the grant; one revoked without rotation is simply refused.
-    /// </summary>
-    private async Task<OAuthTokenResult> RefuseRevokedAsync(OAuthRefreshTokenRecord token, CancellationToken ct)
+    private async Task<OAuthTokenResult> RefuseAsync(RefreshTokenStanding standing, Guid grantId, CancellationToken ct)
     {
-        if (token.ReplacedById != null)
+        if (standing == RefreshTokenStanding.Reused)
         {
-            await RevokeGrantOnRefreshReuseAsync(token.GrantId, ct);
+            await RevokeGrantOnRefreshReuseAsync(grantId, ct);
         }
 
         return RevokedTokenFailure();
-    }
-
-    /// <summary>
-    /// Claims one of a rotated token's <see cref="MaxGraceRedemptions"/>. Past the cap the
-    /// presentation is reuse and revokes the grant. A successor signed out by revocation is not
-    /// undone, so the token is refused without a claim.
-    /// </summary>
-    private async Task<bool> TryRedeemWithinGraceAsync(OAuthRefreshTokenRecord token, CancellationToken ct)
-    {
-        if (token.ReplacedById is { } successor && await _tokens.IsRefreshTokenSignedOutAsync(successor, ct))
-        {
-            return false;
-        }
-
-        if (!await _tokens.TryRedeemRefreshTokenGraceAsync(token.Id, MaxGraceRedemptions, ct))
-        {
-            await RevokeGrantOnRefreshReuseAsync(token.GrantId, ct);
-            return false;
-        }
-
-        _logger.LogWarning(
-            "Rotated refresh token {TokenId} redeemed inside the reuse grace window for grant {GrantId}",
-            token.Id, token.GrantId);
-        return true;
     }
 
     /// <summary>
@@ -447,7 +407,8 @@ public class OAuthTokenService : IOAuthTokenService
     }
 
     /// <summary>
-    /// Revokes <paramref name="token"/> if it is a live stored refresh token. Returns whether it was.
+    /// Signs out <paramref name="token"/> if it is a stored refresh token with something live to end
+    /// (<see cref="IOAuthTokenRepository.RevokeRefreshTokenAsync"/>). Returns whether it was.
     /// </summary>
     private async Task<bool> RevokeAsRefreshTokenAsync(string token, CancellationToken ct)
     {
@@ -455,7 +416,7 @@ public class OAuthTokenService : IOAuthTokenService
 
         var refreshToken = await _tokens.FindRefreshTokenAsync(tokenHash, ct);
 
-        if (refreshToken is null || refreshToken.IsRevoked)
+        if (refreshToken is null)
         {
             return false;
         }

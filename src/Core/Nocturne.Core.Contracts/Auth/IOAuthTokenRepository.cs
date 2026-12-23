@@ -42,31 +42,34 @@ public interface IOAuthTokenRepository
     /// <summary>The refresh token with <paramref name="tokenHash"/> and its grant.</summary>
     Task<OAuthRefreshTokenRecord?> FindRefreshTokenAsync(string tokenHash, CancellationToken ct);
 
-    /// <summary>The refresh token with <paramref name="tokenId"/> and its grant.</summary>
-    Task<OAuthRefreshTokenRecord?> GetRefreshTokenAsync(Guid tokenId, CancellationToken ct);
-
     /// <summary>
-    /// Rotates the live token <paramref name="tokenId"/> into its stored successor
-    /// <paramref name="successorId"/>: revokes it and links the successor in one statement, so
-    /// exactly one of several callers refreshing with the same token rotates it, and a reader never
-    /// sees the token revoked without its replacement, which is what tells a rotation from a
-    /// sign-out. Returns <c>false</c> when another caller revoked it first.
+    /// What presenting the refresh token <paramref name="tokenId"/> at <paramref name="now"/> means.
+    /// A read: a refresh may change it before <see cref="RotateRefreshTokenAsync"/>, which judges again.
     /// </summary>
-    Task<bool> TryRotateRefreshTokenAsync(Guid tokenId, Guid successorId, DateTime now, CancellationToken ct);
+    Task<RefreshTokenStanding> JudgeRefreshTokenAsync(
+        Guid tokenId, RefreshReuseGrace grace, DateTime now, CancellationToken ct);
 
     /// <summary>
-    /// Takes one of a rotated token's <paramref name="maxRedemptions"/> grace redemptions, in one
-    /// statement, so the cap holds across simultaneous presentations. Returns <c>false</c> once the
-    /// cap is reached.
+    /// Judges the refresh token <paramref name="tokenId"/> and, when its standing is redeemable,
+    /// stores <paramref name="successor"/> as its replacement, in one transaction that holds the token
+    /// and its replacements. Any other standing writes nothing.
     /// </summary>
-    Task<bool> TryRedeemRefreshTokenGraceAsync(Guid tokenId, int maxRedemptions, CancellationToken ct);
-
-    /// <summary>Whether <paramref name="tokenId"/> is a token revoked without being rotated.</summary>
-    Task<bool> IsRefreshTokenSignedOutAsync(Guid tokenId, CancellationToken ct);
+    /// <remarks>
+    /// <see cref="RefreshTokenStanding.Live"/> revokes the token and links the successor.
+    /// <see cref="RefreshTokenStanding.Concurrent"/> spends a redemption and leaves the replacements
+    /// live beside the successor. <see cref="RefreshTokenStanding.AnswerLost"/> rotates the token
+    /// again: its unused replacements are retired in favor of the successor and its grace starts over,
+    /// so at most one replacement and its <see cref="RefreshReuseGrace.Redemptions"/> are ever live. A
+    /// retired replacement that is presented after all is <see cref="RefreshTokenStanding.Reused"/>:
+    /// two parties hold the chain.
+    /// </remarks>
+    Task<RefreshTokenStanding> RotateRefreshTokenAsync(
+        Guid tokenId, NewOAuthRefreshToken successor, RefreshReuseGrace grace, DateTime now, CancellationToken ct);
 
     /// <summary>
-    /// Revokes <paramref name="tokenId"/> at <paramref name="now"/> if it is still live. Returns
-    /// <c>false</c> when it was already revoked, by a rotation or a sign-out.
+    /// Signs out <paramref name="tokenId"/> at <paramref name="now"/>. A token already rotated signs
+    /// out its replacements while none of them has been used, since a client that lost the answer to
+    /// its refresh has only the old token to sign out with. Returns <c>false</c> when nothing was live.
     /// </summary>
     Task<bool> RevokeRefreshTokenAsync(Guid tokenId, DateTime now, CancellationToken ct);
 

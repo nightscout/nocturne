@@ -67,7 +67,16 @@ public class OAuthRefreshTokenEntity : ITenantScoped
     public Guid? ReplacedById { get; set; }
 
     /// <summary>
-    /// How many times this token was redeemed after its rotation, inside the reuse grace window.
+    /// The token whose rotation issued this one; null for the first token of a sign-in, and for one
+    /// stored before the column existed. A token can be rotated into more than one, and
+    /// <see cref="ReplacedById"/> names only the latest. Not a foreign key: it is only compared.
+    /// </summary>
+    [Column("rotated_from_id")]
+    public Guid? RotatedFromId { get; set; }
+
+    /// <summary>
+    /// How many times this token was redeemed after its rotation, inside the reuse grace window, since
+    /// it was last rotated.
     /// </summary>
     [Column("grace_redemptions")]
     public int GraceRedemptions { get; set; }
