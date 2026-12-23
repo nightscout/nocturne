@@ -1,13 +1,22 @@
+using System.Text.Json;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Treatments;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Analytics;
@@ -42,6 +51,11 @@ public class IobCobReaderTests
                     .Take(limit)
                     .ToList()
                     .AsEnumerable());
+        _boluses
+            .Setup(r => r.GetExtendedRunningAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime at, CancellationToken _) => _storedBoluses
+                .Where(b => b.Timestamp < at && b.Timestamp.AddMinutes(b.Duration ?? 0) > at)
+                .ToList());
         _tempBasals
             .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool descending, CancellationToken _) =>
@@ -141,6 +155,77 @@ public class IobCobReaderTests
         current.HasCob.Should().BeTrue();
     }
 
+    /// <summary>Started ten hours ago, before the eight hours of boluses read, and given until two hours ago.</summary>
+    [Fact]
+    public async Task AnExtendedBolusStillRunningWhenTheReadStarts_CountsInTheTotalAndInTheSeries()
+    {
+        var now = NowMills;
+        _storedBoluses.Add(new Bolus
+        {
+            Timestamp = now.ToUtcDateTime().AddHours(-10),
+            Insulin = 8,
+            BolusType = Nocturne.Core.Models.V4.BolusType.Square,
+            Duration = 480,
+        });
+        _storedBoluses.Add(new Bolus { Timestamp = now.ToUtcDateTime().AddHours(-10), Insulin = 5 });
+        var reader = NewReader();
+
+        var total = await reader.ReadTotalAsync(now, live: false);
+        var series = await reader.ReadSeriesAsync(new IobCobSeriesWindow(now, now, 60_000), now, readCarbs: false);
+
+        total.Inputs.Boluses.Should().ContainSingle();
+        total.HasIob.Should().BeTrue();
+        total.Iob.Iob.Should().BeGreaterThan(0.1);
+        series.Ticks.Single().Iob.Should().Be(total.Iob.Iob);
+    }
+
+    [Fact]
+    public async Task DeviceTotals_AreThoseTheLiveTotalPrefers()
+    {
+        Snapshot(AidAlgorithm.Trio, 5, iob: 1.254, cob: 23);
+        _storedBoluses.Add(new Bolus { Timestamp = DateTime.UtcNow.AddMinutes(-30), Insulin = 2 });
+        var reader = NewReader();
+
+        var device = await reader.ReadDeviceTotalsAsync(NowMills);
+        var live = await Live(reader);
+
+        device.Iob.Should().BeEquivalentTo(live.Iob, options => options.Excluding(iob => iob.TreatmentIob));
+        device.Iob.TreatmentIob.Should().BeNull("the boluses are not read");
+        device.Cob.Should().BeEquivalentTo(live.Cob);
+        device.HasIob.Should().BeTrue();
+        device.HasCob.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DeviceTotals_WithNoDevice_AreUnknown_AndNothingIsCalculated()
+    {
+        _storedBoluses.Add(new Bolus { Timestamp = DateTime.UtcNow.AddMinutes(-30), Insulin = 2 });
+        _storedCarbs.Add(new CarbIntake { Timestamp = DateTime.UtcNow.AddMinutes(-30), Carbs = 40 });
+        _storedTempBasals.Add(new TempBasal { StartTimestamp = DateTime.UtcNow.AddHours(-1), Rate = 2 });
+
+        var device = await NewReader().ReadDeviceTotalsAsync(NowMills);
+
+        device.HasIob.Should().BeFalse();
+        device.NoInsulinActionTime.Should().BeFalse();
+        device.HasCob.Should().BeFalse();
+        device.CobMissingSettings.Should().BeNull();
+        VerifyBolusReads(Times.Never());
+    }
+
+    [Fact]
+    public async Task DeviceTotals_HoldTheTempBasalsTheTotalsRead()
+    {
+        foreach (var hoursAgo in new[] { 1, 7, 20, 31, 40 })
+            _storedTempBasals.Add(new TempBasal { StartTimestamp = DateTime.UtcNow.AddHours(-hoursAgo), Rate = 1 });
+        var reader = NewReader();
+        var now = NowMills;
+
+        var device = await reader.ReadDeviceTotalsAsync(now);
+
+        device.Inputs.TempBasals.Should().Equal((await reader.ReadInputsAsync(now)).TempBasals);
+        device.Inputs.TempBasals.Should().NotBeEmpty();
+    }
+
     [Fact]
     public async Task SnapshotReportingZero_HasIobAndCob()
     {
@@ -218,6 +303,19 @@ public class IobCobReaderTests
         current.Iob.Source.Should().NotBe("OpenAPS");
         current.Iob.Iob.Should().BeInRange(0.01, 2);
         current.Cob!.Cob.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SnapshotOlderThanTenMinutes_KeepsItsIobAndLosesItsCob()
+    {
+        Snapshot(AidAlgorithm.Trio, 11, iob: 1.5, cob: 99);
+
+        var current = await Live(NewReader());
+
+        current.Iob.ReportedByDevice.Should().BeTrue();
+        current.Iob.Iob.Should().Be(1.5);
+        current.Cob!.ReportedByDevice.Should().BeFalse();
+        current.Cob.Cob.Should().Be(0);
     }
 
     [Fact]
@@ -320,6 +418,80 @@ public class IobCobReaderTests
         await Live(reader);
 
         VerifyBolusReads(Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task AFreshRead_SeesASnapshotTheCacheDoesNot_AndTheNextCachedReadIsNoOlder()
+    {
+        var reader = NewReader();
+        Snapshot(AidAlgorithm.Trio, 5, iob: 1.5, cob: 10);
+        await Live(reader);
+        Snapshot(AidAlgorithm.Trio, 0, iob: 2.5, cob: 20);
+
+        var fresh = await reader.ReadFreshTotalAsync(NowMills);
+        var cached = await Live(reader);
+
+        fresh.Iob.Iob.Should().Be(2.5);
+        fresh.Cob!.Cob.Should().Be(20);
+        cached.Should().BeSameAs(fresh);
+        VerifyBolusReads(Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task AFreshReadOfAnEarlierInstant_DoesNotReplaceTheLaterOne()
+    {
+        var reader = NewReader();
+        var now = NowMills;
+
+        var later = await reader.ReadFreshTotalAsync(now);
+        await reader.ReadFreshTotalAsync(now - Minute);
+
+        (await Live(reader)).Should().BeSameAs(later);
+    }
+
+    [Fact]
+    public async Task ACachedReadOvertakenByAFreshOneOfALaterInstant_GivesAndKeepsTheLaterOne()
+    {
+        var slow = new TaskCompletionSource<IEnumerable<Bolus>>();
+        _boluses
+            .SetupSequence(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .Returns(slow.Task)
+            .ReturnsAsync([]);
+        var reader = NewReader();
+        var now = NowMills;
+
+        var overtaken = reader.ReadTotalAsync(now - Minute, live: true);
+        var later = await reader.ReadFreshTotalAsync(now);
+        slow.SetResult([]);
+
+        (await overtaken).Should().BeSameAs(later);
+        (await Live(reader)).Should().BeSameAs(later);
+    }
+
+    [Fact]
+    public async Task AFreshReadWithoutAPartition_LeavesNothingInTheCache()
+    {
+        var reader = NewReader(partition: null);
+
+        var fresh = await reader.ReadFreshTotalAsync(NowMills);
+
+        (await Live(reader)).Should().NotBeSameAs(fresh);
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.Loop)]
+    [InlineData(AidAlgorithm.Trio)]
+    public async Task ADeviceTotal_NamesItsAlgorithmAndHowLongItHolds(AidAlgorithm algorithm)
+    {
+        Snapshot(algorithm, 5, iob: 1.5, cob: 10);
+
+        var current = await Live(NewReader());
+
+        var status = _snapshots[0].Mills;
+        current.Iob.DeviceAlgorithm.Should().Be(algorithm);
+        current.Iob.DeviceHoldsUntil.Should().Be(status + 30 * Minute);
+        current.Cob!.DeviceAlgorithm.Should().Be(algorithm);
+        current.Cob.DeviceHoldsUntil.Should().Be(status + 10 * Minute);
     }
 
     [Fact]
@@ -475,6 +647,85 @@ public class IobCobReaderTests
         fromSpan.Iob.Iob.Should().Be(fromTemp.Iob.Iob);
         fromSpan.HasIob.Should().BeTrue("the suspension is insulin withheld inside the window, as the temp is");
         fromTemp.HasIob.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Loop says that the pump was suspended for an hour, as <c>pump.suspended</c>. The basal of that hour was not
+    /// delivered, so insulin on board is lower than with the same statuses that do not say.
+    /// </summary>
+    [Fact]
+    public async Task ASuspensionLoopReports_WithholdsTheScheduledBasal()
+    {
+        var now = NowMills;
+
+        MockStateSpans.Hold(_stateSpans, await SpansOfLoopAsync(now, says: true));
+        var said = await NewReader().ReadTotalAsync(now, live: false);
+        MockStateSpans.Hold(_stateSpans, await SpansOfLoopAsync(now, says: false));
+        var unsaid = await NewReader().ReadTotalAsync(now, live: false);
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(now - 2 * Hour, now - Hour));
+        var suspended = await NewReader().ReadTotalAsync(now, live: false);
+
+        said.Iob.BasalIob.Should().BeLessThan(-0.1);
+        said.Iob.BasalIob.Should().Be(suspended.Iob.BasalIob);
+        said.Iob.Iob.Should().Be(suspended.Iob.Iob);
+        (unsaid.Iob.BasalIob ?? 0).Should().Be(0);
+    }
+
+    /// <summary>
+    /// The pump says suspended from 0 to <paramref name="saidUntil"/> hours, then nothing comes until a status that does
+    /// not say expires that. Basal counted before that status still counts after it.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 48)]
+    [InlineData(2, 26)]
+    [InlineData(20, 44)]
+    public async Task ASuspensionThatExpires_DoesNotLowerInsulinOnBoard(int saidUntil, int expiredAfter)
+    {
+        var now = NowMills;
+        var start = now - expiredAfter * Hour - 5 * 60_000;
+        DeviceStatus[] suspended = [.. Enumerable.Range(0, saidUntil + 1).Select(h => LoopStatus(start + h * Hour, true))];
+
+        var open = await SpansOfAsync(suspended);
+        MockStateSpans.Hold(_stateSpans, open);
+        var before = await NewReader().ReadTotalAsync(now, live: false);
+        var expired = await SpansOfAsync([.. suspended, LoopStatus(now, null)]);
+        MockStateSpans.Hold(_stateSpans, expired);
+        var after = await NewReader().ReadTotalAsync(now, live: false);
+
+        open.Should().ContainSingle().Which.EndTimestamp.Should().BeNull();
+        expired.Should().ContainSingle().Which.EndTimestamp.Should().Be(Utc(start + 24 * Hour));
+        (after.Iob.Iob ?? 0).Should().BeGreaterThanOrEqualTo(before.Iob.Iob ?? 0);
+        (after.Iob.BasalIob ?? 0).Should().BeGreaterThanOrEqualTo(before.Iob.BasalIob ?? 0);
+    }
+
+    /// <summary>The spans Loop's statuses leave: the pump suspended from two hours to one hour before <paramref name="now"/>.</summary>
+    private static Task<StateSpan[]> SpansOfLoopAsync(long now, bool says) => SpansOfAsync(
+        LoopStatus(now - 3 * Hour, says ? false : null),
+        LoopStatus(now - 2 * Hour, says ? true : null),
+        LoopStatus(now - Hour, says ? false : null));
+
+    private static DeviceStatus LoopStatus(long mills, bool? suspended) => new()
+    {
+        Id = $"loop-{mills}",
+        Mills = mills,
+        Device = "loop://iPhone",
+        Pump = JsonSerializer.Deserialize<PumpStatus>(
+            suspended is { } said ? $$"""{ "suspended": {{(said ? "true" : "false")}} }""" : "{}"),
+    };
+
+    /// <summary>The pump-mode spans <paramref name="statuses"/>, sent in one upload, leave.</summary>
+    private static async Task<StateSpan[]> SpansOfAsync(params DeviceStatus[] statuses)
+    {
+        using var db = TestDbContextFactory.CreateSqliteWithTenant(Guid.Parse("00000000-0000-0000-0000-000000000001"));
+        await using var context = db.CreateContext();
+        var contexts = new TestNocturneDbContextFactory(context);
+        var audit = new SystemAuditContext();
+        var spans = new StateSpanRepository(contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance);
+        var decomposer = DeviceStatusDecomposerDoubles.Stored(
+            contexts, audit, stateSpans: new StateSpanService(spans, NullLogger<StateSpanService>.Instance));
+
+        await decomposer.DecomposeBatchAsync([.. statuses], null, WriteOrigin.Live);
+        return [.. await spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode)];
     }
 
     [Fact]

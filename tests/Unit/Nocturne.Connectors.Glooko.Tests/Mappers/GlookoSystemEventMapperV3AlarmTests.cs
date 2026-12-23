@@ -1,10 +1,10 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
-using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -24,7 +24,7 @@ public class GlookoSystemEventMapperV3AlarmTests
     public GlookoSystemEventMapperV3AlarmTests()
     {
         var logger = Mock.Of<ILogger>();
-        var timeMapper = new GlookoTimeMapper(new GlookoConnectorConfiguration(), logger);
+        var timeMapper = OneZoneGlookoTime.Unzoned(logger: logger);
         _mapper = new GlookoSystemEventMapper("glooko-connector", timeMapper, logger);
     }
 

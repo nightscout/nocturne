@@ -24,9 +24,7 @@
     <span class="text-sm font-medium tabular-nums">
       {value}
       {#if age}
-        <span class="text-xs font-normal text-muted-foreground">
-          · {age}
-        </span>
+        <span class="text-xs font-normal text-muted-foreground">· {age}</span>
       {/if}
     </span>
   </div>

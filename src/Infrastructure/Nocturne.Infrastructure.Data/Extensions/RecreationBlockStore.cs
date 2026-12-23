@@ -49,13 +49,13 @@ public static class RecreationBlockStore
             return new HashSet<string>(StringComparer.Ordinal);
 
         var table = TableOf<TEntity>(db);
-        var asked = kind == RecreationBlockKind.LegacyId ? LegacyIdCase.LookupForms(wanted) : [.. wanted];
+        var asked = kind == RecreationBlockKind.LegacyId ? LegacyKeyCase.LookupForms<TEntity>(wanted) : [.. wanted];
         var blocks = db.RecreationBlocks.AsNoTracking()
             .Where(b => b.RecordTable == table && b.KeyKind == kind && asked.Contains(b.Key));
         if (dataSource is not null)
             blocks = blocks.Where(b => b.DataSource == dataSource);
-        var held = (await blocks.Select(b => b.Key).ToListAsync(ct)).Select(LegacyIdCase.Stored).ToHashSet(StringComparer.Ordinal);
-        return wanted.Where(key => held.Contains(LegacyIdCase.Stored(key))).ToHashSet(StringComparer.Ordinal);
+        var held = (await blocks.Select(b => b.Key).ToListAsync(ct)).Select(LegacyKeyCase.Stored<TEntity>).ToHashSet(StringComparer.Ordinal);
+        return wanted.Where(key => held.Contains(LegacyKeyCase.Stored<TEntity>(key))).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -64,11 +64,13 @@ public static class RecreationBlockStore
     /// before the first colon, and an id block names the document of a row that had no legacy id by the row's id.
     /// </summary>
     /// <param name="db">The context to read through.</param>
-    /// <param name="documentIds">When given, the only documents asked about, which the database filters by.</param>
+    /// <param name="documentIds">When given, the only documents asked about, which the database filters by in the forms of <see cref="LegacyIdCase.LookupForms(string)"/>.</param>
     /// <param name="ct">Cancels the read.</param>
+    /// <returns>The document ids under <see cref="LegacyIdCase.Stored"/>.</returns>
     /// <remarks>
     /// The cut at the colon is written in SQL here as <c>TherapySettingsRepository.DocumentRows</c> writes it for a row's
-    /// legacy id: this store is generic over the table and a block is not a row, so the expression cannot be shared.
+    /// legacy id (<see cref="LegacyIdCase.DocumentIdOf"/> is the same cut): this store is generic over the table and a
+    /// block is not a row, so the expression cannot be shared.
     /// </remarks>
     // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
     public static async Task<IReadOnlySet<string>> BlockedDocumentIdsAsync<TEntity>(
@@ -85,11 +87,11 @@ public static class RecreationBlockStore
         // Stryker disable once Equality,Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
         if (documentIds is not null)
         {
-            var wanted = documentIds.ToArray();
+            var wanted = LegacyIdCase.LookupForms(documentIds);
             documents = documents.Where(id => wanted.Contains(id));
         }
 
-        return (await documents.Distinct().ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        return (await documents.Distinct().ToListAsync(ct)).Select(LegacyIdCase.Stored).ToHashSet(StringComparer.Ordinal)!;
     }
 
     /// <summary>
@@ -107,6 +109,8 @@ public static class RecreationBlockStore
         var blocks = db.RecreationBlocks.Where(b => b.RecordTable == table);
         var released = selector switch
         {
+            RecordSelector.BySource s when V4RecordTables.OfKind(V4RecordKind.StateSpan).Any(t => t.Entity == typeof(TEntity)) =>
+                FromSpanSource(s.Source),
             RecordSelector.BySource s => blocks.Where(b => b.DataSource == s.Source || b.Device == s.Source),
             RecordSelector.ByWriters w => blocks.Where(b => b.WriterGrantId != null && w.GrantIds.Contains(b.WriterGrantId.Value)),
             _ => throw new ArgumentOutOfRangeException(nameof(selector)),
@@ -118,6 +122,12 @@ public static class RecreationBlockStore
             .Where(b => b.RecordTable == extras && b.KeyKind == RecreationBlockKind.CorrelationId && correlations.Contains(b.Key))
             .ExecuteDeleteAsync(ct);
         await released.ExecuteDeleteAsync(ct);
+
+        IQueryable<RecreationBlockEntity> FromSpanSource(string source)
+        {
+            var stored = StateSpan.StoredSource(source);
+            return blocks.Where(b => b.DataSource == stored);
+        }
     }
 
     private static string TableOf<TEntity>(NocturneDbContext db) =>

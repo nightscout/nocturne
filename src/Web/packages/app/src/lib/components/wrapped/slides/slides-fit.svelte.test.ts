@@ -114,7 +114,7 @@ describe("every slide and chapter card at a phone's width", () => {
     await document.fonts.ready;
     const runs: Record<string, string[]> = {};
     for (const slide of slides) {
-      const screen = render(SlideOnScreen, {
+      const screen = await render(SlideOnScreen, {
         entry: entryOf(slide),
         story,
         chapters,
@@ -129,7 +129,7 @@ describe("every slide and chapter card at a phone's width", () => {
     }
     for (const chapter of chapters) {
       const card = { chapter, title: chapterTitle(chapter, slides) };
-      const screen = render(SlideOnScreen, {
+      const screen = await render(SlideOnScreen, {
         entry: entryOf(slides[0]!),
         story,
         card,

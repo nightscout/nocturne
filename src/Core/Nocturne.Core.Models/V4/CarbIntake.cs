@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NJsonSchema.Annotations;
 
 namespace Nocturne.Core.Models.V4;
@@ -21,8 +22,12 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="Bolus"/>
 /// <seealso cref="MealEvent"/>
 [JsonSchemaFlatten]
-public class CarbIntake : V4RecordBase
+public class CarbIntake : V4RecordBase, ISyncIdentified, IPersonEditable
 {
+    /// <inheritdoc />
+    [JsonIgnore]
+    public string[]? EditedFields { get; set; }
+
     /// <summary>
     /// Carbohydrates in grams
     /// </summary>

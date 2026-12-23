@@ -33,11 +33,6 @@ public interface ISignalRBroadcastService
     Task BroadcastDataUpdateAsync(object data);
 
     /// <summary>
-    /// Broadcast retro data update to specific client (replaces socket.io 'retroUpdate' event)
-    /// </summary>
-    Task BroadcastRetroUpdateAsync(string connectionId, object retroData);
-
-    /// <summary>
     /// Broadcast notification to alarm subscribers (replaces socket.io 'notification' event)
     /// </summary>
     Task BroadcastNotificationAsync(NotificationBase notification);
@@ -315,16 +310,6 @@ public class SignalRBroadcastService : ISignalRBroadcastService
                 .SendCoreAsync("overviewUpdate", new object[] { new { tenantId } });
         }, "Error broadcasting overview update");
     }
-
-    /// <inheritdoc />
-    public Task BroadcastRetroUpdateAsync(string connectionId, object retroData) =>
-        IsolatedAsync(async () =>
-        {
-            _logger.LogDebug("Broadcasting retro update to client {ConnectionId}", connectionId);
-            await _dataHubContext
-                .Clients.Client(connectionId)
-                .SendCoreAsync("retroUpdate", new[] { retroData });
-        }, "Error broadcasting retro update to client {ConnectionId}", connectionId);
 
     /// <inheritdoc />
     public Task BroadcastNotificationAsync(NotificationBase notification) =>

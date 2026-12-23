@@ -45,7 +45,7 @@ async function registerWithPasskey(complete: Record<string, unknown>) {
   mocks.inviteOptions.mockResolvedValue({ options: "{}", challengeToken: "challenge" });
   mocks.startRegistration.mockResolvedValue({ id: "credential" });
   mocks.inviteComplete.mockResolvedValue({ success: true, accessToken: "access", ...complete });
-  render(JoinPage);
+  await render(JoinPage);
 
   await browserPage.getByLabelText("Display name").fill("Sam Taylor");
   await browserPage.getByLabelText("Username").fill("sam");

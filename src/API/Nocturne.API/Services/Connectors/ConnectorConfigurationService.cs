@@ -108,7 +108,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             : SecretMap.Parse(entity.EncryptedAddressesJson);
         return new StoredConnectorConfiguration(
             response,
-            response.UnreadableAddresses.Select(key => new UnreadableAddress(key, ciphertexts[key])).ToList(),
+            response.UnreadableAddresses.Where(ciphertexts.ContainsKey)
+                .Select(key => new UnreadableAddress(key, ciphertexts[key])).ToList(),
             entity.HoldsSecrets);
     }
 
@@ -116,7 +117,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     {
         ConnectorName = entity.ConnectorName,
         Configuration = ConnectorAddressStore.Reveal(
-            _encryptionService, entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable),
+            _encryptionService, ConnectorAddresses.Of(entity.ConnectorName),
+            entity.ConfigurationJson, entity.EncryptedAddressesJson, out var unreadable),
         UnreadableAddresses = unreadable,
         SchemaVersion = entity.SchemaVersion,
         IsActive = ConnectorEnabledKey.IsEnabled(entity.ConfigurationJson),
@@ -311,7 +313,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     /// credential of the saver's maker, and stops when their access ends. A secret a live
     /// credential already holds is not adopted again: that credential governs, and the result says
     /// when it stops. One that has stopped or been revoked no longer holds the secret. A saver who
-    /// may not adopt (<see cref="ConnectorSecretSaver.MayAdopt"/>) touches no credential at all.
+    /// may not adopt (<see cref="ConnectorSecretSaver.MayAdopt"/>), or who was removed before the
+    /// credential was stored (<see cref="MemberAccessChangedException"/>), touches no credential at all.
     /// </summary>
     private async Task<ConnectorSecretsSaveResult> TryCreateLegacyGrantAsync(
         string connectorName,
@@ -330,10 +333,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return new ConnectorSecretsSaveResult();
         }
 
-        if (!saver.MayAdopt)
+        if (saver is not { MayAdopt: true, Maker: { } maker })
             return new ConnectorSecretsSaveResult { NotAdopted = true };
-
-        var maker = saver.Maker;
 
         // SHA-1 is required here: the Nightscout `api-secret` protocol hashes the secret
         // with SHA-1, so legacy clients (xDrip, etc.) send that hash and we must match it.
@@ -346,15 +347,22 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         }
 
         // A site's secret, not the saver's: see ISubjectRepository.FindDeviceSubjectAsync.
-        var grantId = await _grants.AdoptMadeCredentialAsync(
-            new AdoptedLegacyCredential(
-                await _subjects.EnsureDeviceSubjectAsync(ct),
-                "Nightscout (migrated)",
-                [Scope.HealthReadWrite],
-                LegacySecretHash: sha1Hash,
-                CreatedBySubjectId: maker.SubjectId,
-                ExpiresAt: maker.AccessEndsAt),
-            ct);
+        Guid grantId;
+        try
+        {
+            grantId = await _grants.AdoptMadeCredentialAsync(
+                new AdoptedLegacyCredential(
+                    await _subjects.EnsureDeviceSubjectAsync(ct),
+                    "Nightscout (migrated)",
+                    [Scope.HealthReadWrite],
+                    LegacySecretHash: sha1Hash),
+                maker,
+                ct);
+        }
+        catch (MemberAccessChangedException)
+        {
+            return new ConnectorSecretsSaveResult { NotAdopted = true };
+        }
 
         _logger.LogInformation("Created legacy DirectGrant {GrantId} for Nightscout migration", grantId);
         return new ConnectorSecretsSaveResult();
@@ -544,6 +552,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(entity.ConnectorName) is not { } configType
                 || ConnectorMetadataService.GetRegistrationByConnectorId(entity.ConnectorName) is not { } registration
                 || BindStored(entity, configType, entity.ConnectorName) is not { Enabled: true } config
+                || !registration.SupportedDataTypes.Any(config.IsDataTypeEnabled)
                 || config.TimelineReadFrom(now) is not { } from)
                 continue;
 
@@ -935,7 +944,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     /// <remarks>
     /// To clear error fields, pass special values:
     /// - Pass string.Empty for lastErrorMessage to clear the error message, and the reason when none is passed
-    /// - A healthy write that passes neither a message nor a reason clears the reason
+    /// - A healthy write that passes neither a message nor a reason clears both
     /// - Pass DateTime.MinValue for lastErrorAt to clear the error timestamp
     /// </remarks>
     public async Task UpdateHealthStateAsync(
@@ -949,16 +958,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         CancellationToken ct = default
     )
     {
+        var clearsError = lastErrorReason is null && isHealthy == true && lastErrorMessage is null;
         var config = await _configurations.RecordHealthAsync(
             connectorName,
             new ConnectorHealthUpdate(
                 LastSyncAttempt: lastSyncAttempt,
                 LastSuccessfulSync: lastSuccessfulSync,
                 LastErrorMessage: lastErrorMessage,
-                ClearLastErrorMessage: lastErrorMessage == string.Empty,
+                ClearLastErrorMessage: clearsError || lastErrorMessage == string.Empty,
                 LastErrorReason: lastErrorReason,
-                ClearLastErrorReason: lastErrorReason is null
-                    && (lastErrorMessage == string.Empty || (isHealthy == true && lastErrorMessage is null)),
+                ClearLastErrorReason: clearsError || (lastErrorReason is null && lastErrorMessage == string.Empty),
                 LastErrorAt: lastErrorAt,
                 ClearLastErrorAt: lastErrorAt == DateTime.MinValue,
                 IsHealthy: isHealthy),

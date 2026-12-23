@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -52,7 +54,7 @@ public class GuestLinkService : IGuestLinkService
     private readonly TimeProvider _time;
     private readonly ILogger<GuestLinkService> _logger;
 
-    /// <param name="contexts">Opens the unit of work a revoke runs on.</param>
+    /// <param name="contexts">Opens the unit of work a create or a revoke runs on.</param>
     /// <param name="grants">The stored grants.</param>
     /// <param name="sessionCache">Evicts a dismissed link's cached guest session.</param>
     /// <param name="grantRevocation">Stages a revoke and evicts the revoked grant's sessions.</param>
@@ -77,11 +79,11 @@ public class GuestLinkService : IGuestLinkService
     /// <inheritdoc />
     public async Task<GuestLinkCreationResult> CreateGuestLinkAsync(
         Guid dataOwnerSubjectId,
-        Guid createdBySubjectId,
+        CredentialMaker creator,
         string label,
         string baseUrl,
         IReadOnlySet<string> creatorScopes,
-        DateTime? expiresNoLaterThan,
+        CallerStanding? caller,
         IEnumerable<string>? scopes = null,
         bool limitTo24Hours = false,
         CancellationToken ct = default)
@@ -90,31 +92,40 @@ public class GuestLinkService : IGuestLinkService
 
         var scopeList = Scope.ValidateGrantScopes(requestedScopes, OAuthGrantTypes.Guest);
 
-        var activeCount = await GetActiveCountAsync(dataOwnerSubjectId, ct);
-        if (activeCount >= MaxActiveLinks)
-        {
-            throw new InvalidOperationException(
-                $"Maximum of {MaxActiveLinks} active guest links reached for this data owner.");
-        }
+        await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
+        var grants = new OAuthGrantRepository(unit);
+        var (grantId, code) = await unit.CommitAsync(
+            async token =>
+            {
+                // The insert takes the same locks. They come first here, so the caller and the count are read under them.
+                await MemberCreations.LockMakerAsync(unit, creator, token);
+                await TenantMembershipRepository.RequireCallerAsync(unit, unit.Context.TenantId, caller, token);
 
-        var code = GenerateCode();
-        var hash = CredentialHash.GuestCode(code);
-        var now = Now();
-        var expiresAt = expiresNoLaterThan is { } cap && cap < now + LinkLifetime ? cap : now + LinkLifetime;
+                if (await grants.CountLiveGuestLinksAsync(dataOwnerSubjectId, Now(), token) >= MaxActiveLinks)
+                {
+                    throw new InputRefusedException(
+                        $"Maximum of {MaxActiveLinks} active guest links reached for this data owner.");
+                }
 
-        var grantId = await _grants.CreateMadeAsync(
-            new NewOAuthGrant(
-                ClientEntityId: null,
-                dataOwnerSubjectId,
-                OAuthGrantTypes.Guest,
-                scopeList,
-                label,
-                TokenHash: hash,
-                LegacySecretHash: null,
-                ExpiresAt: expiresAt,
-                limitTo24Hours,
-                CreatedBySubjectId: createdBySubjectId),
-            ct);
+                var minted = GenerateCode();
+                var id = await grants.CreateMadeAsync(
+                    new NewOAuthGrant(
+                        ClientEntityId: null,
+                        dataOwnerSubjectId,
+                        OAuthGrantTypes.Guest,
+                        scopeList,
+                        label,
+                        TokenHash: CredentialHash.GuestCode(minted),
+                        LegacySecretHash: null,
+                        ExpiresAt: Now() + LinkLifetime,
+                        limitTo24Hours),
+                    creator,
+                    token);
+                await unit.Context.SaveChangesAsync(token);
+                return (Id: id, Code: minted);
+            },
+            verifySucceeded: (made, token) => grants.LandedAsync(made.Id, token),
+            ct: ct);
         var grant = await _grants.GetAsync(grantId, ct)
             ?? throw new InvalidOperationException($"Guest link {grantId} is not readable after its save.");
 
@@ -124,7 +135,7 @@ public class GuestLinkService : IGuestLinkService
 
         _logger.LogInformation(
             "Guest link created for data owner {DataOwnerSubjectId} by {CreatedBySubjectId}, expires {ExpiresAt}",
-            dataOwnerSubjectId, createdBySubjectId, grant.ExpiresAt);
+            dataOwnerSubjectId, creator.SubjectId, grant.ExpiresAt);
 
         return new GuestLinkCreationResult(formatted, fullUrl, info);
     }
@@ -266,10 +277,6 @@ public class GuestLinkService : IGuestLinkService
         _logger.LogInformation("Guest link {GrantId} dismissed by {RequestingSubjectId}", grantId, requestingSubjectId);
         return true;
     }
-
-    /// <inheritdoc />
-    public Task<int> GetActiveCountAsync(Guid dataOwnerSubjectId, CancellationToken ct = default) =>
-        _grants.CountLiveGuestLinksAsync(dataOwnerSubjectId, Now(), ct);
 
     /// <inheritdoc />
     public Task<bool> HasRedeemableCodeAsync(CancellationToken ct = default) =>

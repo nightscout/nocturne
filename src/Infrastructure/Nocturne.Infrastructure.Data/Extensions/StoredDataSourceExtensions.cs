@@ -13,13 +13,9 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// no one uploader (<see cref="DataSources.NamesOneUploader"/>), so a row a Nightscout import stored with no
 /// source or under its own label follows the uploader that sends it again. A row with no source takes any
 /// upload's pair. An import's label gives way only to an upload that names an uploader, so no upload erases it.
-/// A state span uploaded with no source is stored under who entered it or <c>nightscout</c>, each of which names
-/// an uploader, so it is kept. An edit by id (<see cref="EditKeepingSyncKey(ISourcedEntity, Action)"/>) never
-/// claims.
-/// <para>
-/// An upload that carries the Nightscout connector's source is a pull, whatever source its row keeps, and is
-/// recorded as one (<see cref="LiveWriteScope.RecordPull"/>).
-/// </para>
+/// A state span uploaded with no source is stored with none, as a row of a table is, which the next uploader to send it
+/// claims, unless a Nightscout pull edits one write-back may have sent (<see cref="Repositories.StateSpanRepository"/>).
+/// An edit by id (<see cref="EditKeepingSyncKey(ISourcedEntity, Action)"/>) never claims.
 /// </remarks>
 public static class StoredDataSourceExtensions
 {
@@ -39,26 +35,46 @@ public static class StoredDataSourceExtensions
 
     /// <inheritdoc cref="EditKeepingSyncKey(ISourcedEntity, Action)"/>
     public static void EditKeepingSyncKey(this StateSpanEntity entity, Action edit)
-        => Keep(entity, () => entity.Source, claimable: false, edit, source => entity.Source = source);
+        => Keep(() => entity.Source, claimable: false, edit, source => entity.Source = source);
 
     /// <inheritdoc cref="UpsertKeepingSyncKey(ISourcedEntity, Action)"/>
     public static void UpsertKeepingSyncKey(this StateSpanEntity entity, Action edit)
-        => Keep(entity, () => entity.Source, claimable: true, edit, source => entity.Source = source);
+        => Keep(() => entity.Source, claimable: true, edit, source => entity.Source = source);
 
     /// <inheritdoc cref="UpsertKeepingSyncKey(ISourcedEntity, Action)"/>
     public static void UpsertKeepingSyncKey(this SystemEventEntity entity, Action edit)
-        => Keep(entity, () => entity.Source, claimable: true, edit, source => entity.Source = source);
+        => Keep(() => entity.Source, claimable: true, edit, source => entity.Source = source);
 
     /// <summary>Whether an upsert sent with <paramref name="uploaded"/> claims a row stored with <paramref name="stored"/>.</summary>
     internal static bool UpsertClaims(string? stored, string? uploaded) =>
         string.IsNullOrEmpty(stored)
         || (!DataSources.NamesOneUploader(stored) && DataSources.NamesOneUploader(uploaded));
 
+    /// <summary>
+    /// The sync key a part added to a stored record takes from its siblings, or <see langword="null"/> when it
+    /// keeps the upload's own: the key of the first stored sibling that names a source, unless the upload claims
+    /// it (<see cref="UpsertClaims"/>), which is the key that sibling ends with after the upsert. An
+    /// <paramref name="edit"/> never claims, so the part takes that key, or no source when no sibling names one,
+    /// and keeps the upload's own only when there is no sibling.
+    /// <paramref name="stored"/> lists the siblings' keys in a fixed order. The pair
+    /// <c>(data_source, sync_identifier)</c> is taken whole. Siblings that already disagree leave the record
+    /// under more than one source, and the order says which one the new part follows.
+    /// </summary>
+    public static (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPart(
+        IEnumerable<(string? DataSource, string? SyncIdentifier)> stored, string? uploadedSource, bool edit = false)
+    {
+        var siblings = stored.ToList();
+        var sibling = siblings.FirstOrDefault(k => !string.IsNullOrEmpty(k.DataSource));
+        if (edit)
+            return siblings.Count == 0 ? null : sibling;
+
+        return UpsertClaims(sibling.DataSource, uploadedSource) ? null : sibling;
+    }
+
     private static void Keep(ISourcedEntity entity, bool claimable, Action edit)
     {
         var syncIdentifier = (entity as ISyncDedupable)?.SyncIdentifier;
         Keep(
-            entity,
             () => entity.DataSource,
             claimable,
             edit,
@@ -70,13 +86,11 @@ public static class StoredDataSourceExtensions
             });
     }
 
-    private static void Keep(object entity, Func<string?> source, bool claimable, Action edit, Action<string?> restore)
+    private static void Keep(Func<string?> source, bool claimable, Action edit, Action<string?> restore)
     {
         var stored = source();
         edit();
         var uploaded = source();
-        if (DataSources.IsNightscoutConnector(uploaded))
-            LiveWriteScope.RecordPull(entity);
         if (!claimable || !UpsertClaims(stored, uploaded))
             restore(stored);
     }

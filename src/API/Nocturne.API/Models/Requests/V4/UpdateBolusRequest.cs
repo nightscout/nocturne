@@ -65,7 +65,7 @@ public class UpdateBolusRequest : IV4RecordHeader
     public bool Automatic { get; set; }
 
     /// <summary>
-    /// Extended/square bolus duration in minutes.
+    /// How long the extended part of a square or dual bolus took to give, in minutes.
     /// </summary>
     public double? Duration { get; set; }
 

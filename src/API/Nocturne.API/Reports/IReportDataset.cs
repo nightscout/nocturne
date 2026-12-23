@@ -93,6 +93,11 @@ internal enum ReportAggregate
 /// The field each row carries its theme colour in, for a bar or a span of this category; the runner
 /// sends it with the field, so the colour is the data's, never the view's.
 /// </param>
+/// <param name="RunField">
+/// The <see cref="Companion"/> field that says <c>yes</c> in each row a run of this field's values starts at
+/// (<see cref="StartsRunField"/>), so a line of it breaks before the row. Only a chart layer that draws such a
+/// field is sent it.
+/// </param>
 /// <param name="Aggregate">How the field folds onto a panel's grid; null for a field that cannot be folded.</param>
 /// <param name="Setting">
 /// Why the field is not data a derived layer may take (<see cref="ReportSetting"/>): it is drawn as it is, and no
@@ -110,6 +115,7 @@ internal sealed record ReportField(
     ReportMarkerKind? Marker = null,
     bool Step = false,
     string? ColorField = null,
+    string? RunField = null,
     bool Companion = false,
     ReportAggregate? Aggregate = null,
     ReportSetting Setting = ReportSetting.None)
@@ -127,6 +133,9 @@ internal sealed record ReportField(
 
     /// <summary>A row field that says, as <c>yes</c>, that the algorithm gave the row's bolus; a markers layer draws it outlined.</summary>
     public const string AutomaticField = "automatic";
+
+    /// <summary>A row field that says, as <c>yes</c>, that readings are missing before the row's one.</summary>
+    public const string StartsRunField = "startsRun";
 
     /// <summary>
     /// On a layer result: the texture the field is drawn with, because an earlier series on its track has its colour
@@ -146,6 +155,12 @@ internal sealed record ReportField(
     /// when it names none, nor among those the catalogue lists for a kind of panel.
     /// </summary>
     public bool OnRequest { get; init; }
+
+    /// <summary>
+    /// A row without the field says that its value is not known from there, so the last value before it is not held
+    /// past it. Without this, such a row says nothing about a <see cref="Step"/> field.
+    /// </summary>
+    public bool NullEnds { get; init; }
 
     public bool IsNumber => Kind is ReportFieldKind.Number or ReportFieldKind.Percent;
 

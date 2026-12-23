@@ -13,7 +13,10 @@ export function ageHoursSince(from: string | Date | undefined, now: number): num
 
 /** A tracker's or a legacy age's elapsed hours, as the pills show them. */
 export function formatAge(hours: number | undefined | null): string {
-  if (hours === undefined || hours === null) return "n/a";
+  if (hours === undefined || hours === null) {
+    // @wc-include
+    return "n/a";
+  }
   if (hours < 1) return `${Math.floor(hours * 60)}m`;
   if (hours < 24) return `${Math.floor(hours)}h`;
   const days = Math.floor(hours / 24);

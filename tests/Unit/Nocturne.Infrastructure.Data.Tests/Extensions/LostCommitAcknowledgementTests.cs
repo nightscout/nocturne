@@ -95,8 +95,9 @@ public sealed class LostCommitAcknowledgementTests : IDisposable
     }
 
     private static NewOAuthGrant Made(Guid maker) =>
-        new(null, maker, OAuthGrantTypes.Direct, [Scope.GlucoseRead], "made", "made-hash", null, T0.AddDays(1), false,
-            CreatedBySubjectId: maker);
+        new(null, maker, OAuthGrantTypes.Direct, [Scope.GlucoseRead], "made", "made-hash", null, T0.AddDays(1), false);
+
+    private static CredentialMaker Maker(Guid maker) => new(maker, null, ReadAsMember: false);
 
     private async Task<List<Guid>> StoredGrantsAsync()
     {
@@ -110,7 +111,7 @@ public sealed class LostCommitAcknowledgementTests : IDisposable
         var maker = SeedSubject();
 
         var id = await new OAuthGrantRepository(new TestNocturneDbContextFactory(_retrying))
-            .CreateMadeAsync(Made(maker), CancellationToken.None);
+            .CreateMadeAsync(Made(maker), Maker(maker), CancellationToken.None);
 
         _fault.Fired.Should().BeTrue();
         (await StoredGrantsAsync()).Should().Equal(id);
@@ -125,7 +126,7 @@ public sealed class LostCommitAcknowledgementTests : IDisposable
 
         var id = await unit.CommitAsync(async token =>
         {
-            var created = await grants.CreateMadeAsync(Made(maker), token);
+            var created = await grants.CreateMadeAsync(Made(maker), Maker(maker), token);
             await unit.Context.SaveChangesAsync(token);
             return created;
         }, grants.LandedAsync);

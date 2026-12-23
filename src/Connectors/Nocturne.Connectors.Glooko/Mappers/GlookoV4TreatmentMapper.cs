@@ -124,7 +124,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
                 var foodDate = _timeMapper.GetRawGlookoDate(food.Timestamp, food.PumpTimestamp);
                 var correctedDate = _timeMapper.GetCorrectedGlookoTime(foodDate);
-                var carbValue = food.Carbs > 0 ? food.Carbs : food.CarbohydrateGrams;
+                var carbValue = food.Carbs is { } carbs and > 0 ? carbs : food.CarbohydrateGrams ?? 0;
 
                 if (carbValue <= 0) continue;
 
@@ -143,6 +143,212 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
         return [.. foods.Select((f, i) => f with { Occurrence = occurrences[i] })];
     }
+
+    /// <summary>The live foods of <paramref name="batchData"/> with neither carbs field, which every mapping leaves out.</summary>
+    public static int FoodsWithoutCarbs(GlookoBatchData batchData) =>
+        batchData.Foods?.Count(f => f is { SoftDeleted: not true, Carbs: null, CarbohydrateGrams: null }) ?? 0;
+
+    /// <summary>
+    /// The live foods of <paramref name="historiesData"/> that <see cref="MapV3HistoryMealsToConnectorEntries"/>
+    /// leaves out for having no carbs value. A meal with an unreadable time is left out whole, for its time.
+    /// </summary>
+    public static int FoodsWithoutCarbs(GlookoV3HistoriesResponse historiesData) =>
+        ExtractMeals(historiesData)
+            .Where(meal => meal.SoftDeleted != true && UploaderTimestamp.TryParse(meal.Timestamp, out _))
+            .Sum(meal => meal.Foods?.Count(f => f is { SoftDeleted: not true, Carbs: null }) ?? 0);
+
+    /// <summary>The live boluses of <paramref name="batchData"/> with no known delivered amount, which <see cref="MapBatchData"/> leaves out.</summary>
+    public static int BolusesWithoutDose(GlookoBatchData batchData) =>
+        batchData.NormalBoluses?.Count(b => b is { SoftDeleted: false } && KnownUnits(b.InsulinDelivered) is null) ?? 0;
+
+    /// <summary>The V3 pen doses of <paramref name="points"/> with no known amount, which <see cref="MapV3ManualInsulin"/> leaves out.</summary>
+    public static int DosesWithoutAmount(GlookoV3InsulinDataPoint?[]? points) =>
+        points?.Count(p => p is not null && KnownUnits(p.ActualUnits) is null) ?? 0;
+
+    /// <summary>The live pen doses of <paramref name="doses"/> with no known amount, which <see cref="MapSsv2InjectionInsulin"/> leaves out.</summary>
+    public static int DosesWithoutAmount(IReadOnlyList<GlookoInjectionInsulin?> doses) =>
+        doses.Count(d => d is { SoftDeleted: false } && KnownUnits(d.InsulinDelivered) is null);
+
+    /// <summary>
+    /// The live logged doses of <paramref name="events"/> with no known amount, which <see cref="MapSsv2InsulinEvents"/>
+    /// leaves out, by the record type each would have been.
+    /// </summary>
+    public static (int Basals, int Boluses) DosesWithoutAmount(IReadOnlyList<GlookoSsv2InsulinEvent?> events)
+    {
+        var unknown = events.OfType<GlookoSsv2InsulinEvent>()
+            .Where(e => !e.SoftDeleted && KnownUnits(e.Insulin) is null).ToList();
+        var basals = unknown.Count(e => IsLongActingInsulinType(e.InsulinType));
+        return (basals, unknown.Count - basals);
+    }
+
+    /// <summary>
+    /// The live extended boluses of <paramref name="boluses"/> with no known amount, which
+    /// <see cref="MapSsv2ExtendedBoluses"/> leaves out.
+    /// </summary>
+    public static int DosesWithoutAmount(IReadOnlyList<GlookoExtendedBolus?> boluses) =>
+        boluses.Count(b => b is { SoftDeleted: false } && ExtendedUnits(b) is null);
+
+    /// <summary>
+    /// The amount of an extended bolus: the total Glooko sent, or the sum of its two parts when the total is 0 or
+    /// missing. Null when neither is known.
+    /// </summary>
+    /// <remarks>
+    /// No captured extended bolus was at hand, so whether the parts are delivered or programmed amounts, and what a
+    /// total of 0 means, is not known. <see cref="LogExtendedTotals"/> gives evidence: a total equal to the first
+    /// part alone suggests that the total leaves the extended part out, and another total below the parts suggests
+    /// that they are programmed amounts.
+    /// </remarks>
+    private static double? ExtendedUnits(GlookoExtendedBolus bolus)
+    {
+        var total = KnownUnits(bolus.InsulinDelivered);
+        if (total > 0)
+            return total;
+
+        var (initial, extended) = (KnownUnits(bolus.InitialDelivery), KnownUnits(bolus.ExtendedDelivery));
+        var parts = (initial ?? 0) + (extended ?? 0);
+        return parts > 0 || (initial is not null && extended is not null) ? parts : total;
+    }
+
+    private static double? KnownUnits(double? units) => units is >= 0 and <= double.MaxValue ? units : null;
+
+    /// <summary>The delivered amount of a V3 bolus, or null when it is unknown.</summary>
+    /// <remarks>
+    /// A programmed amount never stands in for the delivered one, and neither does <c>y</c> beside it: nothing in
+    /// the answer shows that the bolus was completed. A programmed 0 delivered nothing. With neither amount,
+    /// <c>y</c> is the dose. It is the value Glooko draws, in a series it names delivered for a pump bolus, and no
+    /// programmed amount is involved. That is a judgment, not proof: no captured V3 bolus was at hand, and <c>y</c>
+    /// of a carb point is not its carbs. Leaving the dose out would make insulin on board too low. What settles it
+    /// is <see cref="GlookoV3BolusDoses.GraphIsDelivered"/> against <see cref="GlookoV3BolusDoses.GraphIsProgrammed"/>,
+    /// which each sync logs.
+    /// </remarks>
+    private static double? V3DeliveredUnits(GlookoV3BolusDataPoint bolus) =>
+        KnownUnits(bolus.Data?.DeliveredUnits ?? (bolus.Data?.ProgrammedUnits switch
+        {
+            null => bolus.Y,
+            0.0 => 0.0,
+            _ => null,
+        }));
+
+    /// <summary>
+    /// The bolus series <see cref="MapV3Boluses"/> reads, each with how its doses were read by
+    /// <see cref="V3DeliveredUnits"/>. A series with no points is left out.
+    /// </summary>
+    public static IReadOnlyList<GlookoV3BolusDoses> V3BolusDoses(GlookoV3GraphResponse graphData)
+    {
+        return
+        [
+            .. new[]
+                {
+                    Read("deliveredBolus", graphData.Series?.DeliveredBolus),
+                    Read("automaticBolus", graphData.Series?.AutomaticBolus),
+                    Read("injectionBolus", graphData.Series?.InjectionBolus),
+                }
+                .Where(doses => doses.Boluses > 0),
+        ];
+
+        static GlookoV3BolusDoses Read(string series, GlookoV3BolusDataPoint?[]? points)
+        {
+            var boluses = (points ?? []).OfType<GlookoV3BolusDataPoint>().ToList();
+            var withoutDelivered = boluses.Where(b => b.Data?.DeliveredUnits is null).ToList();
+            var withProgrammed = withoutDelivered.Count(b => b.Data?.ProgrammedUnits is not null);
+            return new GlookoV3BolusDoses(
+                series,
+                boluses.Count,
+                withoutDelivered.Count,
+                withProgrammed,
+                TookGraphValue: withoutDelivered.Count(b => b.Data?.ProgrammedUnits is null && V3DeliveredUnits(b) is not null),
+                Unknown: boluses.Count(b => V3DeliveredUnits(b) is null),
+                GraphIsDelivered: boluses.Count(b => GraphIsOnly(b, b.Data?.DeliveredUnits, b.Data?.ProgrammedUnits)),
+                GraphIsProgrammed: boluses.Count(b => GraphIsOnly(b, b.Data?.ProgrammedUnits, b.Data?.DeliveredUnits)));
+        }
+
+        static bool GraphIsOnly(GlookoV3BolusDataPoint bolus, double? amount, double? other) =>
+            KnownUnits(bolus.Y) is { } y && KnownUnits(amount) is { } match && KnownUnits(other) is { } rest
+            && SameUnits(y, match) && !SameUnits(y, rest);
+    }
+
+    /// <summary>
+    /// Whether two amounts are the same to a hundredth of a unit, so a graph value that Glooko rounded, or that a
+    /// sum left a trace in, still counts as the amount it draws. The limit is just above half a hundredth, which
+    /// rounding an amount such as 0.075 changes it by.
+    /// </summary>
+    private static bool SameUnits(double a, double b) => Math.Abs(a - b) < 0.0051;
+
+    /// <summary>
+    /// The stored rows of the boluses that <see cref="MapBatchData"/> leaves out because Glooko marks them deleted,
+    /// for a move to the time this run reads. Each record holds only that time and the id its row was stored
+    /// under, so it must never be published.
+    /// </summary>
+    /// <remarks>
+    /// The id holds the delivered amount and the carbs, so it can be made only while the deleted record still has
+    /// both. A live V2 bolus with no delivered amount has no stored row to name: a missing amount was read as 0,
+    /// and no 0 was stored.
+    /// </remarks>
+    public (List<Bolus> boluses, List<CarbIntake> carbs) LeftOutRows(GlookoBatchData batchData)
+    {
+        var deleted = (batchData.NormalBoluses ?? []).OfType<GlookoBolus>().Where(b => b.SoftDeleted).ToList();
+        return (
+            StoredRows<GlookoBolus, Bolus>(
+                deleted.Where(b => KnownUnits(b.InsulinDelivered) is > 0), RawTime, (b, raw) => V2BolusId("bolus", raw, b)),
+            StoredRows<GlookoBolus, CarbIntake>(
+                deleted.Where(b => b.CarbsInput > 0), RawTime, (b, raw) => V2BolusId("carbs", raw, b)));
+
+        DateTime RawTime(GlookoBolus bolus) => _timeMapper.GetRawGlookoDate(bolus.Timestamp, bolus.PumpTimestamp);
+    }
+
+    /// <summary>
+    /// As <see cref="LeftOutRows(GlookoBatchData)"/>, for the boluses <see cref="MapV3Boluses"/> leaves out because
+    /// their dose is unknown. Their carbs are published, which moves them.
+    /// </summary>
+    /// <remarks>
+    /// Such a row was stored with the programmed amount, which its id holds. A row stored while Glooko still sent
+    /// another delivered amount has that amount in its id and cannot be named, and neither can one that Glooko
+    /// deleted, because the graph no longer has it.
+    /// </remarks>
+    public List<Bolus> LeftOutRows(GlookoV3GraphResponse graphData)
+    {
+        GlookoV3BolusDataPoint?[]?[] series =
+            [graphData.Series?.DeliveredBolus, graphData.Series?.AutomaticBolus, graphData.Series?.InjectionBolus];
+        return StoredRows<GlookoV3BolusDataPoint, Bolus>(
+            series.SelectMany(points => points ?? []).OfType<GlookoV3BolusDataPoint>()
+                .Where(b => V3DeliveredUnits(b) is null && V3IdUnits(b) > 0),
+            b => DateTimeOffset.FromUnixTimeSeconds(b.X).UtcDateTime,
+            (b, raw) => V3BolusId("v3_bolus", raw, b));
+    }
+
+    private List<TRow> StoredRows<TRecord, TRow>(
+        IEnumerable<TRecord> records, Func<TRecord, DateTime> rawTime, Func<TRecord, DateTime, string> idOf)
+        where TRow : IV4Record, new()
+    {
+        var rows = new List<TRow>();
+        foreach (var record in records)
+        {
+            try
+            {
+                var raw = rawTime(record);
+                rows.Add(new TRow { Timestamp = _timeMapper.GetCorrectedGlookoTime(raw), LegacyId = idOf(record, raw) });
+            }
+            catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
+            {
+                _logger.LogWarning(ex, "[{ConnectorSource}] Skipped malformed bolus that is left out", _connectorSource);
+            }
+        }
+
+        return rows;
+    }
+
+    private static string V2BolusId(string kind, DateTime rawTime, GlookoBolus bolus) =>
+        LegacyIds.Hashed(kind, rawTime.Ticks, $"insulin:{bolus.InsulinDelivered ?? 0}_carbs:{bolus.CarbsInput}");
+
+    private static string V3BolusId(string kind, DateTime rawTime, GlookoV3BolusDataPoint bolus) =>
+        LegacyIds.Hashed(kind, rawTime.Ticks, $"carbs:{bolus.Data?.CarbsInput ?? 0}_insulin:{V3IdUnits(bolus)}");
+
+    /// <summary>
+    /// The amount in the ids of a V3 bolus and its carbs. It is not the dose: the ids of stored rows hold it, so a
+    /// bolus with an unknown dose keeps them.
+    /// </summary>
+    private static double V3IdUnits(GlookoV3BolusDataPoint bolus) =>
+        bolus.Data?.DeliveredUnits ?? bolus.Data?.ProgrammedUnits ?? bolus.Y ?? 0;
 
     private CarbIntake ToCarbIntake(MappableFood f) => new()
     {
@@ -181,10 +387,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             {
                 try
                 {
+                    if (bolus.SoftDeleted) continue;
+
                     var bolusDate = _timeMapper.GetRawGlookoDate(bolus.Timestamp, bolus.PumpTimestamp);
                     var correctedDate = _timeMapper.GetCorrectedGlookoTime(bolusDate);
 
-                    var hasInsulin = bolus.InsulinDelivered > 0;
+                    var insulin = KnownUnits(bolus.InsulinDelivered) ?? 0;
+                    var hasInsulin = insulin > 0;
                     var hasCarbs = bolus.CarbsInput > 0;
 
                     Guid? correlationId = null;
@@ -192,9 +401,9 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     {
                         var batch = new DecompositionBatch
                         {
-                            Id = Guid.CreateVersion7(),
+                            Id = LegacyIds.GroupOf(V2BolusId("bolus", bolusDate, bolus)),
                             Source = LegacyIds.Prefix,
-                            SourceRecordId = LegacyIds.Hashed("bolus", bolusDate.Ticks, $"insulin:{bolus.InsulinDelivered}_carbs:{bolus.CarbsInput}"),
+                            SourceRecordId = V2BolusId("bolus", bolusDate, bolus),
                         };
                         batches.Add(batch);
                         correlationId = batch.Id;
@@ -202,7 +411,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
                     if (hasInsulin)
                     {
-                        var bolusLegacyId = LegacyIds.Hashed("bolus", bolusDate.Ticks, $"insulin:{bolus.InsulinDelivered}_carbs:{bolus.CarbsInput}");
+                        var bolusLegacyId = V2BolusId("bolus", bolusDate, bolus);
                         boluses.Add(new Bolus
                         {
                             Timestamp = correctedDate,
@@ -210,7 +419,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                             // Stable (raw-timestamp-derived) key so re-correction upserts in place.
                             SyncIdentifier = bolusLegacyId,
                             Device = _connectorSource,
-                            Insulin = bolus.InsulinDelivered,
+                            Insulin = insulin,
                             BolusType = V4BolusType.Normal,
                             Automatic = false,
                             CorrelationId = correlationId,
@@ -219,7 +428,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
                     if (hasCarbs)
                     {
-                        var carbLegacyId = LegacyIds.Hashed("carbs", bolusDate.Ticks, $"insulin:{bolus.InsulinDelivered}_carbs:{bolus.CarbsInput}");
+                        var carbLegacyId = V2BolusId("carbs", bolusDate, bolus);
                         carbs.Add(new CarbIntake
                         {
                             Timestamp = correctedDate,
@@ -365,7 +574,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 var rawTimestamp = DateTimeOffset.FromUnixTimeSeconds(bolus.X).UtcDateTime;
                 var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(bolus.X);
 
-                var insulin = bolus.Data?.DeliveredUnits ?? bolus.Data?.ProgrammedUnits ?? bolus.Y;
+                var insulin = V3DeliveredUnits(bolus) ?? 0;
                 var carbsInput = bolus.Data?.CarbsInput ?? 0;
 
                 var hasInsulin = insulin > 0;
@@ -376,9 +585,9 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 {
                     var batch = new DecompositionBatch
                     {
-                        Id = Guid.CreateVersion7(),
+                        Id = LegacyIds.GroupOf(V3BolusId("v3_bolus", rawTimestamp, bolus)),
                         Source = LegacyIds.Prefix,
-                        SourceRecordId = LegacyIds.Hashed("v3_bolus", rawTimestamp.Ticks, $"carbs:{carbsInput}_insulin:{insulin}"),
+                        SourceRecordId = V3BolusId("v3_bolus", rawTimestamp, bolus),
                     };
                     batches.Add(batch);
                     correlationId = batch.Id;
@@ -386,7 +595,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
                 if (hasInsulin)
                 {
-                    var v3BolusLegacyId = LegacyIds.Hashed("v3_bolus", rawTimestamp.Ticks, $"carbs:{carbsInput}_insulin:{insulin}");
+                    var v3BolusLegacyId = V3BolusId("v3_bolus", rawTimestamp, bolus);
                     boluses.Add(new Bolus
                     {
                         Timestamp = correctedTimestamp,
@@ -404,7 +613,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
                 if (hasCarbs)
                 {
-                    var v3CarbLegacyId = LegacyIds.Hashed("v3_carbs", rawTimestamp.Ticks, $"carbs:{carbsInput}_insulin:{insulin}");
+                    var v3CarbLegacyId = V3BolusId("v3_carbs", rawTimestamp, bolus);
                     carbs.Add(new CarbIntake
                     {
                         Timestamp = correctedTimestamp,
@@ -584,7 +793,8 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
     /// <summary>
     /// Maps V3 history meals to ConnectorFoodEntryImport records for the food catalog pipeline.
-    /// Each food item within a meal becomes a separate ConnectorFoodEntryImport.
+    /// Each food item within a meal becomes a separate ConnectorFoodEntryImport, but for one with no carbs
+    /// value, which <see cref="ConnectorFoodEntryImport.Carbs"/> cannot hold as unknown.
     /// The ExternalEntryId uses the food guid for deduplication.
     /// When V2 foods are provided, they are used to enrich the food entries with
     /// externalId (Nutritionix ID) and brand data that V3 histories doesn't include.
@@ -630,14 +840,14 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 for (var foodIndex = 0; foodIndex < liveFoods.Count; foodIndex++)
                 {
                     var food = liveFoods[foodIndex];
+                    if (food.Carbs is not { } carbValue) continue;
+
                     try
                     {
                         // Try to enrich with V2 food metadata (externalId, brand)
                         var v2Match = food.Guid != null && v2FoodByGuid.TryGetValue(food.Guid, out var v2)
                             ? v2
                             : null;
-
-                        var carbValue = food.Carbs ?? 0;
 
                         var externalEntryId = V3FoodEntryExternalId(food.Guid, meal.Guid, food.Name, occurrences[foodIndex]);
 
@@ -664,7 +874,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                                 Energy = ToKilojoules(food.Calories),
                                 Servings = portions.ToDecimal(),
                                 ServingDescription = BuildV3ServingDescription(food),
-                                Food = BuildMergedFoodImport(food, v2Match, externalFoodId),
+                                Food = BuildMergedFoodImport(food, v2Match, externalFoodId, carbValue),
                             },
                             mealCarbLegacyId));
                     }
@@ -694,7 +904,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// with V2 food metadata (externalId, brand) when available.
     /// </summary>
     private static ConnectorFoodImport? BuildMergedFoodImport(
-        GlookoV3HistoryFood food, GlookoFood? v2Match, string externalFoodId)
+        GlookoV3HistoryFood food, GlookoFood? v2Match, string externalFoodId, double carbValue)
     {
         if (string.IsNullOrEmpty(food.Name))
             return null;
@@ -704,7 +914,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             ExternalId = externalFoodId,
             Name = food.Name,
             BrandName = v2Match?.Brand ?? food.Brand,
-            Carbs = (food.Carbs ?? 0).ToDecimal(),
+            Carbs = carbValue.ToDecimal(),
             Protein = (food.Protein ?? 0).ToDecimal(),
             Fat = (food.Fat ?? 0).ToDecimal(),
             Energy = ToKilojoules(food.Calories),
@@ -785,8 +995,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             {
                 try
                 {
-                    var units = point.ActualUnits;
-                    if (units <= 0) continue;
+                    if (KnownUnits(point.ActualUnits) is not (> 0 and var units)) continue;
 
                     var rawTimestamp = DateTimeOffset.FromUnixTimeSeconds(point.X).UtcDateTime;
                     var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(point.X);
@@ -816,8 +1025,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             {
                 try
                 {
-                    var units = point.ActualUnits;
-                    if (units <= 0) continue;
+                    if (KnownUnits(point.ActualUnits) is not (> 0 and var units)) continue;
 
                     var rawTimestamp = DateTimeOffset.FromUnixTimeSeconds(point.X).UtcDateTime;
                     var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(point.X);
@@ -868,14 +1076,14 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         {
             try
             {
-                if (basal.SoftDeleted || basal.InsulinDelivered <= 0) continue;
+                if (basal.SoftDeleted || KnownUnits(basal.InsulinDelivered) is not (> 0 and var units)) continue;
 
                 var rawTimestamp = _timeMapper.GetRawGlookoDate(basal.Timestamp, basal.PumpTimestamp);
                 var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
 
                 var legacyId = !string.IsNullOrEmpty(basal.Guid)
                     ? LegacyIds.Of("injection_basal", basal.Guid)
-                    : LegacyIds.Hashed("ssv2_injection_basal", rawTimestamp.Ticks, $"units:{basal.InsulinDelivered}_name:{basal.Name}");
+                    : LegacyIds.Hashed("ssv2_injection_basal", rawTimestamp.Ticks, $"units:{units}_name:{basal.Name}");
 
                 basalInjections.Add(new BasalInjection
                 {
@@ -883,7 +1091,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     LegacyId = legacyId,
                     SyncIdentifier = legacyId,
                     Device = _connectorSource,
-                    Units = basal.InsulinDelivered,
+                    Units = units,
                     InsulinContext = ResolveInsulinContext(basal.Name),
                 });
             }
@@ -897,14 +1105,14 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         {
             try
             {
-                if (bolus.SoftDeleted || bolus.InsulinDelivered <= 0) continue;
+                if (bolus.SoftDeleted || KnownUnits(bolus.InsulinDelivered) is not (> 0 and var units)) continue;
 
                 var rawTimestamp = _timeMapper.GetRawGlookoDate(bolus.Timestamp, bolus.PumpTimestamp);
                 var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
 
                 var legacyId = !string.IsNullOrEmpty(bolus.Guid)
                     ? LegacyIds.Of("injection_bolus", bolus.Guid)
-                    : LegacyIds.Hashed("ssv2_injection_bolus", rawTimestamp.Ticks, $"units:{bolus.InsulinDelivered}_name:{bolus.Name}");
+                    : LegacyIds.Hashed("ssv2_injection_bolus", rawTimestamp.Ticks, $"units:{units}_name:{bolus.Name}");
 
                 boluses.Add(new Bolus
                 {
@@ -912,7 +1120,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     LegacyId = legacyId,
                     SyncIdentifier = legacyId,
                     Device = _connectorSource,
-                    Insulin = bolus.InsulinDelivered,
+                    Insulin = units,
                     BolusType = V4BolusType.Normal,
                     Automatic = false,
                     InsulinType = bolus.Name,
@@ -951,7 +1159,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         {
             try
             {
-                if (evt.SoftDeleted || evt.Insulin <= 0) continue;
+                if (evt.SoftDeleted || KnownUnits(evt.Insulin) is not (> 0 and var units)) continue;
 
                 // display_time wins over event_time: GetRawGlookoDate prefers its second arg when present.
                 var rawTimestamp = _timeMapper.GetRawGlookoDate(evt.EventTime ?? string.Empty, evt.DisplayTime);
@@ -963,7 +1171,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 {
                     var legacyId = !string.IsNullOrEmpty(evt.Guid)
                         ? LegacyIds.Of("insulin_event_basal", evt.Guid)
-                        : LegacyIds.Hashed("ssv2_insulin_event_basal", rawTimestamp.Ticks, $"units:{evt.Insulin}");
+                        : LegacyIds.Hashed("ssv2_insulin_event_basal", rawTimestamp.Ticks, $"units:{units}");
 
                     basalInjections.Add(new BasalInjection
                     {
@@ -971,14 +1179,14 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                         LegacyId = legacyId,
                         SyncIdentifier = legacyId,
                         Device = _connectorSource,
-                        Units = evt.Insulin,
+                        Units = units,
                     });
                 }
                 else
                 {
                     var legacyId = !string.IsNullOrEmpty(evt.Guid)
                         ? LegacyIds.Of("insulin_event_bolus", evt.Guid)
-                        : LegacyIds.Hashed("ssv2_insulin_event_bolus", rawTimestamp.Ticks, $"units:{evt.Insulin}");
+                        : LegacyIds.Hashed("ssv2_insulin_event_bolus", rawTimestamp.Ticks, $"units:{units}");
 
                     boluses.Add(new Bolus
                     {
@@ -986,7 +1194,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                         LegacyId = legacyId,
                         SyncIdentifier = legacyId,
                         Device = _connectorSource,
-                        Insulin = evt.Insulin,
+                        Insulin = units,
                         BolusType = V4BolusType.Normal,
                         Automatic = false,
                     });
@@ -1067,7 +1275,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// <summary>
     /// Maps the SSV2 <c>pumps/extended_boluses</c> feed to <see cref="Bolus"/> records. An extended bolus
     /// has an immediate portion (<c>initialDelivery</c>) plus a portion delivered over a duration
-    /// (<c>extendedDelivery</c> across <c>extendedBolusDuration</c>): both present → Dual, otherwise Square.
+    /// (<c>extendedDelivery</c> across <c>extendedBolusDuration</c>): Square when all of it is the extended portion, otherwise Dual.
     /// Net-new — the v3 graph has no extended-bolus series. Keyed on the stable Glooko guid (raw-timestamp
     /// hash fallback); soft-delete aware. (Carbs on an extended meal bolus are not decomposed here yet.)
     /// </summary>
@@ -1081,15 +1289,17 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             {
                 if (eb.SoftDeleted) continue;
 
-                var initial = eb.InitialDelivery ?? 0;
-                var extended = eb.ExtendedDelivery ?? 0;
-                var total = eb.InsulinDelivered > 0 ? eb.InsulinDelivered : initial + extended;
-                if (total <= 0) continue;
+                var (initial, extended) = (KnownUnits(eb.InitialDelivery), KnownUnits(eb.ExtendedDelivery));
+                if (ExtendedUnits(eb) is not (> 0 and var total)) continue;
 
                 var rawTimestamp = _timeMapper.GetRawGlookoDate(eb.Timestamp, eb.PumpTimestamp);
                 var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
 
-                var bolusType = initial > 0 && extended > 0 ? V4BolusType.Dual : V4BolusType.Square;
+                var allExtended = initial is null
+                    ? extended is { } part && (total < part || SameUnits(total, part))
+                    : initial <= 0;
+                // Known only from both parts, and not from a total with no room for the extended part beside it.
+                var splitKnown = extended <= 0 || (extended > 0 && total > initial && !SameUnits(total, initial.Value));
 
                 var legacyId = !string.IsNullOrEmpty(eb.Guid)
                     ? LegacyIds.Of("extended_bolus", eb.Guid)
@@ -1102,8 +1312,9 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     SyncIdentifier = legacyId,
                     Device = _connectorSource,
                     Insulin = total,
-                    BolusType = bolusType,
+                    BolusType = allExtended ? V4BolusType.Square : V4BolusType.Dual,
                     Duration = eb.ExtendedBolusDuration > 0 ? eb.ExtendedBolusDuration : null,
+                    ImmediateInsulin = !allExtended && splitKnown ? initial : null,
                     Automatic = false,
                 });
             }
@@ -1115,8 +1326,37 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
         _logger.LogInformation(
             "[{ConnectorSource}] Transformed {Count} extended boluses from SSV2 data", _connectorSource, boluses.Count);
+        LogExtendedTotals(extendedBoluses);
 
         return boluses;
+    }
+
+    /// <summary>
+    /// Logs, as counts only, how the totals of the extended boluses that have parts compare with those parts
+    /// (<see cref="ExtendedUnits"/>).
+    /// </summary>
+    private void LogExtendedTotals(IReadOnlyList<GlookoExtendedBolus?> extendedBoluses)
+    {
+        var withParts = extendedBoluses.OfType<GlookoExtendedBolus>()
+            .Where(b => !b.SoftDeleted)
+            .Select(b => (Total: KnownUnits(b.InsulinDelivered), Initial: KnownUnits(b.InitialDelivery) ?? 0,
+                Extended: KnownUnits(b.ExtendedDelivery) ?? 0))
+            .Where(b => b.Initial + b.Extended > 0)
+            .ToList();
+        if (withParts.Count == 0)
+            return;
+
+        var against = withParts.Where(b => b.Total > 0).ToLookup(b =>
+            SameUnits(b.Total!.Value, b.Initial + b.Extended) ? "parts"
+            : SameUnits(b.Total.Value, b.Initial) ? "initial"
+            : b.Total < b.Initial + b.Extended ? "below" : "above");
+        _logger.LogInformation(
+            "[{ConnectorSource}] The totals of {Count} extended boluses with parts: {Unknown} not known, {Zero} sent as 0, "
+            + "{Equal} equal to the parts, {Initial} equal to only the first part, {Below} otherwise below them, {Above} above them",
+            _connectorSource, withParts.Count,
+            withParts.Count(b => b.Total is null),
+            withParts.Count(b => b.Total is 0.0),
+            against["parts"].Count(), against["initial"].Count(), against["below"].Count(), against["above"].Count());
     }
 
     /// <summary>

@@ -408,8 +408,9 @@ public class ProfileDecomposerReplaceBatchTests
         var anonymous = Document(("Weekday", 1.0));
         anonymous.Id = null;
 
-        await Decomposer().ReplaceBatchAsync([anonymous], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+        var result = await Decomposer().ReplaceBatchAsync([anonymous], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
 
+        result.CorrelationId.Should().BeNull();
         _settings.Verify(r => r.BulkUpsertByLegacyIdAsync(
             It.IsAny<IReadOnlyList<TherapySettings>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
         VerifyDeleted("Old name", Times.Never());

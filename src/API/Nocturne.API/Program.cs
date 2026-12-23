@@ -203,6 +203,7 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<NightscoutJsonFilter>();
     options.Filters.Add<TenantCacheVaryFilter>();
     options.Filters.Add<RecreationBlockedFilter>();
+    options.Filters.Add<RefusalFilter>();
     options.Filters.Add<RemoteAccountAccessFilter>();
     options.Filters.Add<RelayOnlyOwnerFilter>();
     options.Filters.AddService<ReadAccessAuditFilter>();
@@ -650,6 +651,9 @@ app.MapGet(
 );
 
 app.MapDefaultEndpoints();
+
+// Stryker disable once Statement : the binding is observable only in a running host, which no unit test starts
+Nocturne.Infrastructure.Data.Mappers.V4.UnknownDeviceEventKinds.LogTo(app.Services.GetRequiredService<ILoggerFactory>());
 
 app.Services.GetRequiredService<CredentialPathRedactor>()
     .Load(((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints));

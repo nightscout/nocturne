@@ -34,7 +34,7 @@ export function loadSpec(document: string, origin: string = import.meta.url): Pr
   if (!spec) {
     spec = fetch(url).then((response) => {
       if (!response.ok) throw new Error(`${url}: ${response.status}`);
-      return response.json() as Promise<Spec>;
+      return response.json();
     });
     cache.set(url, spec);
     spec.catch(() => cache.delete(url));

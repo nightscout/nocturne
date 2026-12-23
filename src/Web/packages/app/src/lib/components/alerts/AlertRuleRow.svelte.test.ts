@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   AlertChannelState,
   AlertRuleSeverity,
@@ -10,6 +10,7 @@ import {
   type AlertRuleSettingOptionsResponse,
 } from "@nocturne/api-client";
 import AlertRuleRow from "./AlertRuleRow.svelte";
+import { words } from "#lib/test-utils/words.js";
 
 function channel(
   id: string,
@@ -31,22 +32,31 @@ function rule(channels: AlertRuleChannelResponse[]): AlertRuleResponse {
   } as AlertRuleResponse;
 }
 
-function show(
+async function show(
   channels: AlertRuleChannelResponse[],
   extra: {
     conditionIssues?: AlertRuleResponse["conditionIssues"];
     options?: AlertRuleSettingOptionsResponse;
+    reviewReason?: string;
+    leftOnRelay?: boolean;
+    canManage?: boolean;
+    onOpen?: () => void;
   } = {}
 ) {
   return render(AlertRuleRow, {
-    rule: { ...rule(channels), conditionIssues: extra.conditionIssues },
+    rule: {
+      ...rule(channels),
+      conditionIssues: extra.conditionIssues,
+      reviewReason: extra.reviewReason,
+      leftOnRelay: extra.leftOnRelay,
+    },
     options: extra.options,
-    canManage: true,
+    canManage: extra.canManage ?? true,
     isToggling: false,
     isDeleting: false,
     isTesting: false,
-    onToggleEnabled: () => {},
-    onEdit: () => {},
+    onSetEnabled: () => {},
+    onOpen: extra.onOpen ?? (() => {}),
     onDelete: () => {},
     onTestFire: () => {},
   });
@@ -55,7 +65,7 @@ function show(
 describe("AlertRuleRow channel state", () => {
   it("marks a channel that does not send and counts one in words", async () => {
     await page.viewport(1280, 900);
-    show([
+    await show([
       channel("a", ChannelType.InApp, AlertChannelState.Active),
       channel("c", ChannelType.ResendEmail, AlertChannelState.Active),
       channel("d", ChannelType.SlackChannel, AlertChannelState.Active),
@@ -69,7 +79,7 @@ describe("AlertRuleRow channel state", () => {
 
   it("counts several channels that do not send", async () => {
     await page.viewport(1280, 900);
-    show([
+    await show([
       channel("a", ChannelType.InApp, AlertChannelState.NoRecipient),
       channel("b", ChannelType.Webhook, AlertChannelState.Stopped),
       channel("c", ChannelType.ResendEmail, AlertChannelState.Active),
@@ -81,7 +91,7 @@ describe("AlertRuleRow channel state", () => {
 
   it("states nothing when every channel sends", async () => {
     await page.viewport(1280, 900);
-    show([channel("a", ChannelType.InApp, AlertChannelState.Active)]);
+    await show([channel("a", ChannelType.InApp, AlertChannelState.Active)]);
 
     await expect.element(page.getByText("Low", { exact: true })).toBeVisible();
     expect(page.getByText(/not sending/).elements()).toHaveLength(0);
@@ -90,7 +100,7 @@ describe("AlertRuleRow channel state", () => {
 
   it("states nothing for channels the API gave no state", async () => {
     await page.viewport(1280, 900);
-    show([channel("a", ChannelType.InApp), channel("b", ChannelType.Webhook)]);
+    await show([channel("a", ChannelType.InApp), channel("b", ChannelType.Webhook)]);
 
     await expect.element(page.getByText("Low", { exact: true })).toBeVisible();
     expect(page.getByText(/not sending/).elements()).toHaveLength(0);
@@ -99,7 +109,7 @@ describe("AlertRuleRow channel state", () => {
 
   it("does not raise the review badge for a channel that does not send", async () => {
     await page.viewport(1280, 900);
-    show([channel("b", ChannelType.Webhook, AlertChannelState.Stopped)]);
+    await show([channel("b", ChannelType.Webhook, AlertChannelState.Stopped)]);
 
     await expect.element(page.getByText("1 channel is not sending.")).toBeVisible();
     expect(page.getByText("Needs review").elements()).toHaveLength(0);
@@ -109,7 +119,7 @@ describe("AlertRuleRow channel state", () => {
 describe("AlertRuleRow hold", () => {
   it("states that the rule waits, since when, and each fact it waits for", async () => {
     await page.viewport(1280, 900);
-    render(AlertRuleRow, {
+    await render(AlertRuleRow, {
       rule: {
         ...rule([]),
         hold: {
@@ -124,8 +134,8 @@ describe("AlertRuleRow hold", () => {
       isToggling: false,
       isDeleting: false,
       isTesting: false,
-      onToggleEnabled: () => {},
-      onEdit: () => {},
+      onSetEnabled: () => {},
+      onOpen: () => {},
       onDelete: () => {},
       onTestFire: () => {},
     });
@@ -138,7 +148,7 @@ describe("AlertRuleRow hold", () => {
 
   it("states no hold for a rule that is not held", async () => {
     await page.viewport(1280, 900);
-    show([]);
+    await show([]);
 
     await expect.element(page.getByRole("button", { name: "Low", exact: true })).toBeVisible();
     expect(page.getByTestId("rule-hold").elements()).toHaveLength(0);
@@ -159,7 +169,7 @@ describe("AlertRuleRow stored repeat issue", () => {
 
   it("names the limits the engine serves", async () => {
     await page.viewport(1280, 900);
-    show(channels, {
+    await show(channels, {
       conditionIssues: issues,
       options: {
         minRenotifyIntervalMinutes: 3,
@@ -172,10 +182,60 @@ describe("AlertRuleRow stored repeat issue", () => {
 
   it("names no limit before the engine serves them, and does not call the value malformed", async () => {
     await page.viewport(1280, 900);
-    show(channels, { conditionIssues: issues });
+    await show(channels, { conditionIssues: issues });
 
     await expect
       .element(page.getByText(/The minutes between alerts are out of range\./))
       .toBeVisible();
+  });
+});
+
+describe("AlertRuleRow for each kind of reader", () => {
+  const needsWork = {
+    reviewReason: "condition_type_unrecognized",
+    conditionIssues: [{ path: "", reason: "field_missing", field: "value" }],
+    leftOnRelay: true,
+  };
+  const wrong = [
+    "Nocturne does not know the condition type of this rule, so the rule does not run.",
+    "A condition is missing a setting it needs.",
+    "This urgent low alert first goes only to channels that use Nocturne Relay.",
+  ];
+  const fixes = [
+    "Edit its conditions and save it.",
+    "Fill it in and save again.",
+    "Add a channel that does not use Nocturne Relay.",
+  ];
+
+  it("tells a reader who can change the rule what is wrong and what to do", async () => {
+    await page.viewport(1280, 900);
+    await show([], needsWork);
+
+    for (const sentence of [...wrong, ...fixes])
+      await expect.element(page.getByText(words(sentence))).toBeVisible();
+    await page.getByRole("button", { name: "Row actions" }).click();
+    await expect.element(page.getByRole("menuitem", { name: "Edit" })).toBeVisible();
+  });
+
+  it("tells a reader who cannot change the rule only what is wrong", async () => {
+    await page.viewport(1280, 900);
+    await show([], { ...needsWork, canManage: false });
+
+    await expect.element(page.getByText("Needs review")).toBeVisible();
+    for (const sentence of wrong)
+      await expect.element(page.getByText(words(sentence))).toBeVisible();
+    for (const sentence of fixes)
+      expect(page.getByText(words(sentence)).elements()).toHaveLength(0);
+  });
+
+  it("shows no actions to a reader who cannot change the rule, and still opens it", async () => {
+    await page.viewport(1280, 900);
+    const onOpen = vi.fn();
+    await show([], { canManage: false, onOpen });
+
+    await page.getByRole("button", { name: "Low", exact: true }).click();
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(page.getByRole("button", { name: "Row actions" }).elements()).toHaveLength(0);
+    expect(page.getByRole("switch").elements()).toHaveLength(0);
   });
 });

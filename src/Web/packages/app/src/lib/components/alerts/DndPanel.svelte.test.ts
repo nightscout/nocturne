@@ -36,7 +36,7 @@ describe("DndPanel", () => {
   it("renders nothing for a member without alerts.readwrite", async () => {
     pageState.data = { effectivePermissions: ["alerts.read"] };
 
-    render(DndPanel, {});
+    await render(DndPanel, {});
 
     await expect.element(dndToggle()).not.toBeInTheDocument();
   });
@@ -44,7 +44,7 @@ describe("DndPanel", () => {
   it("renders for a member holding alerts.readwrite", async () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
 
-    render(DndPanel, {});
+    await render(DndPanel, {});
 
     await expect.element(dndToggle()).toBeVisible();
   });
@@ -54,7 +54,7 @@ describe("DndPanel", () => {
   it("renders for an owner holding the wildcard scope", async () => {
     pageState.data = { effectivePermissions: ["*"] };
 
-    render(DndPanel, {});
+    await render(DndPanel, {});
 
     await expect.element(dndToggle()).toBeVisible();
   });
@@ -63,7 +63,7 @@ describe("DndPanel", () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     settings = { ...idle, dndScheduleEnabled: true, dndScheduleActiveNow: true };
 
-    render(DndPanel, {});
+    await render(DndPanel, {});
 
     await expect.element(page.getByText("Scheduled, on now")).toBeVisible();
   });
@@ -72,7 +72,7 @@ describe("DndPanel", () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     settings = { ...idle, dndScheduleEnabled: true };
 
-    render(DndPanel, {});
+    await render(DndPanel, {});
 
     await expect.element(page.getByText("Scheduled", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Scheduled, on now")).not.toBeInTheDocument();
@@ -82,7 +82,7 @@ describe("DndPanel", () => {
     pageState.data = { effectivePermissions: ["alerts.readwrite"] };
     updateImpl = async () => error(409, "A scheduled quiet period is running.");
 
-    render(DndPanel, {});
+    await render(DndPanel, {});
 
     await dndToggle().click();
     await page.getByRole("menuitem", { name: "30 minutes" }).click();

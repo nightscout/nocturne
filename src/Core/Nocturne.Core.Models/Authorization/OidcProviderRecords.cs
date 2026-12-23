@@ -1,8 +1,8 @@
 namespace Nocturne.Core.Models.Authorization;
 
 /// <summary>
-/// A row of <c>oidc_providers</c> as stored: the client secret as ciphertext, the OAuth2 settings,
-/// claim mappings and discovery document as the JSON they are kept in. The service that owns the
+/// A row of <c>oidc_providers</c> as stored: the client secret as ciphertext, the OAuth2 and Apple
+/// settings, claim mappings and discovery document as the JSON they are kept in. The service that owns the
 /// key and the shapes does the encrypting and the parsing.
 /// </summary>
 public sealed record OidcProviderRecord(
@@ -24,6 +24,7 @@ public sealed record OidcProviderRecord(
     string? ButtonColor,
     DateTime CreatedAt,
     DateTime UpdatedAt,
+    string? AppleSettingsJson = null,
     bool? TrustEmailForAccountMatching = null);
 
 /// <summary>
@@ -45,6 +46,7 @@ public sealed record NewOidcProvider(
     int DisplayOrder = 0,
     string? Icon = null,
     string? ButtonColor = null,
+    string? AppleSettingsJson = null,
     bool? TrustEmailForAccountMatching = null);
 
 /// <summary>An administrator's edit of a provider. A null <paramref name="ClientSecretEncrypted"/> keeps the stored secret.</summary>
@@ -60,6 +62,9 @@ public sealed record OidcProviderEdit(
     IReadOnlyList<string> DefaultRoles,
     bool IsEnabled,
     int DisplayOrder,
+    string? Icon = null,
+    string? ButtonColor = null,
+    string? AppleSettingsJson = null,
     bool? TrustEmailForAccountMatching = null);
 
 /// <summary>A global role to store.</summary>

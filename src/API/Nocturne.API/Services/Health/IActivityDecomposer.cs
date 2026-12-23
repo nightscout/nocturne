@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -16,7 +17,8 @@ public interface IActivityDecomposer
     /// <summary>
     /// Decomposes a batch of legacy Activities. Heart rates into heart_rates, step counts into
     /// step_counts and the rest as StateSpans are written with a fixed number of queries whatever the
-    /// batch's size. Sleep is upserted into sleep_sessions per record.
+    /// batch's size. Sleep is upserted into sleep_sessions per record. Under a <c>NightscoutImport</c> an activity
+    /// that carries no time of its own is not written and is counted in <see cref="DecompositionResult.SkippedUndated"/>.
     /// </summary>
     /// <param name="activities">The activities, in arrival order.</param>
     /// <param name="origin">Write classification of the written records.</param>
@@ -24,6 +26,27 @@ public interface IActivityDecomposer
     /// <returns>What each activity wrote, by batch index.</returns>
     Task<ActivityDecomposition> DecomposeBatchAsync(
         IReadOnlyList<Activity> activities, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// What each of <paramref name="activities"/>, which a <c>NightscoutPull</c> or a <c>NightscoutImport</c>
+    /// read, is to the stored activity it names. It writes nothing. Empty for any other write.
+    /// </summary>
+    Task<IReadOnlyDictionary<Activity, PulledCopy>> ReadPulledCopiesAsync(
+        IReadOnlyList<Activity> activities, CancellationToken ct = default);
+
+    /// <summary>
+    /// As <see cref="ReadPulledCopiesAsync"/>, and points each activity at the stored one it names: its id
+    /// becomes the id that is stored under, and an upstream edit's data source the stored activity's.
+    /// </summary>
+    Task<IReadOnlyDictionary<Activity, PulledCopy>> PointAtStoredAsync(
+        IReadOnlyList<Activity> activities, CancellationToken ct = default);
+
+    /// <summary>
+    /// Keeps each of <paramref name="upstreamEdits"/>, once applied, as what its stored activity matches upstream.
+    /// Each is an activity <see cref="PointAtStoredAsync"/> of this scope pointed, which says whether upstream had
+    /// accepted a send of the record.
+    /// </summary>
+    Task RecordAppliedAsync(IReadOnlyList<Activity> upstreamEdits, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes all dedicated records that were decomposed from a legacy Activity with the given ID.

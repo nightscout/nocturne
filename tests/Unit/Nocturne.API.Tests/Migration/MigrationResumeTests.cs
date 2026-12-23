@@ -42,6 +42,11 @@ public class MigrationResumeTests
 
         public int DeviceStatusRequests { get; private set; }
 
+        public IReadOnlyList<DateTimeOffset> Statuses { get; init; } = DeviceStatuses;
+
+        /// <summary>Whether each device status names another record by its <c>identifier</c>, as where the source mints the <c>_id</c>.</summary>
+        public bool NamesOthers { get; init; }
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -58,8 +63,8 @@ public class MigrationResumeTests
             {
                 "/api/v1/entries.json" => Json(Within(Entries, query, "date").Select(at =>
                     $$"""{"_id":"{{EntryId(at)}}","date":{{at.ToUnixTimeMilliseconds()}}}""")),
-                "/api/v1/devicestatus.json" => Json(Within(DeviceStatuses, query, "created_at").Select(at =>
-                    $$"""{"_id":"{{DeviceStatusId(at)}}","created_at":"{{at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture)}}"}""")),
+                "/api/v1/devicestatus.json" => Json(Within(Statuses, query, "created_at").Select(at =>
+                    $$"""{"_id":"{{DeviceStatusId(at)}}",{{(NamesOthers ? $"\"identifier\":\"k{DeviceStatusId(at)}\"," : "")}}"created_at":"{{at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture)}}"}""")),
                 "/api/v1/profile.json" => Json(["""{"_id":"p1","defaultProfile":"Default"}"""]),
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("[]") },
             });
@@ -99,7 +104,7 @@ public class MigrationResumeTests
     {
         public List<string> Stored { get; } = [];
 
-        public PagedNightscout Source { get; } = new();
+        public PagedNightscout Source { get; init; } = new();
 
         public IInterceptor? Interceptor { get; init; }
 
@@ -178,12 +183,45 @@ public class MigrationResumeTests
 
         var status = await service.GetStatusAsync(tenant.TenantId, job.Id);
         status.State.Should().Be(MigrationJobState.Completed);
-        status.ErrorMessage.Should().BeNull();
+        status.HasUnimportedCollections.Should().BeFalse();
         status.CollectionProgress["entries"].DocumentsMigrated.Should().Be(Entries.Length);
         status.CollectionProgress["devicestatus"].IsComplete.Should().BeTrue();
         status.CollectionProgress["devicestatus"].DocumentsMigrated.Should().BeInRange(
             DeviceStatuses.Length, DeviceStatuses.Length + slices,
             "a resumed pass counts the record at its bound again");
+    }
+
+    /// <summary>
+    /// Records that wait for another are not stored when a slice ends, so the next slice reads them again. A page
+    /// here is under a day, so a slice that stopped after each page would begin at the same place for ever.
+    /// </summary>
+    [Fact]
+    public async Task Slices_over_records_that_all_name_another_store_every_one_and_come_to_an_end()
+    {
+        DateTimeOffset[] statuses = [.. Enumerable.Range(1, 3000).Select(i => Start.AddMinutes(-i))];
+        var import = new Import { Source = new PagedNightscout { Statuses = statuses, NamesOthers = true } };
+        await using var provider = import.BuildProvider();
+        var time = new FakeTimeProvider(Start);
+        var service = new MigrationJobService(
+            NullLogger<MigrationJobService>.Instance,
+            provider,
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+            provider.GetRequiredService<Nocturne.Infrastructure.Data.Services.INocturneDbContextFactory>(),
+            new MarkingSecrets(),
+            time)
+        {
+            SliceLength = TimeSpan.Zero,
+        };
+        var tenant = MigrationJobHarness.NewTenant();
+        var job = await service.StartMigrationAsync(Request(), tenant, starter: null);
+
+        var slices = 0;
+        while (await service.RunSliceAsync(tenant, CancellationToken.None))
+            (++slices).Should().BeLessThan(50, "each slice gets further than the one before");
+
+        import.Stored.ToHashSet().SetEquals([.. Entries.Select(EntryId), .. statuses.Select(DeviceStatusId), "profile"])
+            .Should().BeTrue("every record is stored, those that waited when a slice ended among them");
+        (await service.GetStatusAsync(tenant.TenantId, job.Id)).State.Should().Be(MigrationJobState.Completed);
     }
 
     [Fact]
@@ -461,7 +499,7 @@ public class MigrationResumeTests
 
         var status = await service.GetStatusAsync(tenant.TenantId, job.Id);
         status.State.Should().Be(MigrationJobState.Failed);
-        status.ErrorMessage.Should().Contain("Start the import again");
+        (await RunRecordAsync(provider, job.Id)).ErrorMessage.Should().Contain("Start the import again");
     }
 
     [Fact]

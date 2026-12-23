@@ -78,7 +78,7 @@ describe("trackers settings page", () => {
 
   it("takes a deleted definition's instances, history and presets off the page before the server answers", async () => {
     server.deleteAnswer = () => new Promise(() => {});
-    render(TrackersPage, {});
+    await render(TrackersPage, {});
     await expect.element(page.getByText("Pod active")).toBeVisible();
 
     await deletePod();
@@ -97,7 +97,7 @@ describe("trackers settings page", () => {
 
   it("re-reads the history when a tracker completes", async () => {
     let store!: RealtimeStore;
-    render(Harness, {
+    await render(Harness, {
       Page: TrackersPage,
       onstore: (s: RealtimeStore) => {
         store = s;
@@ -117,7 +117,7 @@ describe("trackers settings page", () => {
     const error = vi.spyOn(toast, "error");
     let refuse!: (err: unknown) => void;
     server.deleteAnswer = () => new Promise((_, reject) => (refuse = reject));
-    render(TrackersPage, {});
+    await render(TrackersPage, {});
     await expect.element(page.getByText("Pod active")).toBeVisible();
 
     await deletePod();
@@ -131,15 +131,15 @@ describe("trackers settings page", () => {
 
   it("asks when the tracker the wizard created started", async () => {
     pageState.state = { startTrackerId: "battery" };
-    render(TrackersPage, {});
+    await render(TrackersPage, {});
 
-    await expect.element(page.getByRole("dialog")).toHaveTextContent("Battery");
+    await expect.element(page.getByRole("dialog")).toMatchTextContent("Battery");
     await expect.element(tab("Definitions")).toHaveAttribute("data-state", "active");
   });
 
   it("does not ask again for a tracker that runs", async () => {
     pageState.state = { startTrackerId: "sensor" };
-    render(TrackersPage, {});
+    await render(TrackersPage, {});
 
     await expect.element(page.getByText("Sensor active")).toBeVisible();
     expect(page.getByRole("dialog").elements()).toHaveLength(0);

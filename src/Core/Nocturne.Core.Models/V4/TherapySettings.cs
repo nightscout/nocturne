@@ -29,9 +29,7 @@ public class TherapySettings : V4RecordBase, IProfileScoped
     /// whole legacy id when it has no colon; or the row's own id when it has no legacy id.
     /// </summary>
     public static string DocumentIdOf(TherapySettings settings) =>
-        settings.LegacyId?.Contains(':') == true
-            ? settings.LegacyId.Split(':')[0]
-            : settings.LegacyId ?? settings.Id.ToString();
+        settings.LegacyId is { } legacyId ? LegacyIdCase.DocumentIdOf(legacyId) : settings.Id.ToString();
 
     /// <summary>
     /// Named profile this came from (e.g., "Default", "Weekday")

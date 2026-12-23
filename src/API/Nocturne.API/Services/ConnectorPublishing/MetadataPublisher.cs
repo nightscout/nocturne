@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Health;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Core.Interfaces;
@@ -34,6 +35,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     private readonly IFoodService _foodService;
     private readonly IConnectorFoodEntryService _connectorFoodEntryService;
     private readonly IActivityService _activityService;
+    private readonly IActivityDecomposer _activityDecomposer;
     private readonly IStateSpanService _stateSpanService;
     private readonly ISystemEventRepository _systemEventRepository;
     private readonly INoteRepository _noteRepository;
@@ -45,12 +47,14 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     private readonly IDecomposedActivityKeys _activityKeys;
     private readonly IProfileActivationRepository _profileActivations;
     private readonly ProfileActivationWriter _profileActivationWriter;
+    private readonly IBasalScheduleRepository _basalSchedules;
 
     public MetadataPublisher(
         IProfileWriteService profileWriteService,
         IFoodService foodService,
         IConnectorFoodEntryService connectorFoodEntryService,
         IActivityService activityService,
+        IActivityDecomposer activityDecomposer,
         IStateSpanService stateSpanService,
         ISystemEventRepository systemEventRepository,
         INoteRepository noteRepository,
@@ -63,6 +67,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         IDecomposedActivityKeys activityKeys,
         IProfileActivationRepository profileActivations,
         ProfileActivationWriter profileActivationWriter,
+        IBasalScheduleRepository basalSchedules,
         IAuditContext auditContext,
         PublishSkipTally skips,
         IDocumentProcessingService processing,
@@ -71,10 +76,12 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
     {
         _profileActivations = profileActivations ?? throw new ArgumentNullException(nameof(profileActivations));
         _profileActivationWriter = profileActivationWriter ?? throw new ArgumentNullException(nameof(profileActivationWriter));
+        _basalSchedules = basalSchedules ?? throw new ArgumentNullException(nameof(basalSchedules));
         _profileWriteService = profileWriteService ?? throw new ArgumentNullException(nameof(profileWriteService));
         _foodService = foodService ?? throw new ArgumentNullException(nameof(foodService));
         _connectorFoodEntryService = connectorFoodEntryService ?? throw new ArgumentNullException(nameof(connectorFoodEntryService));
         _activityService = activityService ?? throw new ArgumentNullException(nameof(activityService));
+        _activityDecomposer = activityDecomposer ?? throw new ArgumentNullException(nameof(activityDecomposer));
         _stateSpanService = stateSpanService ?? throw new ArgumentNullException(nameof(stateSpanService));
         _systemEventRepository = systemEventRepository ?? throw new ArgumentNullException(nameof(systemEventRepository));
         _noteRepository = noteRepository ?? throw new ArgumentNullException(nameof(noteRepository));
@@ -141,6 +148,19 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         }
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(
+        string source,
+        IReadOnlyCollection<string> profileNames,
+        CancellationToken cancellationToken = default)
+    {
+        var stored = new List<BasalSchedule>();
+        foreach (var name in profileNames.Distinct(StringComparer.Ordinal))
+            stored.AddRange((await _basalSchedules.GetByProfileNameAsync(name, cancellationToken))
+                .Where(schedule => schedule.DataSource == source));
+        return stored;
+    }
+
     public async Task<bool> PublishFoodAsync(
         IEnumerable<Food> foods,
         string source,
@@ -177,6 +197,32 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogPublishFailure(ex, entryList, source);
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(
+        string source,
+        CancellationToken cancellationToken = default)
+        => _connectorFoodEntryService.GetStoredEntriesAsync(source, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(
+        IEnumerable<string> presentExternalEntryIds,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        string source,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await _connectorFoodEntryService.FindMissingAsync(
+                source, from, to, presentExternalEntryIds, cancellationToken);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogError(ex, "Failed to compare connector food entries with {Source}", source);
             return null;
         }
     }
@@ -280,7 +326,8 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
             return [];
 
         return await SelectByFingerprintAsync(
-            _activityKeys, source, activities, [], ActivityDecomposer.UpstreamFingerprint,
+            _activityKeys, source, activities, await _activityDecomposer.ReadPulledCopiesAsync(activities, cancellationToken),
+            [], ActivityDecomposer.UpstreamFingerprint,
             (activity, held) => activity.UpstreamIdentifier is not { Length: > 0 } identifier || !held.Contains(identifier),
             alwaysWrite: null,
             cancellationToken);
@@ -322,6 +369,7 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 profileSpans.Select(ConnectorProfileActivations.FromSpan), source, origin, cancellationToken))
             return false;
 
+        var withoutEnd = 0;
         try
         {
             foreach (var span in spans.Where(s => s.Category != StateSpanCategory.Profile))
@@ -337,8 +385,25 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
                 }
 
                 span.Source = source;
-                await _stateSpanService.UpsertStateSpanAsync(span, origin, cancellationToken);
+                try
+                {
+                    await _stateSpanService.UpsertStateSpanAsync(span, origin, cancellationToken);
+                }
+                catch (RecreationBlockedException)
+                {
+                    // A row of another source holds the span's id: the store logged and counted it.
+                }
+                catch (DataExclusionWithoutEndException)
+                {
+                    // Refused alone: a failed publish would send the same span again at every sync.
+                    withoutEnd++;
+                }
             }
+
+            if (withoutEnd > 0)
+                Logger.LogWarning(
+                    "{Count} state spans from {Source} were not written: each would leave a data exclusion with no end",
+                    withoutEnd, source);
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -537,4 +602,17 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         DateTime notAfter,
         CancellationToken cancellationToken = default)
         => _stateSpanService.GetLatestNonActivityTimestampAsync(source, notAfter, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, DateTime>> GetOpenStateSpansAsync(
+        string source,
+        StateSpanCategory category,
+        CancellationToken cancellationToken = default)
+        => _stateSpanService.GetOpenFromSourceAsync(source, category, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+        => _stateSpanService.GetStateSpansKeyedAsync(originalIds, cancellationToken);
 }

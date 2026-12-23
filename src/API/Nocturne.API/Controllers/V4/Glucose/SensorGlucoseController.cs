@@ -5,14 +5,12 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Devices;
-using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
-using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
-using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.API.Controllers.V4.Glucose;
 
@@ -40,12 +38,19 @@ public class SensorGlucoseController(
     ISensorGlucoseRepository repo,
     IGlucoseProcessingResolver glucoseResolver,
     IPatientDeviceRepository patientDevices,
-    IPatientDeviceStamper deviceStamper)
+    IPatientDeviceStamper deviceStamper,
+    TimeProvider time,
+    IUpstreamDeletion<Entry>? upstreamDeletion = null)
     : V4CrudControllerBase<SensorGlucose, UpsertSensorGlucoseRequest, UpsertSensorGlucoseRequest, ISensorGlucoseRepository>(repo)
 {
     /// <inheritdoc/>
     /// <remarks>CGM readings are glucose data; the legacy equivalent is a v1 entry.</remarks>
     public override string WriteScope => Scope.GlucoseReadWrite;
+
+    /// <inheritdoc/>
+    /// <remarks>Removes the copy write-back sent of it too, as the v1 delete of the entry does.</remarks>
+    protected override Task DeleteRecordAsync(Guid id, CancellationToken ct) =>
+        upstreamDeletion.AroundAsync(id, () => base.DeleteRecordAsync(id, ct), ct);
 
     /// <inheritdoc/>
     protected override V4BulkNaming BulkNaming => new("Sensor glucose", "readings");
@@ -96,7 +101,8 @@ public class SensorGlucoseController(
     /// The invalid readings are left out before <paramref name="limit"/>, so a page is full while
     /// enough trusted readings exist. Never cached, as <see cref="GetAll"/>. It reads every source of
     /// the canonical stream, as the realtime feed delivers it, so demo readings beside real ones are
-    /// listed here though the People overview leaves them out.
+    /// listed here though the People overview leaves them out. With no <paramref name="to"/> the list ends
+    /// at <see cref="DeviceClockSkew.LatestCredible"/>; a <paramref name="to"/> is read as given.
     /// </remarks>
     [HttpGet("trusted")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -110,9 +116,10 @@ public class SensorGlucoseController(
         if (PrepareListQuery(from, to, sort, ref limit, ref offset, out var descending) is { } error)
             return error;
 
-        var data = (await Repository.GetTrustedAsync(from, to, limit, offset, descending, ct)).ToList();
+        var upper = to ?? DeviceClockSkew.LatestCredible(time.GetUtcNow().UtcDateTime);
+        var data = (await Repository.GetTrustedAsync(from, upper, limit, offset, descending, ct)).ToList();
         var pagination = await PaginationInfo.ForPageAsync(limit, offset, data.Count, includeTotal,
-            () => Repository.CountTrustedAsync(from, to, ct));
+            () => Repository.CountTrustedAsync(from, upper, ct));
         return Ok(new PaginatedResponse<SensorGlucose> { Data = data, Pagination = pagination });
     }
 
@@ -125,6 +132,9 @@ public class SensorGlucoseController(
     protected override async Task<ObjectResult?> OnBeforeCreateAsync(
         SensorGlucose model, UpsertSensorGlucoseRequest request, CancellationToken ct)
     {
+        if (FutureDatedProblem([model]) is { } refused)
+            return refused;
+
         await ResolveGlucoseAsync(model, request, ct);
         return await ApplyAttributionAsync(model, request, existing: null, ct);
     }
@@ -133,6 +143,9 @@ public class SensorGlucoseController(
     protected override async Task<ObjectResult?> OnBeforeUpdateAsync(
         SensorGlucose model, UpsertSensorGlucoseRequest request, SensorGlucose existing, CancellationToken ct)
     {
+        if (FutureDatedProblem([model]) is { } refused)
+            return refused;
+
         await ResolveGlucoseAsync(model, request, ct);
         return await ApplyAttributionAsync(model, request, existing.PatientDeviceId, ct);
     }
@@ -150,6 +163,7 @@ public class SensorGlucoseController(
         Rssi = request.Rssi,
         Quality = request.Quality,
         SensorStatus = request.SensorStatus,
+        OutsideSensorRange = request.OutsideSensorRange,
     }.WithHeaderFrom(request);
 
     protected override SensorGlucose MapUpdateToModel(Guid id, UpsertSensorGlucoseRequest request, SensorGlucose existing) => new SensorGlucose
@@ -165,16 +179,21 @@ public class SensorGlucoseController(
         Rssi = request.Rssi,
         Quality = request.Quality,
         SensorStatus = request.SensorStatus,
+        OutsideSensorRange = request.OutsideSensorRange,
         CorrelationId = existing.CorrelationId,
         LegacyId = existing.LegacyId,
         CreatedAt = existing.CreatedAt,
-        AdditionalProperties = SensorGlucoseWireFields.Settled(existing.AdditionalProperties, request.Quality, request.SensorStatus),
+        AdditionalProperties = SensorGlucoseWireFields.Settled(
+            existing.AdditionalProperties, request.Quality, request.SensorStatus, request.OutsideSensorRange),
     }.WithHeaderFrom(request);
 
     /// <inheritdoc/>
     protected override async Task<ObjectResult?> OnBeforeBulkCreateAsync(
         IReadOnlyList<SensorGlucose> models, IReadOnlyList<UpsertSensorGlucoseRequest> requests, CancellationToken ct)
     {
+        if (FutureDatedProblem(models, bulk: true) is { } refused)
+            return refused;
+
         for (var i = 0; i < models.Count; i++)
             await ResolveGlucoseAsync(models[i], requests[i], ct);
 
@@ -183,6 +202,24 @@ public class SensorGlucoseController(
             patientDevices, deviceStamper, DeviceAttributionCategories.SensorGlucose, batchSource: null, ct);
 
         return error is null ? null : this.BadRequestProblem(error);
+    }
+
+    /// <summary>
+    /// A 400 when a reading is dated past <see cref="FutureDatedReadings.Margin"/>, naming the first
+    /// such item of a bulk payload. A V4 write is refused whole, as for any item that fails validation.
+    /// </summary>
+    private ObjectResult? FutureDatedProblem(IReadOnlyList<SensorGlucose> models, bool bulk = false)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        for (var i = 0; i < models.Count; i++)
+        {
+            if (FutureDatedReadings.IsRefused(models[i].Timestamp, now))
+                return this.BadRequestProblem(bulk
+                    ? $"{BulkNaming.Subject} at index {i} is invalid: Timestamp: {FutureDatedReadings.Message}"
+                    : FutureDatedReadings.Message);
+        }
+
+        return null;
     }
 
     private Task ResolveGlucoseAsync(SensorGlucose model, UpsertSensorGlucoseRequest request, CancellationToken ct) =>

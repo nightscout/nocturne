@@ -26,7 +26,7 @@
 
 <div class="space-y-2">
   <Label for="eventType">Event type</Label>
-  <Input id="eventType" bind:value={form.eventType} placeholder="e.g. Announcement, Note" />
+  <Input id="eventType" bind:value={form.eventType} placeholder="For example, Announcement, Note" />
 </div>
 
 <div class="flex items-center gap-2">

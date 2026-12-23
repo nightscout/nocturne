@@ -21,8 +21,12 @@ public class ProfileByIdResolutionTests
 
     public ProfileByIdResolutionTests()
     {
-        _therapyRepo.Setup(r => r.GetByLegacyIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((TherapySettings?)null);
+        _therapyRepo.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _therapyRepo.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _therapyRepo.Setup(r => r.GetNamedRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, IReadOnlyList<TherapySettings>>());
         _therapyRepo.Setup(r => r.GetDocumentRowsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _therapyRepo.Setup(r => r.GetDocumentRowsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
@@ -33,8 +37,8 @@ public class ProfileByIdResolutionTests
             .ReturnsAsync([]);
         _therapyRepo.Setup(r => r.GetStoreIndexAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        _therapyRepo.Setup(r => r.GetByGuidRangeAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((TherapySettings?)null);
+        _therapyRepo.Setup(r => r.GetByGuidRangesAsync(It.IsAny<IReadOnlyCollection<(string Id, Guid Low, Guid High)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, TherapySettings>());
 
         _sut = new ProfileProjectionService(
             _therapyRepo.Object,
@@ -60,8 +64,7 @@ public class ProfileByIdResolutionTests
     public async Task DocumentIdOfAStoredProfile_ResolvesItsStores()
     {
         const string documentId = "5f1d7a3b9c0e4a2b8d6c1e0f";
-        _therapyRepo.Setup(r => r.GetDocumentRowsAsync(documentId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Row($"{documentId}:Default")]);
+        _therapyRepo.ServeDocuments([Row($"{documentId}:Default")]);
 
         var profile = await _sut.GetProfileByIdAsync(documentId);
 
@@ -75,8 +78,10 @@ public class ProfileByIdResolutionTests
         var row = Row(null);
         var identifier = MongoObjectId.Coerce(row.Id.ToString())!;
         MongoObjectId.TryGetGuidPrefixRange(identifier, out var low, out var high);
-        _therapyRepo.Setup(r => r.GetByGuidRangeAsync(low, high, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(row);
+        _therapyRepo.Setup(r => r.GetByGuidRangesAsync(
+                It.Is<IReadOnlyCollection<(string Id, Guid Low, Guid High)>>(ranges => ranges.Single().Id == identifier && ranges.Single().Low == low && ranges.Single().High == high),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, TherapySettings> { [identifier] = row });
         _therapyRepo.Setup(r => r.GetDocumentRowsAsync(row.Id.ToString(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([row]);
 
@@ -112,11 +117,9 @@ public class ProfileByIdResolutionTests
         newer.ProfileName = "Weekend";
         newer.Timestamp = older.Timestamp.AddHours(1);
 
-        _therapyRepo.Setup(r => r.GetDocumentRowsAsync(documentId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([older, newer]);
+        _therapyRepo.ServeDocuments([older, newer]);
         var first = await _sut.GetProfileByIdAsync(documentId);
-        _therapyRepo.Setup(r => r.GetDocumentRowsAsync(documentId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([newer, older]);
+        _therapyRepo.ServeDocuments([newer, older]);
         var second = await _sut.GetProfileByIdAsync(documentId);
 
         first!.DefaultProfile.Should().Be("Weekend");
@@ -129,7 +132,9 @@ public class ProfileByIdResolutionTests
     public async Task RowIdOfAStoreKeyedUnderADocument_ResolvesThatDocument()
     {
         var row = Row("5f1d7a3b9c0e4a2b8d6c1e0f:Default");
-        _therapyRepo.Setup(r => r.GetByIdAsync(row.Id, It.IsAny<CancellationToken>())).ReturnsAsync(row);
+        _therapyRepo.Setup(r => r.GetByIdsAsync(
+                It.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == row.Id), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([row]);
 
         (await ResolvedAsync(row.Id.ToString())).Should().Be("5f1d7a3b9c0e4a2b8d6c1e0f");
     }
@@ -140,8 +145,7 @@ public class ProfileByIdResolutionTests
         const string documentId = "profile-1A2B3C";
         _therapyRepo.Setup(r => r.GetDocumentIdsAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([documentId]);
-        _therapyRepo.Setup(r => r.GetDocumentRowsAsync(documentId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Row($"{documentId}:Default")]);
+        _therapyRepo.ServeDocuments([Row($"{documentId}:Default")]);
 
         (await ResolvedAsync(MongoObjectId.Coerce(documentId)!)).Should().Be(documentId);
     }
@@ -151,7 +155,9 @@ public class ProfileByIdResolutionTests
     {
         var row = Row("a:b:c");
         row.ProfileName = "b:c";
-        _therapyRepo.Setup(r => r.GetDocumentRowsAsync("a:b", It.IsAny<CancellationToken>())).ReturnsAsync([row]);
+        _therapyRepo.Setup(r => r.GetNamedRowsAsync(
+                It.Is<IReadOnlyCollection<string>>(ids => ids.Single() == "a:b"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, IReadOnlyList<TherapySettings>> { ["a:b"] = [row] });
 
         (await ResolvedAsync("a:b")).Should().Be("a");
     }
@@ -177,8 +183,7 @@ public class ProfileByIdResolutionTests
         const string documentId = "profile-1A2B3C";
         var served = MongoObjectId.Coerce(documentId)!;
         _therapyRepo.Setup(r => r.GetDocumentIdsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([documentId]);
-        _therapyRepo.Setup(r => r.GetDocumentRowsAsync(documentId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Row($"{documentId}:Default")]);
+        _therapyRepo.ServeDocuments([Row($"{documentId}:Default")]);
 
         (await ResolvedAsync(served)).Should().Be(documentId);
 
@@ -187,7 +192,7 @@ public class ProfileByIdResolutionTests
     }
 
     [Fact]
-    public async Task IdsStoredUnderTheirOwnDocumentId_AreSettledByOneRead_AndTheRestOneAtATime()
+    public async Task IdsStoredUnderTheirOwnDocumentId_AreSettledByOneRead_AndTheRestByTheOtherWaysOfNamingADocument()
     {
         const string stored = "5f1d7a3b9c0e4a2b8d6c1e0f";
         const string unknown = "5f1d7a3b9c0e4a2b8d6c1e10";
@@ -198,7 +203,8 @@ public class ProfileByIdResolutionTests
         var resolved = await _sut.ResolveDocumentIdsAsync([stored, unknown]);
 
         resolved.Should().BeEquivalentTo(new Dictionary<string, string> { [stored] = stored });
-        _therapyRepo.Verify(r => r.GetByLegacyIdAsync(stored, It.IsAny<CancellationToken>()), Times.Never);
+        _therapyRepo.Verify(r => r.GetByLegacyIdsAsync(
+            It.Is<IEnumerable<string>>(ids => ids.Contains(stored)), It.IsAny<CancellationToken>()), Times.Never);
         _therapyRepo.Verify(r => r.GetServedDeletedDocumentIdsAsync(
             It.Is<IReadOnlyCollection<string>>(ids => ids.Single() == unknown), It.IsAny<CancellationToken>()), Times.Once);
     }

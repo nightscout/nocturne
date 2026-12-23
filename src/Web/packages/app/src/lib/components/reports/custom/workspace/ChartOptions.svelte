@@ -161,7 +161,11 @@
           </Button>
         </span>
       {/if}
-      {#if !ws.event.isolatedOnly || (ws.hasRises && !ws.event.requireCorroboration) || (!(ws.event.comparison || comparisonOpen) && !ws.comparisonReason)}
+      {#if
+        !ws.event.isolatedOnly ||
+        (ws.hasRises && !ws.event.requireCorroboration) ||
+        (!(ws.event.comparison || comparisonOpen) && !ws.comparisonReason)
+      }
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             {#snippet child({ props }: { props: Record<string, unknown> })}

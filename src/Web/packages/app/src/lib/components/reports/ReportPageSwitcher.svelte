@@ -54,30 +54,32 @@
       data-testid="report-pages"
     >
       {#if page.url.pathname === "/reports/custom"}
-        <span class="px-2.5 font-medium text-foreground" aria-current="page"
-          >All custom reports</span
-        >
+        <span class="px-2.5 font-medium text-foreground" aria-current="page">
+          All custom reports
+        </span>
       {:else}
         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- reportPagePath puts the app base before the path -->
         <a href={reportPagePath("/reports/custom")} class={linkClass}>All custom reports</a>
         <ChevronRight class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         {#if currentId === "new"}
-          <span class="truncate px-1 font-medium text-foreground" aria-current="page"
-            >New report</span
-          >
+          <span class="truncate px-1 font-medium text-foreground" aria-current="page">
+            New report
+          </span>
         {:else if current && editing}
           <!-- eslint-disable svelte/no-navigation-without-resolve -- reportPagePath puts the app base before the path -->
           <a
             href={reportPagePath(`/reports/custom/${current.id}`)}
-            class={cn(linkClass, "min-w-0 truncate")}>{current.name}</a
+            class={cn(linkClass, "min-w-0 truncate")}
           >
+            {current.name}
+          </a>
           <!-- eslint-enable svelte/no-navigation-without-resolve -->
           <ChevronRight class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span class="px-1 font-medium text-foreground" aria-current="page">Edit</span>
         {:else if current}
-          <span class="min-w-0 truncate px-1 font-medium text-foreground" aria-current="page"
-            >{current.name}</span
-          >
+          <span class="min-w-0 truncate px-1 font-medium text-foreground" aria-current="page">
+            {current.name}
+          </span>
         {/if}
       {/if}
       <DropdownMenu.Root>
@@ -100,7 +102,8 @@
             <DropdownMenu.Item
               class="max-sm:min-h-11"
               onSelect={() =>
-                goto(resolve("/(authenticated)/reports/custom/[id]", { id: report.id ?? "" }))}
+                goto(resolve("/(authenticated)/reports/custom/[id]", { id: report.id ?? "" }))
+              }
             >
               {report.name}
             </DropdownMenu.Item>

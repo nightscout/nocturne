@@ -286,7 +286,7 @@ public class DevAdminController : ControllerBase
                         TenantId = c.TenantId,
                         ConnectorName = c.ConnectorName,
                         ConfigurationJson = ConnectorAddressStore
-                            .Reveal(_encryption, c.ConfigurationJson, c.EncryptedAddressesJson, out _).RootElement.GetRawText(),
+                            .Reveal(_encryption, ConnectorAddresses.Of(c.ConnectorName), c.ConfigurationJson, c.EncryptedAddressesJson, out _).RootElement.GetRawText(),
                         SecretsPlaintext = plaintext,
                         SchemaVersion = c.SchemaVersion,
                         LastModified = c.LastModified,
@@ -347,6 +347,12 @@ public class DevAdminController : ControllerBase
             var allPasskeyDtos = snapshot.Tenants.SelectMany(t => t.PasskeyCredentials).ToList();
             var allSubjectIds = allSubjectDtos.Select(s => s.Id).Distinct().ToList();
             var allPasskeyIds = allPasskeyDtos.Select(p => p.Id).Distinct().ToList();
+
+            await DevSnapshotMemberships.LockMembersAsync(
+                db,
+                snapshot.Tenants.Select(t => t.Tenant.Id),
+                snapshot.Tenants.SelectMany(t => t.Members).Select(m => (m.TenantId, m.SubjectId)),
+                token);
 
             // Phase 1: Per-tenant scoped cleanup (must happen before subject deletion to avoid FK violations)
             foreach (var ts in snapshot.Tenants)
@@ -549,12 +555,16 @@ public class DevAdminController : ControllerBase
                         }
                     }
 
+                    using var configuration = JsonDocument.Parse(c.ConfigurationJson);
+                    var (configurationJson, encryptedAddressesJson) = ConnectorAddressStore.Seal(
+                        _encryption, ConnectorAddresses.Of(c.ConnectorName), configuration);
                     db.ConnectorConfigurations.Add(new()
                     {
                         Id = c.Id,
                         TenantId = c.TenantId,
                         ConnectorName = c.ConnectorName,
-                        ConfigurationJson = c.ConfigurationJson,
+                        ConfigurationJson = configurationJson,
+                        EncryptedAddressesJson = encryptedAddressesJson,
                         SecretsJson = secretsJson,
                         SchemaVersion = c.SchemaVersion,
                         ModifiedBy = c.ModifiedBy,
@@ -811,6 +821,7 @@ public class DevAdminController : ControllerBase
             // Phase 1: Clean existing scoped data for this tenant
             await db.PinTenantAsync(id, token);
 
+            await DevSnapshotMemberships.LockMembersAsync(db, [id], snapshot.Members.Select(m => (id, m.SubjectId)), token);
             await DevSnapshotMemberships.RemoveMembersOfTenantAsync(db, id, token);
 
             var existingRoles = await db.TenantRoles.Where(r => r.TenantId == id).ToListAsync(token);
@@ -966,10 +977,14 @@ public class DevAdminController : ControllerBase
                     }
                 }
 
+                using var configuration = JsonDocument.Parse(c.ConfigurationJson);
+                var (configurationJson, encryptedAddressesJson) = ConnectorAddressStore.Seal(
+                    _encryption, ConnectorAddresses.Of(c.ConnectorName), configuration);
                 db.ConnectorConfigurations.Add(new()
                 {
                     Id = Guid.CreateVersion7(), TenantId = id, ConnectorName = c.ConnectorName,
-                    ConfigurationJson = c.ConfigurationJson, SecretsJson = secretsJson,
+                    ConfigurationJson = configurationJson, EncryptedAddressesJson = encryptedAddressesJson,
+                    SecretsJson = secretsJson,
                     SchemaVersion = c.SchemaVersion, ModifiedBy = c.ModifiedBy,
                     LastSyncAttempt = c.LastSyncAttempt, LastSuccessfulSync = c.LastSuccessfulSync,
                     LastErrorMessage = c.LastErrorMessage,
@@ -1260,7 +1275,7 @@ public class DevAdminController : ControllerBase
     /// </summary>
     private async Task EnsureMemberAsync(
         Guid tenantId, Guid subjectId, List<Guid> roleIds, string? label, CancellationToken ct) =>
-        _ = await _tenantService.AddMemberAsync(tenantId, subjectId, roleIds, label: label, ct: ct);
+        _ = await _tenantService.AddMemberAsync(tenantId, subjectId, roleIds, caller: null, label: label, ct: ct);
 
     /// <summary>
     /// 400 for a rejected slug, with up to three valid alternatives so callers

@@ -52,6 +52,7 @@ import UsersRound from "@lucide/svelte/icons/users-round";
 import UtensilsCrossed from "@lucide/svelte/icons/utensils-crossed";
 import Wrench from "@lucide/svelte/icons/wrench";
 import ZoomIn from "@lucide/svelte/icons/zoom-in";
+import type { StatusPills } from "#lib/stores/status-pills.svelte.js";
 import { filterTenantlessNav } from "#lib/navigation/tenantless-navigation.js";
 
 export type CommandPaletteGroup =
@@ -119,7 +120,16 @@ const ENGLISH_PALETTE_KEYWORDS = {
   settingsConnectors: ["connectors", "dexcom", "libre", "glooko"],
   settingsMigration: ["nightscout", "migration", "import", "transition", "mongodb"],
   settingsSite: ["site", "tenant", "name", "display name", "address"],
-  settingsIntegrations: ["discord", "bot", "chat", "integrations", "alerts"],
+  settingsIntegrations: [
+    "chat",
+    "bot",
+    "discord",
+    "slack",
+    "telegram",
+    "whatsapp",
+    "integrations",
+    "alerts",
+  ],
   settingsDataQuality: ["data quality", "gaps", "thresholds"],
   settingsTherapy: ["therapy", "treatment", "insulin type"],
   settingsPatient: ["patient", "demographic", "details", "target group", "consensus"],
@@ -213,7 +223,16 @@ export function paletteKeywordWords(): Record<PaletteKeywordKey, string[]> {
     // @wc-include
     settingsSite: ["site", "tenant", "name", "display name", "address"],
     // @wc-include
-    settingsIntegrations: ["Discord", "bot", "chat", "integrations", "alerts"],
+    settingsIntegrations: [
+      "chat",
+      "bot",
+      "Discord",
+      "Slack",
+      "Telegram",
+      "WhatsApp",
+      "integrations",
+      "alerts",
+    ],
     // @wc-include
     settingsDataQuality: ["data quality", "gaps", "thresholds"],
     // @wc-include
@@ -273,12 +292,13 @@ export interface PaletteStatValues {
   sage?: string;
 }
 
-/** The stats' live values, read from the realtime store. */
+/** The stats' live values: the status pills' figures and the store's consumable ages. */
 export function paletteStatValues(
   store: Pick<
     RealtimeStore,
-    "pillsData" | "legacyFallbacks" | "legacyCoverage" | "trackerInstances" | "nowMinute"
-  >
+    "legacyFallbacks" | "legacyCoverage" | "trackerInstances" | "nowMinute"
+  >,
+  pills: Pick<StatusPills, "iob" | "cob">
 ): PaletteStatValues {
   const age = (kind: LegacyConsumableKind) => {
     const hours = consumableAgeHours(
@@ -291,8 +311,8 @@ export function paletteStatValues(
     return hours === undefined ? undefined : formatAge(hours);
   };
   return {
-    iob: store.pillsData.iob?.display ?? undefined,
-    cob: store.pillsData.cob?.display ?? undefined,
+    iob: pills.iob?.display,
+    cob: pills.cob?.display,
     cage: age(LegacyConsumableKind.Site),
     sage: age(LegacyConsumableKind.Sensor),
   };
@@ -558,11 +578,11 @@ export function paletteItems(
       // and one that no longer matches an item is dropped from a user's pins without a word.
       id: "settings-integrations",
       // The parent /settings/integrations has no page of its own; only this child does.
-      label: "Discord",
+      label: "Chat accounts",
       group: "settings",
       keywords: paletteKeywords("settingsIntegrations", words),
       icon: Link,
-      href: "/settings/integrations/discord",
+      href: "/settings/integrations/chat",
     },
     {
       id: "settings-data-quality",

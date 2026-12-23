@@ -308,9 +308,9 @@
             <span>
               <span class="font-medium">{cohortLabel(cohort)}</span>:
               {plural(result?.events ?? 0, ["# event", "# events"])}
-              {#if comparing}<span class="text-muted-foreground"
-                  >(compared {compared?.events ?? 0})</span
-                >{/if}
+              {#if comparing}
+                <span class="text-muted-foreground">(compared {compared?.events ?? 0})</span>
+              {/if}
               {#if droppedText(result)}
                 <span class="block text-xs text-muted-foreground">{droppedText(result)}</span>
               {/if}
@@ -319,9 +319,10 @@
         {/each}
       </ul>
       <p class="text-xs text-muted-foreground" data-testid="loop-analysis-event-window">
-        {plural(response.definition?.minutesBefore ?? 0, ["# minute before", "# minutes before"])} to
-        {plural((response.definition?.minutesAfter ?? 0) / 60, ["# hour after", "# hours after"])} each
-        event.
+        {plural(response.definition?.minutesBefore ?? 0, ["# minute before", "# minutes before"])}
+        to
+        {plural((response.definition?.minutesAfter ?? 0) / 60, ["# hour after", "# hours after"])}
+        each event.
         {#if response.definition?.isolatedOnly}{options.isolatedOnly}.{/if}
         {#if response.definition?.requireCorroboration}{options.requireCorroboration}.{/if}
       </p>
@@ -358,9 +359,11 @@
               {ticks}
               tickLabel={(slot) => relativeHours(slotMinute(minutes, slot))}
               {slotLabel}
-              pickHelp={listed
-                ? "Press Enter to list the events for the time. Press Escape to close the list."
-                : null}
+              pickHelp={
+                listed
+                  ? "Press Enter to list the events for the time. Press Escape to close the list."
+                  : null
+              }
               empty={emptyText(panel)}
               describe={(slot) => describe(panel, slot)}
             >
@@ -407,10 +410,14 @@
 
           <p class="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
             <Info class="size-3.5" />
-            Each band shows the events of a cohort, aligned on the event at 0. Faded areas have too few
-            events to show a pattern. {#if listed}To list the events with a glucose reading at a
-              time, select the time or press Enter on it.{/if} Use the arrow keys to move along the window
-            and between charts. Use Home and End to go to the start and the end.
+            Each band shows the events of a cohort, aligned on the event at 0. Faded areas have too
+            few events to show a pattern.
+            {#if listed}
+              To list the events with a glucose reading at a time, select the time or press Enter on
+              it.
+            {/if}
+            Use the arrow keys to move along the window and between charts. Use Home and End to go
+            to the start and the end.
           </p>
         </div>
 

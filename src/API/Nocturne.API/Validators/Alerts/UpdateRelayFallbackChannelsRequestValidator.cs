@@ -15,9 +15,9 @@ public class UpdateRelayFallbackChannelsRequestValidator : AbstractValidator<Upd
     public UpdateRelayFallbackChannelsRequestValidator()
     {
         RuleFor(x => x.Channels).NotNull()
-            .Must(c => c.Count <= MaxChannels)
+            .Must(c => c is null || c.Count <= MaxChannels)
             .WithMessage($"At most {MaxChannels} fallback channels can be set.");
 
-        RuleForEach(x => x.Channels).SetValidator(new RelayFallbackChannelDtoValidator());
+        RuleForEach(x => x.Channels).NotNull().SetValidator(new RelayFallbackChannelDtoValidator());
     }
 }

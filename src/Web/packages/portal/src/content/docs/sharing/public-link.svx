@@ -64,7 +64,7 @@ independently:
 
 | Category | What it shares |
 |----------|----------------|
-| Blood glucose | Your glucose readings and the graph of them |
+| Blood glucose | Your glucose readings, the graph of them, and the periods that statistics do not use |
 | Treatments | Logged insulin doses, carbs and other entries |
 | Device status | The state of your pump, CGM and closed loop, including insulin on board |
 | Alerts | An alarm that is firing now, with its name and severity. Your alert rules, quiet hours and alert history stay private |
@@ -72,6 +72,10 @@ independently:
 | Step count | Step counts collected from a watch or phone |
 | Food & meals | Your saved food items and the meals you have logged |
 | Reports | The report pages, such as the day-by-day and profile reports |
+
+The dashboard shows the insulin on board and the carbs on board only when
+**Treatments** and **Device status** are both on, and only when your pump or closed
+loop reported them.
 
 When public access is first switched on, only **Blood glucose** is shared. Every
 other category stays private until you deliberately switch it on, so a link you
@@ -104,23 +108,24 @@ chose:
 
 <Screenshot id="share-anonymous-view" />
 
-<Callout type="note" title="Statistics on the link can differ from yours">
-
-  Your statistics do not use the readings from some periods. These are periods
-  that you marked as not accurate, and periods that Nocturne set aside for you,
-  such as a sensor error. A public link does not get these periods. Thus the
-  statistics on the link, such as time in range and average glucose, use all of
-  the readings. They can be different from the statistics that you see when you
-  sign in.
-
-</Callout>
+Nocturne does not use the readings from some periods in statistics. You marked these
+periods as not accurate, or Nocturne set them aside for you, such as a sensor error.
+If **Blood glucose** is on, the link shows when each of these periods was and what
+kind of period it is. It does not show who marked the period, or any other details.
+On a link that shows only the last 24 hours, a period that began earlier shows from
+the start of those 24 hours. The statistics on the link, such as time in range and average
+glucose, do not use those readings either. Thus they match the statistics that you
+see for the same days when you sign in. A day that is partly outside the time window
+of the link is the exception: the link has only the part of that day that it shows.
 
 ## Turning it off or replacing it
 
 There is no expiry: the link works until you turn public access off. Two controls
 end it:
 
-- **Switch public access off.** The link stops working immediately.
+- **Switch public access off.** The link stops working immediately. If you turn
+  public access on again, you get a new link. It does not keep your earlier choices:
+  it shares only **Blood glucose**, for the last 24 hours, until you change it.
 - **Regenerate.** Nocturne issues a brand-new link and the old one stops working
   immediately. Use this when a link has spread further than you meant it to, but
   you still want the daycare (or whoever) to have one. You just have to hand out

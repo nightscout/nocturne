@@ -1,6 +1,5 @@
-using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
-using Nocturne.API.Services.V4;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Contracts.V4;
@@ -17,11 +16,10 @@ namespace Nocturne.API.Services.SetupHub;
 /// <inheritdoc />
 /// <remarks>
 /// The profile reviewed is the one the profile page opens on: the default row, else the newest
-/// document row, with each schedule the newest for its name. A profile is
-/// <see cref="TherapySource.Imported"/> when its settings row was created while a migration run of
-/// this tenant was going, so a newer upload from an app reads as <see cref="TherapySource.Synced"/>.
+/// document row, by its newest version and with each schedule the newest for its name. Where it comes from
+/// is <see cref="ProfileOrigins"/>' answer.
 /// </remarks>
-public partial class TherapySetupService(
+public class TherapySetupService(
     INocturneDbContextFactory contexts,
     ITherapySettingsRepository settingsRepo,
     IBasalScheduleRepository basalRepo,
@@ -29,31 +27,28 @@ public partial class TherapySetupService(
     ISensitivityScheduleRepository sensitivityRepo,
     ITargetRangeScheduleRepository targetRangeRepo,
     IPatientRecordRepository patientRecords,
+    IProfileOrigins origins,
+    IHandEnteredProfiles handEntered,
     TimeProvider time) : ITherapySetupService
 {
-    /// <summary>
-    /// Stored numbers are mg/dL whatever the owner typed, and the units label says what they mean;
-    /// an "mmol" label over mg/dL numbers is the mislabelling the legacy profile read suffers.
-    /// </summary>
-    private const string StoredUnits = "mg/dL";
-
     public async Task<TherapyReview> GetReviewAsync(CancellationToken ct)
     {
-        var settings = (await settingsRepo.GetDefaultsAsync(ct)).FirstOrDefault()
+        var reviewed = (await settingsRepo.GetDefaultsAsync(ct)).FirstOrDefault()
             ?? await settingsRepo.GetNewestDocumentRowAsync(ct);
-        if (settings is null)
+        if (reviewed is null)
             return new TherapyReview(TherapySource.None, null, null, false, null, null, null, null, null,
                 TherapyUnitPlausibility.Rules);
 
         var now = time.GetUtcNow().UtcDateTime;
-        var name = settings.ProfileName;
+        var name = reviewed.ProfileName;
+        var settings = (await settingsRepo.GetNewestByProfileNamesAsync([name], ct)).FirstOrDefault() ?? reviewed;
         var basal = await basalRepo.GetActiveAtAsync(name, now, ct);
         var carbRatio = await carbRatioRepo.GetActiveAtAsync(name, now, ct);
         var sensitivity = await sensitivityRepo.GetActiveAtAsync(name, now, ct);
         var targetRange = await targetRangeRepo.GetActiveAtAsync(name, now, ct);
 
+        var origin = await origins.OfAsync(name, ct);
         await using var db = await contexts.CreateAsync(ct);
-        var source = await SourceOfAsync(db, settings, ct);
         var confirmedId = await db.SetupHubItems.AsNoTracking()
             .Where(i => i.ItemKey == SetupHubItemKey.Therapy)
             .Select(i => i.ConfirmedRecordId)
@@ -63,8 +58,8 @@ public partial class TherapySetupService(
             .Max();
 
         return new TherapyReview(
-            source,
-            source == TherapySource.Synced ? settings.EnteredBy ?? settings.Device : null,
+            origin.Source,
+            origin.SourceName,
             lastUpdated,
             confirmedId == settings.Id,
             settings, basal, carbRatio, sensitivity, targetRange,
@@ -75,7 +70,7 @@ public partial class TherapySetupService(
     {
         var review = await GetReviewAsync(ct);
         if (review.Source is not (TherapySource.Synced or TherapySource.Imported))
-            throw new SetupConflictException("There is no synced or imported profile to confirm.");
+            throw new ConflictRefusedException("There is no synced or imported profile to confirm.");
         if (review.Confirmed)
             return review;
 
@@ -100,116 +95,26 @@ public partial class TherapySetupService(
         int? carbsHr,
         CancellationToken ct)
     {
-        var basalValues = Filled(basal, "basal rates");
-        var carbRatioValues = Filled(carbRatio, "carb ratios");
-        var sensitivityValues = Filled(sensitivity, "insulin sensitivity");
-        var targetValues = FilledTargets(targetRange);
+        var schedules = new ProfileSchedules(
+            ScheduleInput.Basal(basal, allowZero: false),
+            ScheduleInput.CarbRatio(carbRatio),
+            ScheduleInput.Sensitivity(sensitivity, glucoseUnits),
+            ScheduleInput.Targets(targetRange, glucoseUnits));
         if (carbsHr is <= 0)
-            throw new SetupInputException("Carbs absorbed per hour needs a value above zero.");
-        var noSchedule = basalValues is null && carbRatioValues is null && sensitivityValues is null
-            && targetValues is null;
+            throw new InputRefusedException("Carbs absorbed per hour needs a value above zero.");
+        var noSchedule = schedules is { Basal: null, CarbRatio: null, Sensitivity: null, TargetRange: null };
         if (noSchedule && carbsHr is null)
-            throw new SetupInputException("Enter at least one schedule or the carbs absorbed per hour.");
+            throw new InputRefusedException("Enter at least one schedule or the carbs absorbed per hour.");
 
         if ((await GetReviewAsync(ct)).Source != TherapySource.None)
-            throw new SetupConflictException("A therapy profile already exists.");
+            throw new ConflictRefusedException("A therapy profile already exists.");
 
         if (carbsHr is not null)
             await patientRecords.SetCarbAbsorptionRateAsync(carbsHr, ct);
         if (noSchedule)
             return await GetReviewAsync(ct);
 
-        var now = time.GetUtcNow().UtcDateTime;
-        var correlationId = Guid.CreateVersion7();
-        T Stamp<T>(T record) where T : V4RecordBase
-        {
-            record.Timestamp = now;
-            record.DataSource = DataSources.ManualEntry;
-            record.CorrelationId = correlationId;
-            return record;
-        }
-
-        var created = await settingsRepo.CreateAsync(Stamp(new TherapySettings
-        {
-            Units = StoredUnits,
-            Timezone = (await patientRecords.GetAsync(ct))?.Timezone,
-        }), WriteOrigin.Live, ct);
-        await settingsRepo.SetDefaultAsync(created.Id, ct);
-
-        if (basalValues is not null)
-            await basalRepo.CreateAsync(Stamp(new BasalSchedule
-                { Entries = ProfileDecomposer.ConvertTimeValues(basalValues) }), WriteOrigin.Live, ct);
-        if (carbRatioValues is not null)
-            await carbRatioRepo.CreateAsync(Stamp(new CarbRatioSchedule
-                { Entries = ProfileDecomposer.ConvertTimeValues(carbRatioValues) }), WriteOrigin.Live, ct);
-        if (sensitivityValues is not null)
-            await sensitivityRepo.CreateAsync(Stamp(new SensitivitySchedule
-                { Entries = ProfileDecomposer.ConvertSensitivityValues(sensitivityValues, glucoseUnits) }), WriteOrigin.Live, ct);
-        if (targetValues is { } targets)
-            await targetRangeRepo.CreateAsync(Stamp(new TargetRangeSchedule
-                { Entries = ProfileDecomposer.MergeTargets(targets.Lows, targets.Highs, glucoseUnits) }), WriteOrigin.Live, ct);
-
+        await handEntered.EnterFirstAsync(schedules, (await patientRecords.GetAsync(ct))?.Timezone, ct);
         return await GetReviewAsync(ct);
-    }
-
-    private static async Task<TherapySource> SourceOfAsync(
-        NocturneDbContext db, TherapySettings settings, CancellationToken ct)
-    {
-        if (settings.DataSource == DataSources.ManualEntry)
-            return TherapySource.Entered;
-        if (settings.IsExternallyManaged)
-            return TherapySource.Synced;
-
-        var createdAt = await db.TherapySettings.AsNoTracking()
-            .Where(t => t.Id == settings.Id)
-            .Select(t => t.SysCreatedAt)
-            .FirstAsync(ct);
-        var imported = await db.MigrationRuns.AsNoTracking().AnyAsync(r =>
-            r.TenantId == db.TenantId
-            && r.StartedAt <= createdAt
-            && (r.CompletedAt == null || createdAt <= r.CompletedAt), ct);
-        return imported ? TherapySource.Imported : TherapySource.Synced;
-    }
-
-    [GeneratedRegex(@"^([01]\d|2[0-3]):[0-5]\d$")]
-    private static partial Regex TimeOfDay();
-
-    /// <summary>The schedule's blocks, or null when every value was left blank.</summary>
-    private static List<TimeValue>? Filled(IReadOnlyList<TherapyEntryInput> entries, string schedule)
-    {
-        if (entries.All(e => e.Value is null))
-            return null;
-        CheckTimes(entries.Select(e => e.Time).ToList(), schedule);
-        if (entries.Any(e => e.Value is not (> 0 and < double.PositiveInfinity)))
-            throw new SetupInputException($"Every time block of the {schedule} needs a value above zero.");
-
-        return entries.OrderBy(e => e.Time, StringComparer.Ordinal)
-            .Select(e => new TimeValue { Time = e.Time, Value = e.Value!.Value })
-            .ToList();
-    }
-
-    private static (List<TimeValue> Lows, List<TimeValue> Highs)? FilledTargets(IReadOnlyList<TargetEntryInput> entries)
-    {
-        if (entries.All(e => e.Low is null && e.High is null))
-            return null;
-        CheckTimes(entries.Select(e => e.Time).ToList(), "target range");
-        if (entries.Any(e => e.Low is not (> 0 and < double.PositiveInfinity) || e.High is not (> 0 and < double.PositiveInfinity)))
-            throw new SetupInputException("Every time block of the target range needs a low and a high above zero.");
-        if (entries.Any(e => e.Low > e.High))
-            throw new SetupInputException("Each low target must not be above its high target.");
-
-        var ordered = entries.OrderBy(e => e.Time, StringComparer.Ordinal).ToList();
-        return (ordered.Select(e => new TimeValue { Time = e.Time, Value = e.Low!.Value }).ToList(),
-            ordered.Select(e => new TimeValue { Time = e.Time, Value = e.High!.Value }).ToList());
-    }
-
-    private static void CheckTimes(List<string> times, string schedule)
-    {
-        if (times.Any(t => !TimeOfDay().IsMatch(t)))
-            throw new SetupInputException($"Every time block of the {schedule} needs a start time.");
-        if (times.Distinct().Count() != times.Count)
-            throw new SetupInputException($"The {schedule} has two time blocks starting at the same time.");
-        if (!times.Contains("00:00"))
-            throw new SetupInputException($"The {schedule} needs a time block starting at midnight (00:00).");
     }
 }

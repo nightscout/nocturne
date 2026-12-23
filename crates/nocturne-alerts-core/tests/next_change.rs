@@ -577,6 +577,74 @@ fn time_of_day_in_the_tenant_zone() {
     assert_next_change(&case, at("2026-06-10T23:00:00Z"));
 }
 
+/// Each leaf that reads the target range, with the facts it is known by.
+fn target_leaves() -> Vec<(&'static str, Value, Value)> {
+    vec![
+        (
+            "threshold",
+            json!({ "operator": "<", "value_from": { "fact": "target_low" } }),
+            json!({ "latest_value": 75, "target_low": 70 }),
+        ),
+        (
+            "threshold",
+            json!({ "operator": ">", "value_from": { "fact": "target_high", "offset": 20 } }),
+            json!({ "latest_value": 75, "target_high": 180 }),
+        ),
+        (
+            "predicted",
+            json!({ "operator": "<", "within_minutes": 30, "value_from": { "fact": "target_low" } }),
+            json!({ "predictions": [{ "offset_minutes": 5, "mgdl": 75 }], "target_low": 70 }),
+        ),
+        (
+            "eventual_glucose",
+            json!({ "operator": "<", "value_from": { "fact": "target_low" } }),
+            json!({ "aps_determination": { "at": ago(min(1)), "eventual_mgdl": 75 }, "target_low": 70 }),
+        ),
+        (
+            "glucose_bucket",
+            json!({ "buckets": ["low"] }),
+            json!({ "glucose_bucket": "in_range" }),
+        ),
+    ]
+}
+
+#[test]
+fn a_leaf_over_the_target_range_changes_where_the_range_can_move() {
+    for (kind, params, mut fact) in target_leaves() {
+        fact["target_range_holds_until"] = json!(now() + min(2));
+        let case = Case::new(rule(kind, params), with_reading(fact, min(5)));
+        assert_eq!(case.next_change(), Some(now() + min(2)), "{kind}");
+    }
+}
+
+#[test]
+fn a_range_already_past_its_word_contributes_nothing() {
+    for (kind, params, fact) in target_leaves() {
+        let without = with_reading(fact.clone(), min(5));
+        for until in [now(), now() - min(1)] {
+            let mut lapsed = fact.clone();
+            lapsed["target_range_holds_until"] = json!(until);
+            assert_eq!(
+                Case::new(rule(kind, params.clone()), with_reading(lapsed, min(5))).next_change(),
+                Case::new(rule(kind, params.clone()), without.clone()).next_change(),
+                "{kind}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_leaf_that_reads_no_target_does_not_change_where_the_range_moves() {
+    for (kind, params, mut fact) in reading_driven_leaves() {
+        if kind == "glucose_bucket" {
+            continue;
+        }
+        fact["target_range_holds_until"] = json!(now() + min(2));
+        let case = Case::new(rule(kind, params), with_reading(fact, min(5)));
+        assert_next_change(&case, now() + min(7));
+    }
+}
+
 /// Sydney skips 02:00 to 03:00 on 2026-10-04: an edge at 02:30 is the instant
 /// the gap ends, 03:00 AEDT.
 #[test]
@@ -695,7 +763,7 @@ fn fresh_for(kind: &str, params: Value, minutes: i64) -> Rule {
 fn a_reading_driven_leaf_changes_when_its_reading_goes_stale() {
     for (kind, params, fact) in reading_driven_leaves() {
         let case = Case::new(rule(kind, params), with_reading(fact, min(5)));
-        assert_next_change(&case, now() + min(6));
+        assert_next_change(&case, now() + min(7));
     }
 }
 
@@ -713,14 +781,14 @@ fn a_late_reading_changes_one_bound_after_it_arrived() {
         let mut late = fact;
         late["latest_received_at"] = ago(min(2)).into();
         let case = Case::new(rule(kind, params), with_reading(late, min(20)));
-        assert_next_change(&case, now() + min(9));
+        assert_next_change(&case, now() + min(10));
     }
 }
 
 #[test]
 fn a_reading_exactly_the_bound_old_changes_at_the_next_tick() {
     for (kind, params, fact) in reading_driven_leaves() {
-        let case = Case::new(rule(kind, params), with_reading(fact, min(11)));
+        let case = Case::new(rule(kind, params), with_reading(fact, min(12)));
         assert_next_change(&case, now() + RESOLUTION);
     }
 }
@@ -728,7 +796,7 @@ fn a_reading_exactly_the_bound_old_changes_at_the_next_tick() {
 #[test]
 fn a_stale_or_absent_glucose_fact_contributes_nothing() {
     for (kind, params, fact) in reading_driven_leaves() {
-        Case::new(rule(kind, params.clone()), with_reading(fact, min(12)))
+        Case::new(rule(kind, params.clone()), with_reading(fact, min(13)))
             .assert_contributes_nothing(&format!("{kind} stale"));
         Case::new(rule(kind, params), with_reading(json!({}), min(5)))
             .assert_contributes_nothing(&format!("{kind} absent"));
@@ -749,9 +817,9 @@ fn a_determination_leaf_changes_where_its_determination_goes_stale() {
         };
         assert_next_change(
             &Case::new(leaf.clone(), determination(min(4))),
-            now() - min(4) + min(11),
+            now() - min(4) + min(12),
         );
-        Case::new(leaf.clone(), determination(min(12))).assert_contributes_nothing(kind);
+        Case::new(leaf.clone(), determination(min(13))).assert_contributes_nothing(kind);
         Case::new(
             leaf.clone(),
             ctx(json!({ "aps_determination": { "at": ago(min(4)) } })),

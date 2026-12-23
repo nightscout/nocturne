@@ -252,7 +252,7 @@ public class RollingFiguresDatasetTests
         harness.Carbs.Invocations.Should().ContainSingle();
         harness.Temps.Invocations.Should().ContainSingle();
         harness.Injections.Invocations.Should().ContainSingle();
-        harness.ScheduleReads.Should().Be(2, "the profile and its target range schedule, once");
+        harness.ScheduleReads.Should().Be(RollingFiguresDataset.MaxSteps + 1, "the permanent profile at each window's end, and the stored target range schedule once");
         log.Datasets.Should().BeEquivalentTo(new[] { "glucose", "treatments", "profiles", "target_group" }, "a run measures time in range at the person's target group, which it reads and records");
         var once = new ReportReadLog();
         var span = Request(services, new RollingFiguresParameters(), spanFrom, Now, log: once) with { Parameters = new GlucoseStatisticsParameters() };

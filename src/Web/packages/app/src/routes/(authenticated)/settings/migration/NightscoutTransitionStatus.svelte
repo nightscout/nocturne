@@ -145,7 +145,9 @@
       <CardContent class="space-y-4">
         {#if Object.keys(status.migration?.recordCounts ?? {}).length > 0}
           <dl class="grid grid-cols-2 gap-x-6 gap-y-4 @sm:grid-cols-3">
-            {#each Object.entries(status.migration?.recordCounts ?? {}) as [dataType, count] (dataType)}
+            {#each
+              Object.entries(status.migration?.recordCounts ?? {}) as [dataType, count] (dataType)
+            }
               <div>
                 <dt class="text-sm text-muted-foreground capitalize">{dataType}</dt>
                 <dd class="text-xl font-semibold tabular-nums">{formatNumber(count)}</dd>
@@ -170,11 +172,13 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <CardTitle>Write-back health</CardTitle>
           <Badge
-            variant={status.writeBack?.circuitBreakerOpen
-              ? "destructive"
-              : status.writeBack?.pause != null
-                ? "warning"
-                : "default"}
+            variant={
+              status.writeBack?.circuitBreakerOpen
+                ? "destructive"
+                : status.writeBack?.pause != null
+                  ? "warning"
+                  : "default"
+            }
           >
             {#if status.writeBack?.circuitBreakerOpen}
               <ShieldAlert class="h-3 w-3" />
@@ -259,7 +263,10 @@
             {recommendationLabel}
           </Badge>
 
-          {#if status.recommendation?.status === "almost-ready" && status.recommendation?.stabilityDaysRemaining != null}
+          {#if
+            status.recommendation?.status === "almost-ready" &&
+            status.recommendation?.stabilityDaysRemaining != null
+          }
             <span class="text-sm text-muted-foreground">
               {plural(status.recommendation.stabilityDaysRemaining, [
                 "# stability day remaining",

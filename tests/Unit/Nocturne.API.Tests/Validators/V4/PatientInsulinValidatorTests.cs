@@ -35,4 +35,15 @@ public class PatientInsulinValidatorTests
 
         _validator.TestValidate(insulin).ShouldNotHaveAnyValidationErrors();
     }
+
+    [Fact]
+    public void A_formulation_the_catalogue_does_not_hold_is_refused() =>
+        _validator.TestValidate(new PatientInsulin { Name = "Fiasp", FormulationId = "fiaps" })
+            .ShouldHaveValidationErrorFor(x => x.FormulationId)
+            .WithErrorMessage("No catalog formulation has the id 'fiaps'.");
+
+    [Fact]
+    public void An_insulin_with_no_formulation_passes() =>
+        _validator.TestValidate(new PatientInsulin { Name = "Fiasp" })
+            .ShouldNotHaveAnyValidationErrors();
 }

@@ -17,8 +17,10 @@ public interface IProfileWriteService
     /// is stored deleted, or deletes the live document its id names.
     /// </summary>
     /// <returns>
-    /// Every profile given, each with its assigned ID, which is the stored document's when it resolved to one. A
-    /// document the user had deleted is not written, announced or allowed to claim the default, and counts in
+    /// Every profile given but those with no store to write (<c>ProfileDecomposer.CarriesWritableStore</c>) whose
+    /// <c>isValid</c> is not false, which are not written, announced or echoed. Each carries its assigned ID, which is
+    /// the stored document's when it resolved to one. A document the user had deleted is echoed whatever stores it
+    /// carries, is not written, announced or allowed to claim the default, and counts in
     /// <see cref="BulkWrite{TRecord}.SkippedDeleted"/>.
     /// </returns>
     Task<BulkWrite<Profile>> CreateProfilesAsync(
@@ -41,10 +43,15 @@ public interface IProfileWriteService
     /// Replace the profile document <paramref name="id"/> resolves to through
     /// <see cref="IProfileProjectionService.ResolveDocumentIdsAsync"/> (a deleted document served under it included)
     /// with <paramref name="profile"/>, inserting it under <paramref name="id"/> when none is stored, through
-    /// <see cref="V4.IProfileDecomposer.ReplaceDocumentAsync"/>.
+    /// <see cref="V4.IProfileDecomposer.ReplaceBatchAsync"/>.
     /// </summary>
     /// <param name="profile">Updated profile data</param>
-    /// <returns>The saved profile with the document read back after it, or null when a user had deleted that document and it was not rewritten</returns>
+    /// <returns>
+    /// The saved profile with the document read back after it. A document sent with <c>isValid: false</c> is
+    /// settled as a create settles it: the stored one is deleted, and the delete is published and announced.
+    /// <see cref="ProfileUpdate.NothingToWrite"/> when the document carries no store to write, which writes,
+    /// publishes and announces nothing. Null when a user had deleted every store of that document and none was rewritten.
+    /// </returns>
     Task<ProfileUpdate?> UpdateProfileAsync(
         string id,
         Profile profile,

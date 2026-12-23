@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Repositories;
@@ -11,9 +13,10 @@ namespace Nocturne.Core.Contracts.Repositories;
 /// <remarks>
 /// A sleep session counts only as held, and only when an activity stored it, so a session of another
 /// source under the same id does not hold it. Its row names no connector, so no source's stored ids,
-/// fingerprints or deletes reach it.
+/// fingerprints or deletes reach it, and <see cref="IWriteBackSentKeys.GetSentKeysAsync"/> counts one the Nightscout
+/// connector pulled once upstream accepted an edit of it.
 /// </remarks>
-public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys
+public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys, IWriteBackSentKeys
 {
     /// <summary>
     /// The ids of <paramref name="source"/>'s live activities whose time falls in
@@ -21,6 +24,24 @@ public interface IDecomposedActivityKeys : IFingerprintedLegacyKeys
     /// </summary>
     Task<IReadOnlyDictionary<string, DateTime>> GetStoredFromSourceAsync(
         string source, DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync" />
+    /// <remarks>
+    /// A heart rate, step count or sleep session row is among them only once it keeps something of write-back:
+    /// a send, or the upstream copy an edit began to replace.
+    /// </remarks>
+    Task<IEnumerable<WriteBackSendable>> GetLegacyIdsWriteBackMaySendAsync(
+        IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.FindUnkeyedOwnIdsAsync" />
+    /// <remarks>An activity stored as a state span, heart rate or step count is among them, and only under its whole uuid.</remarks>
+    Task<IEnumerable<UnkeyedOwnId>> FindUnkeyedOwnIdsAsync(
+        IReadOnlyCollection<string> ids, string skippedSource, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.AdoptOwnIdsAsync" />
+    /// <remarks>A heart rate or step count is written by its uuid as it is, so it takes the id without storing it.</remarks>
+    /// <returns>The ids a stored record took.</returns>
+    Task<IReadOnlyCollection<string>> AdoptOwnIdsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes <paramref name="source"/>'s live activities under <paramref name="ids"/>, attributed as the

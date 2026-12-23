@@ -2,7 +2,6 @@ import { browser } from "$app/env";
 import { createAuthenticatedFetch } from "./auth-interceptor";
 import { initialReadsStash, takeInitialRead } from "#lib/stores/initial-reads.js";
 import {
-  ApsSnapshotClient,
   BGCheckClient,
   BolusClient,
   CarbIntakeClient,
@@ -13,7 +12,6 @@ import {
   DeviceEventClient,
   NoteClient,
   NotificationsClient,
-  ProfileClient,
   SensorGlucoseClient,
   TrackerLegacyFallbacksClient,
   TrackersClient,
@@ -73,7 +71,6 @@ function browserHttp(): Http {
   return http;
 }
 
-export const apsSnapshotClient = () => new ApsSnapshotClient("", browserHttp());
 export const bgCheckClient = () => new BGCheckClient("", browserHttp());
 export const bolusClient = () => new BolusClient("", browserHttp());
 export const carbIntakeClient = () => new CarbIntakeClient("", browserHttp());
@@ -84,7 +81,6 @@ export const currentTherapyStateClient = () => new CurrentTherapyStateClient("",
 export const deviceEventClient = () => new DeviceEventClient("", browserHttp());
 export const noteClient = () => new NoteClient("", browserHttp());
 export const notificationsClient = () => new NotificationsClient("", browserHttp());
-export const profileClient = () => new ProfileClient("", browserHttp());
 export const sensorGlucoseClient = () => new SensorGlucoseClient("", browserHttp());
 export const trackerLegacyFallbacksClient = () =>
   new TrackerLegacyFallbacksClient("", browserHttp());

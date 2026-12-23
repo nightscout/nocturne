@@ -36,6 +36,8 @@
     }
   });
 
+  const missingPrefix = $derived(localRules.some((rule) => !rule.match?.trim()));
+
   function addRule() {
     localRules = [
       ...localRules,
@@ -168,11 +170,23 @@
         <Plus class="h-4 w-4 mr-2" />
         Add rule
       </Button>
+
+      {#if missingPrefix}
+        <p id="source-default-missing-prefix" class="text-sm text-muted-foreground">
+          Enter a prefix for each rule.
+        </p>
+      {/if}
     </div>
 
     <Dialog.Footer>
       <Button variant="outline" onclick={onCancel}>Cancel</Button>
-      <Button onclick={handleSave}>Save</Button>
+      <Button
+        onclick={handleSave}
+        disabled={missingPrefix}
+        aria-describedby={missingPrefix ? "source-default-missing-prefix" : undefined}
+      >
+        Save
+      </Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

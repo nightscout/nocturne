@@ -1,6 +1,7 @@
+using System.Globalization;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using Nocturne.Connectors.MyFitnessPal.Configurations;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyFitnessPal.Mappers;
 using Nocturne.Connectors.MyFitnessPal.Models;
 using Nocturne.Core.Constants;
@@ -10,7 +11,9 @@ namespace Nocturne.Connectors.MyFitnessPal.Tests;
 
 public class MyFitnessPalFoodEntryMapperTests
 {
-    private static readonly MyFitnessPalConnectorConfiguration Config = new();
+    private static readonly MyFitnessPalClock Clock = ClockOf(0);
+
+    private static MyFitnessPalClock ClockOf(double offsetHours, string? zone = null) => new(offsetHours, new TenantZone(null, zone));
 
     private static MyFitnessPalFoodEntryMapper Mapper() => new(NullLogger.Instance);
 
@@ -46,7 +49,7 @@ public class MyFitnessPalFoodEntryMapperTests
     {
         var (from, to) = WholeDay;
 
-        var import = Mapper().Map([Entry()], Config, from, to, Breakfast)
+        var import = Mapper().Map([Entry()], Clock, from, to, Breakfast)
             .Should().ContainSingle().Subject;
 
         import.Carbs.Should().Be(30);
@@ -64,10 +67,10 @@ public class MyFitnessPalFoodEntryMapperTests
     {
         var (from, to) = WholeDay;
         var entry = Entry();
-        entry.ConsumedNutrientSet = new MfpNutrientSet { Calories = 100 };
-        entry.Food!.NutrientSet = new MfpNutrientSet { Calories = 250 };
+        entry.ConsumedNutrientSet = new MfpNutrientSet { Calories = 100, Carbs = 20 };
+        entry.Food!.NutrientSet = new MfpNutrientSet { Calories = 250, Carbs = 50 };
 
-        var import = Mapper().Map([entry], Config, from, to, Breakfast)
+        var import = Mapper().Map([entry], Clock, from, to, Breakfast)
             .Should().ContainSingle().Subject;
 
         import.Energy.Should().Be(418.4m);
@@ -75,11 +78,56 @@ public class MyFitnessPalFoodEntryMapperTests
     }
 
     [Fact]
+    public void Map_LeavesOutAnEntryWithNoCarbsValue_AndKeepsTheOthers()
+    {
+        var (from, to) = WholeDay;
+        var noValue = Entry("no-value");
+        noValue.ConsumedNutrientSet!.Carbs = null;
+        var noSet = Entry("no-set");
+        noSet.ConsumedNutrientSet = null;
+        var zero = Entry("zero");
+        zero.ConsumedNutrientSet!.Carbs = 0;
+        var withoutCarbs = new List<string>();
+
+        var imports = Mapper().Map([noValue, noSet, zero, Entry()], Clock, from, to, withoutCarbs: withoutCarbs);
+
+        imports.Select(i => (i.ExternalEntryId, i.Carbs)).Should().Equal(("zero", 0m), ("entry-1", 30m));
+        withoutCarbs.Should().Equal("no-value", "no-set");
+    }
+
+    [Fact]
+    public void Map_DoesNotCountAnEntryWithNoCarbsValueOutsideTheWindow()
+    {
+        var from = new DateTimeOffset(2026, 7, 21, 0, 0, 0, TimeSpan.Zero);
+        var entry = Entry();
+        entry.ConsumedNutrientSet = null;
+        var withoutCarbs = new List<string>();
+
+        Mapper().Map([entry], Clock, from, from.AddDays(1), withoutCarbs: withoutCarbs).Should().BeEmpty();
+
+        withoutCarbs.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Map_WritesNoFoodRecord_WhenTheFoodHasNoCarbsValue()
+    {
+        var (from, to) = WholeDay;
+        var entry = Entry();
+        entry.Food!.NutrientSet!.Carbs = null;
+
+        var import = Mapper().Map([entry], Clock, from, to).Should().ContainSingle().Subject;
+
+        import.Food.Should().BeNull();
+        import.ExternalFoodId.Should().Be("food-1");
+        import.Carbs.Should().Be(30);
+    }
+
+    [Fact]
     public void Map_PopulatesIdentityAndServingFields()
     {
         var (from, to) = WholeDay;
 
-        var import = Mapper().Map([Entry()], Config, from, to, Breakfast)
+        var import = Mapper().Map([Entry()], Clock, from, to, Breakfast)
             .Should().ContainSingle().Subject;
 
         import.ConnectorSource.Should().Be(DataSources.MyFitnessPalConnector);
@@ -100,7 +148,7 @@ public class MyFitnessPalFoodEntryMapperTests
         var (from, to) = WholeDay;
 
         // An unattributed day still yields entries; only the meal name and its implied hour are lost.
-        var import = Mapper().Map([Entry()], Config, from, to).Should().ContainSingle().Subject;
+        var import = Mapper().Map([Entry()], Clock, from, to).Should().ContainSingle().Subject;
 
         import.MealName.Should().BeNull("an unnamed import keeps the name already stored");
         import.Carbs.Should().Be(30);
@@ -113,7 +161,7 @@ public class MyFitnessPalFoodEntryMapperTests
         var from = new DateTimeOffset(2026, 7, 21, 0, 0, 0, TimeSpan.Zero);
         var to = new DateTimeOffset(2026, 7, 22, 0, 0, 0, TimeSpan.Zero);
 
-        Mapper().Map([Entry()], Config, from, to, Breakfast).Should().BeEmpty();
+        Mapper().Map([Entry()], Clock, from, to, Breakfast).Should().BeEmpty();
     }
 
     [Fact]
@@ -121,7 +169,7 @@ public class MyFitnessPalFoodEntryMapperTests
     {
         var (from, to) = WholeDay;
 
-        Mapper().Map([Entry(date: "not-a-date")], Config, from, to, Breakfast).Should().BeEmpty();
+        Mapper().Map([Entry(date: "not-a-date")], Clock, from, to, Breakfast).Should().BeEmpty();
     }
 
     [Fact]
@@ -131,7 +179,7 @@ public class MyFitnessPalFoodEntryMapperTests
         var entry = Entry();
         entry.Food = null;
 
-        var import = Mapper().Map([entry], Config, from, to, Breakfast)
+        var import = Mapper().Map([entry], Clock, from, to, Breakfast)
             .Should().ContainSingle().Subject;
 
         import.Food.Should().BeNull();
@@ -145,10 +193,8 @@ public class MyFitnessPalFoodEntryMapperTests
     {
         // Production sends consumedAt as a bare local time. Parsing it as an instant would date the
         // entry to the day of the sync, silently moving years of history onto today.
-        var config = new MyFitnessPalConnectorConfiguration { TimezoneOffset = 10 };
-
         var resolved = MyFitnessPalFoodEntryMapper.ResolveConsumedAt(
-            Entry(consumedAt: consumedAt), new DateOnly(2025, 5, 23), null, config);
+            Entry(consumedAt: consumedAt), new DateOnly(2025, 5, 23), null, ClockOf(10));
 
         // At +10, 09:13 local on the 23rd is 23:13 UTC on the 22nd — matching the loggedAt instant
         // production reports alongside it.
@@ -156,12 +202,63 @@ public class MyFitnessPalFoodEntryMapperTests
         resolved.IsTimeInferred.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("2026-01-15", "09:13:00", "2026-01-14T22:13:00Z")]
+    [InlineData("2026-07-15", "09:13:00", "2026-07-14T23:13:00Z")]
+    [InlineData("2026-01-15", null, "2026-01-15T07:00:00Z")]
+    [InlineData("2026-07-15", null, "2026-07-15T08:00:00Z")]
+    public void ResolveConsumedAt_WithNoOffset_ReadsTheTimeInTheTenantZoneOnBothSidesOfAClockChange(
+        string date, string? consumedAt, string expectedUtc)
+    {
+        var resolved = MyFitnessPalFoodEntryMapper.ResolveConsumedAt(
+            Entry(consumedAt: consumedAt), DateOnly.Parse(date, CultureInfo.InvariantCulture), "Dinner",
+            ClockOf(0, "Australia/Sydney"));
+
+        resolved.ConsumedAt.Should().Be(DateTimeOffset.Parse(expectedUtc, CultureInfo.InvariantCulture));
+    }
+
+    [Theory]
+    [InlineData(-3.5, "2026-07-15T12:43:00Z")]
+    [InlineData(5.75, "2026-07-15T03:28:00Z")]
+    public void ResolveConsumedAt_AnOffsetWinsOverTheTenantZone(double offsetHours, string expectedUtc)
+    {
+        var resolved = MyFitnessPalFoodEntryMapper.ResolveConsumedAt(
+            Entry(consumedAt: "09:13:00"), new DateOnly(2026, 7, 15), null, ClockOf(offsetHours, "Australia/Sydney"));
+
+        resolved.ConsumedAt.Should().Be(DateTimeOffset.Parse(expectedUtc, CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void Map_LeavesAFieldThatIsAlreadyAnInstantUnchangedByTheTenantZone()
+    {
+        var (from, to) = WholeDay;
+
+        var import = Mapper().Map([Entry(consumedAt: "2026-07-20T08:30:00Z")], ClockOf(0, "Australia/Sydney"), from, to)
+            .Should().ContainSingle().Subject;
+
+        import.ConsumedAt.Should().Be(new DateTimeOffset(2026, 7, 20, 8, 30, 0, TimeSpan.Zero));
+        import.LoggedAt.Should().Be(new DateTimeOffset(2026, 7, 20, 9, 15, 0, TimeSpan.Zero));
+    }
+
+    [Theory]
+    [InlineData("Pacific/Auckland", "2026-07-20T12:00:00Z", "2026-07-20", false)]
+    [InlineData("Pacific/Auckland", "2026-07-20T12:00:00Z", "2026-07-21", true)]
+    [InlineData("America/Los_Angeles", "2026-07-20T06:00:00Z", "2026-07-19", true)]
+    [InlineData("America/Los_Angeles", "2026-07-20T06:00:00Z", "2026-07-18", false)]
+    public void Overlaps_JudgesADiaryDayByTheTenantsMidnights(string zone, string from, string day, bool expected)
+    {
+        var start = DateTimeOffset.Parse(from, CultureInfo.InvariantCulture);
+
+        ClockOf(0, zone).Overlaps(DateOnly.Parse(day, CultureInfo.InvariantCulture), start, start.AddHours(1))
+            .Should().Be(expected);
+    }
+
     [Fact]
     public void ResolveConsumedAt_PrefersTheReportedTimestamp()
     {
         // Production leaves consumedAt null, but honour it if MyFitnessPal ever populates it.
         var resolved = MyFitnessPalFoodEntryMapper.ResolveConsumedAt(
-            Entry(consumedAt: "2026-07-20T08:30:00Z"), new DateOnly(2026, 7, 20), "Dinner", Config);
+            Entry(consumedAt: "2026-07-20T08:30:00Z"), new DateOnly(2026, 7, 20), "Dinner", Clock);
 
         resolved.ConsumedAt.Should().Be(new DateTimeOffset(2026, 7, 20, 8, 30, 0, TimeSpan.Zero));
         resolved.IsTimeInferred.Should().BeFalse();
@@ -175,7 +272,7 @@ public class MyFitnessPalFoodEntryMapperTests
     public void ResolveConsumedAt_DerivesTheHourFromTheMealName(string mealName, int expectedHour)
     {
         var resolved = MyFitnessPalFoodEntryMapper.ResolveConsumedAt(
-            Entry(), new DateOnly(2026, 7, 20), mealName, Config);
+            Entry(), new DateOnly(2026, 7, 20), mealName, Clock);
 
         resolved.ConsumedAt.Should().Be(new DateTimeOffset(2026, 7, 20, expectedHour, 0, 0, TimeSpan.Zero));
         resolved.IsTimeInferred.Should().BeTrue();
@@ -187,7 +284,7 @@ public class MyFitnessPalFoodEntryMapperTests
     public void ResolveConsumedAt_FallsBackToMidday_ForARenamedOrUnknownMeal(string? mealName)
     {
         var resolved = MyFitnessPalFoodEntryMapper.ResolveConsumedAt(
-            Entry(), new DateOnly(2026, 7, 20), mealName, Config);
+            Entry(), new DateOnly(2026, 7, 20), mealName, Clock);
 
         resolved.ConsumedAt.Should().Be(new DateTimeOffset(2026, 7, 20, 12, 0, 0, TimeSpan.Zero));
         resolved.IsTimeInferred.Should().BeTrue();

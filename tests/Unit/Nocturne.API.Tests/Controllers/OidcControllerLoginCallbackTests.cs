@@ -56,7 +56,7 @@ public class OidcControllerLoginCallbackTests
         _authService
             .Setup(s => s.HandleCallbackAsync(
                 "code", "state", "state", It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
-                It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>()))
             .ReturnsAsync(result);
 
     private string SetCookieHeader() => _controller.HttpContext.Response.Headers.SetCookie.ToString();
@@ -186,7 +186,7 @@ public class OidcControllerLoginCallbackTests
 
         _authService.Verify(s => s.HandleCallbackAsync(
             "code", "state", "state", It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
-            "device-token"));
+            "device-token", It.IsAny<string?>()));
     }
 
     [Fact]
@@ -261,6 +261,42 @@ public class OidcControllerLoginCallbackTests
         json.RootElement.TryGetProperty("externalIdentityDigest", out _).Should().BeFalse();
     }
 
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Callback_WhenTheProviderAnswersAnError_RedirectsWithItsCodeAndNoDescription()
+    {
+        var result = await _controller.Callback(null, null, "access_denied", "Visit https://idp.example/?token=hunter2");
+
+        var url = result.Should().BeOfType<RedirectResult>().Subject.Url;
+        url.Should().Be("/auth/error?error=access_denied");
+        url.Should().NotContain("hunter2").And.NotContain("description");
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    public async Task Callback_WhenTheExchangeFailsWithText_RedirectsWithItsCodeAndNoText()
+    {
+        SetupCallbackResult(OidcCallbackResult.Failed(
+            "token_exchange_failed", "POST https://idp.example/token?client_secret=hunter2 failed"));
+
+        var result = await _controller.Callback("code", "state", null, null);
+
+        var url = result.Should().BeOfType<RedirectResult>().Subject.Url;
+        url.Should().Be("/auth/error?error=token_exchange_failed");
+        url.Should().NotContain("hunter2");
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("Your account is locked. Call 555-0100")]
+    [InlineData("login_required")]
+    public async Task Callback_WhenTheProviderErrorIsNotACodeTheErrorPageKnows_RedirectsWithProviderError(string error)
+    {
+        var result = await _controller.Callback(null, null, error, null);
+
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/auth/error?error=provider_error");
+    }
+
     [Theory]
     [Trait("Category", "Unit")]
     [InlineData("access_denied", "consent_declined", "relay_consent_declined")]
@@ -279,21 +315,20 @@ public class OidcControllerLoginCallbackTests
         const string relayIssuer = "https://relay.nocturne.run/api/v1/signin";
         _authService.Setup(s => s.IsRelayIssuer(relayIssuer)).Returns(true);
 
-        var result = await _controller.Callback(null, "state", relayError, reason, relayIssuer);
+        var result = await _controller.Callback(null, "state", relayError, reason, iss: relayIssuer);
 
         var url = result.Should().BeOfType<RedirectResult>().Which.Url;
-        url.Should().StartWith($"/auth/error?error={shown}&description=");
-        url.Should().NotContain("relay%20text");
+        url.Should().Be($"/auth/error?error={shown}");
     }
 
     [Fact]
     [Trait("Category", "Unit")]
-    public async Task Callback_PassesAnotherProvidersErrorThrough()
+    public async Task Callback_SendsAnotherProvidersErrorCodeWithoutItsDescription()
     {
-        var result = await _controller.Callback(null, "state", "consent_declined", "Declined", "https://accounts.google.com");
+        var result = await _controller.Callback(null, "state", "access_denied", "Declined", iss: "https://accounts.google.com");
 
         result.Should().BeOfType<RedirectResult>()
-            .Which.Url.Should().Be("/auth/error?error=consent_declined&description=Declined");
+            .Which.Url.Should().Be("/auth/error?error=access_denied");
     }
 
     [Fact]
@@ -303,13 +338,13 @@ public class OidcControllerLoginCallbackTests
         _authService
             .Setup(s => s.HandleCallbackAsync(
                 "code", "state", "state", It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
             .ReturnsAsync(OidcCallbackResult.Failed("callback_failed"));
 
-        await _controller.Callback("code", "state", null, null, "https://relay.nocturne.run/api/v1/signin");
+        await _controller.Callback("code", "state", null, null, iss: "https://relay.nocturne.run/api/v1/signin");
 
         _authService.Verify(s => s.HandleCallbackAsync(
             "code", "state", "state", It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
-            It.IsAny<string?>(), "https://relay.nocturne.run/api/v1/signin"));
+            It.IsAny<string?>(), It.IsAny<string?>(), "https://relay.nocturne.run/api/v1/signin"));
     }
 }

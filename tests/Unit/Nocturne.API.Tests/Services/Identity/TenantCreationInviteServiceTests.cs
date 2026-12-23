@@ -9,6 +9,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Identity;
@@ -340,9 +341,9 @@ public class TenantCreationInviteServiceTests : IDisposable
             l => l.Log(
                 LogLevel.Error, It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((state, _) =>
-                    state.ToString()!.Contains("invite_use_unrecorded")
-                    && state.ToString()!.Contains($"invite_id={claim.Value}")
-                    && state.ToString()!.Contains($"tenant_id={created.Value.TenantId}")),
+                    LoggedState.Text(state).Contains("invite_use_unrecorded")
+                    && LoggedState.Text(state).Contains($"invite_id={claim.Value}")
+                    && LoggedState.Text(state).Contains($"tenant_id={created.Value.TenantId}")),
                 failure, It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
     }

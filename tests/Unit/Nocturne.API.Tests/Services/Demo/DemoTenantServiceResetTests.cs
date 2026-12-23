@@ -22,6 +22,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.API.Services.Caching;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.API.Tests.Services.Auth;
 using Nocturne.API.Tests.Services.Identity;
 
 namespace Nocturne.API.Tests.Services.Demo;
@@ -76,7 +77,7 @@ public class DemoTenantServiceResetTests : IDisposable
         var deletion = new SubjectDeletion(
             contexts, subjects, AccountLinkRoutes.Off,
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-            Mock.Of<IAuthAuditService>(), _time, InertTeamStaff.Announcer(), InertTeamStaff.Sites(), NullLogger<SubjectDeletion>.Instance);
+            new NoProviderGrants(), _time, InertTeamStaff.Announcer(), InertTeamStaff.Sites(), NullLogger<SubjectDeletion>.Instance);
         _service = new DemoTenantService(
             contexts, new TenantRepository(contexts), members, subjects, deletion,
             new EfFirstPartyTokenRepository(dbFactory.Object.AsNocturneFactory()),
@@ -590,6 +591,50 @@ public class DemoTenantServiceResetTests : IDisposable
         await using var db = _db.CreateContext();
         (await db.AuthAuditLog.AsNoTracking().Where(a => a.EventType == AuthAuditEventType.RolePermissionsChanged).ToListAsync())
             .Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// One write changes both memberships, the Public one first, and a context here refuses a lock out of order.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConfigureAccessAsync_RunAgain_ChangesBothMembershipsWhicheverLockComesFirst(bool publicFirst)
+    {
+        var tenantId = Guid.CreateVersion7();
+        Guid[] byKey = [.. new[] { Guid.CreateVersion7(), Guid.CreateVersion7() }
+            .OrderBy(subject => AdvisoryLockExtensions.LockKey(tenantId, subject))];
+        var (publicSubject, demoSubject) = publicFirst ? (byKey[0], byKey[1]) : (byKey[1], byKey[0]);
+        await using (var db = _db.CreateContext(tenantId))
+        {
+            db.Tenants.Add(new TenantEntity { Id = tenantId, Slug = DemoSlug, DisplayName = "Nocturne Demo", IsActive = true, IsDemo = true });
+            if (await db.Subjects.FirstOrDefaultAsync(s => s.IsSystemSubject && s.Name == PublicSubjectFilter.PublicSubjectName) is { } seeded)
+                db.Subjects.Remove(seeded);
+            await db.SaveChangesAsync();
+            db.Subjects.AddRange(
+                new SubjectEntity { Id = publicSubject, Name = PublicSubjectFilter.PublicSubjectName, IsSystemSubject = true, IsActive = true },
+                new SubjectEntity { Id = demoSubject, Name = "Demo", IsDemoSubject = true, IsActive = true });
+            await db.SaveChangesAsync();
+        }
+
+        await SeedRolesAndPublicMemberAsync(tenantId);
+        await using (var db = _db.CreateContext(tenantId))
+            await new TenantMembershipRepository(db.AsFactory(), AccountLinkRoutes.Off).AddMemberAsync(
+                new NewTenantMember(tenantId, demoSubject, [], Username: DemoTenantService.DemoMemberUsername, LimitTo24Hours: true)
+                { How = MembershipJoinHow.System, By = null },
+                CancellationToken.None);
+
+        await _service.ConfigureAccessAsync(tenantId);
+        await _service.ConfigureAccessAsync(tenantId);
+
+        await using var read = _db.CreateContext(tenantId);
+        (await read.TenantMembers.AsNoTracking().Where(m => m.TenantId == tenantId)
+                .Select(m => new { m.SubjectId, m.LimitTo24Hours }).ToListAsync())
+            .Should().BeEquivalentTo(new[]
+            {
+                new { SubjectId = publicSubject, LimitTo24Hours = false },
+                new { SubjectId = demoSubject, LimitTo24Hours = false },
+            });
     }
 
     [Fact]

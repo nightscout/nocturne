@@ -20,6 +20,6 @@ public class DiscrepancyAnalysisDtoValidator : AbstractValidator<DiscrepancyAnal
         RuleFor(x => x.SelectedResponseTarget).MaximumLength(ColumnLengths.DiscrepancyAnalysis.SelectedResponseTarget);
         RuleFor(x => x.SelectionReason).MaximumLength(ColumnLengths.DiscrepancyAnalysis.SelectionReason);
         RuleFor(x => x.ErrorMessage).MaximumLength(ColumnLengths.DiscrepancyAnalysis.ErrorMessage);
-        RuleForEach(x => x.Discrepancies).SetValidator(new DiscrepancyDetailDtoValidator());
+        RuleForEach(x => x.Discrepancies).NotNull().SetValidator(new DiscrepancyDetailDtoValidator());
     }
 }

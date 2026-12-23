@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data.Entities;
@@ -113,6 +114,27 @@ public class SetupAlertsIntegrationTests : ApiIntegrationTestBase
         return hub.GetProperty("items").EnumerateArray()
             .Single(i => i.GetProperty("key").GetString() == "Alerts")
             .GetProperty("state").GetString()!;
+    }
+
+    [Fact]
+    public async Task AWebhookSecretWithNoInstanceKey_IsTheCoded400ThatCarriesNoExceptionText()
+    {
+        using var noInstanceKey = Fixture.Services.GetRequiredService<SecretEncryptionSwitch>().Unconfigured();
+
+        var response = await AuthenticatedClient.PutAsJsonAsync(Setup, new
+        {
+            rules = Rules(55, 70, 250),
+            channels = new[] { new { channelType = "webhook", destination = "https://example.invalid/alerts", secret = "signing-secret" } },
+        });
+
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        var problem = JsonSerializer.Deserialize<JsonElement>(body);
+        problem.GetProperty("status").GetInt32().Should().Be(400);
+        problem.GetProperty("title").GetString().Should().Be("Bad Request");
+        problem.GetProperty("code").GetString().Should().Be("secret_encryption_not_configured");
+        problem.GetProperty("detail").GetString().Should().Be("Secret encryption is not set up on this server.");
+        body.Should().NotContain("Ensure instance key is set");
     }
 
     [Fact]

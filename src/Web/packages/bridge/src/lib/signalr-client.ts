@@ -227,11 +227,6 @@ class SignalRClient {
       this.messageHandler.handleDataUpdate(data);
     });
 
-    this.dataConnection.on("statusUpdate", (status: unknown) => {
-      logger.debug("Received statusUpdate from SignalR:", status);
-      this.messageHandler.handleStatusUpdate(status);
-    });
-
     this.dataConnection.on("create", (data: unknown) => {
       logger.debug("Received create from SignalR:", data);
       this.messageHandler.handleStorageCreate(data);

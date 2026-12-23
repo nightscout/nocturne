@@ -12,6 +12,7 @@ using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Models;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Twiist.Services;
 
@@ -133,6 +134,8 @@ public class TwiistAuthTokenProvider(
             _logger.LogError(
                 "Twiist Cognito login returned no tokens; challenge: {ChallengeName}",
                 result?.ChallengeName ?? "none");
+            if (!string.IsNullOrEmpty(result?.ChallengeName))
+                RecordLoginAnswer(ConnectorSyncReason.SignInAccountActionRequired);
             return (null, null);
         }
 

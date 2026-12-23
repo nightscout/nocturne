@@ -6,7 +6,7 @@
   import { formatClock } from "#lib/utils/formatting.js";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
   import { toast } from "svelte-sonner";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { permissionGatedMutationError } from "#lib/forms/index.js";
@@ -14,7 +14,7 @@
     getRules,
     getSettingOptions,
     deleteRule,
-    toggleRule,
+    setRuleEnabled,
     testFire,
   } from "#lib/api/generated/alertRules.generated.remote.js";
   import {
@@ -40,9 +40,10 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import AppLogo from "#lib/components/ui/AppLogo.svelte";
+  import MessageCircle from "@lucide/svelte/icons/message-circle";
   import { resolve } from "$app/paths";
 
+  import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
   import AlertRuleRow from "#lib/components/alerts/AlertRuleRow.svelte";
   import RelayFallbackCard from "#lib/components/alerts/RelayFallbackCard.svelte";
   import { getChannelStatuses } from "#lib/api/generated/systems.generated.remote.js";
@@ -57,9 +58,7 @@
 
   // Every write on this page — rule toggle/delete/test-fire, acknowledge, and
   // clearing the manual mute — is gated on alerts.readwrite server-side.
-  const canManageAlerts = $derived(
-    satisfiesScope(page.data.effectivePermissions ?? [], "alerts.readwrite")
-  );
+  const canManageAlerts = $derived(canChangeAlertRules(page.data.effectivePermissions));
 
   const NEEDS_ALERTS_READWRITE = "Changing alerts requires the alerts.readwrite permission.";
   const mutationError = (err: unknown) => permissionGatedMutationError(err, NEEDS_ALERTS_READWRITE);
@@ -68,13 +67,16 @@
   const rulesQuery = getRules();
   const settingOptionsQuery = getSettingOptions();
   const activeAlertsQuery = getActiveAlerts();
-  const historyQuery = getAlertHistory({ page: 1, pageSize: 50 });
+  // To the minute, so the server's render and the browser's ask for the same week.
+  const weekStart = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 7 * 24 * 60 * 60 * 1000);
+  // Only the count is shown.
+  const weekQuery = getAlertHistory({ page: 1, pageSize: 1, from: weekStart.toISOString() });
   const dndQuery = getTenantAlertSettings();
   const channelStatusQuery = getChannelStatuses();
   const anyRelayed = $derived(
     (channelStatusQuery.current?.channels ?? []).some((c) => c.viaRelay === true)
   );
-  startQueries(rulesQuery, activeAlertsQuery, historyQuery, dndQuery);
+  startQueries(rulesQuery, activeAlertsQuery, weekQuery, dndQuery);
   refreshOnReturn(() => void dndQuery.refresh());
 
   // ---- Mutation state ----
@@ -87,10 +89,10 @@
   let disablingDnd = $state(false);
 
   // ---- Mutations ----
-  async function handleToggleRule(ruleId: string): Promise<void> {
+  async function handleSetEnabled(ruleId: string, enabled: boolean): Promise<void> {
     togglingRuleId = ruleId;
     try {
-      await toggleRule(ruleId);
+      await setRuleEnabled({ id: ruleId, request: { enabled } });
     } catch (err) {
       toast.error(mutationError(err));
     } finally {
@@ -172,7 +174,7 @@
     goto(resolve("alerts/new"));
   }
 
-  function editRule(rule: AlertRuleResponse): void {
+  function openRule(rule: AlertRuleResponse): void {
     goto(resolve(`alerts/${rule.id}`));
   }
 </script>
@@ -203,9 +205,7 @@
         <BellRing class="h-4 w-4 mr-2" /> In-app alarm
       </Button>
       {#if canManageAlerts}
-        <Button onclick={newRule}>
-          <Plus class="h-4 w-4 mr-2" /> New alert
-        </Button>
+        <Button onclick={newRule}><Plus class="h-4 w-4 mr-2" /> New alert</Button>
       {/if}
     </div>
   </div>
@@ -231,22 +231,11 @@
 
     {@const rules = (await rulesQuery) ?? []}
     {@const activeAlerts = (await activeAlertsQuery) ?? []}
-    {@const history = await historyQuery}
+    {@const firedThisWeek = (await weekQuery)?.startedCount ?? 0}
     {@const dnd = (await dndQuery) ?? null}
     {@const enabledCount = rules.filter((r) => r.isEnabled).length}
     {@const totalCount = rules.length}
     {@const ruleNamesById = new Map(rules.map((r) => [r.id ?? "", r.name ?? unnamedLabel()]))}
-    {@const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000}
-    {@const fetchedHistory = history?.items ?? []}
-    {@const firedThisWeek = fetchedHistory.filter((h) => {
-      const t = h.startedAt ? new Date(h.startedAt).getTime() : NaN;
-      return Number.isFinite(t) && t >= cutoff;
-    }).length}
-    <!-- The endpoint has no date filter, so the week is counted within one page
-         of history. When every row on that page is inside the week and the
-         server holds more, the real total is higher than we can see. -->
-    {@const firedThisWeekIsFloor =
-      firedThisWeek === fetchedHistory.length && (history?.totalCount ?? 0) > fetchedHistory.length}
     {@const needsReview = rules.filter(
       (r) => !!r.reviewReason || (r.conditionIssues?.length ?? 0) > 0
     ).length}
@@ -259,8 +248,8 @@
         <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" />
         <p class="text-sm font-medium">
           {plural(needsReview, ["# alert rule needs review.", "# alert rules need review."])}
-          Some rules were created in an older format. An update changed or turned off some of them. For
-          others, the conditions possibly do not alert as set. Each one is marked below.
+          Some rules were created in an older format. An update changed or turned off some of them.
+          For others, the conditions possibly do not alert as set. Each one is marked below.
         </p>
       </div>
     {/if}
@@ -284,9 +273,9 @@
 
     {#if dnd && isDndInEffect(dnd)}
       <DndNoticeStrip
-        onDisableDnd={canManageAlerts && isDndManualActive(dnd)
-          ? () => handleDisableDnd(dnd)
-          : undefined}
+        onDisableDnd={
+          canManageAlerts && isDndManualActive(dnd) ? () => handleDisableDnd(dnd) : undefined
+        }
         {disablingDnd}
       />
     {/if}
@@ -298,8 +287,8 @@
           <p class="text-xs uppercase tracking-wider text-muted-foreground">Rules enabled</p>
           <p class="mt-1 text-2xl font-bold tabular-nums">
             {enabledCount}<span class="text-muted-foreground text-base font-normal">
-              / {totalCount}</span
-            >
+              / {totalCount}
+            </span>
           </p>
         </CardContent>
       </Card>
@@ -317,7 +306,7 @@
           <CardContent>
             <p class="text-xs uppercase tracking-wider text-muted-foreground">Fired this week</p>
             <p class="mt-1 text-2xl font-bold tabular-nums">
-              {firedThisWeek}{firedThisWeekIsFloor ? "+" : ""}
+              {firedThisWeek}
             </p>
           </CardContent>
         </Card>
@@ -369,6 +358,7 @@
                 <p class="text-xs text-muted-foreground">
                   Since {a.startedAt ? formatClock(a.startedAt, { seconds: true }) : "—"}
                 </p>
+                <AlertMetBy points={a.metBy} class="text-muted-foreground" />
               </div>
               {#if a.acknowledgedAt}
                 <Badge variant="secondary" class="shrink-0">Acknowledged</Badge>
@@ -402,13 +392,15 @@
             art="alarm-bell"
             variant="outline"
             title="No alerts yet"
-            body="Add an alert so Nocturne can notify you when glucose goes out of range."
+            body={
+              canManageAlerts
+                ? "Add an alert so Nocturne can notify you when glucose goes out of range."
+                : "There are no alert rules, so Nocturne does not notify you when glucose goes out of range."
+            }
             action={canManageAlerts ? newRuleAction : undefined}
           />
           {#snippet newRuleAction()}
-            <Button size="sm" onclick={newRule}>
-              <Plus class="h-4 w-4 mr-2" /> New alert
-            </Button>
+            <Button size="sm" onclick={newRule}><Plus class="h-4 w-4 mr-2" /> New alert</Button>
           {/snippet}
         {:else}
           <div class="space-y-2">
@@ -419,8 +411,8 @@
                 isToggling={togglingRuleId === rule.id}
                 isDeleting={deletingRuleId === rule.id}
                 isTesting={testingRuleIds.includes(rule.id ?? "")}
-                onToggleEnabled={() => handleToggleRule(rule.id ?? "")}
-                onEdit={() => editRule(rule)}
+                onSetEnabled={(enabled) => handleSetEnabled(rule.id ?? "", enabled)}
+                onOpen={() => openRule(rule)}
                 onDelete={() => handleDeleteRule(rule.id ?? "")}
                 onTestFire={() => handleTestFire(rule)}
                 resolveAlertName={(id) => ruleNamesById.get(id)}
@@ -443,19 +435,17 @@
       </CardHeader>
       <CardContent>
         <a
-          href={resolve("settings/integrations/discord")}
+          href={resolve("settings/integrations/chat")}
           class="flex items-center justify-between rounded-lg border p-4 transition-colors hover:bg-accent"
         >
           <div class="flex items-center gap-3">
-            <div
-              class="flex h-10 w-10 items-center justify-center overflow-hidden rounded-md bg-muted"
-            >
-              <AppLogo icon="discord" />
+            <div class="flex h-10 w-10 items-center justify-center rounded-md bg-muted">
+              <MessageCircle class="h-5 w-5" />
             </div>
             <div>
-              <p class="font-medium">Discord</p>
+              <p class="font-medium">Chat accounts</p>
               <p class="text-sm text-muted-foreground">
-                Link a Discord account to receive alerts and use the Nocturne bot
+                Link a chat account to receive alerts and use the Nocturne bot
               </p>
             </div>
           </div>

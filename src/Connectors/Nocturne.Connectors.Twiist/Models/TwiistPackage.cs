@@ -103,6 +103,11 @@ public class TwiistDetails
     [JsonPropertyName("basalRate")]
     public decimal? BasalRate { get; set; }
 
+    /// <summary>
+    /// Not read: no captured answer shows this field, or that it is the figure the insulin-delivery deltas are
+    /// from. Only <see cref="BasalRateUnitsPerHour"/> was checked against live data, and a dose is not worked
+    /// out from a guess.
+    /// </summary>
     [JsonPropertyName("scheduledBasalRate")]
     public decimal? ScheduledBasalRate { get; set; }
 

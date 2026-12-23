@@ -26,11 +26,31 @@
 </script>
 
 {#each layout.lanes as lane (lane.name)}
-  <Text x={laneX} y={lane.y + lane.height / 2 + 3} value={lane.name} fontSize={10} {...text.muted} />
+  <Text
+    x={laneX}
+    y={lane.y + lane.height / 2 + 3}
+    value={lane.name}
+    fontSize={10}
+    {...text.muted}
+  />
 {/each}
 {#each layout.spans as span (span.key)}
-  <Rect x={span.x} y={span.y} width={span.width} height={span.height} fill={paint(span.color)} fillOpacity={0.55} data-testid="report-layer-span" />
+  <Rect
+    x={span.x}
+    y={span.y}
+    width={span.width}
+    height={span.height}
+    fill={paint(span.color)}
+    fillOpacity={0.55}
+    data-testid="report-layer-span"
+  />
   {#if fits(span.width, span.label) && span.height >= 10}
-    <Text x={span.x + 4} y={span.y + span.height / 2 + 3} value={span.label} fontSize={10} {...text.strong} />
+    <Text
+      x={span.x + 4}
+      y={span.y + span.height / 2 + 3}
+      value={span.label}
+      fontSize={10}
+      {...text.strong}
+    />
   {/if}
 {/each}

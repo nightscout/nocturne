@@ -62,7 +62,7 @@ public class DirectGrantController : ControllerBase
     /// <param name="request">The create request containing the human-readable label, desired scopes, and optional expiry.</param>
     /// <returns>A <see cref="CreateDirectGrantResponse"/> containing the grant ID and the single-use plaintext token.</returns>
     [HttpPost]
-    [RemoteCommand(Invalidates = ["List", "Services_GetConnections"])]
+    [RemoteCommand(Invalidates = ["Services_GetConnections"])]
     [ProducesResponseType(typeof(CreateDirectGrantResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -92,7 +92,7 @@ public class DirectGrantController : ControllerBase
             limitTo24Hours,
             HttpContext.GetClientAddress(),
             Request.Headers.UserAgent.ToString(),
-            createdBySubjectId: null,
+            maker: null,
             ct: HttpContext.RequestAborted);
 
         if (result.Error != null)
@@ -151,7 +151,6 @@ public class DirectGrantController : ControllerBase
     /// </summary>
     /// <returns>A list of <see cref="DirectGrantDto"/> objects representing non-revoked grants for the current user.</returns>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<DirectGrantDto>), StatusCodes.Status200OK)]
     [ScopeDecidedBy(typeof(DirectGrantController), nameof(SiteTokenHolderAsync))]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -188,7 +187,7 @@ public class DirectGrantController : ControllerBase
     /// <param name="id">The GUID of the grant to revoke.</param>
     /// <returns><c>204 No Content</c> on success (including when already revoked); <c>404 Not Found</c> if the grant does not belong to the current user.</returns>
     [HttpDelete("{id:guid}")]
-    [RemoteCommand(Invalidates = ["List", "Services_GetConnections"])]
+    [RemoteCommand(Invalidates = ["Services_GetConnections"])]
     [ScopeDecidedBy(typeof(DirectGrantController), nameof(SiteTokenHolderAsync))]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -243,7 +242,7 @@ public class DirectGrantController : ControllerBase
     [HttpPost("{id:guid}/keep")]
     [RequireScope(Scope.MembersManage)]
     [DenyDemoSubject]
-    [RemoteCommand(Invalidates = ["List", "Services_GetConnections"])]
+    [RemoteCommand(Invalidates = ["Services_GetConnections"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -266,7 +265,18 @@ public class DirectGrantController : ControllerBase
                 : Problem(detail: HttpContextExtensions.KeepDeviceCredentialEndDateDetail, statusCode: 403, title: "Forbidden");
         }
 
-        return await _directGrantService.KeepDeviceCredentialAsync(id, HttpContext.RequestAborted)
+        bool kept;
+        try
+        {
+            kept = await _directGrantService.KeepDeviceCredentialAsync(
+                id, HttpContext.GetSubjectId()!.Value, HttpContext.IsCallerMember(), HttpContext.RequestAborted);
+        }
+        catch (MemberAccessChangedException)
+        {
+            return this.CallerAccessChangedProblem();
+        }
+
+        return kept
             ? NoContent()
             : Problem(detail: "No device credential has this id.", statusCode: 404, title: "Not Found");
     }

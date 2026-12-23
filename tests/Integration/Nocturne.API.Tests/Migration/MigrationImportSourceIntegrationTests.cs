@@ -151,6 +151,6 @@ public class MigrationImportSourceIntegrationTests : ApiIntegrationTestBase, ICl
             },
             step: TimeSpan.FromMilliseconds(250));
 
-        status.State.Should().Be(MigrationJobState.Completed, status.ErrorMessage);
+        status.State.Should().Be(MigrationJobState.Completed);
     }
 }

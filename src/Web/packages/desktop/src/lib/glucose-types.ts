@@ -7,6 +7,8 @@ export type Reading = {
   mills: number;
   /** The server's `GlucoseStatus`; see `glucoseTileVariant`. */
   status: string | null;
+  /** The age past which the server calls a reading stale; null from an older server. */
+  staleAfterMills: number | null;
 };
 
 // Mirrors the Rust `ClockFaceSummary` returned by `list_clock_faces` — one of the linked user's

@@ -6,15 +6,19 @@
   "description": "Scalar API Reference plugin: Svelte components for fenced blocks in the reference pages",
   "scripts": {
     "build": "vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "check": "node ../../utils/svelteCheck/index.ts",
+    "lint": "eslint .",
+    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error",
     "test": "vitest run"
   },
   "devDependencies": {
+    "@nocturne/eslint-config": "workspace:*",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "eslint": "^10.3.0",
     "svelte": "^5.61.1",
-    "svelte-check": "^4.7.7",
+    "svelte-check-native": "2.0.0",
     "typescript": "^6.0.3",
-    "vite": "^8.0.12",
-    "vitest": "^4.1.6"
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }

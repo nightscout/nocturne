@@ -37,9 +37,9 @@ const compiledOf = async (language: "en" | "de"): Promise<{ c: Compiled[] }> =>
 const compiled = (text: string): Compiled =>
   text
     .split(/\{(\d+)\}/)
-    .flatMap<
-      string | number
-    >((part, i) => (i % 2 === 1 ? [Number(part)] : part === "" ? [] : [part]));
+    .flatMap<string | number>((part, i) =>
+      i % 2 === 1 ? [Number(part)] : part === "" ? [] : [part]
+    );
 
 const isMessage = (key: Key, seed: Seed) =>
   seed.context === undefined

@@ -1,4 +1,6 @@
 import { NotificationLabel } from "@nocturne/api-client";
+import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
+import { satisfiesScope } from "#lib/authorization/scopes.js";
 
 // Some notifications are created by the backend with i18n keys for their title,
 // subtitle, and action labels (the backend has no copy layer; per project
@@ -14,22 +16,25 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
   [NotificationLabel.UpdateAvailable]: "A Nocturne update is available",
   [NotificationLabel.InstanceKeyChanged]: "Enter some secrets again",
   [NotificationLabel.InstanceKeyChangedPlatform]: "Enter the platform credentials again",
+  [NotificationLabel.KeyRingUnencrypted]: "Set DATA_PROTECTION_KEY on the server",
+  [NotificationLabel.KeyRingUnencryptedSubtitle]:
+    "The keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the server signing key are not encrypted in the database. A person with a copy of the database can read them. Set DATA_PROTECTION_KEY on the server. Then start Nocturne again.",
   [NotificationLabel.OpenConnectors]: "Open connectors",
   [NotificationLabel.OpenAlerts]: "Open alerts",
   [NotificationLabel.AlertUnevaluableSubtitle]:
-    "This rule cannot run as set, so it sends no alerts. Open the rule, check its settings, and save it.",
+    "This rule cannot run as set, so it sends no alerts.",
   [NotificationLabel.AlertPartlyUnevaluableSubtitle]:
-    "This rule sends alerts, but its auto-resolve or smart snooze conditions cannot run as set. Open the rule, check its settings, and save it.",
+    "This rule sends alerts, but its auto-resolve or smart snooze conditions cannot run as set.",
   [NotificationLabel.AlertRepeatUnevaluableSubtitle]:
-    "This rule sends alerts, but its repeat settings cannot run as set, so it sends each alert one time only. Open the rule, check its settings, and save it.",
+    "This rule sends alerts, but its repeat settings cannot run as set, so it sends each alert one time only.",
   [NotificationLabel.AlertNoLevelZeroChannelSubtitle]:
-    "No level 0 channel of this rule sends, so the first alert goes to the next level that has a channel that sends. Open the rule and check its channels.",
+    "No level 0 channel of this rule sends, so the first alert goes to the next level that has a channel that sends.",
   [NotificationLabel.AlertHeldSubtitle]:
-    "This rule has waited 24 hours for usable data, so it cannot send alerts until usable data comes back. Open the rule to see the cause.",
+    "This rule has waited 24 hours for usable data, so it cannot send alerts until usable data comes back.",
   [NotificationLabel.AlertHeldClosedSubtitle]:
     "This alert had no usable data for 24 hours, so Nocturne closes the alert. The rule cannot send alerts until usable data comes back.",
   [NotificationLabel.AlertForecastOffSubtitle]:
-    "This rule uses the glucose forecast, but there is no forecast because a therapy setting is not set. Open the rule to see which setting.",
+    "This rule uses the glucose forecast, but there is no forecast because a therapy setting is not set.",
   [NotificationLabel.AlertChannelStopped]: "An alert channel stopped",
   [NotificationLabel.AlertChannelStoppedSubtitle]: "An alert channel stopped.",
   [NotificationLabel.AlertChannelNoRecipient]: "An alert channel has no recipient",
@@ -78,11 +83,41 @@ const LABEL_MAP: Record<NotificationLabel, string> = {
 
 const LABEL_TEXT: Readonly<Record<string, string>> = LABEL_MAP;
 
+const CHECK_SETTINGS = "Open the rule, check its settings, and save it.";
+
+/** What to do about a notice of an alert rule, for a reader who can change the rule. */
+const RULE_INSTRUCTIONS: Readonly<Record<string, string>> = {
+  [NotificationLabel.AlertUnevaluableSubtitle]: CHECK_SETTINGS,
+  [NotificationLabel.AlertPartlyUnevaluableSubtitle]: CHECK_SETTINGS,
+  [NotificationLabel.AlertRepeatUnevaluableSubtitle]: CHECK_SETTINGS,
+  [NotificationLabel.AlertNoLevelZeroChannelSubtitle]: "Open the rule and check its channels.",
+  [NotificationLabel.AlertHeldSubtitle]: "Open the rule to see the cause.",
+  [NotificationLabel.AlertForecastOffSubtitle]: "Open the rule to see which setting.",
+};
+
+function ruleInstruction(label: string, granted: readonly string[]): string | undefined {
+  if (!canChangeAlertRules(granted)) return undefined;
+  if (
+    label === NotificationLabel.AlertForecastOffSubtitle &&
+    !satisfiesScope(granted, "therapy.readwrite")
+  ) {
+    return undefined;
+  }
+  return Object.hasOwn(RULE_INSTRUCTIONS, label) ? RULE_INSTRUCTIONS[label] : undefined;
+}
+
 /**
  * Resolve a notification title/subtitle/action label, mapping known i18n keys to human text and
- * passing through anything already human-readable.
+ * passing through anything already human-readable. A notice about an alert rule also says what to
+ * do when the reader's `granted` scopes let them do it; unknown scopes read as none.
  */
-export function resolveNotificationLabel(value: string | undefined | null): string {
+export function resolveNotificationLabel(
+  value: string | undefined | null,
+  granted: readonly string[] = []
+): string {
   if (!value) return "";
-  return Object.hasOwn(LABEL_TEXT, value) ? (LABEL_TEXT[value] ?? value) : value;
+  if (!Object.hasOwn(LABEL_TEXT, value)) return value;
+  const text = LABEL_TEXT[value] ?? value;
+  const instruction = ruleInstruction(value, granted);
+  return instruction ? `${text} ${instruction}` : text;
 }

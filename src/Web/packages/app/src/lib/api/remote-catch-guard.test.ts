@@ -4,7 +4,14 @@ import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { sourceFiles } from "../test-utils/source-files";
-import { codeRoots, forEachCodeNode, type CodeRoot } from "../test-utils/source-parse";
+import {
+  codeRoots,
+  forEachCodeNode,
+  readBarrel,
+  remoteUses,
+  type CodeRoot,
+  type RemoteBarrel,
+} from "../test-utils/source-parse";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 
 /**
@@ -25,25 +32,24 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  *   code. A destructured binding, `catch ({ status })`, is not asked.
  * - A comment satisfies it. It cannot tell a reason from an excuse; a site that keeps its fixed copy
  *   and adds a comment passes, and only review catches that.
- * - It sees calls to names imported from a `*.generated.remote` module, plus `fresh()`, `.run()` and
- *   `.refresh()`. A remote call reached any other way is invisible.
+ * - It sees calls to names imported from a `*.generated.remote` module, directly or through the
+ *   generated barrel, plus `fresh()`, `.run()` and `.refresh()`. A remote call reached any other
+ *   way is invisible.
  */
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
+let cachedBarrel: RemoteBarrel | undefined;
+const barrel = () => (cachedBarrel ??= readBarrel(`${SRC}lib/api/generated`));
+
 /** Names imported from a generated remote module, which a `try` may be awaiting. */
 function remoteImports(roots: CodeRoot[]): string[] {
-  const names = new Set<string>();
-
-  forEachCodeNode(roots, (node) => {
-    if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier)) return;
-    if (!node.moduleSpecifier.text.includes("generated.remote")) return;
-    const bindings = node.importClause?.namedBindings;
-    if (!bindings || node.importClause?.isTypeOnly) return;
-    if (ts.isNamespaceImport(bindings)) names.add(bindings.name.text);
-    else for (const entry of bindings.elements) names.add(entry.name.text);
-  });
-
-  return [...names];
+  const { uses, namespaces } = remoteUses(roots, barrel());
+  return [
+    ...new Set([
+      ...uses.flatMap(({ local }) => (local ? [local] : [])),
+      ...namespaces.map(({ local }) => local),
+    ]),
+  ];
 }
 
 const isCallOf = (node: ts.Node, names: readonly string[]) =>
@@ -182,7 +188,7 @@ function offences(files: SourceFile[] = sources()): {
   let scanned = 0;
 
   for (const { file, source } of files) {
-    if (!source.includes("generated.remote")) continue;
+    if (!source.includes("generated")) continue;
     const roots = codeRoots(file, source);
     const imported = remoteImports(roots);
     if (imported.length === 0) continue;

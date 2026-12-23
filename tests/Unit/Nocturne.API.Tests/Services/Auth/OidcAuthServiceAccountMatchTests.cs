@@ -65,7 +65,6 @@ public class OidcAuthServiceAccountMatchTests
             _subjects.Object,
             _subjectService.Object,
             _providers.Object,
-            _audit.Object,
             notifier: null,
             _dataProtection,
             _time);
@@ -82,6 +81,7 @@ public class OidcAuthServiceAccountMatchTests
             new Mock<ITenantCreationInviteService>().Object,
             new Mock<ITenantRepository>().Object,
             new SignInCompletion(_totp.Object, _members.Object, _sessions.Object, _subjectService.Object, _audit.Object),
+            new NoProviderGrants(),
             Mock.Of<IRelaySignIn>(),
             _pendingLinks,
             _dataProtection,
@@ -156,7 +156,7 @@ public class OidcAuthServiceAccountMatchTests
             It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>(), It.IsAny<OidcAccountName?>()), Times.Never, "no account is created");
         _subjectService.Verify(s => s.AttachOidcIdentityAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
-            It.IsAny<bool>(), It.IsAny<OidcAccountName?>()), Times.Never, "nothing is linked before the account's owner answers");
+            It.IsAny<bool>(), It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()), Times.Never, "nothing is linked before the account's owner answers");
         _sessions.Verify(s => s.IssueSessionAsync(
             It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()), Times.Never);
     }

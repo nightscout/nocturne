@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import {
@@ -16,6 +17,7 @@
   } from "#lib/api/generated/compressionLows.generated.remote.js";
   import { getRejectedUploads } from "#lib/api/generated/rejectedUploads.generated.remote.js";
   import { reportDescription } from "#lib/navigation/report-navigation.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import Clock from "@lucide/svelte/icons/clock";
@@ -28,13 +30,15 @@
 
   setReportPrintMeta(() => ({ period: { label: "All recorded nights" } }));
 
-  const suggestionsResource = contextResource(() => getCompressionLowSuggestions({}), {
+  const sent = documentAnswers();
+  const readSuggestions = sent.over("getCompressionLowSuggestions", getCompressionLowSuggestions);
+  const suggestionsResource = contextResource(() => readSuggestions({}), {
     errorTitle: "Error loading data quality report",
   });
 
   const suggestions = $derived(suggestionsResource.current ?? []);
 
-  const rejectedUploads = getRejectedUploads({ limit: 1 });
+  const rejectedUploads = sent.over("getRejectedUploads", getRejectedUploads)({ limit: 1 });
   const rejectedCount = $derived(rejectedUploads.current?.pagination?.total ?? 0);
 
   const pendingCount = $derived(
@@ -128,23 +132,25 @@
             />
           </a>
         </li>
-        <li>
-          <a
-            href={resolve("reports/data-quality/erroneous-readings")}
-            class="group/link -mx-2 flex items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-accent/50"
-          >
-            <div class="min-w-0 flex-1">
-              <div class="font-medium text-foreground">Erroneous readings</div>
-              <div class="text-sm text-muted-foreground">
-                {reportDescription("/reports/data-quality/erroneous-readings")}
+        {#if !page.data.isShareHost}
+          <li>
+            <a
+              href={resolve("reports/data-quality/erroneous-readings")}
+              class="group/link -mx-2 flex items-center gap-3 rounded-md px-2 py-3 transition-colors hover:bg-accent/50"
+            >
+              <div class="min-w-0 flex-1">
+                <div class="font-medium text-foreground">Erroneous readings</div>
+                <div class="text-sm text-muted-foreground">
+                  {reportDescription("/reports/data-quality/erroneous-readings")}
+                </div>
               </div>
-            </div>
-            <ChevronRight
-              class="size-4 shrink-0 text-muted-foreground transition-transform group-hover/link:translate-x-0.5"
-              aria-hidden="true"
-            />
-          </a>
-        </li>
+              <ChevronRight
+                class="size-4 shrink-0 text-muted-foreground transition-transform group-hover/link:translate-x-0.5"
+                aria-hidden="true"
+              />
+            </a>
+          </li>
+        {/if}
         <li>
           <a
             href={resolve("reports/data-quality/sensor-integrity")}
@@ -262,7 +268,8 @@
         </div>
         {#if detectionResult}
           <p class="mt-4 text-sm text-muted-foreground">
-            Found {detectionResult.totalSuggestionsCreated} compression low(s) across {detectionResult.nightsProcessed}
+            Found {detectionResult.totalSuggestionsCreated} compression low(s) across
+            {detectionResult.nightsProcessed}
             night(s)
           </p>
         {/if}

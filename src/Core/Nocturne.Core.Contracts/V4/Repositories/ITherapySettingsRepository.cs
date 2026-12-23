@@ -110,8 +110,28 @@ public interface ITherapySettingsRepository : IProfileScopedRepository<TherapySe
     /// <paramref name="documentIds"/>, in one query. A document with no live row is absent.
     /// </summary>
     /// <param name="documentIds">The documents' <c>_id</c> values.</param>
+    /// <returns>The rows keyed by the document's id under <see cref="Models.LegacyIdCase.Stored"/>, which finds a row not yet lower-cased.</returns>
     Task<IReadOnlyDictionary<string, IReadOnlyList<TherapySettings>>> GetDocumentRowsAsync(
         IReadOnlyCollection<string> documentIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="GetDocumentRowsAsync(string, CancellationToken)"/> for each of <paramref name="ids"/>, in one query
+    /// per two hundred ids: the rows an id names by the key prefix <c>"{id}:"</c>, by the legacy id it is, or, for a row with
+    /// no legacy id, by the row id it is. Unlike the document read, an id here need not be the id of the document its rows belong to.
+    /// </summary>
+    /// <returns>The rows keyed by the id asked for; an id that names no row is absent.</returns>
+    Task<IReadOnlyDictionary<string, IReadOnlyList<TherapySettings>>> GetNamedRowsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// For each of <paramref name="ranges"/>, the first live row by id whose own id lies in it, as
+    /// <see cref="IV4Repository{T}.GetByGuidRangeAsync"/> finds it, read in one query per two hundred ranges.
+    /// </summary>
+    /// <param name="ranges">Each range with the id it was made from, which keys the result.</param>
+    /// <param name="ct">Cancels the read.</param>
+    /// <returns>The rows keyed by the id asked for; an id whose range holds no row is absent.</returns>
+    Task<IReadOnlyDictionary<string, TherapySettings>> GetByGuidRangesAsync(
+        IReadOnlyCollection<(string Id, Guid Low, Guid High)> ranges, CancellationToken ct = default);
 
     /// <summary>
     /// Makes the row <paramref name="id"/> the tenant's only <see cref="TherapySettings.IsDefault"/> row,

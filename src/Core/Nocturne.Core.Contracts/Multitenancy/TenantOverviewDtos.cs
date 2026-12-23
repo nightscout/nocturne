@@ -137,12 +137,16 @@ public sealed record TenantOverviewGoals(
     int NotJudged);
 
 /// <summary>A glucose reading on the overview trace.</summary>
-public record TenantOverviewPoint(DateTime Timestamp, double Mgdl);
+/// <param name="StartsRun">Readings are missing before this one, so the line starts here instead of joining the one before.</param>
+public record TenantOverviewPoint(DateTime Timestamp, double Mgdl, bool StartsRun = false);
 
 /// <summary>Insulin and carbs on board now. A figure is zero while its <c>Known</c> flag is false.</summary>
 public record TenantOverviewTherapy(double Iob, bool IobKnown, double Cob, bool CobKnown);
 
-/// <summary>Latest pump snapshot values. Each is null when no snapshot reported it.</summary>
+/// <summary>
+/// Latest pump snapshot values. Each is null when no snapshot reported it. <c>SnapshotAt</c> is when the
+/// values were true: the pump clock of the snapshot, or its upload time when it has none.
+/// </summary>
 public record TenantOverviewDevices(double? ReservoirUnits, int? PumpBatteryPercent, DateTime? SnapshotAt);
 
 /// <summary>Why a person needs attention.</summary>
@@ -239,12 +243,14 @@ public record TenantOverviewRuleBand(double? FromMgdl, double? ToMgdl);
 public record TenantOverviewRuleBound(double Low, double High, bool VariesOverDay);
 
 /// <summary>Latest canonical glucose reading for a tenant.</summary>
+/// <param name="OutsideSensorRange"><inheritdoc cref="SensorGlucose.OutsideSensorRange"/></param>
 public record TenantOverviewReading(
     double Mgdl,
     double? Delta,
     GlucoseDirection? Direction,
     double? TrendRate,
-    DateTime Timestamp);
+    DateTime Timestamp,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SensorRangeSide? OutsideSensorRange = null);
 
 /// <summary>Resolved classification thresholds (mg/dL) for a tenant.</summary>
 public record TenantOverviewThresholds(double UrgentLow, double Low, double High, double UrgentHigh);

@@ -161,6 +161,7 @@ public class TotpController : ControllerBase
     [HttpPost("verify-setup")]
     [RequireInteractiveSession]
     [DenyDemoSubject]
+    [EnableRateLimiting("passkey-register")]
     [RemoteCommand(Invalidates = ["ListCredentials"])]
     [ProducesResponseType(typeof(TotpVerifySetupResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -176,7 +177,8 @@ public class TotpController : ControllerBase
 
         try
         {
-            var result = await _totpService.CompleteSetupAsync(request.Code, request.Label, request.ChallengeToken);
+            var result = await _totpService.CompleteSetupAsync(
+                request.Code, request.Label, request.ChallengeToken, expectedSubjectId: auth.SubjectId.Value);
 
             return Ok(new TotpVerifySetupResponse
             {
@@ -186,6 +188,11 @@ public class TotpController : ControllerBase
         }
         catch (TotpSetupException ex)
         {
+            await _auditService.LogAsync(AuthAuditEventType.FailedAuth, auth.SubjectId, success: false,
+                ipAddress: HttpContext.GetClientAddress(),
+                userAgent: Request.Headers.UserAgent.ToString(),
+                errorMessage: ex.Failure.ToString(),
+                detailsJson: JsonSerializer.Serialize(new { method = "totp_setup" }));
             return Refused(ex.Failure);
         }
     }
@@ -337,10 +344,13 @@ public class TotpController : ControllerBase
         var outcome = await _signIn.CompleteAsync(new SignInAttempt(
             result.SubjectId,
             SignInMethod.Totp,
+            result.Primary,
             admission,
             new SecondFactorProof.CodeVerified(result),
             new SessionContext(DeviceDescription: "TOTP", IpAddress: ip, UserAgent: ua)));
 
+        if (outcome is SignInOutcome.Refused { Reason: SignInRefusal.FactorRemoved })
+            return Problem(detail: CodeNotAccepted, statusCode: 400, title: "Bad Request");
         if (outcome is not SignInOutcome.SignedIn signedIn)
             return Problem(detail: NotAMember, statusCode: 403, title: "Forbidden");
 
@@ -349,6 +359,8 @@ public class TotpController : ControllerBase
         if (request.TrustDevice
             && await _trustedDevices.TrustAsync(
                 result.SubjectId,
+                result.AuthenticatorId,
+                signedIn.Session.RefreshToken,
                 Request.Cookies[SessionCookieExtensions.TrustedDeviceCookieName],
                 ua, HttpContext.RequestAborted) is { } grant)
         {

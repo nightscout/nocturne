@@ -54,6 +54,14 @@
                 webhooks and connectors. If you lose it, alerts stop at those channels and connectors
                 stop until you enter each secret again.
             </p>
+            <p>
+                WARNING: Keep <code class="text-xs bg-muted/50 px-1 py-0.5 rounded">DATA_PROTECTION_KEY</code>
+                in a different location from your database backups. Nocturne uses it to encrypt the
+                keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and its
+                server signing key. If you lose it, Nocturne does not start until you set the
+                original value again. A person who has this file and a database backup can
+                read those secrets.
+            </p>
             {#if replacesLostFile}
                 <p>
                     This page makes new values each time it loads. Use one file for all of the

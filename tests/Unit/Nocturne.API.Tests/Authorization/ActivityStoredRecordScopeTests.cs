@@ -8,6 +8,7 @@ using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Health;
@@ -45,10 +46,8 @@ public class ActivityStoredRecordScopeTests
 
     public ActivityStoredRecordScopeTests()
     {
-        _decomposer = new(
-            new ActivityRecordRepository(Mock.Of<INocturneDbContextFactory>(), TimeProvider.System),
-            Mock.Of<IStateSpanRepository>(),
-            _sleep.Object, TimeProvider.System, NullLogger<ActivityDecomposer>.Instance);
+        _decomposer = ActivityDecomposerDoubles.Build(
+            new ActivityRecordRepository(Mock.Of<INocturneDbContextFactory>(), TimeProvider.System), sleep: _sleep.Object);
         var documents = new Mock<IDocumentProcessingService>();
         documents.Setup(d => d.ProcessDocuments(It.IsAny<IEnumerable<Activity>>()))
             .Returns((IEnumerable<Activity> a) => a);

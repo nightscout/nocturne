@@ -84,7 +84,7 @@ public class TandemLegacyIdTests
         var stop = Ev("""{"eventCode": 229, "sequenceGroup": 0, "sequenceNumber": 456965, "pumpDateTime": "2026-05-18T10:20:15", "eventProperties": {"currentUserMode": 1, "previousUserMode": 2, "requestedAction": 4, "spareA3": 0, "sleepStartedByGui": 0, "activeSleepSchedule": [0], "spareB6": 0, "exerciseStoppedByTimer": 0, "exerciseChoice": 0, "exerciseTime": 0, "eatingSoonStoppedByTimer": 0}}""");
         var mapper = new TandemUserModeMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], []), TandemTestPump.Bare);
 
-        mapper.Map([start, stop]).Single().OriginalId.Should().Be("tandem_usermode_456961_456965");
+        mapper.Map([start, stop]).Single().OriginalId.Should().Be("tandem_usermode_456961");
         mapper.Map([start]).Single().OriginalId.Should().Be("tandem_usermode_456961");
     }
 
@@ -114,7 +114,6 @@ public class TandemLegacyIdTests
         long group, string? serial, string eventKey, string bolusKey)
     {
         var pump = serial is null ? TandemPumpKey.Bare("pump-a") : new TandemPumpKey("pump-a", serial);
-        var lead = serial is null ? "" : $"{serial}.";
         var statusKey = group == 0 ? "447946" : $"{group}-447946";
         var cgm = InGroup(group, """{"eventCode": 399, "sequenceGroup": 0, "sequenceNumber": 447946, "pumpDateTime": "2026-05-14T00:01:31", "eventProperties": {"glucoseValueStatus": 0, "cgmDataType": [0], "rate": -6, "algorithmState": 32, "rssi": -78, "currentGlucoseDisplayValue": 167, "egvTimeStamp": 579571288, "egvInfoBitmask": [0], "interval": 0, "reservedD15": 0}}""");
         var basal = InGroup(group, """{"eventCode": 279, "sequenceGroup": 0, "sequenceNumber": 447946, "pumpDateTime": "2026-05-14T00:01:00", "eventProperties": {"commandedRateSource": 3, "reservedA2": 3, "spareA3": 0, "commandedRate": 1279, "profileBasalRate": 1000, "algorithmRate": 1279, "tempRate": 65535}}""");
@@ -124,7 +123,6 @@ public class TandemLegacyIdTests
         var modeStop = InGroup(group, """{"eventCode": 229, "sequenceGroup": 0, "sequenceNumber": 447950, "pumpDateTime": "2026-05-18T10:20:15", "eventProperties": {"currentUserMode": 1, "previousUserMode": 2, "requestedAction": 4, "spareA3": 0, "sleepStartedByGui": 0, "activeSleepSchedule": [0], "spareB6": 0, "exerciseStoppedByTimer": 0, "exerciseChoice": 0, "exerciseTime": 0, "eatingSoonStoppedByTimer": 0}}""");
         var dailyBasal = InGroup(group, """{"eventCode": 81, "sequenceGroup": 0, "sequenceNumber": 447946, "pumpDateTime": "2026-05-18T00:00:00", "eventProperties": {}}""");
         var bolus = new TandemBolusMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], []), pump).Map(Bolus1583(group));
-        var stopKey = lead + (group == 0 ? "447950" : $"{group}-447950");
 
         new TandemCgmMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], []), pump).Map([cgm]).Single().LegacyId.Should().Be($"tandem_cgm_{eventKey}");
         new TandemBasalMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], []), pump).Map([basal], Time.ToUtc(Raw + 600), ignoreZeroUnitBasal: false)
@@ -132,7 +130,7 @@ public class TandemLegacyIdTests
         new TandemDeviceEventMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], []), pump).Map([suspend]).Single().LegacyId.Should().Be($"tandem_devent_{eventKey}");
         new TandemSystemEventMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], []), pump).Map([reset]).Single().OriginalId.Should().Be($"tandem_sysevent_{eventKey}");
         new TandemUserModeMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], []), pump).Map([modeStart, modeStop]).Single().OriginalId
-            .Should().Be($"tandem_usermode_{eventKey}_{stopKey}");
+            .Should().Be($"tandem_usermode_{eventKey}");
         new TandemDeviceStatusMapper(NullLogger.Instance, TandemPumpClock.Of(Time, [], []), pump).Map([dailyBasal]).Single().Id
             .Should().Be($"tandem_devicestatus_pump-a_{statusKey}");
         bolus.Boluses.Single().LegacyId.Should().Be($"tandem_bolus_{bolusKey}");

@@ -18,16 +18,23 @@ public interface IOidcAuthService
     /// <param name="providerId">OIDC provider ID (null = use default)</param>
     /// <param name="returnUrl">URL to return to after login</param>
     /// <param name="tenantSlug">Tenant the login is being performed against</param>
+    /// <param name="upstream">
+    /// For Nocturne Relay, the upstream provider to sign in with, past the relay's chooser; null for
+    /// the chooser, and for every other provider.
+    /// </param>
     /// <returns>Authorization request containing URL and state</returns>
     /// <remarks>
     /// The state is always generated and cryptographically protected here. There is deliberately
     /// no caller-supplied override: the callback trusts the intent and subject the state carries.
     /// </remarks>
-    /// <exception cref="InvalidOperationException">Thrown when the provider is not found, not configured, or not enabled.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the provider is not found, not configured, or not enabled, or does not offer <paramref name="upstream"/>.
+    /// </exception>
     Task<OidcAuthorizationRequest> GenerateAuthorizationUrlAsync(
         Guid? providerId,
         string? returnUrl = null,
-        string? tenantSlug = null
+        string? tenantSlug = null,
+        string? upstream = null
     );
 
     /// <summary>
@@ -59,6 +66,21 @@ public interface IOidcAuthService
     bool IsRelayIssuer(string? issuer);
 
     /// <summary>
+    /// The server-relative URL of the GET that continues a callback a provider delivered as a form
+    /// POST (Sign in with Apple), carrying the same code, state and error, and the user's name when
+    /// the provider sent one.
+    /// </summary>
+    /// <param name="state">The state posted back.</param>
+    /// <param name="code">The authorization code posted back, absent on an error.</param>
+    /// <param name="error">The provider's error code, if any.</param>
+    /// <param name="user">Apple's <c>user</c> field: JSON naming the user, sent on first consent only.</param>
+    /// <returns>
+    /// The URL, or <see langword="null"/> when the state was not issued by this instance or names a
+    /// provider that does not answer by form POST.
+    /// </returns>
+    Task<string?> GetFormPostRelayUrlAsync(string state, string? code, string? error, string? user);
+
+    /// <summary>
     /// Handle the OIDC callback - exchange code for tokens and create session
     /// </summary>
     /// <param name="code">Authorization code from provider</param>
@@ -73,6 +95,7 @@ public interface IOidcAuthService
     /// The trusted-device cookie the callback request carried, if any. See
     /// <see cref="ITotpService.GetSecondFactorRequirementAsync"/>.
     /// </param>
+    /// <param name="providerUser">The protected name a form-post relay carried (<see cref="GetFormPostRelayUrlAsync"/>).</param>
     /// <returns>Authentication result with session tokens</returns>
     Task<OidcCallbackResult> HandleCallbackAsync(
         string code,
@@ -82,6 +105,7 @@ public interface IOidcAuthService
         string? userAgent = null,
         Guid? currentTenantId = null,
         string? trustedDeviceToken = null,
+        string? providerUser = null,
         string? callbackIssuer = null
     );
 
@@ -120,9 +144,10 @@ public interface IOidcAuthService
     /// <param name="subjectId">The currently authenticated subject's ID.</param>
     /// <param name="returnUrl">URL to return to after the linking flow completes.</param>
     /// <param name="tenantSlug">Optional tenant slug for subdomain-scoped deployments.</param>
+    /// <param name="upstream">As for <see cref="GenerateAuthorizationUrlAsync"/>.</param>
     /// <returns>Authorization request containing URL and state for CSRF verification.</returns>
     Task<OidcAuthorizationRequest> GenerateLinkAuthorizationUrlAsync(
-        Guid providerId, Guid subjectId, string? returnUrl = null, string? tenantSlug = null);
+        Guid providerId, Guid subjectId, string? returnUrl = null, string? tenantSlug = null, string? upstream = null);
 
     /// <summary>
     /// Handle the OIDC callback for an account-linking flow initiated by <see cref="GenerateLinkAuthorizationUrlAsync"/>.
@@ -133,11 +158,13 @@ public interface IOidcAuthService
     /// <param name="authenticatedSubjectId">The subject ID of the currently authenticated user.</param>
     /// <param name="ipAddress">Client IP address for audit logging.</param>
     /// <param name="userAgent">Client user-agent string for audit logging.</param>
+    /// <param name="providerUser">The protected name a form-post relay carried (<see cref="GetFormPostRelayUrlAsync"/>).</param>
     /// <returns>An <see cref="OidcLinkResult"/> indicating success or failure of the link attempt.</returns>
     Task<OidcLinkResult> HandleLinkCallbackAsync(
         string code, string state, string expectedState,
         Guid authenticatedSubjectId,
-        string? ipAddress = null, string? userAgent = null, string? callbackIssuer = null);
+        string? ipAddress = null, string? userAgent = null, string? providerUser = null,
+        string? callbackIssuer = null);
 
     /// <summary>
     /// Generate an authorisation URL for linking an identity to <paramref name="subjectId"/> under
@@ -157,8 +184,10 @@ public interface IOidcAuthService
     /// session the callback presents, when the state was issued for a recovery link for that
     /// subject. An identity already linked to another subject is refused.
     /// </summary>
+    /// <param name="providerUser">The protected name a form-post relay carried (<see cref="GetFormPostRelayUrlAsync"/>).</param>
     Task<OidcLinkResult> HandleRecoveryLinkCallbackAsync(
-        string code, string state, string expectedState, Guid recoverySubjectId, string? callbackIssuer = null);
+        string code, string state, string expectedState, Guid recoverySubjectId, string? providerUser = null,
+        string? callbackIssuer = null);
 
     /// <summary>
     /// Generate an authorization URL for OIDC-based owner creation during setup.
@@ -176,7 +205,9 @@ public interface IOidcAuthService
     /// The tenant being set up, whose setup the link or adoption claims. Fails with
     /// <c>setup_already_complete</c> when another completion has claimed it first.
     /// </param>
-    Task<OidcSetupCallbackResult> HandleSetupCallbackAsync(string code, string state, string expectedState, Guid tenantId);
+    /// <param name="providerUser">The protected name a form-post relay carried (<see cref="GetFormPostRelayUrlAsync"/>).</param>
+    Task<OidcSetupCallbackResult> HandleSetupCallbackAsync(
+        string code, string state, string expectedState, Guid tenantId, string? providerUser = null);
 }
 
 /// <summary>
@@ -505,18 +536,22 @@ public class OidcSetupCallbackResult
     /// <summary>The provider that proved the identity.</summary>
     public Guid? ProviderId { get; set; }
 
+    /// <summary>The proved identity, linked to <see cref="SubjectId"/>.</summary>
+    public Guid? IdentityId { get; set; }
+
     /// <summary>The provider's session id (<c>sid</c>) from the ID token, for the session the sign-in issues.</summary>
     public string? OidcSessionId { get; set; }
 
     public string? ReturnUrl { get; set; }
 
     public static OidcSetupCallbackResult Succeeded(
-        Guid subjectId, Guid providerId, string? oidcSessionId, string? returnUrl = null) =>
+        Guid subjectId, Guid providerId, Guid identityId, string? oidcSessionId, string? returnUrl = null) =>
         new()
         {
             Success = true,
             SubjectId = subjectId,
             ProviderId = providerId,
+            IdentityId = identityId,
             OidcSessionId = oidcSessionId,
             ReturnUrl = returnUrl,
         };

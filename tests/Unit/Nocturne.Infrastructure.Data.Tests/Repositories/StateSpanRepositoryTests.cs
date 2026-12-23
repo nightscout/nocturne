@@ -137,7 +137,11 @@ public class StateSpanRepositoryTests : IDisposable
         var start = DateTime.UtcNow.AddHours(-3);
         var span = new StateSpanEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TestTenantId, Category = "Override", State = "Custom", StartTimestamp = start,
+            Id = Guid.CreateVersion7(),
+            TenantId = TestTenantId,
+            Category = "Override",
+            State = "Custom",
+            StartTimestamp = start,
         };
         _context.StateSpans.Add(span);
         await _context.SaveChangesAsync();
@@ -618,6 +622,24 @@ public class StateSpanRepositoryTests : IDisposable
         };
 
     [Fact]
+    public async Task GetNewestPumpSuspensionAsync_reads_the_last_real_suspension_by_the_instant()
+    {
+        var at = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
+        var older = SpanEntity(TestTenantId, StateSpanCategory.PumpMode, "Suspended", at.AddDays(-50), at.AddDays(-49));
+        var newest = SpanEntity(TestTenantId, StateSpanCategory.PumpMode, "suspended", at.AddDays(-40), at.AddDays(-39));
+        var none = SpanEntity(TestTenantId, StateSpanCategory.PumpMode, "Suspended", at.AddDays(-30), at.AddDays(-30));
+        var loopMode = SpanEntity(TestTenantId, StateSpanCategory.PumpMode, "Automatic", at.AddDays(-20), null);
+        var later = SpanEntity(TestTenantId, StateSpanCategory.PumpMode, "Suspended", at.AddHours(1), null);
+        _context.StateSpans.AddRange(older, newest, none, loopMode, later);
+        await _context.SaveChangesAsync();
+
+        var result = await _repository.GetNewestPumpSuspensionAsync(at);
+
+        result!.StartTimestamp.Should().Be(newest.StartTimestamp);
+        (await _repository.GetNewestPumpSuspensionAsync(at.AddDays(-60))).Should().BeNull();
+    }
+
+    [Fact]
     public async Task GetActiveAtAsync_returns_null_when_no_rows()
     {
         var result = await _repository.GetActiveAtAsync(
@@ -745,6 +767,172 @@ public class StateSpanRepositoryTests : IDisposable
         result.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(-1, null)]
+    [InlineData(0, "target")]
+    [InlineData(19, "target")]
+    [InlineData(20, null)]
+    [InlineData(39, null)]
+    [InlineData(40, "next")]
+    [InlineData(59, "next")]
+    [InlineData(70, null)]
+    public async Task GetActiveAtAsync_ATargetRunsUntilItsCancel_AndTheNextUntilItsOwnEnd(int minute, string? running)
+    {
+        var start = new DateTime(2026, 4, 30, 9, 0, 0, DateTimeKind.Utc);
+        foreach (var (id, state, from, to) in new (string, string, int, int?)[]
+                 { ("target", "Active", 0, 60), ("cancel", "Cancelled", 20, null), ("next", "Active", 40, 70) })
+        {
+            var span = SpanEntity(
+                TestTenantId, StateSpanCategory.TemporaryTarget, state, start.AddMinutes(from),
+                to is { } end ? start.AddMinutes(end) : null);
+            span.LegacyId = id;
+            _context.StateSpans.Add(span);
+        }
+        await _context.SaveChangesAsync();
+
+        foreach (var state in new[] { null, "Active" })
+            (await _repository.GetActiveAtAsync(StateSpanCategory.TemporaryTarget, state, start.AddMinutes(minute)))
+                ?.OriginalId.Should().Be(running);
+        (await _repository.GetActiveAtAsync(StateSpanCategory.TemporaryTarget, null, start.AddMinutes(minute)) is null)
+            .Should().Be(running is null);
+        (await _repository.GetActiveAtAsync(StateSpanCategory.TemporaryTarget, "Cancelled", start.AddMinutes(minute)))
+            .Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetActiveAtAsync_ACancelAtTheStartOfATargetLeavesItRunning()
+    {
+        var start = new DateTime(2026, 4, 30, 9, 0, 0, DateTimeKind.Utc);
+        _context.StateSpans.Add(SpanEntity(
+            TestTenantId, StateSpanCategory.TemporaryTarget, "Active", start, start.AddHours(1)));
+        _context.StateSpans.Add(SpanEntity(
+            TestTenantId, StateSpanCategory.TemporaryTarget, "Cancelled", start, end: null));
+        await _context.SaveChangesAsync();
+
+        (await _repository.GetActiveAtAsync(StateSpanCategory.TemporaryTarget, null, start.AddMinutes(5)))!
+            .State.Should().Be("Active");
+    }
+
+    [Theory]
+    [InlineData(StateSpanCategory.Illness)]
+    [InlineData(StateSpanCategory.Travel)]
+    [InlineData(StateSpanCategory.Override)]
+    public async Task GetActiveAtAsync_ASpanAPersonEndsIsStillActiveAfterThreeWeeks(StateSpanCategory category)
+    {
+        var start = new DateTime(2026, 4, 1, 9, 0, 0, DateTimeKind.Utc);
+        _context.StateSpans.Add(SpanEntity(TestTenantId, category, "Custom", start, end: null));
+        await _context.SaveChangesAsync();
+
+        (await _repository.GetActiveAtAsync(category, null, start.AddDays(21))).Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("Cancelled", true)]
+    [InlineData("Active", false)]
+    public async Task GetActiveAtAsync_AHiddenCopyDoesNotDecideWhetherATargetRuns(string hiddenState, bool running)
+    {
+        var start = new DateTime(2026, 4, 30, 9, 0, 0, DateTimeKind.Utc);
+        var target = SpanEntity(TestTenantId, StateSpanCategory.TemporaryTarget, "Active", start, start.AddHours(1));
+        var cancel = SpanEntity(TestTenantId, StateSpanCategory.TemporaryTarget, "Cancelled", start.AddMinutes(10), end: null);
+        var copy = SpanEntity(
+            TestTenantId, StateSpanCategory.TemporaryTarget, hiddenState, start.AddMinutes(10).AddSeconds(20), start.AddHours(1));
+        var shown = running ? target : cancel;
+        _context.StateSpans.AddRange(target, copy);
+        if (!running)
+            _context.StateSpans.Add(cancel);
+        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, shown.Id, copy.Id);
+
+        var active = await _repository.GetActiveAtAsync(StateSpanCategory.TemporaryTarget, null, start.AddMinutes(30));
+
+        (active is not null).Should().Be(running);
+    }
+
+    private static StateSpan ExerciseWithNoDuration(string id, DateTime start, string? source, string notes = "edited") =>
+        Nocturne.Infrastructure.Data.Mappers.ActivityStateSpanMapper.ToStateSpan(new Activity
+        {
+            Id = id, Type = "exercise", Mills = start.ToMills(), DataSource = source, Notes = notes,
+        });
+
+    private async Task<DateTime> RunningExerciseAsync(string id, string? source)
+    {
+        var start = new DateTime(2026, 4, 30, 9, 0, 0, DateTimeKind.Utc);
+        var span = SpanEntity(TestTenantId, StateSpanCategory.Exercise, "Exercise", start, end: null);
+        span.LegacyId = id;
+        span.Source = source;
+        _context.StateSpans.Add(span);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        return start;
+    }
+
+    [Theory]
+    [InlineData("tandem-connector", null)]
+    [InlineData("uploader", "uploader")]
+    [InlineData(null, null)]
+    public async Task UpdateActivityStateSpanAsync_WithNoDuration_LeavesARunningExerciseRunning(string? stored, string? sent)
+    {
+        var start = await RunningExerciseAsync("exercise-1", stored);
+
+        await _repository.UpdateActivityStateSpanAsync(
+            "exercise-1", ExerciseWithNoDuration("exercise-1", start, sent), WriteOrigin.Live);
+
+        var row = (await RowsForAsync("exercise-1")).Single();
+        row.EndTimestamp.Should().BeNull();
+        row.MetadataJson.Should().Contain("edited");
+    }
+
+    [Theory]
+    [InlineData("uploader", "uploader", true)]
+    [InlineData("tandem-connector", "uploader", false)]
+    [InlineData("tandem-connector", null, false)]
+    [InlineData(null, null, false)]
+    public async Task CreateActivitiesAsStateSpansAsync_WithNoDuration_ClosesOnlyTheWritersOwnRunningExercise(
+        string? stored, string? sent, bool closes)
+    {
+        var start = await RunningExerciseAsync("exercise-1", stored);
+
+        await _repository.CreateActivitiesAsStateSpansAsync(
+            [ExerciseWithNoDuration("exercise-1", start, sent)], WriteOrigin.Live);
+
+        (await RowsForAsync("exercise-1")).Single().EndTimestamp.Should().Be(closes ? start : (DateTime?)null);
+    }
+
+    [Fact]
+    public async Task CreateActivitiesAsStateSpansAsync_AnExerciseSentAgainWithADuration_TakesItsEnd()
+    {
+        var start = new DateTime(2026, 4, 30, 9, 0, 0, DateTimeKind.Utc);
+        StateSpan Sent(double? duration) => Nocturne.Infrastructure.Data.Mappers.ActivityStateSpanMapper.ToStateSpan(new Activity
+        {
+            Id = "activity-exercise-1",
+            Type = "exercise",
+            Mills = start.ToMills(),
+            Duration = duration,
+            DataSource = "uploader",
+        });
+
+        await _repository.CreateActivitiesAsStateSpansAsync([Sent(null)], WriteOrigin.Live);
+        (await RowsForAsync("activity-exercise-1")).Single().EndTimestamp.Should().Be(start);
+
+        await _repository.CreateActivitiesAsStateSpansAsync([Sent(30)], WriteOrigin.Live);
+        (await RowsForAsync("activity-exercise-1")).Single().EndTimestamp.Should().Be(start.AddMinutes(30));
+    }
+
+    [Theory]
+    [InlineData("Active")]
+    [InlineData("Cancelled")]
+    public async Task GetByCategories_ATargetEndedBeforeTheWindow_IsNotReadIntoItByItsPlannedEnd(string laterState)
+    {
+        var from = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+        _context.StateSpans.Add(SpanEntity(
+            TestTenantId, StateSpanCategory.TemporaryTarget, "Active", from.AddHours(-2), from.AddHours(2)));
+        _context.StateSpans.Add(SpanEntity(
+            TestTenantId, StateSpanCategory.TemporaryTarget, laterState, from.AddHours(-1), from.AddMinutes(-30)));
+        await _context.SaveChangesAsync();
+
+        (await _repository.GetByCategories([StateSpanCategory.TemporaryTarget], from, from.AddDays(1)))
+            [StateSpanCategory.TemporaryTarget].Should().BeEmpty();
+    }
+
     [Fact]
     public async Task GetByCategories_OpenSpansBeforeTheWindow_ExclusiveCategoriesCarryInOnlyTheOneInEffect()
     {
@@ -773,6 +961,20 @@ public class StateSpanRepositoryTests : IDisposable
             .Should().BeEquivalentTo([("Automatic", from.AddDays(-20)), ("Suspended", from.AddDays(-2))]);
         result[StateSpanCategory.TemporaryTarget].Select(s => (s.State, s.StartTimestamp))
             .Should().BeEquivalentTo([("Weekend", from.AddDays(-3))]);
+    }
+
+    [Fact]
+    public async Task GetByCategories_AnOpenLoopSuspensionBehindANewerClosedOne_IsCarriedIn()
+    {
+        var from = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+        _context.StateSpans.Add(SpanEntity(
+            TestTenantId, StateSpanCategory.LoopSuspension, "Suspended", from.AddDays(-5), end: null));
+        _context.StateSpans.Add(SpanEntity(
+            TestTenantId, StateSpanCategory.LoopSuspension, "Suspended", from.AddDays(-3), from.AddDays(-2)));
+        await _context.SaveChangesAsync();
+
+        (await _repository.GetByCategories([StateSpanCategory.LoopSuspension], from, from.AddDays(1)))
+            [StateSpanCategory.LoopSuspension].Select(s => s.StartTimestamp).Should().Equal(from.AddDays(-5));
     }
 
     [Fact]
@@ -1174,14 +1376,18 @@ public class StateSpanRepositoryTests : IDisposable
         new()
         {
             [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.TreatmentsCollection,
-            ["reason"] = reason, ["insulinNeedsScaleFactor"] = factor, ["enteredBy"] = enteredBy,
+            ["reason"] = reason,
+            ["insulinNeedsScaleFactor"] = factor,
+            ["enteredBy"] = enteredBy,
         };
 
     private static Dictionary<string, object> DeviceStatusMetadata(string name, double multiplier) =>
         new()
         {
             [StateSpanMetadataExtensions.CollectionKey] = StateSpanMetadataExtensions.DeviceStatusCollection,
-            ["name"] = name, ["multiplier"] = multiplier, ["currentCorrectionRange.minValue"] = 100,
+            ["name"] = name,
+            ["multiplier"] = multiplier,
+            ["currentCorrectionRange.minValue"] = 100,
         };
 
     [Fact]
@@ -1325,14 +1531,14 @@ public class StateSpanRepositoryTests : IDisposable
 
     private static StateSpan Span(
         StateSpanCategory category, string state, int startHour, string originalId, int? endHour = null) => new()
-    {
-        Category = category,
-        State = state,
-        StartTimestamp = BatchDay.AddHours(startHour),
-        EndTimestamp = endHour is { } end ? BatchDay.AddHours(end) : null,
-        Source = "connector",
-        OriginalId = originalId,
-    };
+        {
+            Category = category,
+            State = state,
+            StartTimestamp = BatchDay.AddHours(startHour),
+            EndTimestamp = endHour is { } end ? BatchDay.AddHours(end) : null,
+            Source = "connector",
+            OriginalId = originalId,
+        };
 
     private Task<Dictionary<string, StateSpanEntity>> LiveRowsAsync() =>
         _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
@@ -1470,6 +1676,85 @@ public class StateSpanRepositoryTests : IDisposable
         rows["ov-b"].Category.Should().Be(nameof(StateSpanCategory.TemporaryTarget));
         rows["ov-a"].EndTimestamp.Should().BeNull("no override follows it any more");
         rows["ov-a"].SupersededById.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("PUT /api/v4/state-spans/ov-b", nameof(StateSpanCategory.Exercise), true)]
+    [InlineData("POST /api/v1/treatments", nameof(StateSpanCategory.TemporaryTarget), false)]
+    public async Task RewriteFromUpstreamAsync_KeepsOnlyTheCategoryAPersonGaveTheSpan(
+        string endpoint, string category, bool keepsMetadata)
+    {
+        await SeedOverrideChainAsync();
+        _auditContext.Endpoint = endpoint;
+        var moved = Span(StateSpanCategory.Exercise, "Run", 10, "ov-b", endHour: 12);
+        moved.Metadata = new Dictionary<string, object> { ["note"] = "theirs" };
+        await _repository.UpdateStateSpanAsync("ov-b", moved, WriteOrigin.Live);
+        var sent = Span(StateSpanCategory.TemporaryTarget, "Active", 11, "ov-b", endHour: 13);
+        sent.Metadata = new Dictionary<string, object> { ["note"] = "upstream" };
+
+        await RewriteAsync([sent]);
+
+        var row = (await LiveRowsAsync())["ov-b"];
+        (row.Category, row.State, row.StartTimestamp, row.EndTimestamp)
+            .Should().Be((category, "Active", BatchDay.AddHours(11), (DateTime?)BatchDay.AddHours(13)));
+        row.MetadataJson.Should().Contain(keepsMetadata ? "theirs" : "upstream");
+    }
+
+    /// <summary>An edit made upstream of a treatment write-back sent is decomposed again, and written by the upsert.</summary>
+    [Theory]
+    [InlineData("PUT /api/v4/state-spans/ov-b", nameof(StateSpanCategory.Exercise), "theirs")]
+    [InlineData("POST /api/v1/treatments", nameof(StateSpanCategory.TemporaryTarget), "upstream")]
+    public async Task ANightscoutPull_KeepsOnlyTheCategoryAPersonGaveTheSpan_AndStillClaimsIt(
+        string endpoint, string category, string metadata)
+    {
+        var stored = Span(StateSpanCategory.Override, "Custom", 10, "ov-b");
+        stored.Source = null;
+        await _repository.UpsertStateSpanAsync(stored, WriteOrigin.Backfill);
+        _auditContext.Endpoint = endpoint;
+        var moved = Span(StateSpanCategory.Exercise, "Run", 10, "ov-b", endHour: 12);
+        moved.Metadata = new Dictionary<string, object> { ["note"] = "theirs" };
+        await _repository.UpdateStateSpanAsync("ov-b", moved, WriteOrigin.Backfill);
+        var sent = Span(StateSpanCategory.TemporaryTarget, "Active", 11, "ov-b", endHour: 13);
+        sent.Metadata = new Dictionary<string, object> { ["note"] = "upstream" };
+
+        using (NightscoutPull.Begin())
+            await _repository.BulkUpsertAsync([sent], WriteOrigin.Live);
+
+        var row = (await LiveRowsAsync())["ov-b"];
+        (row.Category, row.State, row.StartTimestamp, row.EndTimestamp, row.Source)
+            .Should().Be((category, "Active", BatchDay.AddHours(11), (DateTime?)BatchDay.AddHours(13), sent.Source));
+        row.MetadataJson.Should().Contain(metadata);
+    }
+
+    [Fact]
+    public async Task ADeleteOfASourcesActivities_AnnouncesTheMotionSpanItOpened()
+    {
+        await _repository.BulkUpsertAsync(
+        [
+            Span(StateSpanCategory.Motion, "walking", 8, "mo-a"),
+            Span(StateSpanCategory.Motion, "driving", 10, "mo-b"),
+        ], WriteOrigin.Live);
+        (await LiveRowsAsync())["mo-a"].EndTimestamp.Should().Be(BatchDay.AddHours(10));
+        var changes = new RecordingRecordChanges();
+
+        await new DecomposedActivityKeys(_context.AsFactory(), TimeProvider.System, changes)
+            .DeleteFromSourceAsync("connector", new HashSet<string> { "mo-b" });
+
+        changes.Batches.Should().HaveCount(2);
+        await AssertReopenedAsync(changes.Batches[1], "mo-a", end: null);
+    }
+
+    [Fact]
+    public async Task RewriteFromUpstreamAsync_ASpanAPersonOnlyRenamed_FollowsTheUpstreamType()
+    {
+        await SeedOverrideChainAsync();
+        _auditContext.Endpoint = "PUT /api/v4/state-spans/ov-b";
+        await _repository.UpdateStateSpanAsync(
+            "ov-b", Span(StateSpanCategory.Override, "Eating", 10, "ov-b", endHour: 12), WriteOrigin.Live);
+
+        await RewriteAsync([Span(StateSpanCategory.TemporaryTarget, "Active", 10, "ov-b", endHour: 12)]);
+
+        (await LiveRowsAsync())["ov-b"].Category.Should().Be(nameof(StateSpanCategory.TemporaryTarget));
     }
 
     [Fact]
@@ -1795,6 +2080,37 @@ public class StateSpanRepositoryTests : IDisposable
         rows["tt-a"].SupersededById.Should().Be(rows["tt-b"].Id, "the stored tt-a at 8 is the span itself, not its successor");
     }
 
+    /// <summary>Every span of a chain moves by one hour, in as many statements for forty spans as for four.</summary>
+    [Fact]
+    public async Task UpdateStateSpansAsync_ARedatedChain_SettlesInAsManyStatementsForFortyAsForFour()
+    {
+        var four = await RedateChainAsync(StateSpanCategory.TemporaryTarget, "short", 4);
+        var forty = await RedateChainAsync(StateSpanCategory.Motion, "long", 40);
+
+        forty.Should().Be(four);
+        var rows = await LiveRowsAsync();
+        for (var i = 0; i < 39; i++)
+            rows[$"long-{i}"].EndTimestamp.Should().Be(BatchDay.AddHours(2 + i));
+        rows["long-39"].EndTimestamp.Should().BeNull();
+    }
+
+    private async Task<(int Selects, int Updates)> RedateChainAsync(StateSpanCategory category, string key, int spans)
+    {
+        await _repository.BulkUpsertAsync(
+            [.. Enumerable.Range(0, spans).Select(i => Span(category, "Custom", i, $"{key}-{i}"))],
+            WriteOrigin.Live);
+        var redated = Enumerable.Range(0, spans).Select(i =>
+        {
+            var span = Span(category, "Custom", i + 1, $"{key}-{i}");
+            span.Id = span.OriginalId;
+            return span;
+        }).ToList();
+
+        _statements.Reset();
+        await _repository.UpdateStateSpansAsync(redated, WriteOrigin.Live);
+        return (_statements.Selects, _statements.Updates);
+    }
+
     [Fact]
     public async Task UpdateStateSpanAsync_AnEditedEndPastTheSpanThatEndedIt_IsTheEditors()
     {
@@ -1890,8 +2206,12 @@ public class StateSpanRepositoryTests : IDisposable
         var category = nameof(StateSpanCategory.TemporaryTarget);
         StateSpanEntity Stored(Guid id, int hour, string legacyId) => new()
         {
-            Id = id, TenantId = TestTenantId, Category = category, State = "Custom",
-            StartTimestamp = BatchDay.AddHours(hour), LegacyId = legacyId,
+            Id = id,
+            TenantId = TestTenantId,
+            Category = category,
+            State = "Custom",
+            StartTimestamp = BatchDay.AddHours(hour),
+            LegacyId = legacyId,
         };
         var passedOver = Enumerable.Range(0, StateSpanSuccession.Candidates - 1)
             .Select(i => Stored(Guid.CreateVersion7(), 300 + i, $"tt-passed-{i}")).ToList();
@@ -2390,7 +2710,7 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task BulkUpsertAsync_ALinkedWrite_AnnouncesTheWriteAgainAfterTheLink()
+    public async Task BulkUpsertAsync_ALinkedWrite_AnnouncesTheWriteOnceAfterTheLink()
     {
         var order = new List<string>();
         var changes = new OrderRecordingChanges(order);
@@ -2404,7 +2724,28 @@ public class StateSpanRepositoryTests : IDisposable
 
         await repository.BulkUpsertAsync([Span(StateSpanCategory.Override, "Custom", 9, "ov-linked")], WriteOrigin.Live);
 
-        order.Should().Equal("reported", "linked", "reported");
+        order.Should().Equal("linked", "reported");
+    }
+
+    [Fact]
+    public async Task BulkUpsertAsync_AWriteThatReplacesAStoredSpan_NamesBothSpansTheLinkMoved()
+    {
+        await _repository.BulkUpsertAsync([Span(StateSpanCategory.Override, "Custom", 9, "ov-held")], WriteOrigin.Live);
+        var held = (await LiveRowsAsync())["ov-held"].Id;
+        var changes = new RecordingRecordChanges();
+        _mockDedup
+            .Setup(d => d.DeduplicateBatchAsync(
+                It.IsAny<RecordType>(), It.IsAny<IReadOnlyList<DeduplicationInput>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DeduplicationBatchResult(0, 0, 0, 0) { Hidden = [held] });
+        var repository = new StateSpanRepository(
+            _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, changes);
+
+        await repository.BulkUpsertAsync([Span(StateSpanCategory.Exercise, "Running", 9, "ex-new")], WriteOrigin.Live);
+
+        var change = changes.Changes.Should().ContainSingle().Subject;
+        change.Created.Cast<StateSpan>().Should().ContainSingle().Which.OriginalId.Should().Be("ex-new");
+        change.Hidden.Should().Equal(held);
+        change.Replaced.Cast<StateSpan>().Should().ContainSingle().Which.RecordId.Should().Be(held);
     }
 
     [Fact]
@@ -2432,13 +2773,14 @@ public class StateSpanRepositoryTests : IDisposable
         await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Exercise, "Running", 8, "act-deleted"), WriteOrigin.Live);
         (await _repository.DeleteStateSpanAsync("act-deleted", WriteOrigin.Live)).Should().NotBeEmpty();
 
-        var created = (await _repository.CreateActivitiesAsStateSpansAsync(
+        var created = await _repository.CreateActivitiesAsStateSpansAsync(
         [
             Span(StateSpanCategory.Exercise, "Running", 8, "act-deleted"),
             Span(StateSpanCategory.Illness, "Flu", 10, "act-fresh"),
-        ], WriteOrigin.Live)).ToList();
+        ], WriteOrigin.Live);
 
         created.Select(s => s.OriginalId).Should().Equal("act-fresh");
+        created.SkippedDeleted.Should().Be(1);
         (await RowsForAsync("act-deleted")).Should().ContainSingle().Which.DeletedAt.Should().NotBeNull();
     }
 
@@ -2448,17 +2790,37 @@ public class StateSpanRepositoryTests : IDisposable
         await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Exercise, "Running", 8, "act-stored"), WriteOrigin.Live);
         var savesBefore = _saves.Count;
 
-        var created = (await _repository.CreateActivitiesAsStateSpansAsync(
+        var created = await _repository.CreateActivitiesAsStateSpansAsync(
         [
             Span(StateSpanCategory.Exercise, "Running", 8, "act-stored", endHour: 9),
             Span(StateSpanCategory.Illness, "Flu", 10, "act-a"),
             Span(StateSpanCategory.Travel, "Flight", 12, "act-b"),
-        ], WriteOrigin.Live)).ToList();
+        ], WriteOrigin.Live);
 
         _saves.Count.Should().Be(savesBefore + 1);
         created.Select(s => s.OriginalId).Should().Equal("act-stored", "act-a", "act-b");
         created[0].EndTimestamp.Should().Be(BatchDay.AddHours(9));
+        created.Updated.Select(s => s.OriginalId).Should().Equal("act-stored");
+        created.Unchanged.Should().BeEmpty();
+        created.Created.Select(s => s.OriginalId).Should().Equal("act-a", "act-b");
+        created.SkippedDeleted.Should().Be(0);
         (await RowsForAsync("act-stored")).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task CreateActivitiesAsStateSpansAsync_ASpanTheRowAlreadyHolds_IsUnchanged()
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Exercise, "Running", 8, "act-stored"), WriteOrigin.Live);
+
+        var written = await _repository.CreateActivitiesAsStateSpansAsync(
+        [
+            Span(StateSpanCategory.Exercise, "Running", 8, "act-stored"),
+            Span(StateSpanCategory.Illness, "Flu", 10, "act-a"),
+        ], WriteOrigin.Live);
+
+        written.Unchanged.Select(s => s.OriginalId).Should().Equal("act-stored");
+        written.Updated.Should().BeEmpty();
+        written.Created.Select(s => s.OriginalId).Should().Equal("act-a");
     }
 
     // --- Restore and supersession ---
@@ -2896,7 +3258,7 @@ public class StateSpanRepositoryTests : IDisposable
         (await LiveRowsAsync())["pump"].EndTimestamp.Should().Be(BatchDay.AddHours(9));
 
         if (purge)
-            await new DemoDataPurgeRepository(_context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>())
+            await new DemoDataPurgeRepository(_context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>())
                 .PurgeAsync(CancellationToken.None);
         else
             await _repository.DeleteStateSpanAsync("cutter", WriteOrigin.Live);
@@ -2979,11 +3341,11 @@ public class StateSpanRepositoryTests : IDisposable
         }
     }
 
-    private (StateSpanRepository Repository, RecordingChanges Changes) AnnouncingRepository()
+    private (StateSpanRepository Repository, RecordingChanges Changes) AnnouncingRepository(NocturneDbContext? context = null)
     {
         var changes = new RecordingChanges();
         return (new StateSpanRepository(
-            _context.AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, changes), changes);
+            (context ?? _context).AsFactory(), _mockDedup.Object, _auditContext, _logger.Object, changes), changes);
     }
 
     [Fact]
@@ -3048,19 +3410,184 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task UpsertStateSpanAsync_ASpanMovedToAnotherCategory_NamesItsOldFormAmongTheDeleted()
+    public async Task BulkUpsertAsync_AFoldMovingASpanToAnotherCategory_NamesItsOldFormAmongTheDeleted()
     {
         var (repository, changes) = AnnouncingRepository();
         var first = await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-move"), WriteOrigin.Live);
         changes.Announced.Clear();
 
-        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.TemporaryTarget, "Custom", 8, "ov-move"), WriteOrigin.Live);
+        await repository.BulkUpsertAsync([Span(StateSpanCategory.TemporaryTarget, "Custom", 8, "ov-move")], WriteOrigin.Live);
 
         var change = changes.Announced.Should().ContainSingle().Subject;
         change.Updated.Cast<StateSpan>().Should().ContainSingle().Which.Category.Should().Be(StateSpanCategory.TemporaryTarget);
         var vacated = change.Deleted.Cast<StateSpan>().Should().ContainSingle().Subject;
         vacated.Category.Should().Be(StateSpanCategory.Override);
         vacated.Id.Should().Be(first.Id);
+    }
+
+    /// <summary>An edit that sends no end hands back the stored one, as the v4 update does.</summary>
+    [Theory]
+    [InlineData(11, 10)]
+    [InlineData(8, 7)]
+    public async Task UpdateStateSpanAsync_ASpanThatWouldEndBeforeItStarts_IsRefusedWithBothTimes_AndNothingIsStoredOrAnnounced(
+        int startHour, int endHour)
+    {
+        var (repository, changes) = AnnouncingRepository();
+        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Exercise, "Running", 8, "ex-refused", endHour: 10), WriteOrigin.Backfill);
+        changes.Announced.Clear();
+
+        var edit = () => repository.UpdateStateSpanAsync(
+            "ex-refused", Span(StateSpanCategory.Exercise, "Walking", startHour, "ex-refused", endHour), WriteOrigin.Live);
+
+        var refused = (await edit.Should().ThrowAsync<StateSpanEndsBeforeStartException>()).Which;
+        (refused.Start, refused.End).Should().Be((BatchDay.AddHours(startHour), BatchDay.AddHours(endHour)));
+        changes.Announced.Should().BeEmpty();
+        var row = (await LiveRowsAsync())["ex-refused"];
+        (row.State, row.StartTimestamp, row.EndTimestamp).Should().Be(("Running", BatchDay.AddHours(8), (DateTime?)BatchDay.AddHours(10)));
+        row.WrittenLive.Should().BeFalse("a refused edit gives write-back nothing to send");
+    }
+
+    [Fact]
+    public async Task UpdateStateSpanAsync_ASpanMovedToItsOwnEnd_IsStoredWithNoLength()
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Exercise, "Running", 8, "ex-zero", endHour: 10), WriteOrigin.Live);
+
+        await _repository.UpdateStateSpanAsync("ex-zero", Span(StateSpanCategory.Exercise, "Running", 10, "ex-zero", endHour: 10), WriteOrigin.Live);
+
+        var row = (await LiveRowsAsync())["ex-zero"];
+        (row.StartTimestamp, row.EndTimestamp).Should().Be((BatchDay.AddHours(10), (DateTime?)BatchDay.AddHours(10)));
+    }
+
+    /// <summary>The end is the start of the span that followed, so it does not hold the moved span back.</summary>
+    [Fact]
+    public async Task UpdateStateSpanAsync_ASpanMovedPastTheEndSupersessionGaveIt_OpensAndSettlesAgain()
+    {
+        await SeedOverrideChainAsync();
+
+        await _repository.UpdateStateSpanAsync("ov-a", Span(StateSpanCategory.Override, "Custom", 12, "ov-a", endHour: 10), WriteOrigin.Live);
+
+        var rows = await LiveRowsAsync();
+        rows["ov-a"].EndTimestamp.Should().Be(BatchDay.AddHours(14));
+        rows["ov-a"].SupersededById.Should().Be(rows["ov-c"].Id);
+    }
+
+    [Fact]
+    public async Task UpdateStateSpanAsync_ASpanMovedPastItsSupersededEndIntoAnotherExclusiveCategory_Opens()
+    {
+        await SeedOverrideChainAsync();
+
+        await _repository.UpdateStateSpanAsync("ov-a", Span(StateSpanCategory.TemporaryTarget, "Custom", 12, "ov-a", endHour: 10), WriteOrigin.Live);
+
+        var row = (await LiveRowsAsync())["ov-a"];
+        row.EndTimestamp.Should().BeNull();
+        row.SupersededById.Should().BeNull();
+    }
+
+    /// <summary>No later span would end it there, and an open data exclusion leaves every later reading out.</summary>
+    [Theory]
+    [InlineData(StateSpanCategory.Exercise)]
+    [InlineData(StateSpanCategory.DataExclusion)]
+    public async Task UpdateStateSpanAsync_ASpanMovedPastItsSupersededEndIntoACategoryNothingSupersedes_IsRefused(StateSpanCategory category)
+    {
+        await SeedOverrideChainAsync();
+
+        var edit = () => _repository.UpdateStateSpanAsync("ov-a", Span(category, "Custom", 12, "ov-a", endHour: 10), WriteOrigin.Live);
+
+        var refused = (await edit.Should().ThrowAsync<StateSpanEndsBeforeStartException>()).Which;
+        (refused.Start, refused.End).Should().Be((BatchDay.AddHours(12), BatchDay.AddHours(10)));
+        var row = (await LiveRowsAsync())["ov-a"];
+        (row.Category, row.StartTimestamp, row.EndTimestamp).Should().Be(("Override", BatchDay.AddHours(8), (DateTime?)BatchDay.AddHours(10)));
+    }
+
+    [Fact]
+    public async Task UpdateStateSpanAsync_AnOpenSpanMovedToDataExclusion_IsRefused_AndNothingIsStoredOrAnnounced()
+    {
+        var (repository, changes) = AnnouncingRepository();
+        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Exercise, "Running", 8, "ex-open"), WriteOrigin.Backfill);
+        changes.Announced.Clear();
+
+        var edit = () => repository.UpdateStateSpanAsync(
+            "ex-open", Span(StateSpanCategory.DataExclusion, "Running", 8, "ex-open"), WriteOrigin.Live);
+
+        await edit.Should().ThrowAsync<DataExclusionWithoutEndException>();
+        changes.Announced.Should().BeEmpty();
+        var row = (await LiveRowsAsync())["ex-open"];
+        (row.Category, row.EndTimestamp).Should().Be((nameof(StateSpanCategory.Exercise), (DateTime?)null));
+    }
+
+    [Fact]
+    public async Task UpdateStateSpanAsync_ASupersededSpanMovedToDataExclusion_KeepsTheEndItRead()
+    {
+        await SeedOverrideChainAsync();
+
+        await _repository.UpdateStateSpanAsync(
+            "ov-a", Span(StateSpanCategory.DataExclusion, "UserMarked", 8, "ov-a", endHour: 10), WriteOrigin.Live);
+        await _repository.DeleteStateSpanAsync("ov-b", WriteOrigin.Live);
+
+        var row = (await LiveRowsAsync())["ov-a"];
+        (row.Category, row.EndTimestamp, row.SupersededById)
+            .Should().Be((nameof(StateSpanCategory.DataExclusion), (DateTime?)BatchDay.AddHours(10), (Guid?)null));
+    }
+
+    /// <summary>One stored before the rule keeps its effect until an edit ends it or moves it to another category.</summary>
+    [Theory]
+    [InlineData(StateSpanCategory.DataExclusion, null, true)]
+    [InlineData(StateSpanCategory.DataExclusion, 9, false)]
+    [InlineData(StateSpanCategory.Illness, null, false)]
+    public async Task UpdateStateSpanAsync_AStoredOpenDataExclusion_TakesOnlyAnEditThatStopsItBeingOne(
+        StateSpanCategory category, int? endHour, bool refused)
+    {
+        await SeedOpenExclusionAsync("excl-open");
+
+        var edit = () => _repository.UpdateStateSpanAsync(
+            "excl-open", Span(category, "Edited", 8, "excl-open", endHour), WriteOrigin.Live);
+
+        if (refused)
+            await edit.Should().ThrowAsync<DataExclusionWithoutEndException>();
+        else
+            await edit.Should().NotThrowAsync();
+        var row = (await LiveRowsAsync())["excl-open"];
+        (row.Category, row.State, row.EndTimestamp).Should().Be((
+            category.ToString(),
+            refused ? nameof(DataExclusionState.UserMarked) : "Edited",
+            endHour is { } end ? BatchDay.AddHours(end) : (DateTime?)null));
+    }
+
+    [Fact]
+    public async Task RestoreAsync_AStoredOpenDataExclusion_ComesBackAsItWasDeleted()
+    {
+        await SeedOpenExclusionAsync("excl-restored");
+        var id = await RowIdAsync("excl-restored");
+        await _repository.DeleteStateSpanAsync("excl-restored", WriteOrigin.Live);
+
+        var restored = await _repository.RestoreAsync(id, WriteOrigin.Live);
+
+        restored.LeavesOutEveryLaterReading().Should().BeTrue();
+    }
+
+    private async Task SeedOpenExclusionAsync(string originalId)
+    {
+        await _repository.UpsertStateSpanAsync(
+            Span(StateSpanCategory.DataExclusion, nameof(DataExclusionState.UserMarked), 8, originalId, endHour: 9), WriteOrigin.Live);
+        await _context.StateSpans.Where(s => s.LegacyId == originalId)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndTimestamp, (DateTime?)null));
+        _context.ChangeTracker.Clear();
+    }
+
+    private Task SeedOverrideChainAsync() => _repository.BulkUpsertAsync(
+    [
+        Span(StateSpanCategory.Override, "Custom", 8, "ov-a"),
+        Span(StateSpanCategory.Override, "Custom", 10, "ov-b"),
+        Span(StateSpanCategory.Override, "Custom", 14, "ov-c"),
+    ], WriteOrigin.Live);
+
+    /// <summary>A V1 or V3 upload and a connector's are stored as sent.</summary>
+    [Fact]
+    public async Task UpsertStateSpanAsync_ASpanThatEndsBeforeItStarts_IsStoredAsSent()
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Exercise, "Running", 8, "ex-sent", endHour: 7), WriteOrigin.Live);
+
+        (await LiveRowsAsync())["ex-sent"].EndTimestamp.Should().Be(BatchDay.AddHours(7));
     }
 
     [Fact]
@@ -3114,6 +3641,390 @@ public class StateSpanRepositoryTests : IDisposable
         change.Updated.Should().BeEmpty();
     }
 
+    /// <summary>Runs <paramref name="before"/> as a context is about to begin its first transaction.</summary>
+    private sealed class BeforeFirstTransaction(Func<Task> before) : DbTransactionInterceptor
+    {
+        private bool _ran;
+
+        public override async ValueTask<InterceptionResult<System.Data.Common.DbTransaction>> TransactionStartingAsync(
+            System.Data.Common.DbConnection connection,
+            TransactionStartingEventData eventData,
+            InterceptionResult<System.Data.Common.DbTransaction> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_ran)
+            {
+                _ran = true;
+                await before();
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// A span hidden between the read that finds it and the transaction that deletes it is judged by its stored flag.
+    /// It had ended the shown one, which is open again and announced.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WithdrawStateSpanAsync_OfAHiddenCopy_AnnouncesOnlyThatCopyAsDeleted(bool hiddenAfterRead)
+    {
+        var link = () => Task.CompletedTask;
+        await using var context = new NocturneDbContext(
+            new DbContextOptionsBuilder<NocturneDbContext>(_db.Options)
+                .AddInterceptors(new BeforeFirstTransaction(() => link())).Options)
+        {
+            TenantId = TestTenantId,
+        };
+        context.AttributedTo(_auditContext);
+        var (seeding, _) = AnnouncingRepository();
+        var (repository, changes) = AnnouncingRepository(context);
+        await seeding.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-shown"), WriteOrigin.Live);
+        await seeding.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 20, "ov-hidden"), WriteOrigin.Live);
+        var hidden = await RowIdAsync("ov-hidden");
+        var shown = await RowIdAsync("ov-shown");
+        Task LinkAsync() => DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, shown, hidden);
+        if (hiddenAfterRead)
+            link = LinkAsync;
+        else
+            await LinkAsync();
+
+        var withdrawn = await repository.WithdrawStateSpanAsync(hidden.ToString(), WriteOrigin.Live);
+
+        withdrawn.Should().ContainSingle().Which.OriginalId.Should().Be("ov-hidden");
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Origin.Should().Be(WriteOrigin.Live);
+        change.Deleted.Cast<StateSpan>().Should().ContainSingle().Which.OriginalId.Should().Be("ov-hidden");
+        change.Created.Should().BeEmpty();
+        var reopened = change.Updated.Cast<StateSpan>().Should().ContainSingle().Subject;
+        (reopened.OriginalId, reopened.EndTimestamp).Should().Be(("ov-shown", (DateTime?)null));
+        change.Hidden.Should().BeEmpty();
+        (await RowsForAsync("ov-shown")).Single().DeletedAt.Should().BeNull();
+        var row = (await RowsForAsync("ov-hidden")).Single();
+        row.DeletedAt.Should().NotBeNull();
+        row.IsDuplicate.Should().BeTrue();
+    }
+
+    /// <summary>An override reads show, and a copy of it they hide.</summary>
+    private async Task<(Guid Shown, Guid Hidden)> SeedCopiesAsync()
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-shown", endHour: 9), WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 20, "ov-hidden", endHour: 22), WriteOrigin.Live);
+        var (shown, hidden) = (await RowIdAsync("ov-shown"), await RowIdAsync("ov-hidden"));
+        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, shown, hidden);
+        return (shown, hidden);
+    }
+
+    public enum SpanWrite
+    {
+        Upsert,
+        Fold,
+        Edit,
+        Rewrite,
+    }
+
+    [Theory]
+    [InlineData(SpanWrite.Upsert, false)]
+    [InlineData(SpanWrite.Upsert, true)]
+    [InlineData(SpanWrite.Fold, false)]
+    [InlineData(SpanWrite.Fold, true)]
+    [InlineData(SpanWrite.Edit, false)]
+    [InlineData(SpanWrite.Edit, true)]
+    [InlineData(SpanWrite.Rewrite, false)]
+    [InlineData(SpanWrite.Rewrite, true)]
+    public async Task AWriteOfAStoredSpan_IsAnnouncedAsHiddenOnlyWhenReadsHideTheSpan(SpanWrite write, bool ofTheHiddenCopy)
+    {
+        var (_, hidden) = await SeedCopiesAsync();
+        var (repository, changes) = AnnouncingRepository();
+        var span = ofTheHiddenCopy
+            ? Span(StateSpanCategory.Override, "Custom", 20, "ov-hidden", endHour: 21)
+            : Span(StateSpanCategory.Override, "Custom", 8, "ov-shown", endHour: 10);
+        span.Id = span.OriginalId;
+
+        await (write switch
+        {
+            SpanWrite.Upsert => repository.UpsertStateSpanAsync(span, WriteOrigin.Live),
+            SpanWrite.Fold => repository.UpdateStateSpansAsync([span], WriteOrigin.Live),
+            SpanWrite.Edit => repository.UpdateStateSpanAsync(span.OriginalId!, span, WriteOrigin.Live),
+            SpanWrite.Rewrite => (Task)repository.RewriteFromUpstreamAsync("connector", [span], WriteOrigin.Live),
+            _ => throw new ArgumentOutOfRangeException(nameof(write), write, null),
+        });
+
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Updated.Cast<StateSpan>().Should().ContainSingle().Which.OriginalId.Should().Be(span.OriginalId);
+        change.Hidden.Should().Equal(ofTheHiddenCopy ? [hidden] : Array.Empty<Guid>());
+        change.Replaced.Should().BeEmpty();
+    }
+
+    /// <summary>The delete took both copies, so a restore of either brings both back, and reads show the primary again.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ARestoreOfOneCopy_AnnouncesBothCopiesAndMarksTheOneReadsHide(bool bulk, bool ofTheHiddenCopy)
+    {
+        var (shown, hidden) = await SeedCopiesAsync();
+        var (repository, changes) = AnnouncingRepository();
+        await repository.DeleteStateSpanAsync("ov-shown", WriteOrigin.Live);
+        changes.Announced.Clear();
+        var asked = ofTheHiddenCopy ? hidden : shown;
+
+        var answered = bulk
+            ? (await repository.BulkRestoreAsync([asked], WriteOrigin.Live)).Restored
+            : [await repository.RestoreAsync(asked, WriteOrigin.Live)];
+
+        answered.Should().ContainSingle().Which.RecordId.Should().Be(asked);
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Created.Cast<StateSpan>().Select(s => s.RecordId).Should().BeEquivalentTo(new Guid?[] { shown, hidden });
+        change.Updated.Should().BeEmpty();
+        change.Hidden.Should().Equal(hidden);
+        change.Replaced.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The device's own span was hidden when it was deleted. Restored, it outranks the relay's copy reads show, so it
+    /// is announced as shown although its row was read with the flag set, and the relay's copy as hidden.
+    /// </summary>
+    [Fact]
+    public async Task ARestoreThatTakesItsGroupBack_AnnouncesTheReplacedSpanAsHidden()
+    {
+        var relayed = Span(StateSpanCategory.Override, "Custom", 8, "ov-relayed", endHour: 9);
+        relayed.Source = DataSources.TidepoolConnector;
+        await _repository.UpsertStateSpanAsync(relayed, WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 20, "ov-own", endHour: 22), WriteOrigin.Live);
+        var (relay, own) = (await RowIdAsync("ov-relayed"), await RowIdAsync("ov-own"));
+        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, relay, own);
+        await _repository.WithdrawStateSpanAsync("ov-own", WriteOrigin.Live);
+        var (repository, changes) = AnnouncingRepository();
+
+        await repository.RestoreAsync(own, WriteOrigin.Live);
+
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Created.Cast<StateSpan>().Should().ContainSingle().Which.RecordId.Should().Be(own);
+        change.Updated.Should().BeEmpty();
+        change.Hidden.Should().Equal(relay);
+        change.Replaced.Cast<StateSpan>().Should().ContainSingle().Which.RecordId.Should().Be(relay);
+        (await RowsForAsync("ov-own")).Single().IsDuplicate.Should().BeFalse();
+        (await RowsForAsync("ov-relayed")).Single().IsDuplicate.Should().BeTrue();
+    }
+
+    /// <summary>The relay's copy headed the group when each was deleted, by a delete of its own.</summary>
+    [Fact]
+    public async Task ARestoreOfTwoCopies_WhereOneTakesTheGroupFromTheOther_AnnouncesTheOtherAsHidden()
+    {
+        var relayed = Span(StateSpanCategory.Override, "Custom", 8, "ov-relayed", endHour: 9);
+        relayed.Source = DataSources.TidepoolConnector;
+        await _repository.UpsertStateSpanAsync(relayed, WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 20, "ov-own", endHour: 22), WriteOrigin.Live);
+        var (relay, own) = (await RowIdAsync("ov-relayed"), await RowIdAsync("ov-own"));
+        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, relay, own);
+        await _repository.WithdrawStateSpanAsync("ov-own", WriteOrigin.Live);
+        await _repository.DeleteStateSpanAsync("ov-relayed", WriteOrigin.Live);
+        var (repository, changes) = AnnouncingRepository();
+
+        await repository.BulkRestoreAsync([relay, own], WriteOrigin.Live);
+
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Created.Cast<StateSpan>().Select(s => s.RecordId).Should().BeEquivalentTo(new Guid?[] { relay, own });
+        change.Updated.Should().BeEmpty();
+        change.Hidden.Should().Equal(relay);
+        change.Replaced.Should().BeEmpty();
+        (await RowsForAsync("ov-own")).Single().IsDuplicate.Should().BeFalse();
+        (await RowsForAsync("ov-relayed")).Single().IsDuplicate.Should().BeTrue();
+    }
+
+    public enum NeighbourWrite
+    {
+        Upsert,
+        Fold,
+        Edit,
+        Rewrite,
+        Delete,
+        Restore,
+    }
+
+    /// <summary>
+    /// The first override of a chain of three ends where the second starts. A write that moves, deletes or restores the
+    /// second moves that end.
+    /// </summary>
+    [Theory]
+    [InlineData(NeighbourWrite.Upsert, 11)]
+    [InlineData(NeighbourWrite.Fold, 11)]
+    [InlineData(NeighbourWrite.Edit, 11)]
+    [InlineData(NeighbourWrite.Rewrite, 11)]
+    [InlineData(NeighbourWrite.Delete, 14)]
+    [InlineData(NeighbourWrite.Restore, 10)]
+    public async Task AWriteThatMovesTheEndOfAnotherSpan_AnnouncesThatSpanOnceAsStored(NeighbourWrite write, int endHour)
+    {
+        await SeedOverrideChainAsync();
+        var second = await RowIdAsync("ov-b");
+        if (write == NeighbourWrite.Restore)
+            await _repository.DeleteStateSpanAsync("ov-b", WriteOrigin.Live);
+        var moved = Span(StateSpanCategory.Override, "Custom", 11, "ov-b", endHour: 14);
+        moved.Id = moved.OriginalId;
+        var (repository, changes) = AnnouncingRepository();
+
+        await (write switch
+        {
+            NeighbourWrite.Upsert => repository.UpsertStateSpanAsync(moved, WriteOrigin.Live),
+            NeighbourWrite.Fold => repository.UpdateStateSpansAsync([moved], WriteOrigin.Live),
+            NeighbourWrite.Edit => repository.UpdateStateSpanAsync("ov-b", moved, WriteOrigin.Live),
+            NeighbourWrite.Rewrite => repository.RewriteFromUpstreamAsync("connector", [moved], WriteOrigin.Live),
+            NeighbourWrite.Delete => repository.DeleteStateSpanAsync("ov-b", WriteOrigin.Live),
+            NeighbourWrite.Restore => (Task)repository.RestoreAsync(second, WriteOrigin.Live),
+            _ => throw new ArgumentOutOfRangeException(nameof(write), write, null),
+        });
+
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Created.Concat(change.Updated).Concat(change.Deleted).Cast<StateSpan>().Select(s => s.OriginalId)
+            .Should().BeEquivalentTo("ov-a", "ov-b");
+        change.Updated.Cast<StateSpan>().Should().ContainSingle(s => s.OriginalId == "ov-a")
+            .Which.EndTimestamp.Should().Be(BatchDay.AddHours(endHour));
+        change.Settled.Should().Equal(await RowIdAsync("ov-a"));
+        change.Hidden.Should().BeEmpty();
+        (await LiveRowsAsync())["ov-a"].EndTimestamp.Should().Be(BatchDay.AddHours(endHour));
+    }
+
+    [Fact]
+    public async Task AWriteThatMovesTheEndOfAHiddenSpan_AnnouncesThatSpanAsHidden()
+    {
+        await SeedOverrideChainAsync();
+        var hidden = await RowIdAsync("ov-a");
+        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, primary: null, hidden);
+        var (repository, changes) = AnnouncingRepository();
+
+        await repository.DeleteStateSpanAsync("ov-b", WriteOrigin.Live);
+
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Updated.Cast<StateSpan>().Should().ContainSingle().Which.RecordId.Should().Be(hidden);
+        change.Hidden.Should().Equal(hidden);
+    }
+
+    [Fact]
+    public async Task ABackfillThatMovesTheEndOfAnotherSpan_NamesOnlyTheSpanItWrote()
+    {
+        await SeedOverrideChainAsync();
+        var (repository, changes) = AnnouncingRepository();
+
+        await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 9, "ov-new"), WriteOrigin.Backfill);
+
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Created.Cast<StateSpan>().Should().ContainSingle().Which.OriginalId.Should().Be("ov-new");
+        change.Updated.Should().BeEmpty();
+        change.Settled.Should().BeEmpty();
+        (await LiveRowsAsync())["ov-a"].EndTimestamp.Should().Be(BatchDay.AddHours(9));
+    }
+
+    [Fact]
+    public async Task ADemoPurge_AnnouncesTheSpanItOpenedAfterTheTypesItWrote()
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-a"), WriteOrigin.Live);
+        var demo = Span(StateSpanCategory.Override, "Custom", 10, "ov-demo");
+        demo.Source = DataSources.DemoService;
+        await _repository.UpsertStateSpanAsync(demo, WriteOrigin.Live);
+        var changes = new RecordingRecordChanges();
+
+        await new DemoDataPurgeRepository(
+                _context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>(), changes)
+            .PurgeAsync(CancellationToken.None);
+
+        changes.Batches.Should().HaveCount(2);
+        changes.Batches[0].Changes.Should().Contain(c => c.RecordType == typeof(StateSpan)).And.NotContain(c => c.HasRecords);
+        await AssertReopenedAsync(changes.Batches[1], "ov-a", end: null);
+    }
+
+    [Theory]
+    [InlineData(WriteOrigin.Live, true)]
+    [InlineData(WriteOrigin.Backfill, false)]
+    public async Task ReplaceBySourceAsync_AnnouncesTheEndItMovedOfAnotherSourcesSpan(WriteOrigin origin, bool announced)
+    {
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-a"), WriteOrigin.Live);
+        var seeded = Span(StateSpanCategory.Override, "Custom", 10, "ov-seed");
+        seeded.Source = "seeder";
+        await _repository.UpsertStateSpanAsync(seeded, WriteOrigin.Live);
+        var (repository, changes) = AnnouncingRepository();
+        var later = Span(StateSpanCategory.Override, "Custom", 12, "ov-seed");
+        later.Source = "seeder";
+
+        await repository.ReplaceBySourceAsync("seeder", [later], origin);
+
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Updated.Cast<StateSpan>().Select(s => (s.OriginalId, s.EndTimestamp))
+            .Should().Equal(announced ? [("ov-a", (DateTime?)BatchDay.AddHours(12))] : []);
+        change.Settled.Should().HaveCount(announced ? 1 : 0);
+    }
+
+    /// <summary>A later step of the delete can delete a span an earlier step opened.</summary>
+    [Fact]
+    public async Task ReopenedSpans_AnnouncesOnlyTheSpansThatAreLive_AsStored()
+    {
+        await SeedOverrideChainAsync();
+        var (gone, hidden, kept) = (await RowIdAsync("ov-a"), await RowIdAsync("ov-b"), await RowIdAsync("ov-c"));
+        await _repository.DeleteStateSpanAsync("ov-a", WriteOrigin.Live);
+        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, primary: null, hidden);
+        var changes = new RecordingRecordChanges();
+
+        await ReopenedSpans.AnnounceAsync(_context, [gone, hidden, kept], changes, logger: null);
+        await ReopenedSpans.AnnounceAsync(_context, [gone], changes, logger: null);
+        await ReopenedSpans.AnnounceAsync(_context, [], changes, logger: null);
+
+        var change = changes.Changes.Should().ContainSingle().Subject;
+        change.Origin.Should().Be(WriteOrigin.Live);
+        change.Updated.Cast<StateSpan>().Select(s => s.RecordId).Should().BeEquivalentTo(new Guid?[] { hidden, kept });
+        change.Settled.Should().BeEquivalentTo([hidden, kept]);
+        change.Hidden.Should().Equal(hidden);
+    }
+
+    private async Task AssertReopenedAsync(RecordsChanged batch, string originalId, DateTime? end)
+    {
+        var change = batch.Changes.Should().ContainSingle().Subject;
+        (change.RecordType, change.Origin).Should().Be((typeof(StateSpan), WriteOrigin.Live));
+        change.Created.Concat(change.Deleted).Should().BeEmpty();
+        var span = change.Updated.Cast<StateSpan>().Should().ContainSingle().Subject;
+        (span.OriginalId, span.EndTimestamp).Should().Be((originalId, end));
+        change.Settled.Should().Equal(await RowIdAsync(originalId));
+    }
+
+    /// <summary>The batch sends the first override as stored, and its new span ends it.</summary>
+    [Fact]
+    public async Task ASpanSentAsStoredThatItsOwnBatchEnds_IsAnnouncedAsUpdated()
+    {
+        await SeedOverrideChainAsync();
+        var (repository, changes) = AnnouncingRepository();
+
+        await repository.BulkUpsertAsync(
+        [
+            Span(StateSpanCategory.Override, "Custom", 8, "ov-a"),
+            Span(StateSpanCategory.Override, "Custom", 9, "ov-new"),
+        ], WriteOrigin.Live);
+
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Created.Cast<StateSpan>().Should().ContainSingle().Which.OriginalId.Should().Be("ov-new");
+        var ended = change.Updated.Cast<StateSpan>().Should().ContainSingle().Subject;
+        (ended.OriginalId, ended.EndTimestamp).Should().Be(("ov-a", (DateTime?)BatchDay.AddHours(9)));
+    }
+
+    [Fact]
+    public async Task ACarryOfAHiddenSuspension_IsAnnouncedAsHidden()
+    {
+        var key = PumpSuspensionSpanKeys.OfStatus(Guid.NewGuid());
+        await _repository.UpsertStateSpanAsync(
+            Span(StateSpanCategory.PumpMode, nameof(PumpModeState.Suspended), 8, key), WriteOrigin.Backfill);
+        var hidden = await RowIdAsync(key);
+        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, primary: null, hidden);
+        var (repository, changes) = AnnouncingRepository();
+
+        await repository.CarryPumpModeSpansAsync(
+            new Dictionary<string, DateTime> { [key] = BatchDay.AddYears(-1) }, WriteOrigin.Live);
+
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Updated.Cast<StateSpan>().Should().ContainSingle().Which.RecordId.Should().Be(hidden);
+        change.Hidden.Should().Equal(hidden);
+    }
+
     [Fact]
     public async Task RestoreAsync_AnnouncesTheRestoredSpanAsCreated()
     {
@@ -3130,18 +4041,51 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task UpdateStateSpansAsync_AMovedCategory_AnnouncesTheOldFormAsDeleted()
+    public async Task UpdateStateSpansAsync_ASpanAPersonMovedSinceTheFoldReadIt_StaysAsThePersonLeftIt()
     {
         var (repository, changes) = AnnouncingRepository();
-        var span = await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-moved"), WriteOrigin.Live);
+        var read = await repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-moved"), WriteOrigin.Live);
+        await repository.UpdateStateSpanAsync("ov-moved", Span(StateSpanCategory.Illness, "Flu", 8, "ov-moved"), WriteOrigin.Live);
         changes.Announced.Clear();
-        span.Category = StateSpanCategory.TemporaryTarget;
+        read.EndTimestamp = BatchDay.AddHours(9);
 
-        await repository.UpdateStateSpansAsync([span], WriteOrigin.Live);
+        var updated = await repository.UpdateStateSpansAsync([read], WriteOrigin.Live);
 
-        var change = changes.Announced.Should().ContainSingle().Subject;
-        change.Updated.Cast<StateSpan>().Should().ContainSingle().Which.Category.Should().Be(StateSpanCategory.TemporaryTarget);
-        change.Deleted.Cast<StateSpan>().Should().ContainSingle().Which.Category.Should().Be(StateSpanCategory.Override);
+        updated.Should().Equal([null]);
+        var row = (await RowsForAsync("ov-moved")).Single();
+        (row.Category, row.State, row.EndTimestamp).Should().Be((nameof(StateSpanCategory.Illness), "Flu", null));
+        changes.Announced.SelectMany(c => c.Created.Concat(c.Updated).Concat(c.Deleted)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UpdateStateSpansAsync_AKeyAnotherRowHoldsSinceTheFoldReadIt_LeavesThatRow()
+    {
+        var read = await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "ov-key"), WriteOrigin.Live);
+        await _repository.UpdateStateSpanAsync("ov-key", Span(StateSpanCategory.Override, "Custom", 8, "ov-other-key"), WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Eating", 12, "ov-key", endHour: 13), WriteOrigin.Live);
+        read.EndTimestamp = BatchDay.AddHours(9);
+
+        (await _repository.UpdateStateSpansAsync([read], WriteOrigin.Live)).Should().Equal([null]);
+
+        var row = (await RowsForAsync("ov-key")).Single();
+        (row.State, row.StartTimestamp, row.EndTimestamp).Should().Be(("Eating", BatchDay.AddHours(12), BatchDay.AddHours(13)));
+    }
+
+    [Fact]
+    public async Task GetStateSpansKeyedAsync_ReadsTheRowOfEachKeyWhateverItsCategory()
+    {
+        await _repository.BulkUpsertAsync(
+        [
+            Span(StateSpanCategory.Exercise, "Run", 8, "k-run", endHour: 9),
+            Span(StateSpanCategory.Illness, "Flu", 10, "k-flu"),
+            Span(StateSpanCategory.Illness, "Flu", 11, "k-other"),
+        ], WriteOrigin.Live);
+        var hidden = await RowIdAsync("k-flu");
+        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, primary: null, hidden);
+
+        var read = await _repository.GetStateSpansKeyedAsync(["k-run", "k-flu", "k-none"]);
+
+        read.Select(s => s.OriginalId).Should().BeEquivalentTo("k-run", "k-flu");
     }
 
     [Fact]
@@ -3178,7 +4122,9 @@ public class StateSpanRepositoryTests : IDisposable
         {
             var snapshot = new PumpSnapshotEntity
             {
-                Id = Guid.CreateVersion7(), Timestamp = BatchDay.AddMinutes(i), SysUpdatedAt = BatchDay.AddMinutes(i),
+                Id = Guid.CreateVersion7(),
+                Timestamp = BatchDay.AddMinutes(i),
+                SysUpdatedAt = BatchDay.AddMinutes(i),
             };
             _context.PumpSnapshots.Add(snapshot);
             await repository.UpsertStateSpanAsync(new StateSpan
@@ -3351,8 +4297,35 @@ public class StateSpanRepositoryTests : IDisposable
     [InlineData(WriteOrigin.Backfill, false)]
     public async Task Keeping_the_end_of_a_refolded_suspension_marks_it_written_live_by_its_origin_alone(WriteOrigin origin, bool marked)
     {
+        var key = await SeedSuspensionThatLostItsEndAsync();
+
+        var kept = await _repository.KeepPumpModeSpanEndsAsync(BatchDay.AddYears(-1), origin);
+
+        kept.Should().Be(1);
+        (await RowsForAsync(key)).Single(r => r.DeletedAt == null).WrittenLive.Should().Be(marked);
+    }
+
+    [Fact]
+    public async Task KeepingTheEndOfAHiddenSuspension_IsAnnouncedAsHidden()
+    {
+        var key = await SeedSuspensionThatLostItsEndAsync();
+        var hidden = (await RowsForAsync(key)).Single(r => r.DeletedAt == null).Id;
+        await DuplicateGroups.LinkAsync(_context, RecordType.StateSpan, primary: null, hidden);
+        var (repository, changes) = AnnouncingRepository();
+
+        await repository.KeepPumpModeSpanEndsAsync(BatchDay.AddYears(-1), WriteOrigin.Live);
+
+        var change = changes.Announced.Should().ContainSingle().Subject;
+        change.Updated.Cast<StateSpan>().Should().ContainSingle().Which.RecordId.Should().Be(hidden);
+        change.Hidden.Should().Equal(hidden);
+    }
+
+    /// <summary>An open refolded suspension whose deleted row had an end.</summary>
+    /// <returns>The key both rows hold.</returns>
+    private async Task<string> SeedSuspensionThatLostItsEndAsync()
+    {
         const string treatment = "tx-suspend";
-        var key = PumpSuspensionSpanKeys.TreatmentPrefix + treatment;
+        var key = PumpSuspensionSpanKeys.DeviceEventPrefix + treatment;
         _context.DeviceEvents.Add(new DeviceEventEntity
         {
             Id = Guid.NewGuid(),
@@ -3371,11 +4344,7 @@ public class StateSpanRepositoryTests : IDisposable
         gone.DeletedAt = DateTime.UtcNow;
         _context.StateSpans.Add(gone);
         await _context.SaveChangesAsync();
-
-        var kept = await _repository.KeepPumpModeSpanEndsAsync(BatchDay.AddYears(-1), origin);
-
-        kept.Should().Be(1);
-        (await RowsForAsync(key)).Single(r => r.DeletedAt == null).WrittenLive.Should().Be(marked);
+        return key;
     }
 
     private sealed class OrderRecordingChanges(List<string> order) : IRecordChangePublisher

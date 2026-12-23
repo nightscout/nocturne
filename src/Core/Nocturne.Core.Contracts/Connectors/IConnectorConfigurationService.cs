@@ -21,8 +21,9 @@ public class ConnectorSecretsSaveResult
 
     /// <summary>
     /// Whether the save carried an API secret that the caller may not make into a credential
-    /// (<see cref="ConnectorSecretSaver.MayAdopt"/>), so the connector keeps it for its own use only
-    /// and no credential was made, changed or stopped.
+    /// (<see cref="ConnectorSecretSaver.MayAdopt"/>), or that the caller lost the access the request read
+    /// before it was made into one (<see cref="MemberAccessChangedException"/>), so the connector keeps it
+    /// for its own use only and no credential was made, changed or stopped.
     /// </summary>
     public bool NotAdopted { get; set; }
 }
@@ -31,18 +32,21 @@ public class ConnectorSecretsSaveResult
 /// The caller saving a connector's secrets, as far as adopting a Nightscout API secret goes: the
 /// maker of the credential it would become, and what the caller may give on the site.
 /// </summary>
-/// <param name="Maker">The member the adopted credential is stamped with.</param>
+/// <param name="Maker">
+/// The member the adopted credential is stamped with; null when the credential the caller presented lost
+/// its access before the save (<see cref="MemberAccessChangedException"/>), so the caller may not adopt.
+/// </param>
 /// <param name="GrantedScopes">The scopes the caller may give: those of its direct reason, not a team's.</param>
 /// <param name="HistoryClamped">Whether what the caller gives must read only the last 24 hours.</param>
-public sealed record ConnectorSecretSaver(CredentialMaker Maker, IReadOnlySet<string> GrantedScopes, bool HistoryClamped)
+public sealed record ConnectorSecretSaver(CredentialMaker? Maker, IReadOnlySet<string> GrantedScopes, bool HistoryClamped)
 {
     /// <summary>
     /// Whether the caller may make the secret into a credential. The credential carries
-    /// <see cref="Scope.HealthReadWrite"/> with no history limit, so only a caller who may change the
-    /// site's settings, and so may make credentials anyway, and whose own reads are not limited,
-    /// makes one: nothing a caller makes is wider than the caller.
+    /// <see cref="Scope.HealthReadWrite"/> with no history limit, so only a caller with a maker who may
+    /// change the site's settings, and so may make credentials anyway, and whose own reads are not
+    /// limited, makes one: nothing a caller makes is wider than the caller.
     /// </summary>
-    public bool MayAdopt => MayAdoptFor(GrantedScopes, HistoryClamped);
+    public bool MayAdopt => Maker is not null && MayAdoptFor(GrantedScopes, HistoryClamped);
 
     /// <summary>The rule <see cref="MayAdopt"/> applies, for a caller with no maker yet.</summary>
     public static bool MayAdoptFor(IReadOnlySet<string> grantedScopes, bool historyClamped) =>
@@ -109,9 +113,8 @@ public class ConnectorConfigurationResponse
     public IReadOnlyList<string> LockedKeys { get; set; } = [];
 
     /// <summary>
-    /// The address keys whose stored ciphertext does not decrypt under the current instance key
-    /// (<see cref="StoredConnectorConfiguration.Unreadable"/>). Each reads blank in
-    /// <see cref="Configuration"/>.
+    /// The address keys whose ciphertext is missing or does not decrypt. Plain origins remain readable
+    /// without an encryption key. Each unreadable address reads blank in <see cref="Configuration"/>.
     /// </summary>
     public IReadOnlyList<string> UnreadableAddresses { get; set; } = [];
 }
@@ -147,8 +150,8 @@ public interface IConnectorConfigurationService
     /// The runtime configuration stored in the database, never including secrets; connectors read
     /// those through <see cref="GetSecretsAsync"/>. Each address (a property whose schema marks it
     /// <c>x-address</c>) is in full, decrypted from where a save stored it, so a reader that shows the
-    /// configuration shows each in its shown form. An address that does not decrypt is blank and named
-    /// in <see cref="ConnectorConfigurationResponse.UnreadableAddresses"/>.
+    /// configuration shows each in its shown form. Unreadable addresses are blank and named in
+    /// <see cref="ConnectorConfigurationResponse.UnreadableAddresses"/>.
     /// </summary>
     /// <param name="connectorName">The connector name (e.g., "Dexcom")</param>
     /// <param name="ct">Cancels the operation</param>
@@ -282,8 +285,9 @@ public interface IConnectorConfigurationService
 
     /// <summary>
     /// The tenant's enabled connectors that read local clock time through its time zone history under
-    /// their stored configuration, each bound over the instance's settings as a run binds it. Reads no
-    /// secret or address. A stored document that is not a JSON object reads as disabled.
+    /// their stored configuration, each bound over the instance's settings as a run binds it. One with none
+    /// of its supported data types turned on reads nothing, so it is left out. Reads no secret or address. A
+    /// stored document that is not a JSON object reads as disabled.
     /// </summary>
     /// <param name="now">Now, which each connector's re-correction start is counted back from.</param>
     /// <param name="ct">Cancels the operation</param>
@@ -299,7 +303,7 @@ public interface IConnectorConfigurationService
     /// <param name="lastSyncAttempt">When the connector last attempted to sync</param>
     /// <param name="lastSuccessfulSync">When the connector last successfully completed a sync</param>
     /// <param name="lastErrorMessage">The detail of the most recent failure, for logs</param>
-    /// <param name="lastErrorReason">Why the most recent failure happened; cleared with an empty <paramref name="lastErrorMessage"/></param>
+    /// <param name="lastErrorReason">Why the most recent failure happened; cleared with an empty <paramref name="lastErrorMessage"/>, and both are cleared by a healthy write that passes neither</param>
     /// <param name="lastErrorAt">When the error occurred</param>
     /// <param name="isHealthy">Current health status</param>
     /// <param name="ct">Cancels the operation</param>

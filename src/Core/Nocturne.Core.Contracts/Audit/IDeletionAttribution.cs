@@ -21,9 +21,10 @@ public interface IDeletionAttribution
 {
     /// <summary>The soft-deleted rows among <paramref name="ids"/> of <paramref name="table"/>, each with who deleted it.</summary>
     /// <remarks>
-    /// A system actor writes no mutation audit row, so a system delete is known only by the absence of
-    /// a person's. A row is a person's delete when its <c>deleted_by_user</c> is set, when an audit
-    /// <c>delete</c> row names it, when a <c>bulk_delete</c> of its table was recorded within a minute of
+    /// A system actor's delete writes no mutation audit row that names a deleted row, and its
+    /// <c>bulk_delete</c> does not say which rows it covered, so a system delete is known only by the absence
+    /// of a person's. A row is a person's delete when its <c>deleted_by_user</c> is set, when an audit
+    /// <c>delete</c> row names it, when a person's <c>bulk_delete</c> of its table was recorded within a minute of
     /// its deletion, or when an <c>allow_reimport</c> of its table was recorded after it was deleted
     /// (which clears <c>deleted_by_user</c>). Otherwise it is a system delete when it was deleted after
     /// <paramref name="auditedSince"/>, while the log still holds every row a person wrote, and

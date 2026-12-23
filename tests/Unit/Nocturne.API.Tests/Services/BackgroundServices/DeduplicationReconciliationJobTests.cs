@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.BackgroundServices;
@@ -18,6 +19,7 @@ public class DeduplicationReconciliationJobTests
 
     private readonly Mock<IDuplicateReconciler> _dedup = new();
     private readonly List<string> _calls = [];
+    private readonly ListLogger<DeduplicationReconciliationJob> _logger = new();
 
     public DeduplicationReconciliationJobTests()
     {
@@ -42,6 +44,14 @@ public class DeduplicationReconciliationJobTests
 
         _calls.Should().Equal(["reconcile", "repair", "prune"], "a prune may only delete what reconcile has already passed");
         outcome.Should().Be(JobOutcome.Resume(null, Now + DeduplicationReconciliationJob.Interval));
+    }
+
+    [Fact]
+    public async Task A_run_logs_the_tenant_slug_with_what_it_merged()
+    {
+        await RunAsync(active: true);
+
+        _logger.Messages.Should().ContainSingle().Which.Should().Contain("tenant t: 0 groups merged");
     }
 
     [Fact]
@@ -77,8 +87,8 @@ public class DeduplicationReconciliationJobTests
     private async Task<JobOutcome> RunAsync(bool active, int attempts = 0)
     {
         await using var services = new ServiceCollection().AddSingleton(_dedup.Object).BuildServiceProvider();
-        var tenant = new TenantContext(Guid.CreateVersion7(), "t", "T", active, IsDemo: false);
-        return await new DeduplicationReconciliationJob(NullLogger<DeduplicationReconciliationJob>.Instance)
-            .RunAsync(new JobRun(tenant, null, attempts, services, Now), CancellationToken.None);
+        var context = new TenantContext(Guid.CreateVersion7(), "t", "T", active, IsDemo: false);
+        return await new DeduplicationReconciliationJob(_logger)
+            .RunAsync(new JobRun(context, null, attempts, services, Now), CancellationToken.None);
     }
 }

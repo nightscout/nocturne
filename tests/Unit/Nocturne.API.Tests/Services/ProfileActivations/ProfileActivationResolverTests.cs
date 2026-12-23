@@ -173,6 +173,18 @@ public sealed class ProfileActivationResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task ThePermanentReadSkipsATemporaryActivationAndReadsTheOneItRunsOver()
+    {
+        var permanent = Store(0, "Weekday");
+        var temporary = Store(Hour, "Sick", durationMs: Hour);
+        var resolver = Resolver();
+
+        (await resolver.GetAtAsync(T0 + Hour + Hour / 2))!.Activation.Id.Should().Be(temporary.Id);
+        (await resolver.GetPermanentAtAsync(T0 + Hour + Hour / 2))!.Activation.Id.Should().Be(permanent.Id);
+        (await resolver.GetPermanentAtAsync(T0 - Hour)).Should().BeNull("no permanent activation has started");
+    }
+
+    [Fact]
     public async Task APermanentActivationStartedDuringATemporaryOneWins()
     {
         Store(0, "Sick", durationMs: 3 * Hour);
@@ -217,6 +229,25 @@ public sealed class ProfileActivationResolverTests : IDisposable
         var careportal = Store(Hour, "Weekend", ProfileActivationPhase.Requested, enteredBy: "careportal");
 
         (await Resolver().GetAtAsync(T0 + 2 * Hour))!.Activation.Id.Should().Be(careportal.Id);
+    }
+
+    [Fact]
+    public async Task ACustomizedSnapshotThatLacksAScheduleKind_OfAProfileTheStoreDoesNotHold_IsReadAndNotScaledAgain()
+    {
+        Store(0, "Holiday", ProfileActivationPhase.Effective, percentage: 150, snapshot: Snapshot(1.5, everyKind: false), customized: true);
+
+        (await Resolver().GetAtAsync(T0 + Hour))!.Source.Should().Be(ProfileScheduleSource.CustomizedSnapshot);
+        (await BasalRates(Resolver()).GetBasalRateAsync(T0 + Hour)).Should().Be(1.5);
+    }
+
+    [Fact]
+    public async Task ASourceKnownByTwoNames_ReportsFromTheFirstOfThemOn()
+    {
+        var first = Store(0, "Rhys", ProfileActivationPhase.Effective, enteredBy: "openaps://AndroidAPS");
+        Store(Hour, "Weekend", ProfileActivationPhase.Requested, enteredBy: "openaps://AndroidAPS");
+        Store(5 * Hour, "Rhys", ProfileActivationPhase.Effective, enteredBy: null).App = "AAPS";
+
+        (await Resolver().GetAtAsync(T0 + 2 * Hour))!.Activation.Id.Should().Be(first.Id);
     }
 
     [Fact]

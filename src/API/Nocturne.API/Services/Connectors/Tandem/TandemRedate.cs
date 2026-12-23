@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.Connectors.Core.Extensions;
@@ -60,6 +61,10 @@ internal sealed record TandemRedateOptions(string? PumpSerial, DateOnly? From, D
 /// </param>
 /// <param name="Written">Rows an apply wrote.</param>
 /// <param name="Skipped">Changed rows an apply did not write because no live row held them by then.</param>
+/// <param name="HeldElsewhere">
+/// Records whose legacy id a live row of another source or category holds, which is left as it is. Counted
+/// where a table is read by legacy id alone.
+/// </param>
 internal sealed record TandemRedateTable(
     string Table,
     int Mapped,
@@ -75,7 +80,8 @@ internal sealed record TandemRedateTable(
     int? AheadBefore,
     int? AheadAfter,
     int Written,
-    int Skipped)
+    int Skipped,
+    int HeldElsewhere = 0)
 {
     /// <summary>Stored rows whose time differs from the pump's clock.</summary>
     public int Changed => Clock.Count + Zone.Count;
@@ -170,6 +176,7 @@ internal sealed class TandemRedate(
     IDeletionAttribution deletions,
     MutationAuditHorizon auditHorizon,
     IBasalRateResolver basalRates,
+    ITreatmentService treatments,
     TimeProvider time)
 {
     private const int AheadLimit = 10_000;
@@ -317,7 +324,8 @@ internal sealed class TandemRedate(
             await PlanTempBasalsAsync(records.Basals?.Spans ?? [], zone.Basals?.Spans, context, ct),
             await PlanLegacyAsync("device_events", deviceEvents, records.DeviceEvents,
                 TandemClockReads.Of(zone.DeviceEvents, r => r.LegacyId, r => (r.Timestamp, null)),
-                r => r.Timestamp, TimestampColumn, StoredRedate.Record, context, ct),
+                r => r.Timestamp, TimestampColumn, StoredRedate.Record, context, ct,
+                beforeWrite: (rows, token) => treatments.MovePumpSuspensionsAsync(rows, WriteOrigin.Backfill, token)),
             await PlanPumpSnapshotsAsync(history.DailyStatuses, context, ct),
             await PlanSystemEventsAsync(records.SystemEvents,
                 TandemClockReads.Of(zone.SystemEvents, r => r.OriginalId, r => (r.Mills.ToUtcDateTime(), null)), context, ct),
@@ -564,24 +572,38 @@ internal sealed class TandemRedate(
     {
         var changes = new Changeset<StateSpan>();
         var stored = 0;
+        var heldElsewhere = 0;
         foreach (var span in mapped)
         {
             if (span.OriginalId is not { } id || await stateSpans.GetStateSpanByIdAsync(id, ct) is not { } row)
                 continue;
 
+            if (row.Source != Source || row.Category != span.Category)
+            {
+                heldElsewhere++;
+                continue;
+            }
+
             stored++;
-            if (row.StartTimestamp == span.StartTimestamp && row.EndTimestamp == span.EndTimestamp)
+            var end = span.EndTimestamp ?? row.EndTimestamp + (span.StartTimestamp - row.StartTimestamp);
+            if (row.StartTimestamp == span.StartTimestamp && row.EndTimestamp == end)
                 continue;
 
             var before = row.StartTimestamp;
             row.StartTimestamp = span.StartTimestamp;
-            row.EndTimestamp = span.EndTimestamp;
+            row.EndTimestamp = end;
             changes.Add(row, Guid.Empty, new TandemRedateMove(before, span.StartTimestamp), clockReads(span));
         }
 
         var mappedCount = mapped.Count(span => span.OriginalId is not null);
         return new TablePlan(
-            changes.Summary("state_spans") with { Mapped = mappedCount, Stored = stored, NotStored = mappedCount - stored },
+            changes.Summary("state_spans") with
+            {
+                Mapped = mappedCount,
+                Stored = stored,
+                NotStored = mappedCount - stored - heldElsewhere,
+                HeldElsewhere = heldElsewhere,
+            },
             _ => Task.FromResult((0, 0)),
             async (stop, token) =>
             {

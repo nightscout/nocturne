@@ -87,6 +87,16 @@ internal interface IV4ToLegacyProjectionService
     Task<IReadOnlyDictionary<Guid, Guid>> GetServedPrimaryIdsAsync(
         IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
 
+    /// <summary>What <paramref name="write"/> changed of the treatments reads serve, for the records it hid as copies.</summary>
+    Task<ServedCopies> GetServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
+
+    /// <summary>
+    /// What <paramref name="write"/> changed of the treatments stored records are served as, by the records it deleted
+    /// and by those of <paramref name="besideStored"/> it inserted for a treatment that keeps a stored record.
+    /// </summary>
+    Task<ServedReshape> GetReshapedAsync(
+        LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default);
+
     /// <summary>
     /// <see cref="GetStateSpanTreatmentIdAsync"/> for each of <paramref name="ids"/> some span has, one
     /// read per span table.

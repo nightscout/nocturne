@@ -2,6 +2,7 @@ using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V1;
 using Nocturne.API.Services.Legacy;
@@ -412,6 +413,148 @@ public class TreatmentsPostUpsertTests : IDisposable
         await SendAsync(route, invalid);
 
         (await StoredAsync()).Should().ContainSingle().Which.Carbs.Should().Be(20);
+    }
+
+    private const string Loop = "loop";
+    private const string ImportLabel = "mongodb-import";
+
+    private async Task<Dictionary<string, object?>> StoreMealAsync(string? source)
+    {
+        var meal = Fields(null, null, carbs: 30, insulin: 2, preBolus: 15);
+        if (source is not null)
+            meal["data_source"] = source;
+        await SendAsync(Route.Post, meal);
+        return meal;
+    }
+
+    private async Task<List<string?>> PartSourcesAsync()
+    {
+        _context.ChangeTracker.Clear();
+        return
+        [
+            .. await _context.Boluses.AsNoTracking().Select(b => b.DataSource).ToListAsync(),
+            .. await _context.CarbIntakes.AsNoTracking().Select(c => c.DataSource).ToListAsync(),
+        ];
+    }
+
+    private async Task<string> StoredBolusIdAsync() =>
+        (await StoredAsync()).Single(t => t.Insulin > 0).Id
+        ?? throw new InvalidOperationException("The stored bolus has no id.");
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ImportLabel)]
+    public async Task A_v1_put_of_a_meal_by_id_names_a_source_and_claims_none_of_its_parts(string? stored)
+    {
+        var meal = await StoreMealAsync(stored);
+        (await PartSourcesAsync()).Should().OnlyContain(s => s == stored);
+        meal["_id"] = await StoredBolusIdAsync();
+        meal["data_source"] = Loop;
+        meal["notes"] = "edited";
+
+        await SendAsync(Route.Put, meal);
+
+        (await PartSourcesAsync()).Should().NotBeEmpty().And.OnlyContain(s => s == stored);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ImportLabel)]
+    public async Task A_v1_put_that_splits_a_meal_stored_whole_keeps_every_part_under_the_stored_source(string? stored)
+    {
+        await _service.CreateTreatmentsAsync([new Treatment
+        {
+            EventType = "Meal Bolus",
+            CreatedAt = At,
+            Mills = DateTimeOffset.Parse(At).ToUnixTimeMilliseconds(),
+            Carbs = 30,
+            Insulin = 2,
+            DataSource = stored,
+        }]);
+        (await PartSourcesAsync()).Should().HaveCount(2).And.OnlyContain(s => s == stored);
+        var bolusId = await StoredBolusIdAsync();
+        var meal = Fields(null, null, carbs: 30, insulin: 2, preBolus: 15);
+        meal["_id"] = bolusId;
+        meal["data_source"] = Loop;
+
+        await SendAsync(Route.Put, meal);
+
+        (await PartSourcesAsync()).Should().HaveCount(2).And.OnlyContain(s => s == stored);
+        var bolusLegacyId = (await _context.Boluses.AsNoTracking().SingleAsync()).LegacyId;
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).LegacyId.Should().NotBe(bolusLegacyId, "the PUT split the meal");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ImportLabel)]
+    public async Task A_v1_post_that_splits_a_meal_stored_whole_claims_both_halves_for_the_uploader(string? stored)
+    {
+        await _service.CreateTreatmentsAsync([new Treatment
+        {
+            EventType = "Meal Bolus",
+            CreatedAt = At,
+            Mills = DateTimeOffset.Parse(At).ToUnixTimeMilliseconds(),
+            Carbs = 30,
+            Insulin = 2,
+            DataSource = stored,
+        }]);
+        var meal = Fields(null, null, carbs: 30, insulin: 2, preBolus: 15);
+        meal["data_source"] = Loop;
+
+        await SendAsync(Route.Post, meal);
+
+        (await PartSourcesAsync()).Should().HaveCount(2).And.OnlyContain(s => s == Loop);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ImportLabel)]
+    public async Task A_v1_put_of_a_treatment_by_id_names_a_source_and_claims_none_of_its_parts(string? stored)
+    {
+        var fields = Fields(null, null, carbs: 20, notes: "first");
+        if (stored is not null)
+            fields["data_source"] = stored;
+        await SendAsync(Route.Post, fields);
+        fields["_id"] = (await StoredAsync()).Single().Id;
+        fields["data_source"] = Loop;
+        fields["notes"] = "second";
+
+        await SendAsync(Route.Put, fields);
+
+        (await StoredAsync()).Should().ContainSingle().Which.Notes.Should().Be("second");
+        (await PartSourcesAsync()).Should().NotBeEmpty().And.OnlyContain(s => s == stored);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ImportLabel)]
+    public async Task A_v1_post_replacing_the_same_meal_claims_its_parts_for_the_uploader(string? stored)
+    {
+        var meal = await StoreMealAsync(stored);
+        meal["data_source"] = Loop;
+        meal["notes"] = "again";
+
+        await SendAsync(Route.Post, meal);
+
+        (await PartSourcesAsync()).Should().NotBeEmpty().And.OnlyContain(s => s == Loop);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ImportLabel)]
+    public async Task A_v1_post_replacing_the_same_treatment_claims_it_for_the_uploader(string? stored)
+    {
+        var fields = Fields(null, null, carbs: 20, notes: "first");
+        if (stored is not null)
+            fields["data_source"] = stored;
+        await SendAsync(Route.Post, fields);
+        fields["data_source"] = Loop;
+        fields["notes"] = "second";
+
+        await SendAsync(Route.Post, fields);
+
+        (await StoredAsync()).Should().ContainSingle().Which.Notes.Should().Be("second");
+        (await PartSourcesAsync()).Should().NotBeEmpty().And.OnlyContain(s => s == Loop);
     }
 
     private static object Carbs(string eventType, double carbs, string? notes = null) =>

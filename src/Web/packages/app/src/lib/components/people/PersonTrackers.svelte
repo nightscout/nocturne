@@ -20,7 +20,10 @@
 
   function when(tracker: V4TrackerStatus): string {
     const hours = tracker.hoursUntilEvent;
-    if (hours != null) return hours <= 0 ? "overdue" : `in ${formatAge(hours)}`;
+    if (hours != null) {
+      // @wc-include
+      return hours <= 0 ? "overdue" : `in ${formatAge(hours)}`;
+    }
     return tracker.ageHours != null ? formatAge(tracker.ageHours) : "";
   }
 </script>

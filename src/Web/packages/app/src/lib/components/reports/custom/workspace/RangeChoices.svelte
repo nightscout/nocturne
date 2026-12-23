@@ -56,9 +56,7 @@
   {#if reasons.length > 0}
     <div id="{id}-reasons" class="space-y-0.5">
       {#each reasons as r (r.reason)}
-        <p class="text-xs text-muted-foreground">
-          {formatList(r.labels, "unit")}: {r.reason}
-        </p>
+        <p class="text-xs text-muted-foreground">{formatList(r.labels, "unit")}: {r.reason}</p>
       {/each}
     </div>
   {/if}

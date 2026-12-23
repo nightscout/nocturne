@@ -328,12 +328,14 @@
       </Card>
     {/snippet}
 
-    {void (await Promise.all([
-      definitionsQuery,
-      activeInstancesQuery,
-      historyInstancesQuery,
-      presetsQuery,
-    ]))}
+    {
+      void (await Promise.all([
+        definitionsQuery,
+        activeInstancesQuery,
+        historyInstancesQuery,
+        presetsQuery,
+      ]))
+    }
 
     <Tabs.Root bind:value={activeTab} class="space-y-6">
       <Tabs.List variant="wrap">
@@ -419,7 +421,7 @@
 <TrackerCompletionDialog
   bind:open={isCompleteDialogOpen}
   instanceId={completingInstance?.id ?? null}
-  instanceName={completingInstance?.definitionName ?? "tracker"}
+  instanceName={completingInstance?.definitionName}
   category={completingDefinition?.category}
   definitionId={completingInstance?.definitionId}
   onClose={() => {
@@ -488,7 +490,7 @@
         <Input
           id="presetName"
           bind:value={formPresetName}
-          placeholder="e.g., G7 Sensor (Left Arm)"
+          placeholder="For example, G7 Sensor (Left Arm)"
         />
       </div>
       <div class="space-y-2">
@@ -510,7 +512,7 @@
         <Textarea
           id="presetNotes"
           bind:value={formPresetDefaultStartNotes}
-          placeholder="e.g., Left arm, upper"
+          placeholder="For example, left arm, upper"
         />
         <p class="text-xs text-muted-foreground">
           These notes will be pre-filled when applying this preset.

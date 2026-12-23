@@ -17,7 +17,7 @@
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import FigureStrip, { type Figure } from "#lib/components/reports/FigureStrip.svelte";
   import ChartKey, { type ChartKeyItem } from "#lib/components/charts/print/ChartKey.svelte";
-  import { aidAlgorithmLabels } from "#lib/components/patient/labels.js";
+  import { aidAlgorithmLabels } from "#lib/components/patient/labels.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { bgDelta, bgLabel, convertToDisplayUnits, formatList } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
@@ -136,7 +136,7 @@
     if ((primary?.algorithms?.length ?? 0) > 0)
       list.push({
         label: "From",
-        value: formatList((primary?.algorithms ?? []).map((a) => aidAlgorithmLabels[a])),
+        value: formatList((primary?.algorithms ?? []).map((a) => aidAlgorithmLabels()[a])),
       });
     return list;
   });
@@ -210,9 +210,9 @@
               </li>
               {#if settingsSignal}
                 <li>
-                  Only the bias at {settingsSignal} gives information about your settings. The readings
-                  at longer horizons include all the actions of the loop after the prediction. The prediction
-                  assumed that these actions would not occur.
+                  Only the bias at {settingsSignal} gives information about your settings. The
+                  readings at longer horizons include all the actions of the loop after the
+                  prediction. The prediction assumed that these actions would not occur.
                 </li>
               {/if}
               <li>
@@ -318,9 +318,9 @@
                   }}
                 >
                   {#each curves as curve (curve.curve)}
-                    <ToggleGroup.Item value={curve.curve ?? ""}
-                      >{curveLabel(curve.curve)}</ToggleGroup.Item
-                    >
+                    <ToggleGroup.Item value={curve.curve ?? ""}>
+                      {curveLabel(curve.curve)}
+                    </ToggleGroup.Item>
                   {/each}
                 </ToggleGroup.Root>
               {/if}
@@ -342,9 +342,11 @@
 
             <div
               class="space-y-2"
-              {@attach contextsHidden
-                ? undefined
-                : loopAnalysisMark("loop-analysis-prediction-accuracy.contexts")}
+              {@attach 
+                contextsHidden
+                  ? undefined
+                  : loopAnalysisMark("loop-analysis-prediction-accuracy.contexts")
+              }
             >
               <h3 class="px-1 text-sm font-medium">{curveLabel(detail.curve)} by context</h3>
               {#if contextsHidden}
@@ -354,9 +356,8 @@
                 </p>
               {:else}
                 <p class="px-1 text-xs text-muted-foreground">
-                  The context of a prediction is what occurred in the {spanHoursText(
-                    response.contextLookbackMs
-                  )} before it.
+                  The context of a prediction is what occurred in the
+                  {spanHoursText(response.contextLookbackMs)} before it.
                   {#if (detail.contexts ?? []).includes(PredictionContext.Adjusted)}
                     Override, temporary target or exercise includes low "eating soon" temporary
                     targets. So some predictions made just before a meal are in that context, not in
@@ -380,9 +381,10 @@
         {/if}
 
         <p class="px-1 text-xs text-muted-foreground">
-          {plural(kinds.length, ["# curve", "# curves"])} from the predictions that your loop uploaded.
-          The report pairs each prediction with the reading within 2.5 minutes of its horizon. Unmatched
-          horizons had no reading. Excluded horizons were in a sensor error or a compression low.
+          {plural(kinds.length, ["# curve", "# curves"])} from the predictions that your loop
+          uploaded. The report pairs each prediction with the reading within 2.5 minutes of its
+          horizon. Unmatched horizons had no reading. Excluded horizons were in a sensor error or a
+          compression low.
         </p>
       {/if}
     {/if}

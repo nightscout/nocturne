@@ -1,9 +1,5 @@
 <script lang="ts">
-  import {
-    CARB_LABEL_Y,
-    CARB_MARKER_POINTS,
-    MARKER_HALF_WIDTH,
-  } from "../icons/marker-shapes.js";
+  import { CARB_LABEL_Y, CARB_MARKER_POINTS, MARKER_HALF_WIDTH } from "../icons/marker-shapes.js";
   import type { TreatmentBubble } from "../view/nightscout-sizing.js";
   import { getChartContext } from "layerchart";
   import { getGlucoseChartContext } from "../context.svelte.js";
@@ -18,9 +14,9 @@
     treatmentId: string;
     onMarkerClick: (treatmentId: string) => void;
     /**
-     * Whether to draw the grams label. The track turns it off where the text
-     * would collide with a neighbour's; the glyph itself always draws. The
-     * meal name is governed by `label` alone: pass null to withhold it.
+     * Whether to draw the grams label. The track turns it off where the text would collide with a
+     * neighbour's; the glyph itself always draws. The meal name is governed by `label` alone: pass
+     * null to withhold it.
      */
     showLabel?: boolean;
     /** Laid out for paper: the labels print larger and in ink. */
@@ -113,7 +109,9 @@
       dy="0.35em"
       text-anchor="end"
       pointer-events="none"
-      class="{printed ? 'text-2xs fill-foreground' : 'text-4xs fill-entry-carbs opacity-80'} font-medium"
+      class="{printed
+        ? 'text-2xs fill-foreground'
+        : 'text-4xs fill-entry-carbs opacity-80'} font-medium"
     >
       {label}
     </text>

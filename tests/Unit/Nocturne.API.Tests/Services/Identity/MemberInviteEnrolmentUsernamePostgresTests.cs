@@ -1,8 +1,8 @@
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -82,14 +82,11 @@ public class MemberInviteEnrolmentUsernamePostgresTests(MemberInviteEnrolmentUse
         members,
         new MemberInviteRepository(contexts),
         new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
-        contexts,
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
         new FakeTimeProvider(Now),
         NullLogger<MemberInviteService>.Instance,
-        AccountLinkRoutes.Off,
-        new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
-        InertTeamStaff.Announcer());
+        TestDirectMembership.Build(contexts, new FakeTimeProvider(Now)));
 
     private MemberInviteService Service(Seeded s) =>
         InviteService(Contexts(s.Tenant), new TenantMembershipRepository(Contexts(s.Tenant), AccountLinkRoutes.Off));

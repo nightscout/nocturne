@@ -122,7 +122,7 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
                 bolusCalculations: bolusCalcRepo,
                 profileActivations: ProfileActivationTestDeps.Repository(_context)),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         _service = new TreatmentService(
@@ -443,6 +443,19 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
         _events.Verify(e => e.OnCreatedAsync(
             It.Is<IReadOnlyList<Treatment>>(c => c.Count == 1 && c[0].Carbs == 30.0 && c[0].Insulin == null),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>The carbs half takes the meal's sync key, which the carbs it replaces still hold.</summary>
+    [Fact]
+    public async Task A_v1_put_of_a_sync_keyed_meal_stored_before_the_split_keeps_one_carb_intake_under_the_carbs_id()
+    {
+        var stored = Parse(MealWithId);
+        (stored.DataSource, stored.SyncIdentifier) = ("aaps", "sync-1");
+        await _service.CreateTreatmentsAsync([stored]);
+
+        await PutAsync(MealWithId);
+
+        await OneSplitMealAsync("6a1f000000000000000000dd");
     }
 
     [Fact]

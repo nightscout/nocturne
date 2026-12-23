@@ -485,8 +485,15 @@ public class AlexaService : IAlexaService
 
     private async Task<string?> SpeakBgAsync(SpeechRequest request)
     {
+        // NIGHTSCOUT-COMPAT: Nightscout 15.0.9 speaks the newest sgv with no upper bound; a reading dated
+        // hours ahead is left out here so it is not the current one.
         var entries = await _entries.QueryEntriesAsync(
-            new EntryQuery { Type = "sgv", Count = 1 },
+            new EntryQuery
+            {
+                Type = "sgv",
+                Count = 1,
+                ToMills = DeviceClockSkew.LatestCredible(request.Now.UtcDateTime).ToMills(),
+            },
             request.CancellationToken
         );
         var latest = entries.FirstOrDefault();
@@ -610,7 +617,7 @@ public class AlexaService : IAlexaService
         var preamble = request.Pwd is { } pwd
             ? Translate("virtAsstPreamble3person", request.Locale, pwd)
             : Translate("virtAsstPreamble", request.Locale);
-        var totalBasal = Convert.ToDouble(current["totalbasal"], CultureInfo.InvariantCulture);
+        var totalBasal = SourceNumber.Of(current["totalbasal"]) ?? 0;
 
         if (current["treatment"] is Treatment { Duration: { } duration } tempBasal)
         {
@@ -769,7 +776,7 @@ public class AlexaService : IAlexaService
         }
 
         var display = await _glucoseUnits.UsesMmolAsync(request.CancellationToken)
-            ? LegacyMmol.DeltaDisplay(LegacyMmol.Delta(RecentMean(delta), Convert.ToDouble(delta["mean5MinsAgo"], CultureInfo.InvariantCulture)))
+            ? LegacyMmol.DeltaDisplay(LegacyMmol.Delta(RecentMean(delta), SourceNumber.Of(delta["mean5MinsAgo"]) ?? 0))
             : (string)delta["display"];
 
         return Translate(
@@ -782,8 +789,8 @@ public class AlexaService : IAlexaService
     }
 
     private static double RecentMean(Dictionary<string, object> delta) =>
-        Convert.ToDouble(((Dictionary<string, object>)delta["previous"])["mean"], CultureInfo.InvariantCulture)
-        + Convert.ToDouble(delta["absolute"], CultureInfo.InvariantCulture);
+        (SourceNumber.Of(((Dictionary<string, object>)delta["previous"])["mean"]) ?? 0)
+        + (SourceNumber.Of(delta["absolute"]) ?? 0);
 
     private async Task<IEnumerable<DeviceStatus>> RecentPumpStatusesAsync(SpeechRequest request)
     {
@@ -808,8 +815,7 @@ public class AlexaService : IAlexaService
         properties.TryGetValue(name, out var value)
         && value is Dictionary<string, object?> dictionary
         && dictionary.TryGetValue(key, out var number)
-        && number != null
-            ? Convert.ToDouble(number, CultureInfo.InvariantCulture)
+            ? SourceNumber.Of(number)
             : null;
 
     /// <summary>

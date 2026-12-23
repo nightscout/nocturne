@@ -6,8 +6,10 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.NocturneRemote.Services;
@@ -135,6 +137,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             "[{ConnectorSource}] The remote Nocturne instance at {Url} rejected the connector's credential",
             ConnectorSource,
             _resolvedBaseUrl);
+        TrackFailedAuthentication(ConnectorSyncReason.SignInSecretRefused);
         return AuthenticationFailedResult();
     }
 
@@ -154,6 +157,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         return new SyncResult
         {
             Success = false,
+            Reason = ConnectorSyncReason.SourceUnreachable,
             Message = unanswered,
             Errors = { unanswered },
         };
@@ -270,7 +274,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
                     SyncDataType.Glucose => CrawlV4Async<SensorGlucose>(type, NocturneRemoteConstants.SensorGlucose, await GlucoseFromAsync(request, type.ToString(), cancellationToken)),
                     SyncDataType.ManualBG => CrawlV4Async<BGCheck>(type, NocturneRemoteConstants.BGChecks, await ResumeBoundAsync(type)),
                     SyncDataType.Boluses => CrawlV4Async<Bolus>(type, NocturneRemoteConstants.Boluses, await ResumeBoundAsync(type)),
-                    SyncDataType.TempBasals => CrawlV4Async<TempBasal>(type, NocturneRemoteConstants.TempBasals, await ResumeBoundAsync(type)),
+                    SyncDataType.TempBasals => SyncTempBasalsAsync(await ResumeBoundAsync(type), request.To, config, result, cancellationToken),
                     SyncDataType.BasalInjections => CrawlV4Async<BasalInjection>(type, NocturneRemoteConstants.BasalInjections, await ResumeBoundAsync(type)),
                     SyncDataType.CarbIntake => CrawlV4Async<CarbIntake>(type, NocturneRemoteConstants.CarbIntake, await ResumeBoundAsync(type)),
                     SyncDataType.BolusCalculations => CrawlV4Async<BolusCalculation>(type, NocturneRemoteConstants.BolusCalculations, await ResumeBoundAsync(type)),
@@ -317,6 +321,72 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         return outcome;
     }
 
+    /// <remarks>
+    ///     A temp basal publish deletes the stored spans its batch lacks, from the batch's first start to its
+    ///     last, so each batch must hold every span the remote has there. A page cuts the list anywhere among the
+    ///     spans of one start: what the page before it held is still at the remote, and the spans at the oldest
+    ///     start of a full page are written by a publish that deletes none, since the next page can hold more. They
+    ///     are published again as a complete read once a page starts below them or the pages end, which shows that
+    ///     no more of them are to come. A crawl that stops earlier leaves them to the one that resumes there.
+    /// </remarks>
+    private Task SyncTempBasalsAsync(
+        DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
+        CancellationToken ct)
+    {
+        IReadOnlySet<string> pageBefore = new HashSet<string>();
+        List<TempBasal> unjudged = [];
+        return CrawlAsync(SyncDataType.TempBasals, from, to,
+            PagesAsync,
+            span => span.StartTimestamp,
+            page => PublishByRouteAsync(
+                ImportHelper.PrepareForImport(page), config, ct, publish: Recorrecting ? null : PublishPageAsync),
+            config, result, ct);
+
+        async IAsyncEnumerable<TempBasal[]> PagesAsync(DateTime? pageFrom, DateTime? pageTo)
+        {
+            unjudged = [];
+            await foreach (var page in FetchPagesAsync<TempBasal>(NocturneRemoteConstants.TempBasals, pageFrom, pageTo, config, ct))
+                yield return page;
+
+            if (unjudged.Count > 0 && !await PublishByRouteAsync(unjudged, config, ct, publish: JudgeAsync))
+                throw new InvalidOperationException("The store refused the oldest temp basals of the crawl.");
+        }
+
+        Task<bool> JudgeAsync(
+            IConnectorPublisher publisher, IEnumerable<TempBasal> spans, string source, WriteOrigin origin,
+            CancellationToken token) =>
+            publisher.Treatments.PublishTempBasalsAsync(spans, source, origin, token, kept: pageBefore);
+
+        async Task<bool> PublishPageAsync(
+            IConnectorPublisher publisher, IEnumerable<TempBasal> page, string source, WriteOrigin origin,
+            CancellationToken token)
+        {
+            var spans = page.ToList();
+            if (unjudged.Count > 0 && spans.Max(Start) < Start(unjudged[0])
+                && !await JudgeAsync(publisher, unjudged, source, origin, token))
+                return false;
+
+            var oldest = spans.Min(Start);
+            var full = spans.Count >= config.MaxCount;
+            var whole = spans.Where(span => !full || Start(span) > oldest).ToList();
+            var cut = spans.Where(span => full && Start(span) == oldest).ToList();
+
+            var landed = (whole.Count == 0 || await publisher.Treatments.PublishTempBasalsAsync(
+                    whole, source, origin, token, kept: pageBefore))
+                && (cut.Count == 0 || await publisher.Treatments.PublishTempBasalsAsync(
+                    cut, source, origin, token, reconcile: false));
+
+            var ids = spans.Select(span => span.LegacyId!).ToHashSet();
+            if (whole.Count == 0)
+                ids.UnionWith(pageBefore);
+            pageBefore = ids;
+            unjudged = cut;
+            return landed;
+        }
+
+        static DateTime Start(TempBasal span) => RecordTime.AtMillisecond(span.StartTimestamp);
+    }
+
     private async Task SyncStateSpansAsync(
         DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
         HashSet<SyncDataType> activeTypes, CancellationToken ct)
@@ -324,7 +394,8 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         var spans = await CrawlAsync(SyncDataType.StateSpans, from, to,
             (pageFrom, pageTo) => FetchPagesAsync<StateSpan>(NocturneRemoteConstants.StateSpans, pageFrom, pageTo, config, ct),
             s => s.StartTimestamp,
-            page => PublishByRouteAsync(page, config, ct),
+            async page => await PublishByRouteAsync(
+                await WithoutReopenedAsync(ImportHelper.PrepareStateSpansForImport(page), ct), config, ct),
             config, result, ct);
 
         // A crawl that resumed below its bound replayed spans there, so the activations reach as far.
@@ -333,6 +404,30 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             await PublishRecordTypeAsync(result, activeTypes,
                 activations.Select(ToProfileActivation).ToList(), config, ct,
                 "profile activations");
+    }
+
+    /// <summary>
+    ///     <paramref name="page"/> less each span with no end whose original id names a stored live span with the
+    ///     same start and an end, whatever category a person moved it to. The store writes a span again with the end
+    ///     it is sent, so the remote's open copy of an exercise this instance has ended would reopen it. Ids and
+    ///     starts are compared as the store keeps them: an id in its stored case
+    ///     (<see cref="LegacyIdCase.Stored"/>) and a start at the millisecond (<see cref="RecordTime.AtMillisecond"/>).
+    ///     A key <see cref="ImportHelper.PrepareStateSpansForImport"/> gives carries the connector's prefix and is never
+    ///     uuid-shaped, so the case rule changes only an id that reaches here unprefixed.
+    /// </summary>
+    private async Task<List<StateSpan>> WithoutReopenedAsync(List<StateSpan> page, CancellationToken ct)
+    {
+        var open = page.Where(span => span is { EndTimestamp: null, OriginalId: not null }).ToList();
+        if (open.Count == 0 || Publisher is not { IsAvailable: true } publisher)
+            return page;
+
+        var stored = await publisher.Metadata.GetStateSpansKeyedAsync([.. open.Select(span => span.OriginalId!)], ct);
+        var ended = stored.Where(span => span.EndTimestamp is not null).Select(AsStored).ToHashSet();
+
+        return [.. page.Where(span => span.EndTimestamp is not null || !ended.Contains(AsStored(span)))];
+
+        static (string?, DateTime) AsStored(StateSpan span) =>
+            (LegacyIdCase.Stored(span.OriginalId), RecordTime.AtMillisecond(span.StartTimestamp));
     }
 
     /// <summary>
@@ -427,7 +522,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             {
                 var kept = page.Where(activity => !IsReadFromItsOwnEndpoint(activity, activeTypes)).ToList();
                 readElsewhere += page.Count - kept.Count;
-                return PublishByRouteAsync(kept, config, ct);
+                return PublishByRouteAsync(ImportHelper.PrepareActivitiesForImport(kept), config, ct);
             },
             config, result, ct);
 
@@ -576,7 +671,8 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             if (last == cursor)
                 throw FetchFailed(
                     NocturneRemoteConstants.HeartRate,
-                    $"more readings share one time than the page size of {config.MaxCount}");
+                    $"more readings share one time than the page size of {config.MaxCount}",
+                    ConnectorSyncReason.FetchFailed);
 
             cursor = last;
             var heldAtCursor = window.Where(r => r.Timestamp == cursor).Select(r => r.Id).ToHashSet();
@@ -799,7 +895,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             // An envelope that parses supplies an empty page rather than a null one, so this is a
             // remote answering with the envelope and no page in it.
             if (page.Data == null)
-                throw FetchFailed(endpoint, "response carried no page");
+                throw FetchFailed(endpoint, "response carried no page", ConnectorSyncReason.AnswerUnreadable);
 
             var items = page.Data.ToArray();
             if (items.Length == 0)
@@ -809,7 +905,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
 
                 var stepTo = oldest is { } served ? EndOfMillisecond(served) : (DateTime?)null;
                 if (stepTo is null || stepTo >= to)
-                    throw FetchFailed(endpoint, $"the remote serves no further than {reachable} records of a window and its window did not advance");
+                    throw FetchFailed(endpoint, $"the remote serves no further than {reachable} records of a window and its window did not advance", ConnectorSyncReason.FetchFailed);
 
                 to = stepTo;
                 stepped = true;
@@ -819,7 +915,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             }
 
             if (stepped && timeOf is not null && items.Any(i => timeOf(i) > to))
-                throw FetchFailed(endpoint, $"the remote ignores the window, so records past the first {reachable} cannot be reached");
+                throw FetchFailed(endpoint, $"the remote ignores the window, so records past the first {reachable} cannot be reached", ConnectorSyncReason.FetchFailed);
 
             yield return items;
 

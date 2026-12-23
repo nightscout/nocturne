@@ -115,12 +115,37 @@ describe("timelineEntryText", () => {
     expect(
       timelineEntryText(
         entry({
+          kind: AlertTimelineEntryKind.AcknowledgementEnded,
+          actorKind: AlertActorKind.System,
+        })
+      )
+    ).toBe(
+      "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
+    );
+    expect(
+      timelineEntryText(
+        entry({
           kind: AlertTimelineEntryKind.Seen,
           actorKind: AlertActorKind.Clock,
           actorName: "Kitchen",
         })
       )
     ).toBe("Seen by Kitchen (clock)");
+  });
+
+  it("names the alert that silenced it, and says when the silence ended", () => {
+    const system = { actorKind: AlertActorKind.System, actorName: undefined };
+    expect(
+      timelineEntryText(
+        entry({ ...system, kind: AlertTimelineEntryKind.Superseded, supersededBy: "Urgent low" })
+      )
+    ).toBe('Silenced because "Urgent low" was active');
+    expect(timelineEntryText(entry({ ...system, kind: AlertTimelineEntryKind.Superseded }))).toBe(
+      "Silenced because an alert that replaces this one was active"
+    );
+    expect(
+      timelineEntryText(entry({ ...system, kind: AlertTimelineEntryKind.SupersessionEnded }))
+    ).toBe("The silence ended. The alert was still active.");
   });
 });
 

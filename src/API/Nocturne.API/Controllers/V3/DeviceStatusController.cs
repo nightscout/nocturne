@@ -6,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Legacy;
@@ -82,7 +83,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
 
         if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
         {
-            return StatusCode(304);
+            return this.NotModified();
         }
 
         // The documents are JSON nodes the timestamp reflection can't read, and the emitted
@@ -131,7 +132,8 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         if (result == null)
             return await DeviceStatusMissingAsync(id, cancellationToken);
 
-        return CreateV3SuccessResponse(ToDocument(result));
+        // No Last-Modified and no 304: see DocumentNotModified.
+        return CreateV3SuccessResponse(ApplyFieldSelection([ToDocument(result)], RequestedFields()).First());
     }
 
     /// <summary>
@@ -141,6 +143,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The <see cref="V3CreateResponse"/> for one document; the created records for an array.</returns>
     [HttpPost]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.DevicesReadWrite)]
     [NightscoutEndpoint("/api/v3/devicestatus")]
@@ -209,17 +212,17 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
                 );
                 // A create with isValid: false is not a duplicate of the status its id names: it
                 // deletes it, when the write names it (InvalidUploads in Services/V4).
-                if (existing != null && single.IsValid != false)
+                if (existing is { Id: { } existingId } && single.IsValid != false)
                 {
                     var sent = deviceStatusData.ValueKind == JsonValueKind.Array
                         ? deviceStatusData[0]
                         : deviceStatusData;
                     if (UnwrittenUpdateAnswer(
-                            V3Collection.DeviceStatus, sent, ToDocument(existing), existing.Id,
+                            V3Collection.DeviceStatus, sent, ToDocument(existing), existingId,
                             replace: true, deduplication: true) is { } refused)
                         return refused;
 
-                    return V3Deduplicated(existing.Id, existing.SrvModified);
+                    return V3Deduplicated(existingId, existing.SrvModified);
                 }
             }
         }
@@ -252,10 +255,12 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
     /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.DevicesReadWrite)]
     [NightscoutEndpoint("/api/v3/devicestatus/{id}")]
     [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
@@ -350,7 +355,9 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             V3Collection.DeviceStatus,
             permanent,
             ct => _deviceStatuses.DeleteDeviceStatusAsync(id, ct),
-            ct => _deviceStatuses.GetDeviceStatusTombstonesAsync(id, ct),
+            ct => IsPermanent(permanent)
+                ? _deviceStatuses.GetErasableRowsAsync(id, ct)
+                : _deviceStatuses.GetDeviceStatusTombstonesAsync(id, ct),
             "Device status not found",
             $"Device status with ID '{id}' was not found",
             cancellationToken);

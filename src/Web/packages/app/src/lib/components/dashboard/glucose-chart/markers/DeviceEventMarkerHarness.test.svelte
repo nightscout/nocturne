@@ -2,13 +2,14 @@
   import { DeviceEventMarker } from "@nocturne/charts";
   import { setGlucoseChartContext } from "@nocturne/charts";
   import type { GlucoseChartContext } from "@nocturne/charts";
-  import { DeviceEventType } from "#lib/api/index.js";
+  import { DeviceEventType, type LegacyConsumableKind } from "#lib/api/index.js";
 
   interface Props {
     isInferred?: boolean;
+    renewal?: LegacyConsumableKind;
   }
 
-  let { isInferred }: Props = $props();
+  let { isInferred, renewal }: Props = $props();
 
   // The marker reads only `printing` off the chart context.
   setGlucoseChartContext({ printing: false } as GlucoseChartContext);
@@ -21,5 +22,6 @@
     eventType={DeviceEventType.SensorStart}
     color="var(--chart-device-event)"
     {isInferred}
+    {renewal}
   />
 </svg>

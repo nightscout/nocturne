@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
-using Nocturne.API.Filters;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.SetupHub;
@@ -24,7 +23,6 @@ namespace Nocturne.API.Controllers.V4.Identity;
 [Route("api/v4/setup-hub/therapy")]
 [Produces("application/json")]
 [Authorize]
-[SetupRefusalFilter]
 public class SetupTherapyController(ITherapySetupService therapy) : ControllerBase, IWriteScopedController
 {
     public string WriteScope => Scope.TherapyReadWrite;

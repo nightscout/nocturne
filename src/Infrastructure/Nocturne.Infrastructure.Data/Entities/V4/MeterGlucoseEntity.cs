@@ -8,9 +8,12 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// PostgreSQL entity for blood glucose meter readings
 /// Maps to Nocturne.Core.Models.V4.MeterGlucose
 /// </summary>
-[Table("meter_glucose")]
-public class MeterGlucoseEntity : V4TimeSeriesEntityBase, IDeviceAttributedEntity, IWriteBackTracked, IUpstreamFingerprinted
+[Table(TableName)]
+public class MeterGlucoseEntity : V4TimeSeriesEntityBase, IDeviceAttributedEntity, IWriteBackSent, IUpstreamFingerprinted
 {
+    /// <summary>The table's name, as a <see cref="Nocturne.Core.Models.StoredTombstone"/> names it.</summary>
+    public const string TableName = "meter_glucose";
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("upstream_fingerprint")]
@@ -20,6 +23,11 @@ public class MeterGlucoseEntity : V4TimeSeriesEntityBase, IDeviceAttributedEntit
     [AuditIgnored]
     [Column("written_live")]
     public bool WrittenLive { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("write_back_sent_fingerprint")]
+    public string? WriteBackSentFingerprint { get; set; }
 
     /// <summary>
     /// FK to the PatientDevice (meter) this reading is attributed to

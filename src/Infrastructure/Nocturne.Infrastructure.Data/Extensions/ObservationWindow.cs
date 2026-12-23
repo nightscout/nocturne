@@ -130,9 +130,9 @@ public static class ObservationWindow
                 var bounded = And(endsInWindow, startsInWindow);
                 return bounded is null ? rows : rows.Where(Combine(Expression.OrElse, isOpen, bounded)!);
             case OpenSpanRule.OnlyWhenStartedInWindow:
-                if (endsInWindow is not null)
+                if (from is { } fromValue)
                 {
-                    var startedInWindow = Compare(start, () => from.Value, Expression.GreaterThanOrEqual);
+                    var startedInWindow = Compare(start, () => fromValue, Expression.GreaterThanOrEqual);
                     rows = rows.Where(Combine(Expression.OrElse, endsInWindow, And(isOpen, startedInWindow))!);
                 }
                 break;

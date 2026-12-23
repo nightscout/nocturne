@@ -13,7 +13,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// Behavioural assertions that the per-category public-share RLS policy
 /// (<see cref="ShareRlsPolicy.PolicyName"/>) actually enforces category visibility in
 /// PostgreSQL: a public share (<c>app.is_share</c>='true') sees a governed table only when
-/// its scope is in <c>app.visible_categories</c>, a hidden table is never visible to a share,
+/// its scope is in <c>app.visible_categories</c>, a hidden table is never visible to a share, a partly
+/// shared one only in the rows <see cref="ShareDataCategories.PartlySharedTables"/> names,
 /// a share with no/empty CSV is denied all categorized data (fail-closed), and a non-share
 /// owner sees everything. Uses raw Npgsql so the assertions cover what Postgres does, not EF.
 /// </summary>
@@ -268,17 +269,39 @@ public class RlsShareCategoryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Share_SeesNoStateSpans(bool fullHistory)
+    public async Task Share_WithGlucose_SeesOnlyTheMarkedPeriodsOfItsWindow(bool fullHistory)
     {
         var tenant = Guid.NewGuid();
         await SeedStateSpansAsync(tenant);
+        await SeedMarkedPeriodsAsync(tenant);
 
         await using var conn = await _fx.OpenAppConnectionAsync();
         await SetShareContextAsync(conn, tenant, isShare: true,
             visibleCategories: "glucose.read,treatments.read,stepcount.read,devices.read", fullHistory: fullHistory);
 
-        (await StateSpanStatesAsync(conn, tenant)).Should().BeEmpty(
-            "state_spans has no governing scope, so no share sees it, running or not");
+        string[] inWindow = ["marked-running", "marked-ended-1-hour-ago"];
+        (await StateSpanStatesAsync(conn, tenant)).Should().BeEquivalentTo(
+            fullHistory ? [.. inWindow, "marked-ended-2-days-ago"] : inWindow,
+            "a profile or an override is never a share's, running or not");
+    }
+
+    [Theory]
+    [InlineData("treatments.read,stepcount.read,devices.read")]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task Share_WithoutGlucose_SeesNoStateSpan(string? visibleCategories)
+    {
+        var tenant = Guid.NewGuid();
+        await SeedStateSpansAsync(tenant);
+        await SeedMarkedPeriodsAsync(tenant);
+
+        await using var conn = await _fx.OpenAppConnectionAsync();
+        await SetShareContextAsync(
+            conn, tenant, isShare: true, visibleCategories: visibleCategories ?? string.Empty, fullHistory: true);
+        if (visibleCategories is null)
+            await conn.ExecuteAsync("RESET app.visible_categories");
+
+        (await StateSpanStatesAsync(conn, tenant)).Should().BeEmpty();
     }
 
     /// <summary>
@@ -413,6 +436,18 @@ public class RlsShareCategoryTests
             tenantId);
     }
 
+    private async Task SeedMarkedPeriodsAsync(Guid tenantId)
+    {
+        await using var conn = await _fx.OpenMigratorConnectionAsync();
+        await conn.PinTenantAsync(tenantId);
+        await ExecuteAsync(conn,
+            "INSERT INTO state_spans (id, tenant_id, category, state, start_timestamp, end_timestamp, created_at, updated_at) VALUES " +
+            "(gen_random_uuid(), @tid, 'DataExclusion', 'marked-running', now() - interval '3 days', NULL, now(), now()), " +
+            "(gen_random_uuid(), @tid, 'DataExclusion', 'marked-ended-2-days-ago', now() - interval '4 days', now() - interval '2 days', now(), now()), " +
+            "(gen_random_uuid(), @tid, 'DataExclusion', 'marked-ended-1-hour-ago', now() - interval '30 hours', now() - interval '1 hour', now(), now())",
+            tenantId);
+    }
+
     private static async Task<List<string>> StateSpanStatesAsync(NpgsqlConnection conn, Guid tenantId)
     {
         await using var cmd = conn.CreateCommand();
@@ -455,8 +490,17 @@ public class RlsShareCategoryTests
             var scope = ShareDataCategories.GoverningScopeFor(table);
             if (scope is null)
             {
-                usingExpr.Should().NotContain("visible_categories",
-                    $"{table} is hidden from shares, so its policy must not be unlockable by any category");
+                if (ShareDataCategories.SharedRowsFor(table) is { } shared)
+                {
+                    usingExpr.Should().Contain($"'{shared.Category}'", $"a share reads only those rows of {table}")
+                        .And.Contain($"'{shared.Scope}'", $"{table}'s shared rows take {shared.Scope}");
+                }
+                else
+                {
+                    usingExpr.Should().NotContain("visible_categories",
+                        $"{table} is hidden from shares, so its policy must not be unlockable by any category");
+                }
+
                 if (ShareDataCategories.SpanEndColumnFor(table) is { } end)
                 {
                     usingExpr.Should().Contain("history_clamped",
@@ -510,6 +554,27 @@ public class RlsShareCategoryTests
                         $"{table} is deliberately unclamped (no per-row time), so its policy must not carry the clamp");
                 }
             }
+        }
+    }
+
+    [Fact]
+    public async Task EveryTenantScopedTable_ReadsTheShareSettingsOncePerQuery()
+    {
+        await using var conn = await _fx.OpenAppConnectionAsync();
+        await conn.PinTenantAsync(Guid.NewGuid());
+
+        _fx.TenantScopedTableNames.Should().NotBeEmpty();
+        foreach (var table in _fx.TenantScopedTableNames)
+        {
+            await using var read = new NpgsqlCommand($"SELECT * FROM {table}");
+            var plan = await QueryPlans.ExplainAsync(conn, read);
+
+            plan.Descendants("Subplan Name").Should().Contain(
+                name => name.StartsWith("InitPlan"), $"{table}'s policy tests the settings before the scan: {plan}");
+            plan.Descendants("Filter").Should().NotContain(
+                filter => filter.Contains("app.is_share") || filter.Contains("app.visible_categories")
+                    || filter.Contains("app.share_full_history") || filter.Contains("app.history_clamped"),
+                $"a setting in a filter is read again for every row of {table}: {plan}");
         }
     }
 

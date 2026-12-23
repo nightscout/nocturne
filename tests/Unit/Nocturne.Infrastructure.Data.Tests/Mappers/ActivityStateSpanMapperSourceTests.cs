@@ -1,13 +1,13 @@
 using FluentAssertions;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Mappers;
 
 /// <summary>
-/// A state span's Source carries the connector that wrote it, displacing the uploader name it used
-/// to hold. Pins both directions of that displacement, including the fallbacks that keep rows
-/// written before the change readable.
+/// A state span's Source is the data source that wrote it, never the uploader name an activity was
+/// entered under, which the metadata keeps. A stored row whose Source is that name still reads back.
 /// </summary>
 [Trait("Category", "Unit")]
 public class ActivityStateSpanMapperSourceTests
@@ -32,19 +32,55 @@ public class ActivityStateSpanMapperSourceTests
     }
 
     [Fact]
-    public void ToStateSpan_falls_back_to_the_uploader_name_when_no_connector_wrote_it()
+    public void ToStateSpan_stores_no_source_for_an_activity_that_only_names_who_entered_it()
     {
-        // The v1 activity API path: no connector is publishing, so EnteredBy stays the source.
         var activity = Exercise();
         activity.EnteredBy = "xdrip";
 
-        ActivityStateSpanMapper.ToStateSpan(activity).Source.Should().Be("xdrip");
+        var span = ActivityStateSpanMapper.ToStateSpan(activity);
+        var read = ActivityStateSpanMapper.ToActivity(span)!;
+
+        span.Source.Should().BeNull();
+        (read.EnteredBy, read.DataSource).Should().Be(("xdrip", null));
     }
 
     [Fact]
-    public void ToStateSpan_falls_back_to_nightscout_when_neither_is_present()
+    public void ToStateSpan_stores_no_source_when_neither_is_present()
     {
-        ActivityStateSpanMapper.ToStateSpan(Exercise()).Source.Should().Be("nightscout");
+        ActivityStateSpanMapper.ToStateSpan(Exercise()).Source.Should().BeNull();
+    }
+
+    [Fact]
+    public void ToActivity_reads_a_distance_and_an_energy_kept_as_text_the_same_on_any_server()
+    {
+        using var _ = new CultureScope("de-DE");
+        var span = ActivityStateSpanMapper.ToStateSpan(Exercise());
+        span.Metadata = new Dictionary<string, object> { ["distance"] = "5.25", ["energy"] = 310.5 };
+
+        var activity = ActivityStateSpanMapper.ToActivity(span)!;
+
+        (activity.Distance, activity.Energy).Should().Be((5.25, 310.5));
+    }
+
+    [Fact]
+    public void ToActivity_serves_a_span_with_no_source_as_entered_by_nightscout()
+    {
+        var span = ActivityStateSpanMapper.ToStateSpan(Exercise());
+        span.Metadata = new Dictionary<string, object> { ["notes"] = "morning walk" };
+
+        var activity = ActivityStateSpanMapper.ToActivity(span)!;
+
+        activity.EnteredBy.Should().Be("nightscout");
+        activity.DataSource.Should().BeNull();
+    }
+
+    [Fact]
+    public void ToActivity_serves_a_span_with_no_source_and_no_metadata_as_entered_by_nightscout()
+    {
+        var span = ActivityStateSpanMapper.ToStateSpan(Exercise());
+
+        span.Metadata.Should().BeNull("the metadata read block is skipped, so the initializer serves the name");
+        ActivityStateSpanMapper.ToActivity(span)!.EnteredBy.Should().Be("nightscout");
     }
 
     [Fact]

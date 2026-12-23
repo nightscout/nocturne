@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Configurations.Constants;
 using Nocturne.Connectors.MyLife.Services;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Logging;
@@ -34,8 +35,9 @@ public class MyLifeAuthTokenProviderRetryTests
         handler.LoginAttempts.Should().Be(2, "a transport failure is worth exactly one more attempt");
     }
 
+    /// <summary>Unverified: no recorded MyLife answer to a wrong password is known.</summary>
     [Fact]
-    public async Task GetValidTokenAsync_DoesNotRetry_WhenMyLifeAnswersLoginWith401()
+    public async Task GetValidTokenAsync_DoesNotRetry_WhenMyLifeAnswersLoginWith401_Unverified()
     {
         var handler = new SoapHandler { LoginStatus = HttpStatusCode.Unauthorized };
 
@@ -46,21 +48,22 @@ public class MyLifeAuthTokenProviderRetryTests
     }
 
     /// <summary>
-    ///     MyLife's own bad-credentials answer: HTTP 200 carrying a LoginResult with no auth token.
+    ///     Unverified: that a 200 with a LoginResult without an auth token is how MyLife refuses a
+    ///     password is an assumption.
     /// </summary>
     [Fact]
-    public async Task GetValidTokenAsync_DoesNotRetry_WhenLoginReturnsNoAuthToken()
+    public async Task GetValidTokenAsync_DoesNotRetry_WhenLoginReturnsNoAuthToken_Unverified()
     {
         var handler = new SoapHandler { LoginResultJson = "{}" };
 
         var token = await AuthenticateAsync(handler);
 
         token.Should().BeNull();
-        handler.LoginAttempts.Should().Be(1, "a login answered without a token is a rejected credential");
+        handler.LoginAttempts.Should().Be(1, "a login answered without a token is final");
     }
 
     [Fact]
-    public async Task GetValidTokenAsync_DoesNotRetry_WhenMyLifeAnswersLoginWith403()
+    public async Task GetValidTokenAsync_DoesNotRetry_WhenMyLifeAnswersLoginWith403_Unverified()
     {
         var handler = new SoapHandler { LoginStatus = HttpStatusCode.Forbidden };
 
@@ -120,11 +123,11 @@ public class MyLifeAuthTokenProviderRetryTests
     }
 
     /// <summary>
-    ///     The sign-in answer MyLife gives for a wrong password is a 200 with no auth token, which
-    ///     is a refusal the tenant can fix, unlike a login that failed with a 5xx.
+    ///     Unverified: a 200 with no auth token is taken as a refusal the tenant can fix, unlike a login
+    ///     that failed with a 5xx.
     /// </summary>
     [Fact]
-    public async Task SignInFailureReason_WhenLoginReturnsNoAuthToken_SaysMyLifeDidNotAcceptTheSignIn()
+    public async Task SignInFailureReason_WhenLoginReturnsNoAuthToken_SaysMyLifeDidNotAcceptTheSignIn_Unverified()
     {
         var handler = new SoapHandler { LoginResultJson = "{}" };
         using var httpClient = new HttpClient(handler);
@@ -133,7 +136,7 @@ public class MyLifeAuthTokenProviderRetryTests
         var token = await provider.GetValidTokenAsync(config, CancellationToken.None);
 
         token.Should().BeNull();
-        provider.SignInFailureReason.Should().Contain("did not accept this sign-in");
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
     [Fact]
@@ -146,8 +149,7 @@ public class MyLifeAuthTokenProviderRetryTests
         var token = await provider.GetValidTokenAsync(config, CancellationToken.None);
 
         token.Should().BeNull();
-        provider.SignInFailureReason.Should().Contain("usually temporary")
-            .And.NotContain("did not accept this sign-in");
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
     private static async Task<string?> AuthenticateAsync(

@@ -149,12 +149,7 @@
 
         <div class="space-y-1.5">
           <Label for="bolus-insulin-type">Insulin type</Label>
-          <Input
-            id="bolus-insulin-type"
-            type="text"
-            bind:value={bolus.insulinType}
-            placeholder="e.g. Humalog"
-          />
+          <Input id="bolus-insulin-type" type="text" bind:value={bolus.insulinType} />
         </div>
 
         <div class="space-y-1.5">

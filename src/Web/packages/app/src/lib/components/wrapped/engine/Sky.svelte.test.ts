@@ -24,7 +24,7 @@ const layers = () => document.querySelectorAll(".layer");
 
 describe("Sky", () => {
   it("shows a horizon once its still is painted, then paints the story's next one", async () => {
-    render(Sky, { chapter: "Cover", ahead: ["dusk", "moonlight"] });
+    await render(Sky, { chapter: "Cover", ahead: ["dusk", "moonlight"] });
     await vi.waitFor(() => expect(painting("dusk")).toBeDefined());
     expect(painting("moonlight")).toBeUndefined();
     expect(horizon("dusk")?.classList.contains("shown")).toBe(false);
@@ -36,7 +36,7 @@ describe("Sky", () => {
   });
 
   it("fades the new chapter's sky in over the last one, then lets the last one go", async () => {
-    const view = render(Sky, { chapter: "Cover" });
+    const view = await render(Sky, { chapter: "Cover" });
     expect(layers()).toHaveLength(1);
 
     await view.rerender({ chapter: "Numbers" });

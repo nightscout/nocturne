@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
@@ -41,7 +43,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
     /// <summary>
     /// Get treatments with V3 API features including pagination, field selection, and advanced filtering.
-    /// Honors <c>If-None-Match</c> and <c>If-Modified-Since</c>, returning 304 when nothing changed.
+    /// Honors the <c>if-none-match</c> and <c>if-modified-since</c> query parameters, returning 304 when nothing changed.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
@@ -50,7 +52,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// </returns>
     /// <remarks>
     /// Supports the full V3 query parameter set including <see cref="V3FilterCriteria"/>-based filtering.
-    /// Conditional requests via If-None-Match and If-Modified-Since return 304 when data has not changed.
+    /// The if-none-match and if-modified-since query parameters return 304 when data has not changed; the headers are not read.
     /// </remarks>
     /// <response code="200">V3 collection of treatments.</response>
     /// <response code="304">Not modified.</response>
@@ -93,7 +95,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
         if (ShouldReturn304(lastModified, parameters))
         {
-            return StatusCode(304);
+            return this.NotModified();
         }
 
         _logger.LogDebug(
@@ -102,7 +104,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         );
 
         // Return Nightscout V3-compatible response: {"status": 200, "result": [...]}
-        return CreateV3SuccessResponse(treatmentsList);
+        return CreateV3SuccessResponse(ApplyFieldSelection(treatmentsList, parameters.Fields).ToList());
     }
 
     /// <summary>
@@ -135,7 +137,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         Response.Headers["ETag"] = FormatCursorETag(treatment.SrvModified ?? treatment.Mills);
         Response.Headers["Cache-Control"] = "private, max-age=60";
 
-        return CreateV3SuccessResponse(treatment);
+        // No Last-Modified and no 304: see DocumentNotModified.
+        return CreateV3SuccessResponse(ApplyFieldSelection([treatment], RequestedFields()).First());
     }
 
     /// <summary>
@@ -156,6 +159,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// <response code="400">Invalid treatment data, or a value the store can never keep; the refusal is kept in the rejected uploads.</response>
     /// <response code="500">Internal server error.</response>
     [HttpPost]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
     [NightscoutEndpoint("/api/v3/treatments")]
@@ -188,15 +192,15 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             );
             // A create with isValid: false is not a duplicate of the treatment its id names: it
             // deletes it (InvalidUploads in Services/V4).
-            if (existingTreatment != null && treatment.IsValid != false)
+            if (existingTreatment is { Id: { } existingId } && treatment.IsValid != false)
             {
                 if (UnwrittenUpdateAnswer(
                         V3Collection.Treatments, await SentBodyAsync(cancellationToken),
-                        ToV3Document(existingTreatment, existingTreatment.Id), existingTreatment.Id,
+                        ToV3Document(existingTreatment, existingId), existingId,
                         replace: true, deduplication: true) is { } refused)
                     return refused;
 
-                return V3Deduplicated(existingTreatment.Id, existingTreatment.SrvModified);
+                return V3Deduplicated(existingId, existingTreatment.SrvModified);
             }
         }
 
@@ -298,11 +302,13 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// <response code="410">The treatment was deleted.</response>
     /// <response code="500">Internal server error.</response>
     [HttpPut("{id}")]
+    [V3UploadDate]
     [Authorize]
     [BufferRequestBody]
     [RequireScope(Scope.TreatmentsReadWrite)]
     [NightscoutEndpoint("/api/v3/treatments/:id")]
     [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
@@ -323,14 +329,18 @@ public class TreatmentsController : BaseV3Controller<Treatment>
                 return CreateV3ErrorResponse(400, "Treatment data is required");
             }
 
+            var sent = await SentBodyAsync(cancellationToken);
+            if (EmptyBodyRefusal(sent) is { } empty)
+                return empty;
+
             var stored = await _treatmentService.GetTreatmentByIdAsync(id, cancellationToken);
             if (stored is null && treatment.IsValid == false)
                 return ImmutableFieldRefusal("isValid");
 
             if (stored is not null
-                && UnwrittenUpdateAnswer(
-                    V3Collection.Treatments, await SentBodyAsync(cancellationToken),
-                    ToV3Document(stored, stored.Id), id, replace: true) is { } answer)
+                && (UnwrittenUpdateAnswer(
+                        V3Collection.Treatments, sent, ToV3Document(stored, stored.Id), id, replace: true)
+                    ?? UndatedReplaceRefusal(sent)) is { } answer)
                 return answer;
 
             // Ensure the ID matches
@@ -446,6 +456,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [RequireScope(Scope.TreatmentsReadWrite)]
     [NightscoutEndpoint("/api/v3/treatments/:id")]
     [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
@@ -458,6 +469,9 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     )
     {
         _logger.LogDebug("V3 treatment PATCH requested for {Id}", id);
+
+        if (EmptyBodyRefusal(patchData) is { } empty)
+            return empty;
 
         if (await _treatmentService.GetTreatmentByIdAsync(id, cancellationToken) is not { } stored)
             return await TreatmentMissingAsync(id, cancellationToken);

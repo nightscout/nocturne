@@ -168,7 +168,7 @@ public class CobCalculator(
         // Every value comes from the in-memory snapshot, so the tick loop makes no DB round trips.
         // The bolus plus net basal activity the async IOB total gives, computed in-memory.
         InsulinActivity ActivityAt(long t) =>
-            ActivityOf(iobCalculator.FromBoluses(boluses ?? [], snapshot, t))
+            ActivityOf(iobCalculator.FromBoluses(boluses ?? [], snapshot, t, deliveredUntil: time))
             + ActivityOf(iobCalculator.FromTempBasals(tempBasals ?? [], snapshot, scheduledUnder, t, deliveredUntil: time));
 
         var acc = new Accumulator();
@@ -403,7 +403,7 @@ public class CobCalculator(
     /// The device COB that holds at <paramref name="time"/> by <see cref="DeviceReadings.At"/>; a pump
     /// reports no COB. Null where the calculation holds.
     /// </summary>
-    internal async Task<CobResult?> GetDeviceCobAsync(long time, bool live, CancellationToken ct = default)
+    public async Task<CobResult?> GetDeviceCobAsync(long time, bool live, CancellationToken ct = default)
     {
         if ((await DeviceReadings.ReadAtAsync(apsSnapshotRepo, null, time, live, ct)).Cob is not { } reading)
             return null;
@@ -415,6 +415,8 @@ public class CobCalculator(
             Device = reading.Device,
             Mills = reading.CobTime,
             ReportedByDevice = true,
+            DeviceAlgorithm = reading.Algorithm,
+            DeviceHoldsUntil = reading.CobHoldsUntil,
         };
     }
 

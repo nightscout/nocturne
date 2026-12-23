@@ -169,12 +169,12 @@ internal sealed class AlertExcursionEventEntityConfiguration : IEntityTypeConfig
             .HasDatabaseName("ix_alert_excursion_events_excursion_occurred");
         entity.HasIndex(e => e.AlertInstanceId);
 
-        // An excursion is acknowledged once and never un-acknowledged, so of two concurrent
-        // acknowledgements the second save fails here and rolls back its own columns with it.
+        // An excursion holds one standing acknowledgement, so of two concurrent acknowledgements the
+        // second save fails here and rolls back its own columns with it.
         entity.HasIndex(e => e.AlertExcursionId)
             .IsUnique()
-            .HasFilter("kind = 'Acknowledged'")
-            .HasDatabaseName("ux_alert_excursion_events_acknowledged");
+            .HasFilter("kind = 'Acknowledged' AND ended_at IS NULL")
+            .HasDatabaseName("ux_alert_excursion_events_standing_acknowledgement");
     }
 }
 

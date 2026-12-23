@@ -41,7 +41,7 @@ vi.mock("#lib/api/generated/roles.generated.remote.js", () => ({
 import AccessRequestsPage from "./+page.svelte";
 
 async function approveSamAsViewer() {
-  render(AccessRequestsPage);
+  await render(AccessRequestsPage);
   await page.getByText("Viewer", { exact: true }).first().click();
   await page.getByRole("button", { name: "Approve" }).first().click();
 }
@@ -53,7 +53,7 @@ describe("access requests approval", () => {
   });
 
   it("offers only the roles the approver can grant", async () => {
-    render(AccessRequestsPage);
+    await render(AccessRequestsPage);
 
     await expect.element(page.getByRole("checkbox", { name: "Viewer" }).first()).toBeVisible();
     expect(page.getByRole("checkbox", { name: "Owner" }).elements()).toHaveLength(0);
@@ -77,7 +77,7 @@ describe("access requests approval", () => {
     await approveSamAsViewer();
 
     const alerts = page.getByRole("alert");
-    await expect.element(alerts).toHaveTextContent("'statistics.read' is not a known permission.");
+    await expect.element(alerts).toMatchTextContent("'statistics.read' is not a known permission.");
     expect(alerts.elements()).toHaveLength(1);
 
     const alert = alerts.element();

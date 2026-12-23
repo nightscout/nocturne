@@ -3,6 +3,7 @@
         <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
+        <WarningsAsErrors>$(WarningsAsErrors);CS8601;CS8602;CS8604;CS8620;CS8629</WarningsAsErrors>
         <IsPackable>false</IsPackable>
         <IsTestProject>true</IsTestProject>
         <NoWarn>$(NoWarn);NU1608;NU1605</NoWarn>
@@ -47,5 +48,9 @@
     </ItemGroup>
     <ItemGroup>
         <Compile Include="..\Nocturne.Connectors.Nightscout.Tests\TestSupport\PreBolusSplittingNightscout.cs" Link="TestSupport\PreBolusSplittingNightscout.cs" />
+        <!-- The migration source reader and the write-back write detector the data-pass guard shares with the migration guard. -->
+        <Compile Include="..\Nocturne.Infrastructure.Data.Tests\Migrations\MigrationSourceFiles.cs" Link="TestSupport\MigrationSourceFiles.cs" />
+        <Compile Include="..\Nocturne.Infrastructure.Data.Tests\Migrations\WriteBackWrites.cs" Link="TestSupport\WriteBackWrites.cs" />
+        <Compile Include="..\Nocturne.Infrastructure.Data.Tests\OfflineDbContext.cs" Link="TestSupport\OfflineDbContext.cs" />
     </ItemGroup>
 </Project>

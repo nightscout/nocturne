@@ -1,3 +1,6 @@
+using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.NocturneRemote.Configurations;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -20,6 +23,12 @@ namespace Nocturne.Connectors.NocturneRemote;
 ///     and a context whose curve is its formulation's catalogue default takes the curve of that
 ///     insulin when it holds one the person set. A temp basal keeps the empty id.
 ///     <para>
+///     A temp basal whose origin the remote holds as a default, not yet judged or with no snapshot near
+///     enough to judge it by, comes with <see cref="TempBasalOriginEvidence.Uploader"/>, so this instance
+///     judges it against the snapshots it has. One that the remote links to a snapshot is settled by that
+///     link, which is not imported, so it comes as the loop's.
+///     </para>
+///     <para>
 ///     A temp basal also loses the duration its uploader sent, so it is served whole as every
 ///     connector's is (<see cref="TempBasalUploadedFields.DisownDuration"/>).
 ///     </para>
@@ -30,6 +39,8 @@ namespace Nocturne.Connectors.NocturneRemote;
 /// </remarks>
 public static class ImportHelper
 {
+    private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<NocturneRemoteConnectorConfiguration>();
+
     /// <summary>
     ///     Prepares a collection of V4 records for import into the local instance.
     /// </summary>
@@ -38,6 +49,16 @@ public static class ImportHelper
         var list = records.ToList();
         foreach (var record in list)
         {
+            // Reads the remote's legacy id, so it comes before that is replaced.
+            if (record is TempBasal judged)
+                (judged.Origin, judged.OriginEvidence) = TempBasalOriginProvenance.EvidenceOf(judged) switch
+                {
+                    TempBasalOriginEvidence.Uploader or TempBasalOriginEvidence.Uncorroborated => judged.ApsSnapshotId is null
+                        ? (judged.Origin, TempBasalOriginEvidence.Uploader)
+                        : (TempBasalOrigin.Algorithm, TempBasalOriginEvidence.Snapshot),
+                    var evidence => (judged.Origin, evidence),
+                };
+
             record.LegacyId = record.Id.ToString();
             record.Id = Guid.Empty;
 
@@ -59,6 +80,11 @@ public static class ImportHelper
                     tempBasal.ApsSnapshotId = null;
                     TempBasalUploadedFields.DisownDuration(tempBasal);
                     break;
+                // AAPS expects whole minutes on imports. Notes have no end time to derive them from.
+                case Note { IsAnnouncement: true, AdditionalProperties: { } fields }
+                    when KeptField.Double(fields, StateSpanMetadataExtensions.UploadedDurationKey) is { } minutes:
+                    fields[StateSpanMetadataExtensions.UploadedDurationKey] = Math.Round(minutes);
+                    break;
                 case DeviceEvent deviceEvent:
                     deviceEvent.DeviceId = null;
                     break;
@@ -66,6 +92,56 @@ public static class ImportHelper
         }
 
         return list;
+    }
+
+    /// <summary>
+    ///     Keys each remote state span under this connector's prefix and the id the remote names it by: its
+    ///     original id, or else its row id. The store holds one live span per original id whatever its source,
+    ///     so a span the remote stored under the key a local connector also writes would otherwise share that
+    ///     connector's row. A Profile span keeps its id, which the profile activation it is published as is
+    ///     keyed by.
+    /// </summary>
+    public static List<StateSpan> PrepareStateSpansForImport(IEnumerable<StateSpan> spans)
+    {
+        var list = spans.ToList();
+        foreach (var span in list.Where(span => span.Category != StateSpanCategory.Profile))
+        {
+            if ((span.OriginalId ?? span.Id) is { Length: > 0 } id)
+                span.OriginalId = MirrorKey(id);
+            span.Id = null;
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    ///     Keys each remote activity stored as a state span (<see cref="ActivityDestination.StateSpan"/>) as
+    ///     <see cref="PrepareStateSpansForImport"/> keys the span it was projected from: the remote serves an
+    ///     Exercise, Illness, Travel or Motion span on its state-span list and again as an activity named by the
+    ///     same id, so one remote span reached by both crawls is one row. Heart rates, step counts and sleep
+    ///     sessions keep the remote's id.
+    /// </summary>
+    public static List<Activity> PrepareActivitiesForImport(IEnumerable<Activity> activities)
+    {
+        var list = activities.ToList();
+        foreach (var activity in list)
+        {
+            if (activity.Id is { Length: > 0 } id && ActivityRouting.Classify(activity) == ActivityDestination.StateSpan)
+                activity.Id = MirrorKey(id);
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    ///     The prefixed key of <paramref name="id"/>, or <paramref name="id"/> in its stored case when the prefixed
+    ///     key would not fit <c>original_id</c>, as the <c>RekeyMirroredStateSpans</c> migration leaves such a row.
+    /// </summary>
+    private static string MirrorKey(string id)
+    {
+        var stored = LegacyIdCase.Stored(id);
+        var key = LegacyIds.Of(stored);
+        return key.Length <= ColumnLengths.StateSpan.LegacyId ? key : stored;
     }
 
     /// <summary>

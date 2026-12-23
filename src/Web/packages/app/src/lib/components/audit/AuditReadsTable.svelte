@@ -184,14 +184,17 @@
     },
     {
       id: "readBy",
-      accessorFn: (row) => row.actorName ?? row.credentialFingerprint ?? "anonymous",
+      accessorFn: (row) =>
+        row.actorName ?? row.credentialFingerprint ?? /* @wc-include */ "anonymous",
       header: ({ column }) =>
         renderSnippet(sortableHeaderSnippet, {
           column,
           label: "Read by",
         }),
       cell: ({ row }) =>
-        row.original.actorName ?? row.original.credentialFingerprint ?? "anonymous",
+        row.original.actorName ??
+        row.original.credentialFingerprint ??
+        /* @wc-include */ "anonymous",
     },
     // Endpoint column
     {

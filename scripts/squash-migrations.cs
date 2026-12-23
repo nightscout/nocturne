@@ -7,8 +7,14 @@
 // MigrationBaselineAttribute and DatabaseInitializationExtensions.EnsureReachesBaselineAsync
 // refuse anything older.
 //
-// Squash to the last migration a release shipped, never to one only main has: an instance
-// on that release must already hold the id the baseline reuses.
+// Each release upgrades only from the one before it: once release N is tagged, squash main to N's
+// last migration, and N+1's release notes state N as the minimum. Never squash to a migration only
+// main has: an instance on the release must already hold the id the baseline reuses. An instance that
+// cannot finish N's migrations needs a patch release of N; no later release can rescue it.
+//
+// After a squash, delete the tests that seed before a squashed migration and the guard allowlist
+// entries that name one; both stay readable at the tag. A branch with a migration dated before the
+// baseline regenerates it, or it sorts ahead of the baseline on a fresh database.
 //
 // Usage:
 //   dotnet run scripts/squash-migrations.cs -- squash <migration-id> <release>
@@ -41,7 +47,7 @@ using Nocturne.Infrastructure.Data.Interceptors;
 using Npgsql;
 using static ProcessHelpers;
 
-const string PostgresImage = "postgres:17.6";
+const string PostgresImage = "postgres:17.12";
 const string Database = "nocturne";
 const string MigratorPassword = "squash-migrator";
 

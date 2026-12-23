@@ -14,7 +14,6 @@ using Nocturne.API.Services.Relay;
 using Nocturne.Core.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Authorization;
 
@@ -42,8 +41,10 @@ public class OidcAuthService : IOidcAuthService
     private readonly ITenantRepository _tenants;
     private readonly IRelaySignIn _relaySignIn;
     private readonly SignInCompletion _signIn;
+    private readonly IOidcProviderGrantService _providerGrants;
     private readonly PendingIdentityLinkService _pendingLinks;
     private readonly IDataProtector _stateProtector;
+    private readonly ITimeLimitedDataProtector _providerUserProtector;
     private readonly OidcOptions _options;
     private readonly BaseDomainOptions _baseDomain;
     private readonly ILogger<OidcAuthService> _logger;
@@ -62,6 +63,7 @@ public class OidcAuthService : IOidcAuthService
     /// <param name="tenantCreationInvites">Reads the tenant-creation link a tenantless login returns to.</param>
     /// <param name="tenants">Finds the sole tenant a tenantless host serves, for a join link handed out there.</param>
     /// <param name="signIn">Finishes a login once the identity is proved and admitted.</param>
+    /// <param name="providerGrants">Keeps the refresh token of a provider whose grant is revoked when the identity goes.</param>
     /// <param name="relaySignIn">Authenticates this instance to Nocturne Relay's sign-in broker and checks its ID tokens.</param>
     /// <param name="pendingLinks">Offers a refused identity to the account its verified address names.</param>
     /// <param name="dataProtectionProvider">Provider for the protector that authenticates the state parameter.</param>
@@ -80,6 +82,7 @@ public class OidcAuthService : IOidcAuthService
         ITenantCreationInviteService tenantCreationInvites,
         ITenantRepository tenants,
         SignInCompletion signIn,
+        IOidcProviderGrantService providerGrants,
         IRelaySignIn relaySignIn,
         PendingIdentityLinkService pendingLinks,
         IDataProtectionProvider dataProtectionProvider,
@@ -99,9 +102,13 @@ public class OidcAuthService : IOidcAuthService
         _tenantCreationInvites = tenantCreationInvites;
         _tenants = tenants;
         _signIn = signIn;
+        _providerGrants = providerGrants;
         _relaySignIn = relaySignIn;
         _pendingLinks = pendingLinks;
         _stateProtector = dataProtectionProvider.CreateProtector("Nocturne.Oidc.State");
+        _providerUserProtector = dataProtectionProvider
+            .CreateProtector("Nocturne.Oidc.ProviderUser")
+            .ToTimeLimitedDataProtector();
         _options = options.Value;
         _baseDomain = baseDomainOptions.Value;
         _logger = logger;
@@ -114,7 +121,8 @@ public class OidcAuthService : IOidcAuthService
     public async Task<OidcAuthorizationRequest> GenerateAuthorizationUrlAsync(
         Guid? providerId,
         string? returnUrl = null,
-        string? tenantSlug = null
+        string? tenantSlug = null,
+        string? upstream = null
     )
     {
         OidcProvider provider;
@@ -157,14 +165,20 @@ public class OidcAuthService : IOidcAuthService
             TenantSlug = tenantSlug,
         };
 
-        return await BuildAuthorizationUrlAsync(provider, stateData, returnUrl);
+        return await BuildAuthorizationUrlAsync(provider, stateData, returnUrl, upstream: upstream);
     }
 
+    /// <remarks>
+    /// <c>upstream</c> is, for Nocturne Relay, the upstream provider (<see cref="RelayUpstreams"/>) to
+    /// send the person straight to, past the relay's chooser. It is refused for any other provider, and
+    /// for one the relay's discovery document does not list.
+    /// </remarks>
     private async Task<OidcAuthorizationRequest> BuildAuthorizationUrlAsync(
         OidcProvider provider,
         OidcStateData stateData,
         string? returnUrl,
-        string callbackPath = LoginCallbackPath
+        string callbackPath = LoginCallbackPath,
+        string? upstream = null
     )
     {
         var discoveryDoc =
@@ -173,19 +187,26 @@ public class OidcAuthService : IOidcAuthService
                 $"Could not fetch OIDC discovery document for {provider.Name}"
             );
 
+        var idp = upstream is null
+            ? null
+            : (provider.IsNocturneRelay ? RelayUpstreams.Listed(discoveryDoc, upstream) : null)
+                ?? throw new InvalidOperationException($"{provider.Name} does not offer sign-in with that provider");
+
         if (provider.IsNocturneRelay)
             stateData.CodeVerifier = GenerateRandomString(32);
         var state = EncodeState(stateData);
 
-        var redirectUri = GetRedirectUri(callbackPath);
         var authUrl = BuildAuthorizationUrl(
             discoveryDoc.AuthorizationEndpoint,
             provider.ClientId,
-            redirectUri,
+            RedirectUriFor(provider, callbackPath),
             provider.Scopes,
             state,
             stateData.Nonce,
-            stateData.CodeVerifier is { } verifier ? CodeChallengeOf(verifier) : null
+            stateData.CodeVerifier is { } verifier ? CodeChallengeOf(verifier) : null,
+            // Apple sends the code back as a form POST whenever a scope is asked for.
+            responseMode: provider.ProviderType == OidcProviderType.Apple ? "form_post" : null,
+            idp: idp
         );
 
         return new OidcAuthorizationRequest
@@ -205,13 +226,15 @@ public class OidcAuthService : IOidcAuthService
         string? ErrorDescription,
         OidcStateData? StateData,
         OidcProvider? Provider,
-        OidcIdTokenClaims? Claims
+        OidcIdTokenClaims? Claims,
+        string? ProviderRefreshToken
     )
     {
         public static CallbackParseResult Fail(string error, string? desc = null) =>
-            new(false, error, desc, null, null, null);
-        public static CallbackParseResult Ok(OidcStateData s, OidcProvider p, OidcIdTokenClaims c) =>
-            new(true, null, null, s, p, c);
+            new(false, error, desc, null, null, null, null);
+        public static CallbackParseResult Ok(
+            OidcStateData s, OidcProvider p, OidcIdTokenClaims c, string? providerRefreshToken) =>
+            new(true, null, null, s, p, c, providerRefreshToken);
     }
 
     /// <param name="callbackIssuer">
@@ -219,7 +242,8 @@ public class OidcAuthService : IOidcAuthService
     /// sign-in whose callback names another issuer, or none, is refused: a mix-up between providers.
     /// </param>
     private async Task<CallbackParseResult> ValidateCallbackAndParseIdTokenAsync(
-        string code, string state, string expectedState, string callbackPath, string? callbackIssuer)
+        string code, string state, string expectedState, string callbackPath, string? callbackIssuer,
+        string? providerUser = null)
     {
         if (string.IsNullOrEmpty(state) || state != expectedState)
         {
@@ -279,9 +303,8 @@ public class OidcAuthService : IOidcAuthService
             providerTokens = await ExchangeCodeForTokensAsync(
                 discoveryDoc.TokenEndpoint,
                 code,
-                provider.ClientId,
-                provider.ClientSecret,
-                GetRedirectUri(callbackPath),
+                provider,
+                RedirectUriFor(provider, callbackPath),
                 relayClient
             );
         }
@@ -334,7 +357,14 @@ public class OidcAuthService : IOidcAuthService
             return CallbackParseResult.Fail("invalid_id_token", ex.Message);
         }
 
-        return CallbackParseResult.Ok(stateData, provider, idTokenClaims);
+        if (provider.ProviderType == OidcProviderType.Apple
+            && string.IsNullOrEmpty(idTokenClaims.Name)
+            && ReadProviderUserName(providerUser, state) is { } name)
+        {
+            idTokenClaims.Name = name;
+        }
+
+        return CallbackParseResult.Ok(stateData, provider, idTokenClaims, providerTokens.RefreshToken);
     }
 
     /// <inheritdoc />
@@ -346,18 +376,33 @@ public class OidcAuthService : IOidcAuthService
         string? userAgent = null,
         Guid? currentTenantId = null,
         string? trustedDeviceToken = null,
+        string? providerUser = null,
         string? callbackIssuer = null
     )
     {
-        var parsed = await ValidateCallbackAndParseIdTokenAsync(code, state, expectedState, LoginCallbackPath, callbackIssuer);
+        var parsed = await ValidateCallbackAndParseIdTokenAsync(
+            code, state, expectedState, LoginCallbackPath, callbackIssuer, providerUser);
         if (!parsed.Success)
         {
             return OidcCallbackResult.Failed(parsed.Error ?? "callback_failed", parsed.ErrorDescription);
         }
 
-        return await CompleteLoginAsync(
+        // A provider that registers one redirect URI for every flow (Apple) accepts a link or setup
+        // code here, so the state's intent is what keeps the flows apart.
+        if (parsed.StateData!.Intent != "login")
+        {
+            return OidcCallbackResult.Failed("invalid_intent", "State was not issued for a login flow");
+        }
+
+        var result = await CompleteLoginAsync(
             parsed.StateData!, parsed.Provider!, parsed.Claims!, currentTenantId, ipAddress, userAgent,
             trustedDeviceToken);
+
+        // Kept whether or not a session was issued: an identity the login found or created has to
+        // have its grant revocable when it goes.
+        await _providerGrants.KeepAsync(parsed.Provider!, parsed.Claims!.Sub, parsed.ProviderRefreshToken);
+
+        return result;
     }
 
     /// <summary>
@@ -493,17 +538,25 @@ public class OidcAuthService : IOidcAuthService
             provider.IsNocturneRelay ? idTokenClaims.Idp : null
         );
 
+        if (await _subjectService.FindOidcIdentityIdAsync(subject.Id, idTokenClaims.Sub, provider.IssuerUrl)
+            is not { } identityId)
+        {
+            _logger.LogWarning("OIDC login denied: the identity of subject {SubjectId} was removed", subject.Id);
+            return OidcCallbackResult.Failed("callback_failed", "Authentication failed");
+        }
+
         SignInAdmission admission = currentTenantId is { } admittedTo
             ? admittedByInvite ? new SignInAdmission.Invite(admittedTo) : new SignInAdmission.Member(admittedTo)
             : new SignInAdmission.Account();
         var outcome = await _signIn.CompleteAsync(new SignInAttempt(
             subject.Id,
             SignInMethod.Oidc,
+            new SignInFactor.OidcIdentity(identityId),
             admission,
             new SecondFactorProof.Primary(trustedDeviceToken),
             new SessionContext(
                 OidcSessionId: idTokenClaims.SessionId,
-                DeviceDescription: ParseUserAgentShort(userAgent),
+                DeviceDescription: DeviceLabel.FromUserAgent(userAgent),
                 IpAddress: ipAddress,
                 UserAgent: userAgent),
             provider.Id,
@@ -522,6 +575,11 @@ public class OidcAuthService : IOidcAuthService
                 await _subjectService.AdoptSignInEmailAsync(
                     subject.Id, idTokenClaims.Email, idTokenClaims.EmailVerified == true);
                 break;
+            case SignInOutcome.Refused { Reason: SignInRefusal.FactorRemoved }:
+                // Not NotAMember, which would offer the membership request.
+                var ended = OidcCallbackResult.Failed("callback_failed", "Authentication failed");
+                ended.RefusalAudited = true;
+                return ended;
             case SignInOutcome.Refused:
                 _logger.LogWarning(
                     "OIDC login refused at completion: subject {SubjectId} via provider {ProviderId} "
@@ -796,16 +854,16 @@ public class OidcAuthService : IOidcAuthService
 
     /// <inheritdoc />
     public Task<OidcAuthorizationRequest> GenerateLinkAuthorizationUrlAsync(
-        Guid providerId, Guid subjectId, string? returnUrl = null, string? tenantSlug = null) =>
-        GenerateLinkAuthorizationUrlAsync(providerId, subjectId, returnUrl, tenantSlug, LinkIntent);
+        Guid providerId, Guid subjectId, string? returnUrl = null, string? tenantSlug = null, string? upstream = null) =>
+        GenerateLinkAuthorizationUrlAsync(providerId, subjectId, returnUrl, tenantSlug, LinkIntent, upstream);
 
     /// <inheritdoc />
     public Task<OidcAuthorizationRequest> GenerateRecoveryLinkAuthorizationUrlAsync(
         Guid providerId, Guid subjectId, string? returnUrl = null, string? tenantSlug = null) =>
-        GenerateLinkAuthorizationUrlAsync(providerId, subjectId, returnUrl, tenantSlug, RecoveryIntent);
+        GenerateLinkAuthorizationUrlAsync(providerId, subjectId, returnUrl, tenantSlug, RecoveryIntent, upstream: null);
 
     private async Task<OidcAuthorizationRequest> GenerateLinkAuthorizationUrlAsync(
-        Guid providerId, Guid subjectId, string? returnUrl, string? tenantSlug, string intent)
+        Guid providerId, Guid subjectId, string? returnUrl, string? tenantSlug, string intent, string? upstream)
     {
         var provider =
             await _providerService.GetProviderByIdAsync(providerId)
@@ -833,37 +891,49 @@ public class OidcAuthService : IOidcAuthService
             TenantSlug = tenantSlug,
         };
 
-        return await BuildAuthorizationUrlAsync(provider, stateData, returnUrl, callbackPath: LinkCallbackPath);
+        return await BuildAuthorizationUrlAsync(provider, stateData, returnUrl, callbackPath: LinkCallbackPath, upstream: upstream);
     }
 
     /// <inheritdoc />
     public async Task<OidcLinkResult> HandleLinkCallbackAsync(
         string code, string state, string expectedState,
         Guid authenticatedSubjectId,
-        string? ipAddress = null, string? userAgent = null, string? callbackIssuer = null)
+        string? ipAddress = null, string? userAgent = null, string? providerUser = null,
+        string? callbackIssuer = null)
     {
-        var parsed = await ValidateCallbackAndParseIdTokenAsync(code, state, expectedState, LinkCallbackPath, callbackIssuer);
+        var parsed = await ValidateCallbackAndParseIdTokenAsync(
+            code, state, expectedState, LinkCallbackPath, callbackIssuer, providerUser);
         if (!parsed.Success)
         {
             return OidcLinkResult.Failed(parsed.Error ?? "callback_failed", parsed.ErrorDescription);
         }
 
-        return await AttachVerifiedIdentityAsync(
-            parsed.StateData!, parsed.Provider!, parsed.Claims!, authenticatedSubjectId, LinkIntent);
+        return await KeepGrantOnLinkAsync(parsed, await AttachVerifiedIdentityAsync(
+            parsed.StateData!, parsed.Provider!, parsed.Claims!, authenticatedSubjectId, LinkIntent));
     }
 
     /// <inheritdoc />
     public async Task<OidcLinkResult> HandleRecoveryLinkCallbackAsync(
-        string code, string state, string expectedState, Guid recoverySubjectId, string? callbackIssuer = null)
+        string code, string state, string expectedState, Guid recoverySubjectId, string? providerUser = null,
+        string? callbackIssuer = null)
     {
-        var parsed = await ValidateCallbackAndParseIdTokenAsync(code, state, expectedState, LinkCallbackPath, callbackIssuer);
+        var parsed = await ValidateCallbackAndParseIdTokenAsync(
+            code, state, expectedState, LinkCallbackPath, callbackIssuer, providerUser);
         if (!parsed.Success)
         {
             return OidcLinkResult.Failed(parsed.Error ?? "callback_failed", parsed.ErrorDescription);
         }
 
-        return await AttachVerifiedIdentityAsync(
-            parsed.StateData!, parsed.Provider!, parsed.Claims!, recoverySubjectId, RecoveryIntent);
+        return await KeepGrantOnLinkAsync(parsed, await AttachVerifiedIdentityAsync(
+            parsed.StateData!, parsed.Provider!, parsed.Claims!, recoverySubjectId, RecoveryIntent));
+    }
+
+    private async Task<OidcLinkResult> KeepGrantOnLinkAsync(CallbackParseResult parsed, OidcLinkResult result)
+    {
+        if (result.Success)
+            await _providerGrants.KeepAsync(parsed.Provider!, parsed.Claims!.Sub, parsed.ProviderRefreshToken);
+
+        return result;
     }
 
     /// <inheritdoc />
@@ -898,13 +968,18 @@ public class OidcAuthService : IOidcAuthService
 
     /// <inheritdoc />
     public async Task<OidcSetupCallbackResult> HandleSetupCallbackAsync(
-        string code, string state, string expectedState, Guid tenantId)
+        string code, string state, string expectedState, Guid tenantId, string? providerUser = null)
     {
-        var parsed = await ValidateCallbackAndParseIdTokenAsync(code, state, expectedState, SetupCallbackPath, callbackIssuer: null);
+        var parsed = await ValidateCallbackAndParseIdTokenAsync(
+            code, state, expectedState, SetupCallbackPath, callbackIssuer: null, providerUser);
         if (!parsed.Success)
             return OidcSetupCallbackResult.Failed(parsed.Error ?? "callback_failed", parsed.ErrorDescription);
 
-        return await CompleteSetupAsync(parsed.StateData!, parsed.Provider!, parsed.Claims!, tenantId);
+        var result = await CompleteSetupAsync(parsed.StateData!, parsed.Provider!, parsed.Claims!, tenantId);
+        if (result.Success)
+            await _providerGrants.KeepAsync(parsed.Provider!, parsed.Claims!.Sub, parsed.ProviderRefreshToken);
+
+        return result;
     }
 
     /// <summary>
@@ -961,11 +1036,14 @@ public class OidcAuthService : IOidcAuthService
         if (subject == null)
             return OidcSetupCallbackResult.Failed("subject_not_found", "Pre-created setup subject not found");
 
+        if (await _subjectService.FindOidcIdentityIdAsync(subjectId, claims.Sub, provider.IssuerUrl) is not { } identityId)
+            return OidcSetupCallbackResult.Failed("callback_failed", "The linked identity was removed");
+
         _logger.LogInformation(
             "Setup OIDC: linked identity for subject {SubjectId} via provider {Provider}",
             subjectId, provider.Name);
 
-        return OidcSetupCallbackResult.Succeeded(subjectId, provider.Id, claims.SessionId, stateData.ReturnUrl);
+        return OidcSetupCallbackResult.Succeeded(subjectId, provider.Id, identityId, claims.SessionId, stateData.ReturnUrl);
     }
 
     /// <summary>
@@ -1006,6 +1084,7 @@ public class OidcAuthService : IOidcAuthService
             return OidcLinkResult.Failed(RelayPasskeyRequired, "An owner adds a passkey before linking Nocturne Relay sign-in");
         }
 
+        var audit = intent == RecoveryIntent ? new OidcLinkAudit(Method: OidcIdentityAuditMethod.Recovery) : null;
         var (outcome, identityId) = await _subjectService.AttachOidcIdentityAsync(
             authenticatedSubjectId,
             provider.Id,
@@ -1014,7 +1093,8 @@ public class OidcAuthService : IOidcAuthService
             claims.Email,
             claims.EmailVerified == true,
             claims.AccountName,
-            provider.IsNocturneRelay ? claims.Idp : null);
+            provider.IsNocturneRelay ? claims.Idp : null,
+            audit);
 
         return outcome switch
         {
@@ -1024,7 +1104,7 @@ public class OidcAuthService : IOidcAuthService
             OidcLinkOutcome.AlreadyLinkedToOther
                 => await _subjectService.TakeUnclaimedOidcIdentityAsync(
                         authenticatedSubjectId, claims.Sub, provider.IssuerUrl, claims.Email,
-                        claims.EmailVerified == true) is { } takenId
+                        claims.EmailVerified == true, audit) is { } takenId
                     ? OidcLinkResult.Succeeded(takenId, stateData.ReturnUrl, provider.Id, added: true)
                     : OidcLinkResult.Failed(
                         "identity_already_linked",
@@ -1047,6 +1127,20 @@ public class OidcAuthService : IOidcAuthService
     private const string LoginCallbackPath = "/api/auth/oidc/callback";
     private const string LinkCallbackPath = "/api/auth/oidc/link/callback";
     private const string SetupCallbackPath = "/api/v4/setup/oidc/callback";
+
+    /// <summary>
+    /// The one redirect URI an Apple provider registers, for every flow. Apple posts the code
+    /// here as a cross-site form, which <see cref="GetFormPostRelayUrlAsync"/> turns into a GET of
+    /// the flow's own callback.
+    /// </summary>
+    internal const string AppleCallbackPath = "/api/auth/oidc/apple/callback";
+
+    /// <summary>
+    /// The redirect URI <paramref name="provider"/> is sent to and must present again at the token
+    /// endpoint: the flow's callback, or <see cref="AppleCallbackPath"/> for Apple.
+    /// </summary>
+    private string RedirectUriFor(OidcProvider provider, string callbackPath) =>
+        GetRedirectUri(provider.ProviderType == OidcProviderType.Apple ? AppleCallbackPath : callbackPath);
 
     /// <summary>
     /// Builds the absolute redirect URI by combining the deployment's public origin
@@ -1074,6 +1168,8 @@ public class OidcAuthService : IOidcAuthService
     /// <param name="state">URL-safe state token for CSRF protection.</param>
     /// <param name="nonce">Replay-prevention nonce embedded in the ID token.</param>
     /// <param name="codeChallenge">The S256 PKCE challenge, sent only to Nocturne Relay.</param>
+    /// <param name="responseMode">The <c>response_mode</c>, or null for the provider's default (query).</param>
+    /// <param name="idp">For Nocturne Relay, the upstream provider to go straight to, or null for its chooser.</param>
     /// <returns>The fully assembled authorization URL string.</returns>
     private static string BuildAuthorizationUrl(
         string authorizationEndpoint,
@@ -1082,7 +1178,9 @@ public class OidcAuthService : IOidcAuthService
         IEnumerable<string> scopes,
         string state,
         string? nonce,
-        string? codeChallenge
+        string? codeChallenge,
+        string? responseMode = null,
+        string? idp = null
     )
     {
         var url = new UriBuilder(authorizationEndpoint);
@@ -1093,6 +1191,11 @@ public class OidcAuthService : IOidcAuthService
         query["redirect_uri"] = redirectUri;
         query["scope"] = string.Join(" ", scopes);
         query["state"] = state;
+
+        if (!string.IsNullOrEmpty(responseMode))
+        {
+            query["response_mode"] = responseMode;
+        }
 
         if (!string.IsNullOrEmpty(nonce))
         {
@@ -1105,18 +1208,23 @@ public class OidcAuthService : IOidcAuthService
             query["code_challenge_method"] = "S256";
         }
 
+        if (idp is not null)
+        {
+            query["idp"] = idp;
+        }
+
         url.Query = query.ToString();
         return url.ToString();
     }
 
     /// <summary>
-    /// Exchanges an authorisation code for provider tokens at the token endpoint.
-    /// Uses HTTP Basic authentication when a <paramref name="clientSecret"/> is provided (confidential client).
+    /// Exchanges an authorisation code for provider tokens at the token endpoint. A confidential
+    /// client authenticates with HTTP Basic, except Apple, which accepts only a signed client secret
+    /// in the form body (<see cref="AppleClientSecret"/>).
     /// </summary>
     /// <param name="tokenEndpoint">The provider's token endpoint URL.</param>
     /// <param name="code">The authorisation code from the callback.</param>
-    /// <param name="clientId">The registered OAuth client identifier.</param>
-    /// <param name="clientSecret">Optional client secret for confidential clients.</param>
+    /// <param name="provider">The provider whose client credentials are presented.</param>
     /// <param name="redirectUri">The redirect URI that was used in the authorisation request.</param>
     /// <param name="relayClient">
     /// For Nocturne Relay: the <c>private_key_jwt</c> client assertion and the PKCE verifier, in place
@@ -1127,13 +1235,14 @@ public class OidcAuthService : IOidcAuthService
     private async Task<OidcProviderTokenResponse> ExchangeCodeForTokensAsync(
         string tokenEndpoint,
         string code,
-        string clientId,
-        string? clientSecret,
+        OidcProvider provider,
         string redirectUri,
         RelayClientAuthentication? relayClient = null
     )
     {
         var httpClient = _httpClientFactory.CreateClient("OidcProvider");
+        var clientId = provider.ClientId;
+        var clientSecret = provider.ClientSecret;
 
         // GitHub's token endpoint returns form-encoded by default; request JSON so the same
         // deserializer handles every provider. Standards-compliant OIDC providers already return JSON.
@@ -1147,16 +1256,18 @@ public class OidcAuthService : IOidcAuthService
             ["client_id"] = clientId,
             ["redirect_uri"] = redirectUri,
         };
+
         if (relayClient is { } relay)
         {
             form["code_verifier"] = relay.CodeVerifier;
             form["client_assertion_type"] = ClientAssertionType;
             form["client_assertion"] = relay.ClientAssertion;
         }
-        var content = new FormUrlEncodedContent(form);
-
-        // Add client secret if provided (confidential client)
-        if (relayClient is null && !string.IsNullOrEmpty(clientSecret))
+        else if (provider.ProviderType == OidcProviderType.Apple)
+        {
+            form["client_secret"] = AppleClientSecret.Create(provider, DateTimeOffset.UtcNow);
+        }
+        else if (!string.IsNullOrEmpty(clientSecret))
         {
             var credentials = Convert.ToBase64String(
                 Encoding.UTF8.GetBytes($"{clientId}:{clientSecret}")
@@ -1167,6 +1278,7 @@ public class OidcAuthService : IOidcAuthService
             );
         }
 
+        using var content = new FormUrlEncodedContent(form);
         var response = await httpClient.PostAsync(tokenEndpoint, content);
         var responseBody = await response.Content.ReadAsStringAsync();
 
@@ -1494,32 +1606,111 @@ public class OidcAuthService : IOidcAuthService
         }
     }
 
-    /// <summary>
-    /// Extracts a short human-readable device description from a user-agent string.
-    /// </summary>
-    /// <param name="userAgent">The raw HTTP user-agent header value, or <see langword="null"/>.</param>
-    /// <returns>A brief platform label (e.g. <c>Windows</c>, <c>iPhone</c>), a truncated user-agent, or <see langword="null"/>.</returns>
-    internal static string? ParseUserAgentShort(string? userAgent)
+    /// <inheritdoc />
+    /// <remarks>
+    /// The GET carries what the POST did, so the flow's callback runs unchanged: the state cookie,
+    /// SameSite=Lax, comes with a top-level GET where it does not come with a cross-site POST, and
+    /// the apex relay reads the state from the query. Only the name is taken from Apple's
+    /// <c>user</c> field, the email being in the ID token; it travels protected and bound to this
+    /// state, so it stays out of logs and cannot be replayed onto another sign-in.
+    /// </remarks>
+    public async Task<string?> GetFormPostRelayUrlAsync(string state, string? code, string? error, string? user)
     {
-        if (string.IsNullOrEmpty(userAgent))
+        OidcStateData stateData;
+        try
+        {
+            stateData = DecodeState(state);
+        }
+        catch (Exception ex) when (ex is CryptographicException or JsonException or InvalidOperationException)
+        {
+            _logger.LogWarning(ex, "Rejected a form-post callback whose state failed to decode");
+            return null;
+        }
+
+        var provider = await _providerService.GetProviderByIdAsync(stateData.ProviderId);
+        if (provider is not { ProviderType: OidcProviderType.Apple })
             return null;
 
-        // Simple parsing - in production you might use a library like UAParser
-        if (userAgent.Contains("Windows"))
-            return "Windows";
-        if (userAgent.Contains("Macintosh"))
-            return "Mac";
-        if (userAgent.Contains("Linux"))
-            return "Linux";
-        if (userAgent.Contains("iPhone"))
-            return "iPhone";
-        if (userAgent.Contains("iPad"))
-            return "iPad";
-        if (userAgent.Contains("Android"))
-            return "Android";
+        var callbackPath = stateData.Intent switch
+        {
+            LinkIntent or RecoveryIntent => LinkCallbackPath,
+            "setup" => SetupCallbackPath,
+            _ => LoginCallbackPath,
+        };
 
-        return ColumnText.Cut(userAgent, 50);
+        var query = new Microsoft.AspNetCore.Http.Extensions.QueryBuilder { { "state", state } };
+        if (!string.IsNullOrEmpty(code))
+            query.Add("code", code);
+        if (!string.IsNullOrEmpty(error))
+            query.Add("error", error);
+        if (ReadAppleUserName(user) is { } name)
+            query.Add("provider_user", _providerUserProtector.Protect(
+                JsonSerializer.Serialize(new ProviderUser(state, name)), stateData.ExpiresAt));
+
+        return callbackPath + query.ToQueryString();
     }
+
+    /// <summary>The longest name taken from a provider's <c>user</c> field.</summary>
+    private const int MaxProviderUserNameLength = 100;
+
+    /// <summary>
+    /// The full name in Apple's <c>user</c> form field, <c>{"name":{"firstName","lastName"}}</c>,
+    /// with control characters dropped and whitespace collapsed; null when it names no one. The
+    /// field is unsigned, sent by the browser, so it is read as nothing more than a display name.
+    /// </summary>
+    internal static string? ReadAppleUserName(string? userJson)
+    {
+        if (string.IsNullOrWhiteSpace(userJson))
+            return null;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(userJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("name", out var nameElement)
+                || nameElement.ValueKind != JsonValueKind.Object)
+                return null;
+
+            var parts = new[] { "firstName", "lastName" }
+                .Select(p => GetStringProperty(nameElement, p))
+                .Where(p => !string.IsNullOrWhiteSpace(p));
+
+            var printable = new string(string.Join(' ', parts).Select(c => char.IsControl(c) ? ' ' : c).ToArray());
+            var cleaned = string.Join(' ', printable.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+            if (cleaned.Length == 0)
+                return null;
+
+            return cleaned.Length > MaxProviderUserNameLength ? cleaned[..MaxProviderUserNameLength].TrimEnd() : cleaned;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The name a form-post relay carried, when it was bound to <paramref name="state"/> and has not
+    /// expired.
+    /// </summary>
+    private string? ReadProviderUserName(string? providerUser, string state)
+    {
+        if (string.IsNullOrEmpty(providerUser))
+            return null;
+
+        try
+        {
+            var payload = JsonSerializer.Deserialize<ProviderUser>(_providerUserProtector.Unprotect(providerUser));
+            return payload?.State == state ? payload.Name : null;
+        }
+        catch (Exception ex) when (ex is CryptographicException or JsonException)
+        {
+            _logger.LogDebug(ex, "Ignored a provider user that failed to decode");
+            return null;
+        }
+    }
+
+    private sealed record ProviderUser(string State, string Name);
 
     #endregion
 

@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.Connectors.Nightscout.Tests.Services.WriteBack;
@@ -66,12 +67,13 @@ public class NightscoutWriteBackSinkTests
             loader ?? CreateLoader(_config).Object,
             Breaker,
             Mock.Of<ITenantAccessor>(),
+            NeverRetyped.Keys(),
             NullLogger<NightscoutEntryWriteBackSink>.Instance);
     }
 
-    private static List<Entry> Entries(int count, string dataSource = "nocturne")
+    private static List<Entry> Entries(int count)
         => Enumerable.Range(1, count)
-            .Select(i => new Entry { Id = i.ToString(), Sgv = 100 + i, DataSource = dataSource })
+            .Select(i => new Entry { Id = i.ToString(), Sgv = 100 + i, DataSource = "nocturne" })
             .ToList();
 
     /// <summary>
@@ -142,76 +144,6 @@ public class NightscoutWriteBackSinkTests
     }
 
     [Fact]
-    public async Task OnUpdatedAsync_PutsABareObjectNotAnArray()
-    {
-        var handler = new RecordingHttpMessageHandler();
-        var sut = CreateSink(handler);
-
-        await sut.OnUpdatedAsync(new Entry { Id = "1", Sgv = 120, DataSource = "nocturne" });
-
-        handler.RequestCount.Should().Be(1);
-        handler.Methods[0].Should().Be(HttpMethod.Put);
-        handler.Uris[0].AbsolutePath.Should().Be("/api/v1/entries");
-        handler.Bodies[0].Should().StartWith("{");
-    }
-
-    /// <summary>
-    /// The update path has its own skip check, separate from the create path's
-    /// collection filter. Without it, editing a connector-pulled entry in Nocturne
-    /// PUTs it back to the legacy instance, which re-pulls it on the next cycle —
-    /// a write loop between the two systems during a live cutover.
-    /// </summary>
-    [Fact]
-    public async Task OnUpdatedAsync_SkipsAnEntrySourcedFromTheNightscoutConnector()
-    {
-        var handler = new RecordingHttpMessageHandler();
-        var sut = CreateSink(handler);
-
-        await sut.OnUpdatedAsync(new Entry
-        {
-            Id = "1",
-            Sgv = 120,
-            DataSource = DataSources.NightscoutConnector
-        });
-
-        handler.RequestCount.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task APulledEntryOfAnotherUploadersRecord_IsNeverSent()
-    {
-        var handler = new RecordingHttpMessageHandler();
-        var sut = CreateSink(handler);
-        var pulled = new Entry { Id = "1", Sgv = 120, DataSource = "xdrip", PulledFromNightscout = true };
-
-        await sut.OnUpdatedAsync(pulled);
-        await sut.OnCreatedAsync(pulled);
-        await sut.OnCreatedAsync([pulled]);
-
-        handler.RequestCount.Should().Be(0);
-    }
-
-    /// <summary>
-    /// Same skip check on the single-item create overload, which also bypasses the
-    /// collection filter.
-    /// </summary>
-    [Fact]
-    public async Task OnCreatedAsync_SingleItem_SkipsAnEntrySourcedFromTheNightscoutConnector()
-    {
-        var handler = new RecordingHttpMessageHandler();
-        var sut = CreateSink(handler);
-
-        await sut.OnCreatedAsync(new Entry
-        {
-            Id = "1",
-            Sgv = 120,
-            DataSource = DataSources.NightscoutConnector
-        });
-
-        handler.RequestCount.Should().Be(0);
-    }
-
-    [Fact]
     public async Task OnDeletedAsync_SendsNothing()
     {
         var handler = new RecordingHttpMessageHandler();
@@ -232,33 +164,6 @@ public class NightscoutWriteBackSinkTests
         await sut.OnCreatedAsync(Entries(3));
 
         handler.RequestCount.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task OnCreatedAsync_SendsNothing_WhenEveryItemIsFilteredOut()
-    {
-        var handler = new RecordingHttpMessageHandler();
-        var sut = CreateSink(handler);
-
-        await sut.OnCreatedAsync(Entries(3, DataSources.NightscoutConnector));
-
-        handler.RequestCount.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task OnCreatedAsync_SendsOnlyTheItemsNotSourcedFromTheNightscoutConnector()
-    {
-        var handler = new RecordingHttpMessageHandler();
-        var sut = CreateSink(handler);
-
-        await sut.OnCreatedAsync(
-        [
-            new Entry { Id = "1", Sgv = 120, DataSource = "nocturne" },
-            new Entry { Id = "2", Sgv = 130, DataSource = DataSources.NightscoutConnector }
-        ]);
-
-        handler.RequestCount.Should().Be(1);
-        handler.Bodies[0].Should().Contain("\"sgv\":120").And.NotContain("\"sgv\":130");
     }
 
     [Fact]
@@ -621,15 +526,11 @@ public class NightscoutWriteBackSinkTests
         var entry = new Entry { Id = id, Sgv = 120, DataSource = "nocturne" };
 
         await sut.OnCreatedAsync(new[] { entry });
-        await sut.OnUpdatedAsync(entry);
 
         var expected = new Dictionary<string, string?> { ["identifier"] = identifier };
         if (sendsId)
             expected["_id"] = id;
-        var posted = JsonSerializer.Deserialize<JsonElement>(handler.Bodies[0])[0];
-        var put = JsonSerializer.Deserialize<JsonElement>(handler.Bodies[1]);
-        foreach (var body in new[] { posted, put })
-            IdKeys(body).Should().BeEquivalentTo(expected);
+        IdKeys(JsonSerializer.Deserialize<JsonElement>(handler.Bodies[0])[0]).Should().BeEquivalentTo(expected);
     }
 
     [Theory]
@@ -916,13 +817,33 @@ public class NightscoutWriteBackSinkTests
     public async Task TreatmentEdit_OfACopyUnderItsIdentifierAsItsId_AsksWhetherThatIsAnObjectId(bool heldAsObjectId)
     {
         const string legacyId = "65a1b2c3d4e5f60718293a4b";
-        var copy = $$"""[{"_id":"{{legacyId}}","identifier":"{{legacyId}}"}]""";
+        var copy = $$"""[{"_id":"{{legacyId}}","identifier":"{{legacyId}}","created_at":"1970-01-01T00:00:00.000Z","eventType":"Correction Bolus"}]""";
         var handler = Upstream(copy, byId: heldAsObjectId ? copy : "[]");
 
         await TreatmentSink(handler).OnUpdatedAsync(Edit(legacyId));
 
         handler.Methods.Should().Equal(HttpMethod.Get, HttpMethod.Get, heldAsObjectId ? HttpMethod.Put : HttpMethod.Post);
         handler.Uris[1].PathAndQuery.Should().Be($"/api/v1/treatments.json?find[_id]={legacyId}&count=1");
+        IdKeys(Sent(handler)).Should().BeEquivalentTo(new Dictionary<string, string?> { ["_id"] = legacyId, ["identifier"] = legacyId });
+    }
+
+    /// <summary>
+    /// Up to 15.0.6 a POST upserts by time and event type, so one that moved either would insert a second document
+    /// under the <c>_id</c> of the first, and is refused. The copy, which only write-back creates, goes first.
+    /// </summary>
+    [Theory]
+    [InlineData("1970-01-01T00:01:00.000Z", "Correction Bolus")]
+    [InlineData("1970-01-01T00:00:00.000Z", "Meal Bolus")]
+    public async Task TreatmentEdit_ThatMovedACopyUnderAStringId_RemovesItFirst(string createdAt, string eventType)
+    {
+        const string legacyId = "65a1b2c3d4e5f60718293a4b";
+        var handler = Upstream(
+            $$"""[{"_id":"{{legacyId}}","identifier":"{{legacyId}}","created_at":"{{createdAt}}","eventType":"{{eventType}}"}]""", byId: "[]");
+
+        await TreatmentSink(handler).OnUpdatedAsync(Edit(legacyId));
+
+        handler.Methods.Should().Equal(HttpMethod.Get, HttpMethod.Get, HttpMethod.Delete, HttpMethod.Post);
+        handler.Uris[2].Query.Should().Contain(legacyId);
         IdKeys(Sent(handler)).Should().BeEquivalentTo(new Dictionary<string, string?> { ["_id"] = legacyId, ["identifier"] = legacyId });
     }
 
@@ -1001,17 +922,6 @@ public class NightscoutWriteBackSinkTests
         handler.Methods.Should().ContainSingle().Which.Should().Be(HttpMethod.Get);
         Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeFalse();
         Breaker.IsPaused(Guid.Empty, NightscoutCircuitBreaker.Fingerprint(_config.ApiSecret)).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task TreatmentEdit_OfAConnectorTreatment_AsksAndSendsNothing()
-    {
-        var handler = new RecordingHttpMessageHandler();
-
-        await TreatmentSink(handler).OnUpdatedAsync(
-            new Treatment { Id = RecordUuid, LegacyId = "65a1b2c3d4e5f60718293a4b", EventType = "Note", DataSource = DataSources.NightscoutConnector });
-
-        handler.RequestCount.Should().Be(0);
     }
 
     private static HttpResponseMessage DuplicateKey() => Json(

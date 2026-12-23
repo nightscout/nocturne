@@ -19,7 +19,7 @@
             "state": "active",
             "excursion": 1
           },
-          "next_change_at": "2026-01-05T12:11:00Z"
+          "next_change_at": "2026-01-05T12:12:00Z"
         }
       ]
     },
@@ -41,7 +41,7 @@
             "awaiting_rearm": true
           },
           "auto_resolved": true,
-          "next_change_at": "2026-01-05T12:16:00Z"
+          "next_change_at": "2026-01-05T12:17:00Z"
         }
       ]
     }

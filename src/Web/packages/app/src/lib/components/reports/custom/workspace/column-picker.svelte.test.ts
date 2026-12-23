@@ -5,7 +5,7 @@ import { liveCatalogue } from "./catalogue.fixtures.js";
 import ColumnPicker from "./ColumnPicker.svelte";
 import { Report, type FiguresBlock } from "./report.svelte.js";
 
-function figures() {
+async function figures() {
   const report = new Report(liveCatalogue);
   report.add("figures");
   const block = (): FiguresBlock => {
@@ -14,7 +14,7 @@ function figures() {
     return b;
   };
   report.setSource(block(), "glucose_statistics");
-  render(ColumnPicker, {
+  await render(ColumnPicker, {
     props: { report, target: block(), heading: "Figures to show", more: "More figures" },
   });
   return { report, block };
@@ -22,7 +22,7 @@ function figures() {
 
 describe("the figures and columns a block shows", () => {
   it("adds and removes a figure shown only when named, listed apart from the dataset's own", async () => {
-    const { block } = figures();
+    const { block } = await figures();
     const own = block().columns.length;
 
     await expect
@@ -43,7 +43,7 @@ describe("the figures and columns a block shows", () => {
   });
 
   it("keeps every other named figure in its place when one is switched", async () => {
-    const { report, block } = figures();
+    const { report, block } = await figures();
     report.toggleColumn(block(), "mage");
     report.toggleColumn(block(), "gri");
     const named = [...block().columns];

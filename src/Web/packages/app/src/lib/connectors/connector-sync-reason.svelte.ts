@@ -1,5 +1,9 @@
 import { ConnectorSyncReason } from "#lib/api/index.js";
 
+/**
+ * Read this only inside a function. A copy made while the module loads is made before the
+ * translations load, and shows `[i18n-404:n]` for good.
+ */
 const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.Failed]: "The last sync failed. Try again, or check the connector settings.",
   [ConnectorSyncReason.TurnedOff]: "The connector is turned off.",
@@ -12,17 +16,68 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "A saved setting cannot be sent to the service. Check the connector settings.",
   [ConnectorSyncReason.SignInFailed]:
     "Sign-in to the connector failed. Check the connector settings.",
+  [ConnectorSyncReason.SignInCredentialsRefused]:
+    "The service did not accept the sign-in. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account.",
+  [ConnectorSyncReason.SignInSecretRefused]:
+    "The service did not accept the API secret or token. Enter the correct value in the connector settings.",
+  [ConnectorSyncReason.SignInAccountLocked]:
+    "The service locked the account after too many failed sign-ins. Wait, then sign in on the website of the service to unlock the account.",
+  [ConnectorSyncReason.SignInReconnectRequired]:
+    "The saved sign-in is not valid now. Sign in again in the connector settings.",
+  [ConnectorSyncReason.SignInAccountActionRequired]:
+    "The account needs your action before Nocturne can sign in. Sign in on the app or website of the service and do the steps that it shows.",
+  [ConnectorSyncReason.SignInWrongServer]:
+    "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details.",
+  [ConnectorSyncReason.SignInBlocked]:
+    "The service, or a firewall in front of it, blocked Nocturne. Make sure that it accepts connections from Nocturne.",
+  [ConnectorSyncReason.SignInWrongAddress]:
+    "The service did not answer at the saved address. Check the address in the connector settings.",
+  [ConnectorSyncReason.SignInSavedAccountUnusable]:
+    "Nocturne cannot use the saved account. Remove the connector and configure it again.",
+  [ConnectorSyncReason.SignInUnavailable]:
+    "Nocturne could not sign in to the service. This problem is usually temporary. The next sync will try again.",
   [ConnectorSyncReason.FetchFailed]:
     "Nocturne could not fetch data from the service. Try again later.",
+  [ConnectorSyncReason.AccessRefused]:
+    "The service refused to give the data. Nocturne will try again at the next sync. If this message stays, make sure that this account can see the data.",
+  [ConnectorSyncReason.RateLimited]:
+    "The service got too many requests and refused this one. Nocturne will try again at the next sync.",
+  [ConnectorSyncReason.SourceUnreachable]:
+    "The service did not answer. Nocturne will try again at the next sync.",
+  [ConnectorSyncReason.SourceUnavailable]:
+    "The service has a problem and did not give the data. Nocturne will try again at the next sync.",
+  [ConnectorSyncReason.AnswerUnreadable]:
+    "The service sent an answer that Nocturne cannot read. Nocturne will try again at the next sync.",
   [ConnectorSyncReason.PublishFailed]:
     "Nocturne could not save the data it fetched. Try again later.",
-  [ConnectorSyncReason.RequestRefused]: "The service refused the request. Try again later.",
+  [ConnectorSyncReason.RequestRefused]:
+    "Nocturne did not send the request to the service. Check the connector settings.",
   [ConnectorSyncReason.TimedOut]: "The sync took too long and was stopped. It will try again.",
   [ConnectorSyncReason.Stalled]: "The sync stopped getting data. It will try again.",
   [ConnectorSyncReason.AlreadyRunning]: "A sync is already running. Wait for it to finish.",
   [ConnectorSyncReason.ConnectorUnavailable]:
     "This connector is not configured, or it is turned off.",
   [ConnectorSyncReason.InvalidRange]: "The date range is not valid. Choose a different range.",
+  [ConnectorSyncReason.ReimportCutShort]:
+    "The last re-import did not reach all the stored data. It corrected only the entries changed most recently.",
+  [ConnectorSyncReason.SyncCutShort]:
+    "The last sync stopped before it read the full date range. Some entries in the range can be missing. Try a later start date. For scheduled syncs, decrease Lookback days in the connector settings.",
+  [ConnectorSyncReason.GlookoInsulinHeld]:
+    "Insulin from Glooko is not arriving. IOB can be too low. Nocturne tries again at each sync.",
+  [ConnectorSyncReason.GlookoTimeZonesUnreadable]:
+    "Nocturne cannot read the time zones that it saved for Glooko, so it stored no data. Delete the Glooko data and select Allow re-import.",
+  [ConnectorSyncReason.GlookoTimeZoneUnknown]:
+    "Glooko did not give the time zone of the account. Set the time zone in the profile settings, then sync again.",
+  [ConnectorSyncReason.GlookoGlucoseUnitUnknown]:
+    "Glooko did not give the glucose unit of some CGM readings. Nocturne did not store these readings.",
+  [ConnectorSyncReason.EversenseFollowsNobody]:
+    "This account does not follow anyone in Eversense NOW. Nocturne needs an account that follows the person who wears the sensor. That person can send an invitation from their Eversense app. Accept it in Eversense NOW, then sync again.",
+  [ConnectorSyncReason.EversenseFollowsSeveral]:
+    "This account follows more than one person in Eversense NOW, and Nocturne does not know which one to use. In the connector settings, set Patient username to the email address of the person whose data you want.",
+  [ConnectorSyncReason.TwiistFollowsNobody]:
+    "Nobody shares Twiist data with this account. In the Twiist app, share the data with this account, or use the account that already gets the data. Then sync again.",
+  [ConnectorSyncReason.TwiistFollowsSeveral]:
+    "This account gets Twiist data from more than one person, and Nocturne cannot choose one. Use an account that gets data only from the person whose data you want.",
   [ConnectorSyncReason.GoogleHealthNotConnected]: "Connect Google Health first.",
   [ConnectorSyncReason.GoogleHealthNoClient]:
     "Google Health is not enabled on this Nocturne server.",
@@ -85,7 +140,9 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Google Health is connected, but Nocturne could not finish the set-up. Imports continue. Check the server log if this message stays.",
 };
 
-const reasonMessageByName: ReadonlyMap<string, string> = new Map(Object.entries(reasonMessages));
+function isSyncReason(reason: string): reason is ConnectorSyncReason {
+  return Object.hasOwn(reasonMessages, reason);
+}
 
 /**
  * The sentence for a reason the server stored, or the generic failed line for none or an unknown
@@ -98,5 +155,5 @@ export function syncReasonText(reason: ConnectorSyncReason | string | null | und
 export function knownSyncReasonText(
   reason: ConnectorSyncReason | string | null | undefined
 ): string | undefined {
-  return reason ? reasonMessageByName.get(reason) : undefined;
+  return reason && isSyncReason(reason) ? reasonMessages[reason] : undefined;
 }

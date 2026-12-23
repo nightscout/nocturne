@@ -60,7 +60,7 @@ public sealed class OidcAuthServiceRelayAccountMatchTests : IDisposable
             _relaySignIn.Object);
         var subjects = new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System);
         var subjectService = new SubjectService(
-            subjects, Mock.Of<IAuthAuditService>(), Mock.Of<IRecoveryCodeService>(), NullLogger<SubjectService>.Instance,
+            subjects, Mock.Of<IAuthAuditService>(), Mock.Of<IRecoveryCodeService>(), new NoProviderGrants(), NullLogger<SubjectService>.Instance,
             TimeProvider.System, Mock.Of<IEmailConfirmedNotifier>());
         _pendingLinks = PendingIdentityLinks.Build(_links, subjects, subjectService, _providers, dataProtection: _dataProtection);
         _service = new OidcAuthService(
@@ -76,6 +76,7 @@ public sealed class OidcAuthServiceRelayAccountMatchTests : IDisposable
             Mock.Of<ITenantRepository>(),
             new SignInCompletion(Mock.Of<ITotpService>(), Mock.Of<ITenantMemberService>(), Mock.Of<ISessionService>(),
                 subjectService, Mock.Of<IAuthAuditService>()),
+            new NoProviderGrants(),
             _relaySignIn.Object,
             _pendingLinks,
             _dataProtection,
@@ -197,7 +198,7 @@ public sealed class OidcAuthServiceRelayAccountMatchTests : IDisposable
         Offer(relaySignInOn);
 
         (await _pendingLinks.FindOpenAsync(offer!.Token, _tenant.TenantId, default)).Should().BeNull();
-        (await _pendingLinks.AddAsync(offer.Token, offerId, _owner, _tenant, null, null)).Should().Be(IdentityOfferAnswer.NotOpen);
+        (await _pendingLinks.AddAsync(offer.Token, offerId, _owner, _tenant)).Should().Be(IdentityOfferAnswer.NotOpen);
         (await IdentitiesOfOwnerAsync()).Should().Equal("direct-owner");
     }
 }
