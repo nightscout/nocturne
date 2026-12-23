@@ -251,7 +251,7 @@ public class TreatmentsSaveTests
                 new Dictionary<Treatment, Treatment> { [sent.Last()] = new() { Id = "stored" } });
         _service
             .Setup(s => s.ReplaceV1TreatmentAsync("stored", It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new TreatmentRefusedException("refused"));
+            .ThrowsAsync(new TreatmentRefusedException("refused", new InvalidOperationException()));
 
         try
         {
