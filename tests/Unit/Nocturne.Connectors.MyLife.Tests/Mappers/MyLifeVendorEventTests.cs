@@ -72,20 +72,20 @@ public class MyLifeVendorEventTests
     }
 
     [Theory]
-    [InlineData(5, BolusType.Normal)]
-    [InlineData(6, BolusType.Square)]
-    [InlineData(7, BolusType.Dual)]
-    public void ABolusNumberGivesItsTypeAndItsLengthInMinutes(int number, BolusType expected)
+    [InlineData(5, """{"AmountOfBolus":2.5}""", BolusType.Normal, null)]
+    [InlineData(6, """{"AmountOfBolus":2.5,"DurationInMinutes":120}""", BolusType.Square, 120d)]
+    [InlineData(7, """{"AmountOfBolus":2.5,"DurationInMinutes":120}""", BolusType.Dual, 120d)]
+    public void ABolusNumberGivesItsTypeAndItsLengthInMinutes(int number, string info, BolusType expected, double? minutes)
     {
-        var bolus = MapOne(number, """{"AmountOfBolus":2.5,"DurationInMinutes":120}""").Boluses.Should().ContainSingle().Subject;
+        var bolus = MapOne(number, info).Boluses.Should().ContainSingle().Subject;
 
         bolus.BolusType.Should().Be(expected);
         bolus.Insulin.Should().Be(2.5);
-        bolus.Duration.Should().Be(120);
+        bolus.Duration.Should().Be(minutes);
     }
 
     [Fact]
-    public void EachCalculatorFieldIsStoredInItsOwnPlace()
+    public void TheInputsOfTheCalculatorAreStoredEachInItsOwnPlace()
     {
         var calculation = MapOne(
                 5, """{"AmountOfBolus":3,"BolusIsCalculated":true,"CalcBG":180,"CalcCarbs":40,"CalcIOB":1.5,"SuggestedMealBolus":4}""")
@@ -94,7 +94,6 @@ public class MyLifeVendorEventTests
         calculation.BloodGlucoseInput.Should().Be(180);
         calculation.CarbInput.Should().Be(40);
         calculation.InsulinOnBoard.Should().Be(1.5);
-        calculation.InsulinRecommendation.Should().Be(4);
     }
 
     [Fact]

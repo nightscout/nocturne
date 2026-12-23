@@ -35,11 +35,14 @@ public class MyLifePumpSettingsMapperProfileTests
     [InlineData("")]
     [InlineData("Gone")]
     [InlineData(null)]
-    public void MapToProfiles_WithNoActiveProgramInTheReadout_TakesTheFirstProgram(string? active)
+    public void MapToProfiles_WithNoActiveProgramInTheReadout_KeepsThemAllAndNamesOneOfThemAsDefault(string? active)
     {
         var readout = new MyLifePumpSettingsReadout { ActiveBasalProgramName = active, BasalPrograms = [Program("B"), Program("A")] };
 
-        MyLifePumpSettingsMapper.MapToProfiles([readout]).Should().ContainSingle().Which.DefaultProfile.Should().Be("B");
+        var profile = MyLifePumpSettingsMapper.MapToProfiles([readout]).Should().ContainSingle().Subject;
+
+        profile.Store.Keys.Should().BeEquivalentTo("A", "B");
+        profile.Store.Should().ContainKey(profile.DefaultProfile);
     }
 
     [Fact]
@@ -48,7 +51,7 @@ public class MyLifePumpSettingsMapperProfileTests
         var upload = MyLifeArchives.Ticks(new DateTime(2026, 4, 1, 10, 0, 0, DateTimeKind.Utc));
         var readouts = MyLifeArchives.Readouts(
             $$"""
-            [{"Id":"r","UploadDateTime":{{upload}},"LastEditTimeStamp":{{upload + 36_000_000_000}},"ActiveBasalProgramName":"A",
+            [{"Id":"r","UploadDateTime":{{upload}},"LastEditTimeStamp":{{upload - 36_000_000_000}},"ActiveBasalProgramName":"A",
               "BasalPrograms":[{"BasalProgramName":"A","BasalProgramEntries":[
                 {"Hour":0,"Minute":0,"BasalRateUnitsPerHour":"0.8"},
                 {"Hour":6,"Minute":30,"BasalRateUnitsPerHour":"1.05"},

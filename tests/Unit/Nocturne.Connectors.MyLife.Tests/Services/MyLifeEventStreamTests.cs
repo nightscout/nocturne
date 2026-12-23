@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Xml.Linq;
@@ -34,7 +35,7 @@ public class MyLifeEventStreamTests
         batches.SelectMany(b => b.Events.Select(e => e.EventId)).Should().Equal(months.SelectMany(m => new[] { $"{m}-a", $"{m}-b" }));
     }
 
-    private static DateTime Utc(string day) => DateTime.SpecifyKind(DateTime.Parse(day, null), DateTimeKind.Utc);
+    private static DateTime Utc(string day) => DateTime.SpecifyKind(DateTime.Parse(day, CultureInfo.InvariantCulture), DateTimeKind.Utc);
 
     /// <summary>Reads the month by the exact name of its element, as the service does.</summary>
     private sealed class MonthService : HttpMessageHandler
