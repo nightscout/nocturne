@@ -46,12 +46,17 @@ public static class LegacyFindQueryString
 
     /// <summary>
     /// <paramref name="find"/> with <paramref name="type"/> as its <c>find[type]</c>. Nightscout's
-    /// <c>prepReqModel</c> replaces <c>find.type</c> wholesale with the path model, operators included.
+    /// <c>prepReqModel</c> replaces <c>find.type</c> wholesale with the path model, operators included. A JSON
+    /// find, which Nightscout does not read, keeps its own condition on <c>type</c> as well.
     /// </summary>
-    public static string WithType(string? find, string type) =>
-        find?.TrimStart().StartsWith('{') == true
-            ? $"{{\"$and\":[{find},{{\"type\":{JsonSerializer.Serialize(type)}}}]}}"
-            : $"{WithoutType(find)}&find[type]={Uri.EscapeDataString(type)}";
+    public static string WithType(string? find, string type)
+    {
+        if (find?.Trim() is not { } json || !json.StartsWith('{') || !json.EndsWith('}'))
+            return $"{WithoutType(find)}&find[type]={Uri.EscapeDataString(type)}";
+
+        var members = json[1..^1].TrimEnd();
+        return $"{{{members}{(members.Length > 0 ? "," : "")}\"type\":{JsonSerializer.Serialize(type)}}}";
+    }
 
     /// <summary>The query string without its <c>find[type]...</c> parameters.</summary>
     public static string WithoutType(string? queryString) =>
