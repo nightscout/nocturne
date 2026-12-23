@@ -103,6 +103,10 @@ public sealed class LegacyStateSpanLookupPostgresTests(LegacyStateSpanLookupFixt
             expected[$"{category}-unserved"] = expected[$"{category}-shown"] = $"{category}-shown";
         }
 
+        // Each table decides a group for itself, so the temporary target is shown beside the override that leads it.
+        expected["Override-across"] = "Override-across";
+        expected["TemporaryTarget-across"] = "TemporaryTarget-across";
+
         foreach (var (key, shown) in expected.ToList())
         {
             if (fixture.IdOf(key) is { } id)
@@ -113,11 +117,18 @@ public sealed class LegacyStateSpanLookupPostgresTests(LegacyStateSpanLookupFixt
         foreach (var (id, shown) in expected)
         {
             (await service.GetStateSpanTreatmentIdAsync(id)).Should().Be(shown, id);
-            (await service.GetProjectedStateSpanTreatmentAsync(id))?.RecordId.Should().Be(fixture.IdOf(shown!), id);
+            var treatment = await service.GetProjectedStateSpanTreatmentAsync(id);
+            (treatment?.RecordId).Should().Be(shown is null ? null : fixture.IdOf(shown), id);
         }
 
         (await service.GetStateSpanTreatmentIdsAsync([.. expected.Keys])).Should().BeEquivalentTo(
             expected.Where(e => e.Value is not null).ToDictionary(e => e.Key, e => e.Value!));
+
+        string[] inSeveralStatements =
+            [.. Enumerable.Range(0, V4ToLegacyProjectionService.SpanIdsPerStatement).Select(i => $"unknown-{i}"), .. expected.Keys];
+        (await service.GetProjectedStateSpanTreatmentsAsync(inSeveralStatements)).ToDictionary(t => t.Key, t => t.Value.RecordId)
+            .Should().BeEquivalentTo(
+                expected.Where(e => e.Value is not null).ToDictionary(e => e.Key, e => fixture.IdOf(e.Value!)));
         foreach (var (key, shown) in expected.Where(e => !Guid.TryParse(e.Key, out _)))
         {
             // A group's unserved member is not a treatment id a span is written under.
