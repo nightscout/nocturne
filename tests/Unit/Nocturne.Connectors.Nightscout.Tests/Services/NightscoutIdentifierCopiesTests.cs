@@ -1083,6 +1083,9 @@ public class NightscoutIdentifierCopiesTests
             publisher.Setup(p => p.Treatments).Returns(treatments.Object);
             var device = new Mock<IDevicePublisher>();
             device
+                .Setup(p => p.GetStoredDeviceStatusIdsAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<string, DateTime>());
+            device
                 .Setup(p => p.PublishDeviceStatusAsync(It.IsAny<IEnumerable<DeviceStatus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IEnumerable<DeviceStatus> batch, string _, WriteOrigin _, CancellationToken _) => Record(batch));
             device

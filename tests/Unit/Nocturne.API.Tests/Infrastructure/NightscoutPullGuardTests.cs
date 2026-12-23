@@ -106,6 +106,7 @@ public class NightscoutPullGuardTests
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetClosedSpanTreatmentsAsync)}",
         $"{nameof(ITreatmentPublisher)}.{nameof(ITreatmentPublisher.GetStoredCarbIntakeIdsAsync)}",
         $"{nameof(IDevicePublisher)}.{nameof(IDevicePublisher.GetLatestDeviceStatusTimestampAsync)}",
+        $"{nameof(IDevicePublisher)}.{nameof(IDevicePublisher.GetStoredDeviceStatusIdsAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetStoredActivityIdsAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetLatestActivityTimestampAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetLatestStateSpanTimestampAsync)}",

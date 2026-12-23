@@ -956,13 +956,13 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         where T : ProcessableDocumentBase
     {
         var reached = await HasReachMarkAsync(family.Name, cancellationToken);
-        var holdsCopies = reached && RecentWindowStart(crawlFrom) >= now - WideningLimit;
+        var holdsCopies = family.HasCopies && reached && RecentWindowStart(crawlFrom) >= now - WideningLimit;
 
         if (family.Full is not { } full
             || (await ResumeStampAsync(full.StampKey, cancellationToken) is { } last && last <= now && now - last < FullReconcileEvery))
             return new RecentRecords<T>(RecentWindowStart(crawlFrom), Full: false, family.TimeOf, family.KeysOf)
             {
-                Copies = new(),
+                Copies = family.HasCopies ? new() : null,
                 HoldsCopies = holdsCopies,
             };
 
@@ -971,7 +971,11 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         var start = now - full.Window;
         if (reached)
             start = TimeBounds.Earlier(start, TimeBounds.Later(RecentWindowStart(crawlFrom), now - WideningLimit));
-        return new RecentRecords<T>(start, Full: true, family.TimeOf, family.KeysOf) { Copies = new(), HoldsCopies = holdsCopies };
+        return new RecentRecords<T>(start, Full: true, family.TimeOf, family.KeysOf)
+        {
+            Copies = family.HasCopies ? new() : null,
+            HoldsCopies = holdsCopies,
+        };
     }
 
     /// <param name="StampKey">The resume-state key the last full reconcile time is kept under.</param>
@@ -984,12 +988,14 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <param name="TimeOf">The time the collection is read and crawled on.</param>
     /// <param name="KeysOf">The keys a stored row can be matched to a served record by.</param>
     /// <param name="GoneUpstream">How rows the source no longer holds are found and deleted.</param>
+    /// <param name="HasCopies">Whether its reads leave out <see cref="IdentifierCopies"/>.</param>
     private sealed record ReconciledFamily<T>(
         string Name,
         FullReconcile? Full,
         Func<T, DateTime?> TimeOf,
         Func<T, IEnumerable<string?>> KeysOf,
-        Func<IConnectorPublisher, GoneUpstream> GoneUpstream)
+        Func<IConnectorPublisher, GoneUpstream> GoneUpstream,
+        bool HasCopies = true)
         where T : ProcessableDocumentBase;
 
     private ReconciledFamily<Entry> Entries => new(
@@ -1006,11 +1012,13 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
     /// <summary>
     ///     Device statuses have no full reconcile: each is large and one comes every few minutes, so a read further
-    ///     back than the crawl's own would download many of them again every hour.
+    ///     back than the crawl's own would download many of them again every hour. An API v3 client gives each an
+    ///     <c>identifier</c> of its own, so none is taken for a copy of another.
     /// </summary>
     private ReconciledFamily<DeviceStatus> DeviceStatuses => new(
         "DeviceStatus", Full: null,
-        d => ParseCreatedAt(d.CreatedAt)?.UtcDateTime, d => [d.Id, d.UpstreamIdentifier], DeviceStatusesGoneUpstream);
+        d => ParseCreatedAt(d.CreatedAt)?.UtcDateTime, d => [d.Id, d.UpstreamIdentifier], DeviceStatusesGoneUpstream,
+        HasCopies: false);
 
     /// <summary>
     ///     Crawls one family from <paramref name="crawlFrom"/> and, on an open-ended run, reconciles the
