@@ -542,7 +542,7 @@ public class LibreConnectorServiceTests
             LibreLinkUpConnectorConfiguration config, CancellationToken cancellationToken) =>
             Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
                 ++signIns.Count <= signIns.Accepted
-                    ? ($"token-{signIns.Count}", DateTime.UtcNow.AddHours(1), null)
+                    ? ($"token-{signIns.Count}", DateTime.UtcNow.AddHours(24), null)
                     : (null, DateTime.MinValue, null));
     }
 

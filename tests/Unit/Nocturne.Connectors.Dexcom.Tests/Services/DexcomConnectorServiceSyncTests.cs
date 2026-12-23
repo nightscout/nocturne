@@ -337,6 +337,11 @@ public class DexcomConnectorServiceSyncTests
         result.Success.Should().BeTrue(string.Join("; ", result.Errors));
         sessions.Should().Equal("session-1", "session-2");
         signIns.Count.Should().Be(2);
+
+        await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        sessions.Should().Equal("session-1", "session-2", "session-2");
+        signIns.Count.Should().Be(2, "the new session is held for the next run");
     }
 
     [Fact]
@@ -485,7 +490,7 @@ public class DexcomConnectorServiceSyncTests
             DexcomConnectorConfiguration config, CancellationToken cancellationToken) =>
             Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
                 ++signIns.Count <= signIns.Accepted
-                    ? ($"session-{signIns.Count}", DateTime.UtcNow.AddHours(1), null)
+                    ? ($"session-{signIns.Count}", DateTime.UtcNow.AddHours(24), null)
                     : (null, DateTime.MinValue, null));
     }
 }
