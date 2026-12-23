@@ -122,6 +122,17 @@ public class PumpSnapshotRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task GetByIdsPastClampAsync_reads_only_the_snapshots_asked_for()
+    {
+        var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var ids = await SeedStoredAsync((t, t), (t.AddMinutes(5), t), (t.AddMinutes(10), t));
+
+        var read = await _repository.GetByIdsPastClampAsync([ids[0], ids[2]]);
+
+        read.Select(p => p.Id).Should().BeEquivalentTo([ids[0], ids[2]]);
+    }
+
+    [Fact]
     public async Task GetTimelineAsync_reads_the_window_with_the_newest_before_it_and_the_first_after_it()
     {
         var t = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);

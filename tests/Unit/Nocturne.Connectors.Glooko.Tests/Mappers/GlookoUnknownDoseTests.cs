@@ -1,9 +1,11 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Mappers;
@@ -242,6 +244,119 @@ public class GlookoUnknownDoseTests
         GlookoV4TreatmentMapper.BolusesWithoutDose(zero).Should().Be(0);
         _mapper.MapBatchData(others).boluses.Should().BeEmpty();
         GlookoV4TreatmentMapper.BolusesWithoutDose(others).Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("", 1, null)]
+    [InlineData(",\"value\":null,\"y\":null", 1, null)]
+    [InlineData(",\"value\":-1", 1, null)]
+    [InlineData(",\"value\":1e400", 1, null)]
+    [InlineData(",\"value\":0", 0, null)]
+    [InlineData(",\"value\":0,\"y\":4", 0, null)]
+    [InlineData(",\"y\":0", 0, null)]
+    [InlineData(",\"y\":4", 0, 4.0)]
+    [InlineData(",\"value\":3,\"y\":4", 0, 3.0)]
+    public void A_v3_pen_dose_with_no_amount_is_left_out_and_counted(string amounts, int counted, double? stored)
+    {
+        var point = $"{{\"x\":1779230416,\"name\":\"Admelog\"{amounts}}}";
+        var graph = JsonSerializer.Deserialize<GlookoV3GraphResponse>(
+            $"{{\"series\":{{\"gkInsulinBasal\":[{point},null],\"gkInsulinBolus\":[{point},null]}}}}")!;
+        double[] units = stored is { } known ? [known] : [];
+
+        var (basals, boluses) = _mapper.MapV3ManualInsulin(graph);
+
+        basals.Select(b => b.Units).Should().Equal(units);
+        boluses.Select(b => b.Insulin).Should().Equal(units);
+        GlookoV4TreatmentMapper.DosesWithoutAmount(graph.Series!.GkInsulinBasal).Should().Be(counted);
+        GlookoV4TreatmentMapper.DosesWithoutAmount(graph.Series.GkInsulinBolus).Should().Be(counted);
+    }
+
+    [Theory]
+    [InlineData("", 1, null)]
+    [InlineData(",\"insulinDelivered\":null", 1, null)]
+    [InlineData(",\"insulinDelivered\":-1", 1, null)]
+    [InlineData(",\"softDeleted\":true", 0, null)]
+    [InlineData(",\"insulinDelivered\":0", 0, null)]
+    [InlineData(",\"insulinDelivered\":3", 0, 3.0)]
+    public void An_ssv2_pen_dose_with_no_amount_is_left_out_and_counted(string fields, int counted, double? stored)
+    {
+        var doses = JsonSerializer.Deserialize<GlookoInjectionInsulin[]>(
+            $"[{{\"timestamp\":\"2026-06-20T12:00:00.000Z\",\"guid\":\"a\"{fields}}},null]")!;
+        double[] units = stored is { } known ? [known] : [];
+
+        var (basals, boluses) = _mapper.MapSsv2InjectionInsulin(doses, doses);
+
+        basals.Select(b => b.Units).Should().Equal(units);
+        boluses.Select(b => b.Insulin).Should().Equal(units);
+        GlookoV4TreatmentMapper.DosesWithoutAmount(doses).Should().Be(counted);
+    }
+
+    [Fact]
+    public void An_ssv2_logged_dose_with_no_amount_is_left_out_and_counted_by_its_type()
+    {
+        static string Event(string fields) => $"{{\"display_time\":\"2026-06-20T12:00:00.000Z\"{fields}}}";
+        var events = JsonSerializer.Deserialize<GlookoSsv2InsulinEvent[]>("[" + string.Join(",",
+            Event(",\"insulin_type\":\"long_acting\""),
+            Event(",\"insulin_type\":\"fast_acting\",\"insulin\":null"),
+            Event(",\"insulin\":-1"),
+            Event(",\"insulin_type\":\"long_acting\",\"insulin\":0"),
+            Event(",\"insulin_type\":\"fast_acting\",\"insulin\":0"),
+            Event(",\"insulin_type\":\"long_acting\",\"soft_deleted\":true"),
+            "null") + "]")!;
+
+        var (basals, boluses) = _mapper.MapSsv2InsulinEvents(events);
+
+        basals.Should().BeEmpty();
+        boluses.Should().BeEmpty();
+        GlookoV4TreatmentMapper.DosesWithoutAmount(events).Should().Be((1, 2));
+    }
+
+    [Theory]
+    [InlineData("", 1, null)]
+    [InlineData(",\"insulinDelivered\":null,\"initialDelivery\":null,\"extendedDelivery\":null", 1, null)]
+    [InlineData(",\"initialDelivery\":0", 1, null)]
+    [InlineData(",\"insulinDelivered\":-1,\"extendedDelivery\":-1", 1, null)]
+    [InlineData(",\"softDeleted\":true", 0, null)]
+    [InlineData(",\"insulinDelivered\":0", 0, null)]
+    [InlineData(",\"initialDelivery\":0,\"extendedDelivery\":0", 0, null)]
+    [InlineData(",\"extendedDelivery\":2.5", 0, 2.5)]
+    [InlineData(",\"insulinDelivered\":3,\"initialDelivery\":1,\"extendedDelivery\":4", 0, 3.0)]
+    public void An_extended_bolus_with_no_amount_is_left_out_and_counted(string fields, int counted, double? stored)
+    {
+        var extended = JsonSerializer.Deserialize<GlookoExtendedBolus[]>(
+            $"[{{\"timestamp\":\"2026-06-20T12:00:00.000Z\",\"guid\":\"a\"{fields}}},null]")!;
+        double[] units = stored is { } known ? [known] : [];
+
+        _mapper.MapSsv2ExtendedBoluses(extended).Select(b => b.Insulin).Should().Equal(units);
+        GlookoV4TreatmentMapper.DosesWithoutAmount(extended).Should().Be(counted);
+    }
+
+    [Fact]
+    public void The_log_says_how_the_totals_of_extended_boluses_compare_with_their_parts()
+    {
+        static GlookoExtendedBolus Extended(double? total, double? initial, double? extended, bool deleted = false) => new()
+        {
+            PumpTimestamp = "2026-06-20T18:00:00.000Z",
+            InsulinDelivered = total,
+            InitialDelivery = initial,
+            ExtendedDelivery = extended,
+            SoftDeleted = deleted,
+        };
+        var log = new ListLogger();
+
+        new GlookoV4TreatmentMapper("glooko-connector", OneZoneGlookoTime.Unzoned(new GlookoConnectorConfiguration()), log)
+            .MapSsv2ExtendedBoluses([
+                Extended(null, 1, 2), Extended(-1, 1, null),
+                Extended(0, 1, 2), Extended(0, 1, 2), Extended(0, 1, 2),
+                Extended(0.3, 0.1, 0.2),
+                Extended(2, 1, 2), Extended(2, 1, 2), Extended(0.5, 1, 2), Extended(2.5, 1, 2),
+                Extended(1, 1, 2), Extended(1, 1, 2), Extended(1, 1, 2), Extended(1, 1, 2), Extended(1, 1, 2), Extended(1, 1, 2),
+                Extended(4, 1, 2), Extended(5, 1, 2), Extended(4, 1, 2), Extended(4, 1, 2), Extended(4, 1, 2),
+                Extended(4, null, null), Extended(4, 1, 2, deleted: true),
+            ]);
+
+        log.Messages.Should().ContainSingle(message => message.Contains("with parts")).Which.Should().EndWith(
+            "21 extended boluses with parts: 2 not known, 3 sent as 0, 1 equal to the parts, 6 equal to only the first part, 4 otherwise below them, 5 above them");
     }
 
     [Fact]
