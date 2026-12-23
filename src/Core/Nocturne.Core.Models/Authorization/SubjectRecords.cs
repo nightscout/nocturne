@@ -232,6 +232,15 @@ public abstract record SignInFactor
     public sealed record OidcIdentity(Guid IdentityId) : SignInFactor;
 }
 
+/// <summary>
+/// What a sign-in proved its subject with. Its session is stored only while the subject still holds all of it.
+/// </summary>
+/// <param name="Primary">The passkey or provider identity the sign-in started with.</param>
+/// <param name="AuthenticatorId">The authenticator whose code was accepted; null when no code was asked for.</param>
+/// <param name="TrustedDeviceTokenHash">The trusted device that stood in for a code, by the hash of its token.</param>
+public sealed record SignInProof(
+    SignInFactor Primary, Guid? AuthenticatorId = null, string? TrustedDeviceTokenHash = null);
+
 /// <summary>An OIDC identity to link to a subject.</summary>
 /// <param name="UpstreamProvider">The account provider Nocturne Relay signed the person in with; null for any other provider.</param>
 public sealed record NewSubjectOidcIdentity(
