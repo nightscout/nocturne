@@ -15,6 +15,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -37,12 +38,14 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly AuditContext _person = new() { SubjectId = Guid.NewGuid(), AuthType = "Session", SubjectName = "editor" };
     private readonly List<string> _events = [];
+    private readonly CategoryReadContext _reader = new();
+    private readonly List<RecordsChanged> _published = [];
     private bool _failDelete;
 
     private NocturneDbContext Context() =>
         TestContexts.Context(
                 database.AppConnectionString, _tenant, npgsql: TestContexts.RetryingBriefly, interceptors: [new MutationAuditInterceptor()])
-            .AttributedTo(_person);
+            .ReadingFrom(reader: _reader, audit: _person);
 
     private async Task<(SensorGlucoseRepository Sensor, MeterGlucoseRepository Meter)> CreateAsync()
     {
@@ -61,11 +64,15 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
         events.Setup(e => e.OnUpdatedAsync(It.IsAny<Entry>(), It.IsAny<CancellationToken>()))
             .Callback((Entry e, CancellationToken _) => _events.Add($"update {e.Type}")).Returns(Task.CompletedTask);
 
+        var changes = new Mock<IRecordChangePublisher>();
+        changes.Setup(c => c.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
+            .Callback((RecordsChanged batch, CancellationToken _) => _published.Add(batch)).Returns(Task.CompletedTask);
+
         var factory = new SuppliedContextFactory(Context);
         return (
             new SensorGlucoseRepository(
                 factory, Mock.Of<IDuplicateLinker>(), _person, NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System, entrySink: events.Object),
-            new MeterGlucoseRepository(factory, _person, NullLogger<MeterGlucoseRepository>.Instance, entrySink: events.Object));
+            new MeterGlucoseRepository(factory, _person, NullLogger<MeterGlucoseRepository>.Instance, changes.Object, events.Object));
     }
 
     private async Task<SensorGlucose> StoreAsync(SensorGlucoseRepository sensor, string? legacyId)
@@ -264,6 +271,34 @@ public class EntryTypeMovePostgresTests(EntryTypeMovePostgresTests.Database data
         (await MeterRowsAsync()).Should().ContainSingle().Which.Should().Match<MeterGlucoseEntity>(
             m => m.Mgdl == 140 && m.SysUpdatedAt >= left.SysUpdatedAt);
         _events.Should().Equal(["delete sgv", "update mbg"], "a client told to drop the id is told of the reading that holds it");
+    }
+
+    /// <summary>A member limited to 24 hours moves a reading it can read onto one from before its window, which it cannot.</summary>
+    [Fact]
+    public async Task A_limited_editors_move_onto_a_hidden_reading_stamps_it_last_and_broadcasts_nothing_only_it_holds()
+    {
+        var (sensor, meter) = await CreateAsync();
+        var stored = await sensor.CreateAsync(
+            new SensorGlucose { Timestamp = DateTime.UtcNow.AddHours(-1), Mgdl = 120, LegacyId = LegacyId, CorrelationId = Guid.CreateVersion7() },
+            WriteOrigin.Live);
+        var hidden = await meter.CreateAsync(
+            new MeterGlucose { Timestamp = At, Mgdl = 140, LegacyId = LegacyId, CorrelationId = Guid.CreateVersion7() }, WriteOrigin.Live);
+        _published.Clear();
+        _events.Clear();
+        _reader.ClampMemberHistory();
+        (await MeterRowsAsync()).Should().BeEmpty("the editor cannot read the reading it reaches");
+
+        await meter.MoveHereAsync(Meter(stored), null, [sensor.Retirement(stored.Id)], WriteOrigin.Live);
+
+        _events.Should().Equal("delete sgv", "update mbg");
+        var sent = _published.SelectMany(b => b.Changes).SelectMany(c => c.Updated).OfType<MeterGlucose>().ToList();
+        sent.Should().NotBeEmpty().And.OnlyContain(m => m.Id == hidden.Id && m.CorrelationId == stored.CorrelationId);
+        await using var everything = TestContexts.Context(database.AppConnectionString, _tenant);
+        var left = await everything.SensorGlucose.IncludingDeleted().AsNoTracking().SingleAsync();
+        var reached = await everything.MeterGlucose.AsNoTracking().SingleAsync();
+        left.Moved.Should().BeTrue();
+        reached.CorrelationId.Should().Be(hidden.CorrelationId);
+        reached.SysUpdatedAt.Should().BeOnOrAfter(left.SysUpdatedAt, "a history client reads the reading after the delete");
     }
 
     [Fact]

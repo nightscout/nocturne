@@ -2059,10 +2059,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     {
         BulkWrite<TModel> written;
         List<TEntity> silent;
+        Func<TEntity, TModel> answers = ToDomain;
         if (upserts is { } byKey)
         {
             written = await AnnounceAsync(byKey, promoted, origin, CancellationToken.None);
             silent = [.. byKey.Unchanged, .. byKey.UpdatedInPlace.Except(byKey.MateriallyChanged)];
+            answers = e => Answered(byKey, e);
         }
         else
         {
@@ -2076,7 +2078,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             if (update is not null)
                 await AnnounceAsync(update, origin, CancellationToken.None);
             if (retired && silent.Count > 0)
-                await RaiseBroadcastAsync([], [.. silent.Select(ToDomain)], [], origin, CancellationToken.None, hidden: HiddenCopies(silent));
+                await RaiseBroadcastAsync([], [.. silent.Select(answers)], [], origin, CancellationToken.None, hidden: HiddenCopies(silent));
         }
         catch (Exception ex)
         {
@@ -2092,8 +2094,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     {
         foreach (var row in written.Where(e => e.SysUpdatedAt < stamp))
         {
-            await ctx.Set<TEntity>().Where(e => e.Id == row.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(e => e.SysUpdatedAt, stamp), ct);
+            await ctx.WriteWithHistoryClampLiftedAsync(
+                token => ctx.Set<TEntity>().Where(e => e.Id == row.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(e => e.SysUpdatedAt, stamp), token),
+                ct);
             row.SysUpdatedAt = stamp;
         }
     }
