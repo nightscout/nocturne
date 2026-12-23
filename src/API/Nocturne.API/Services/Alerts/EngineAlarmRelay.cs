@@ -150,11 +150,8 @@ internal sealed class EngineAlarmRelay(
         }
         if (top is null) return null;
 
-        var latest = (await AlertReadings.SelectAsync(canonicalGlucose, now.UtcDateTime, ct)).Selected;
-        var fresh = latest is not null && AlertReadings.HasValue(latest)
-                    && now.UtcDateTime - latest.Timestamp <= AlertRuleGlucoseFreshness.Default
-            ? latest
-            : null;
+        var fresh = AlertReadings.Fresh(
+            (await AlertReadings.SelectAsync(canonicalGlucose, now.UtcDateTime, ct)).Selected, now.UtcDateTime);
 
         var payload = new AlertPayload
         {

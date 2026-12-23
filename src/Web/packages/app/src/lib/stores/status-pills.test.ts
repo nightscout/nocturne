@@ -71,6 +71,13 @@ describe("pillsOf with nothing served", () => {
   });
 });
 
+it("passes on that the IOB counts an extended bolus whole", () => {
+  expect(pills(onBoard({ extendedBolusCountedWhole: true })).iob?.extendedBolusCountedWhole).toBe(
+    true
+  );
+  expect(pills(onBoard()).iob?.extendedBolusCountedWhole).toBe(false);
+});
+
 describe("pillsOf with what a public share is served", () => {
   it("shows the insulin and carbs on board as unknown, with no setting to add", () => {
     const shown = pills({

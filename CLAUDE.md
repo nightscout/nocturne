@@ -7,6 +7,8 @@ and how to write a comment.
 ## Commands
 
 ```bash
+scripts/setup.sh                   # toolchain and first build of a new Linux machine; seconds when ready
+                                   # cloud sessions and the devcontainer start it by themselves
 aspire start                       # the whole stack; in a worktree: aspire run --isolated
 aspire describe                    # URLs; also: aspire logs nocturne-api
 aspire resource nocturne-api restart   # after a new migration; other API edits hot-reload

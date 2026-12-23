@@ -234,9 +234,9 @@ public class FoodController : BaseV3Controller<Food>
             "gte" => CompareValues(fieldValue, filter.Value) >= 0,
             "lt" => CompareValues(fieldValue, filter.Value) < 0,
             "lte" => CompareValues(fieldValue, filter.Value) <= 0,
-            "in" => filter.Value is string s && s.Split(',').Contains(fieldValue.ToString()),
-            "nin" => filter.Value is string s2 && !s2.Split(',').Contains(fieldValue.ToString()),
-            "re" => regex?.IsMatch(fieldValue.ToString() ?? "") == true,
+            "in" => filter.Value is string s && s.Split(',').Contains(KeptField.LenientString(fieldValue)),
+            "nin" => filter.Value is string s2 && !s2.Split(',').Contains(KeptField.LenientString(fieldValue)),
+            "re" => regex?.IsMatch(KeptField.LenientString(fieldValue) ?? "") == true,
             _ => true,
         };
     }
@@ -282,16 +282,11 @@ public class FoodController : BaseV3Controller<Food>
     private int CompareValues(object a, object b)
     {
         // Try numeric comparison
-        if (
-            double.TryParse(a.ToString(), out var numA)
-            && double.TryParse(b.ToString(), out var numB)
-        )
-        {
+        if (SourceNumber.Of(a) is { } numA && SourceNumber.Of(b) is { } numB)
             return numA.CompareTo(numB);
-        }
 
         // String comparison (case-insensitive)
-        return string.Compare(a.ToString(), b.ToString(), StringComparison.OrdinalIgnoreCase);
+        return string.Compare(KeptField.LenientString(a), KeptField.LenientString(b), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

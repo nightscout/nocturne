@@ -26,6 +26,22 @@ describe("IOBPill basal IOB", () => {
   });
 });
 
+describe("IOBPill with an extended bolus", () => {
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])("says that the IOB counts it whole only when it does: %s", async (countedWhole, rows) => {
+    await render(IOBPill, {
+      data: iobPill({ source: "Calculated", extendedBolusCountedWhole: countedWhole }),
+    });
+
+    await page.getByRole("button", { name: /IOB/ }).click();
+    await expect.element(page.getByText("Calculated")).toBeVisible();
+    expect(page.getByText("Extended bolus").elements()).toHaveLength(rows);
+    expect(page.getByText(/Counted as given all at once/).elements()).toHaveLength(rows);
+  });
+});
+
 describe("IOBPill last bolus time", () => {
   const at = new Date(2026, 0, 15, 14, 30).getTime();
   const withBolus = (): IOBPillData => iobPill({ lastBolus: { mills: at, insulin: 1.5 } });

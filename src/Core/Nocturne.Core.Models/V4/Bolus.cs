@@ -84,9 +84,40 @@ public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISy
     private BolusKind _kind = BolusKind.Manual;
 
     /// <summary>
-    /// Duration in minutes for extended/square boluses
+    /// How long the extended part of a <see cref="V4.BolusType.Square"/> or <see cref="V4.BolusType.Dual"/> bolus
+    /// took to give, in minutes: less than was programmed for one that was stopped (<see cref="RanFor"/>).
     /// </summary>
     public double? Duration { get; set; }
+
+    /// <summary>
+    /// The units of <see cref="Insulin"/> a <see cref="V4.BolusType.Dual"/> bolus gave at once; the rest was given
+    /// evenly over <see cref="Duration"/>. Null when the source does not say, and for any other type.
+    /// </summary>
+    public double? ImmediateInsulin { get; set; }
+
+    /// <summary>
+    /// A shallow copy that gave <paramref name="insulin"/> units and was stopped <paramref name="duration"/> minutes
+    /// into its extended part.
+    /// </summary>
+    public Bolus StoppedAfter(double insulin, double duration)
+    {
+        var copy = (Bolus)MemberwiseClone();
+        (copy.Insulin, copy.Duration) = (insulin, duration);
+        return copy;
+    }
+
+    /// <summary>
+    /// How long an extended part ran that was programmed to give <paramref name="programmed"/> units in
+    /// <paramref name="programmedMinutes"/>. A pump keeps the programmed rate, so one that gave only
+    /// <paramref name="given"/> units was stopped, or still runs, after that share of the time.
+    /// </summary>
+    public static double? RanFor(double? programmedMinutes, double? given, double? programmed) =>
+        programmedMinutes is { } minutes && given is > 0 && programmed > given
+            ? ScaledRounding.Round(minutes * given.Value / programmed.Value, 1)
+            : programmedMinutes;
+
+    /// <summary>The longest <see cref="Duration"/> read as real; a longer one is taken as not known.</summary>
+    public static readonly TimeSpan MaxExtendedDuration = TimeSpan.FromHours(12);
 
     /// <summary>
     /// APS system sync/deduplication identifier (used by Loop and AAPS)
