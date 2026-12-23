@@ -28,6 +28,12 @@ describe("the point to read at a time", () => {
     expect(readAt(lone, 489, 10)).toBeNull();
   });
 
+  it("is the nearest of the dots in reach", () => {
+    const dots = [point(0), point(20, true), point(40, true)];
+    expect(readAt(dots, 29, 50)).toBe(20);
+    expect(readAt(dots, 31, 50)).toBe(40);
+  });
+
   it("joins every point of a server that marks no runs", () => {
     const unmarked = [{ time: new Date(0) }, { time: new Date(1000) }];
     expect(drawnPointAt(unmarked, 400, 0)).toBe(unmarked[0]);

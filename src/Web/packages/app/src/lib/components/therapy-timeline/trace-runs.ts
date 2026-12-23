@@ -25,7 +25,7 @@ export function tracePoints(trace: GlucoseTracePoint[] | null): TracePoint[] {
 
 /**
  * The point to read at `mills`, or null where nothing is drawn: the nearer end of the line segment
- * drawn there, else a point drawn as a dot no more than `dotReachMs` away.
+ * drawn there, else the nearest point drawn as a dot, no more than `dotReachMs` away.
  */
 export function drawnPointAt<T extends RunPoint>(
   points: T[],
@@ -38,5 +38,9 @@ export function drawnPointAt<T extends RunPoint>(
     const [before, after] = [points[end - 1], points[end]];
     return distance(before) < distance(after) ? before : after;
   }
-  return loneRunPoints(points).find((point) => distance(point) <= dotReachMs) ?? null;
+  let nearest: T | null = null;
+  for (const point of loneRunPoints(points)) {
+    if (nearest === null || distance(point) < distance(nearest)) nearest = point;
+  }
+  return nearest !== null && distance(nearest) <= dotReachMs ? nearest : null;
 }
