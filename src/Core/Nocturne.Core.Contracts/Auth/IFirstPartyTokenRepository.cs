@@ -10,8 +10,8 @@ public interface IFirstPartyTokenRepository
 {
     /// <summary>
     /// Stores the token of a new session. With a <paramref name="proof"/>, only while the subject still holds all
-    /// of it: a removal of any part, with or without the end of the subject's sessions, either commits first and
-    /// is seen here, or waits and then finds this session.
+    /// of it: a removal of a factor, or of every trusted device, either commits first and is seen here, or waits
+    /// and then finds this session.
     /// </summary>
     /// <exception cref="SignInProofEndedException">Part of <paramref name="proof"/> is gone. Nothing is stored.</exception>
     Task CreateAsync(RefreshTokenRecord record, SignInProof? proof = null, CancellationToken ct = default);

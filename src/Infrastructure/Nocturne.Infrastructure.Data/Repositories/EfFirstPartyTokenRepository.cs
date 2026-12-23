@@ -156,9 +156,7 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
 
         // A set-based delete rather than tracked removals: visitors arriving together read the same
         // surplus, and a tracked delete that finds its row already gone fails the whole save with
-        // DbUpdateConcurrencyException. Here the later caller deletes nothing and carries on. Outside
-        // a transaction the trim commits ahead of the insert, which loses nothing: every row it
-        // deletes is one the cap displaces anyway.
+        // DbUpdateConcurrencyException. Here the later caller deletes nothing and carries on.
         if (!db.Database.IsNpgsql())
         {
             await db.RefreshTokens.Where(t => doomed.Contains(t.Id)).ExecuteDeleteAsync(ct);

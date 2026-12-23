@@ -290,11 +290,19 @@ describe("hooks: a session that would end while a page is still being sent", () 
   beforeEach(() => getStatus.mockResolvedValue(ready));
 
   it("is renewed with the refresh token alone, on the response, before the page starts", async () => {
-    getSession.mockResolvedValueOnce(endingIn(30)).mockResolvedValueOnce(endingIn(900, "Renewed"));
     const host = freshHost();
     await run(requestEvent(host));
     clientOptions.length = 0;
     const event = requestEvent(host, "/", cookies);
+    const renewedJar = new Map<string, string>();
+    const sent = event.cookies.get;
+    event.cookies.get = (name: string) => renewedJar.get(name) ?? sent(name);
+    event.cookies.set = (name: string, value: string) => void renewedJar.set(name, value);
+    getSession.mockResolvedValueOnce(endingIn(10)).mockImplementationOnce(async () => {
+      event.cookies.set(AUTH_COOKIE_NAMES.accessToken, "renewed-access", { path: "/" });
+      event.cookies.set(AUTH_COOKIE_NAMES.refreshToken, "renewed-refresh", { path: "/" });
+      return endingIn(900, "Renewed");
+    });
     let checksAtPage = 0;
 
     await run(event, () => {
@@ -307,20 +315,29 @@ describe("hooks: a session that would end while a page is still being sent", () 
     expect(sessionChecks()[1]).toMatchObject({ refreshToken: "refresh" });
     expect(sessionChecks()[1]?.responseCookies).toBe(event.cookies);
     expect(event.locals.user?.name).toBe("Renewed");
+    expect(clientOptions.at(-1)).toMatchObject({
+      accessToken: "renewed-access",
+      refreshToken: "renewed-refresh",
+    });
   });
 
   it.each([
-    ["its token lives long enough", endingIn(300), {}],
-    ["it is a platform access grant", { ...endingIn(30), isPlatformAccessGrant: true }, {}],
-    ["nobody is signed in", { ...endingIn(30), isAuthenticated: false }, {}],
+    ["its token lives long enough", endingIn(30), {}],
+    ["it is a platform access grant", { ...endingIn(10), isPlatformAccessGrant: true }, {}],
+    ["nobody is signed in", { ...endingIn(10), isAuthenticated: false }, {}],
     [
       "the request is a remote call, whose reads end first",
-      endingIn(30),
+      endingIn(10),
       { isRemoteRequest: true },
     ],
     [
+      "the request is for a page's data, which does not stream",
+      endingIn(10),
+      { isDataRequest: true },
+    ],
+    [
       "the request writes",
-      endingIn(30),
+      endingIn(10),
       { request: new Request("https://acme.nocturne.test/", { method: "PUT", headers }) },
     ],
   ])("is left alone when %s", async (_why, session, overrides) => {
@@ -332,7 +349,7 @@ describe("hooks: a session that would end while a page is still being sent", () 
   });
 
   it("is left alone without a refresh token", async () => {
-    getSession.mockResolvedValue(endingIn(30));
+    getSession.mockResolvedValue(endingIn(10));
 
     await run(requestEvent(freshHost(), "/", signedIn));
 
@@ -344,7 +361,7 @@ describe("hooks: a session that would end while a page is still being sent", () 
     ["lost", () => Promise.reject(new TypeError("fetch failed"))],
   ])("still signs the page in when the renewal is %s", async (_how, renewal) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    getSession.mockResolvedValueOnce(endingIn(30)).mockImplementationOnce(renewal);
+    getSession.mockResolvedValueOnce(endingIn(10)).mockImplementationOnce(renewal);
     const event = requestEvent(freshHost(), "/", cookies);
 
     await run(event);

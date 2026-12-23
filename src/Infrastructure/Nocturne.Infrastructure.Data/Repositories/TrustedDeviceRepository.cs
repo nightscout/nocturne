@@ -98,12 +98,20 @@ public class TrustedDeviceRepository : ITrustedDeviceRepository
     }
 
     /// <inheritdoc/>
+    /// <remarks>Holds the subject's row <c>FOR UPDATE</c>, so a device being trusted is stored first and removed too.</remarks>
     public virtual async Task<int> RemoveAllAsync(Guid subjectId, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        return await db.TrustedDevices
-            .Where(d => d.SubjectId == subjectId)
-            .ExecuteDeleteAsync(ct);
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                await db.LockSubjectRowAsync(subjectId, token);
+                return await db.TrustedDevices
+                    .Where(d => d.SubjectId == subjectId)
+                    .ExecuteDeleteAsync(token);
+            },
+            standsWithoutCheck: removed => removed == 0,
+            ct: ct);
     }
 
     private static TrustedDeviceRecord ToRecord(TrustedDeviceEntity entity) => new(

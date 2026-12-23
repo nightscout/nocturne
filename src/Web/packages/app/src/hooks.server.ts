@@ -76,15 +76,18 @@ if (dev) {
  * How long the access token must still live once a page's session check is done. A page can send
  * reads after its response is made, when a rotation's cookies no longer reach the browser and the
  * token family would go on without it. The API judges the token as a read starts, so this has to
- * cover the time to the last start, not to the last answer.
+ * cover the time to the last start, not to the last answer. It stays well under the API's 60 second
+ * rotation grace: a browser that never gets the renewed cookies first presents the old refresh
+ * token when its access token ends, and that has to fall inside the grace.
  */
-const PAGE_TOKEN_LIFE_MS = 60_000;
+const PAGE_TOKEN_LIFE_MS = 20_000;
 
-/** Whether the request's reads may still run after its response is made: a page or its data. */
+/** Whether the request's reads may still run after its response is made: only a document streams. */
 function mayOutliveResponse(event: Parameters<Handle>[0]["event"]): boolean {
   return (
     event.request.method === "GET" &&
     !event.isRemoteRequest &&
+    !event.isDataRequest &&
     !isProxiedApiPath(event.url.pathname) &&
     !event.locals.mintedSession
   );

@@ -106,7 +106,7 @@ export function createServerHttpClient(
           );
         } catch (error) {
           // SvelteKit refuses a cookie once the response is made. The read itself was answered.
-          console.error("An auth cookie of a late API read did not reach the browser:", error);
+          console.error("An auth cookie of an API answer could not be set on the response:", error);
         }
       }
 

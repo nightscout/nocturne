@@ -881,7 +881,10 @@ public class PasskeyControllerTests : IDisposable
         var memberId = await SeedMemberAsync("orphan");
         _dbContext.PasskeyCredentials.Add(new PasskeyCredentialEntity
         {
-            Id = Guid.CreateVersion7(), SubjectId = memberId, CredentialId = [7, 7], PublicKey = [1],
+            Id = Guid.CreateVersion7(),
+            SubjectId = memberId,
+            CredentialId = [7, 7],
+            PublicKey = [1],
             CreatedAt = DateTime.UtcNow,
         });
         await _dbContext.SaveChangesAsync();
@@ -970,14 +973,21 @@ public class PasskeyControllerTests : IDisposable
         {
             tenantDb.LoginCodes.Add(new LoginCodeEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = _tenantId, SubjectId = subjectId,
-                CodeHash = "outstanding", Purpose = LoginCodePurpose.Recovery,
+                Id = Guid.CreateVersion7(),
+                TenantId = _tenantId,
+                SubjectId = subjectId,
+                CodeHash = "outstanding",
+                Purpose = LoginCodePurpose.Recovery,
                 ExpiresAt = DateTime.UtcNow.AddHours(1),
             });
             tenantDb.LoginCodes.Add(new LoginCodeEntity
             {
-                Id = Guid.CreateVersion7(), TenantId = _tenantId, SubjectId = subjectId,
-                CodeHash = "emailed", Purpose = LoginCodePurpose.EmailRecovery, Email = "a@example.test",
+                Id = Guid.CreateVersion7(),
+                TenantId = _tenantId,
+                SubjectId = subjectId,
+                CodeHash = "emailed",
+                Purpose = LoginCodePurpose.EmailRecovery,
+                Email = "a@example.test",
                 ExpiresAt = DateTime.UtcNow.AddHours(1),
             });
             await tenantDb.SaveChangesAsync();
@@ -1147,7 +1157,9 @@ public class PasskeyControllerTests : IDisposable
         await EnsureTenantAsync(tenantId);
         _dbContext.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenantId, SubjectId = subjectId,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            SubjectId = subjectId,
         });
         await _dbContext.SaveChangesAsync();
     }
@@ -1983,7 +1995,11 @@ public class PasskeyControllerTests : IDisposable
             .ReturnsAsync(new PasskeyRegistrationOptions("{\"challenge\":\"abc\"}", "token-data"));
         var options = new TenantInviteOptionsRequest
         {
-            Token = "tenant-invite-token", Slug = "founder-site", SiteName = "Founder", Username = "founder", DisplayName = "Founder",
+            Token = "tenant-invite-token",
+            Slug = "founder-site",
+            SiteName = "Founder",
+            Username = "founder",
+            DisplayName = "Founder",
         };
 
         (await _controller.TenantInviteOptions(options, tenantInvites.Object)).Should().BeOfType<OkObjectResult>();
@@ -2582,6 +2598,7 @@ public class PasskeyControllerTests : IDisposable
     [Fact]
     public async Task LoginComplete_WhenThePasskeyIsRemovedMeanwhile_IsRefusedAsAFailedAssertion()
     {
+        var rows = RecordRows(_auditService);
         var subjectId = await SeedMemberAsync("rhys", withPasskey: true);
         StubSuccessfulAssertion(subjectId, "rhys");
         _totpService
@@ -2597,6 +2614,7 @@ public class PasskeyControllerTests : IDisposable
         var result = await LoginCompleteAsync();
 
         Assert.Equal(400, Assert.IsType<ObjectResult>(result.Result).StatusCode);
+        rows.Should().ContainSingle().Which.Error.Should().Be(PasskeyService.RemovedDuringSignInMessage);
         _controller.HttpContext.Response.Headers.SetCookie.ToString()
             .Should().NotContain(new OidcOptions().Cookie.AccessTokenName);
     }
@@ -2932,7 +2950,11 @@ public class PasskeyControllerTests : IDisposable
         Assert.IsType<PasskeyRegistrationResponse>(Assert.IsType<OkObjectResult>(result.Result).Value)
             .Should().BeEquivalentTo(new PasskeyRegistrationResponse
             {
-                Success = true, RecoveryCodes = ["code-1"], AccessToken = "access", RefreshToken = "refresh", ExpiresIn = 900,
+                Success = true,
+                RecoveryCodes = ["code-1"],
+                AccessToken = "access",
+                RefreshToken = "refresh",
+                ExpiresIn = 900,
             });
         steps.Should().Equal("accept", "session", "last-login", $"audit:{AuthAuditEventType.Login}", "codes");
         _totpService.Verify(s => s.GetSecondFactorRequirementAsync(inviteeId, null), Times.Once);
@@ -4760,12 +4782,18 @@ public class PasskeyControllerTests : IDisposable
         {
             _dbContext.PasskeyCredentials.Add(new PasskeyCredentialEntity
             {
-                Id = Guid.CreateVersion7(), SubjectId = subjectId, CredentialId = subjectId.ToByteArray(), PublicKey = [1],
+                Id = Guid.CreateVersion7(),
+                SubjectId = subjectId,
+                CredentialId = subjectId.ToByteArray(),
+                PublicKey = [1],
             });
         }
         _dbContext.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenantId, SubjectId = subjectId, DirectPermissions = [.. permissions],
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenantId,
+            SubjectId = subjectId,
+            DirectPermissions = [.. permissions],
         });
         await _dbContext.SaveChangesAsync();
     }

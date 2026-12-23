@@ -29,7 +29,11 @@ public class SignInProofRacePostgresTests(SignInProofRacePostgresTests.Database 
             await using var db = TestContexts.Context(MigratorConnectionString);
             db.OidcProviders.Add(new OidcProviderEntity
             {
-                Id = Provider, Name = "Provider", IssuerUrl = "https://provider.example", ClientId = "nocturne", IsEnabled = true,
+                Id = Provider,
+                Name = "Provider",
+                IssuerUrl = "https://provider.example",
+                ClientId = "nocturne",
+                IsEnabled = true,
             });
             await db.SaveChangesAsync(Ct);
         }
@@ -75,22 +79,35 @@ public class SignInProofRacePostgresTests(SignInProofRacePostgresTests.Database 
         {
             db.SubjectOidcIdentities.Add(new SubjectOidcIdentityEntity
             {
-                Id = person.Identity, SubjectId = person.Subject, ProviderId = database.Provider,
-                OidcSubjectId = person.Subject.ToString(), Issuer = "https://provider.example", LinkedAt = DateTime.UtcNow,
+                Id = person.Identity,
+                SubjectId = person.Subject,
+                ProviderId = database.Provider,
+                OidcSubjectId = person.Subject.ToString(),
+                Issuer = "https://provider.example",
+                LinkedAt = DateTime.UtcNow,
             });
             db.PasskeyCredentials.Add(new PasskeyCredentialEntity
             {
-                Id = person.Passkey, SubjectId = person.Subject, CredentialId = person.Passkey.ToByteArray(),
-                PublicKey = [1], CreatedAt = DateTime.UtcNow,
+                Id = person.Passkey,
+                SubjectId = person.Subject,
+                CredentialId = person.Passkey.ToByteArray(),
+                PublicKey = [1],
+                CreatedAt = DateTime.UtcNow,
             });
             db.TotpCredentials.Add(new TotpCredentialEntity
             {
-                Id = person.Authenticator, SubjectId = person.Subject, SecretKey = [1], CreatedAt = DateTime.UtcNow,
+                Id = person.Authenticator,
+                SubjectId = person.Subject,
+                SecretKey = [1],
+                CreatedAt = DateTime.UtcNow,
             });
             db.TrustedDevices.Add(new TrustedDeviceEntity
             {
-                Id = Guid.CreateVersion7(), SubjectId = person.Subject, TokenHash = person.Device,
-                CreatedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddDays(30),
+                Id = Guid.CreateVersion7(),
+                SubjectId = person.Subject,
+                TokenHash = person.Device,
+                CreatedAt = DateTime.UtcNow,
+                ExpiresAt = DateTime.UtcNow.AddDays(30),
             });
             await db.SaveChangesAsync(Ct);
         }
@@ -333,6 +350,24 @@ public class SignInProofRacePostgresTests(SignInProofRacePostgresTests.Database 
 
         await end.WaitAsync(Eventually.DefaultPatience);
         (await trust.WaitAsync(Eventually.DefaultPatience)).HasValue.Should().Be(trustFirst);
+        (await DeviceTokensAsync(person)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_removal_of_every_device_waits_for_one_being_trusted_and_removes_it()
+    {
+        var person = await PersonAsync();
+        await SignInAsync(person, ProofBy(Removed.Authenticator, person));
+        var hold = new HoldBeforeCommit();
+
+        var trust = TrustAsync(person, hold);
+        await hold.Reached.Task.WaitAsync(Eventually.DefaultPatience);
+        var removal = Devices().RemoveAllAsync(person.Subject, Ct);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, removal);
+        hold.Release.SetResult();
+
+        (await trust.WaitAsync(Eventually.DefaultPatience)).Should().NotBeNull();
+        (await removal.WaitAsync(Eventually.DefaultPatience)).Should().Be(2);
         (await DeviceTokensAsync(person)).Should().BeEmpty();
     }
 

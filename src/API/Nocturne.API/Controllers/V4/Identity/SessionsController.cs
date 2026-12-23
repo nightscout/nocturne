@@ -136,7 +136,7 @@ public class SessionsController : ControllerBase
     [RemoteCommand(Invalidates = ["List", "TrustedDevices_List"])]
     [ProducesResponseType(typeof(RevokeOthersResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<RevokeOthersResultDto>> RevokeOthers(CancellationToken ct)
+    public async Task<ActionResult<RevokeOthersResultDto>> RevokeOthers()
     {
         var subjectId = HttpContext.GetSubjectId();
         if (subjectId is null)

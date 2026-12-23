@@ -187,7 +187,7 @@ public class TrustedDevicesControllerTests
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
 
-        var result = await controller.RevokeOthers(CancellationToken.None);
+        var result = await controller.RevokeOthers();
 
         result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<RevokeOthersResultDto>().Which.RevokedTokenCount.Should().Be(2);
