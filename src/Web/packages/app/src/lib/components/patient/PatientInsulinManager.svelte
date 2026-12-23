@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from "svelte-sonner";
   import { labelFor } from "#lib/components/ui/enum-value.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -122,7 +123,7 @@
 
   let dialogOpen = $state(false);
   let editing = $state<PatientInsulin | null>(null);
-  let deleteId = $state<string | null>(null);
+  let toDelete = $state.raw<PatientInsulin | null>(null);
   let isDeleting = $state(false);
   let deleteError = $state<string | null>(null);
 
@@ -218,20 +219,29 @@
     dialogOpen = true;
   }
 
-  function askToDelete(id: string | undefined) {
-    deleteError = null;
-    deleteId = id ?? null;
+  function insulinLabel(insulin: PatientInsulin): string {
+    return insulin.name || "Unknown insulin";
   }
 
+  function askToDelete(insulin: PatientInsulin) {
+    deleteError = null;
+    toDelete = insulin;
+  }
+
+  // The reader can cancel while a delete runs, and ask to delete another insulin. A delete then
+  // changes only the dialog it was started from.
   async function handleDelete() {
-    if (!deleteId) return;
+    const deleted = toDelete;
+    if (!deleted?.id) return;
     isDeleting = true;
     deleteError = null;
     try {
-      await insulinList.remove(deleteId);
-      deleteId = null;
+      await insulinList.remove(deleted.id);
+      if (toDelete === deleted) toDelete = null;
     } catch (err) {
-      deleteError = describeSubmitError(err, "Failed to delete the insulin.");
+      const reason = describeSubmitError(err, "Failed to delete the insulin.");
+      if (toDelete === deleted) deleteError = reason;
+      else toast.error(`Failed to delete ${insulinLabel(deleted)}`, { description: reason });
     } finally {
       isDeleting = false;
     }
@@ -273,8 +283,8 @@
                 variant="ghost-destructive"
                 size="icon"
                 class="shrink-0"
-                aria-label="Delete insulin"
-                onclick={() => askToDelete(insulin.id)}
+                aria-label="Delete {insulinLabel(insulin)}"
+                onclick={() => askToDelete(insulin)}
               >
                 <Trash2 class="h-4 w-4" />
               </Button>
@@ -429,8 +439,8 @@
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Delete insulin"
-              onclick={() => askToDelete(insulin.id)}
+              aria-label="Delete {insulinLabel(insulin)}"
+              onclick={() => askToDelete(insulin)}
             >
               <Trash2 class="h-4 w-4 text-destructive" />
             </Button>
@@ -541,9 +551,9 @@
 {/if}
 
 <ConfirmDialog
-  open={deleteId !== null}
+  open={toDelete !== null}
   onOpenChange={(open) => {
-    if (!open) deleteId = null;
+    if (!open) toDelete = null;
   }}
   title="Delete insulin"
   confirmLabel="Delete"
@@ -552,7 +562,8 @@
   onConfirm={handleDelete}
 >
   {#snippet description()}
-    Are you sure you want to delete this insulin? This action cannot be undone.
+    Nocturne deletes <strong>{toDelete ? insulinLabel(toDelete) : ""}</strong> from your insulin list. You
+    cannot undo this action.
   {/snippet}
 
   {#if deleteError}

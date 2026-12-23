@@ -133,6 +133,28 @@ describe("ConnectorDangerZone", () => {
     await expect.poll(() => deleteDataArgs).toEqual([{ id: "dexcom", allowReimport: true }]);
   });
 
+  it("says what the delete does to the connector, and what it removes", async () => {
+    await render(ConnectorDangerZone, {
+      props: {
+        connectorId: "dexcom",
+        displayName: "Dexcom",
+        hasExistingConfig: true,
+        hasData: true,
+        dataSummary: { recordCounts: { Glucose: 4100 }, total: 4100 },
+      },
+    });
+
+    await page.getByRole("button", { name: "Delete data", exact: true }).click();
+    const confirm = page.getByRole("alertdialog");
+    await expect
+      .element(confirm)
+      .toMatchTextContent("all the records that this connector imported from Dexcom");
+    await expect.element(confirm).toMatchTextContent("4,100");
+    await expect.element(confirm).toMatchTextContent("The connector is disabled");
+    await page.getByRole("checkbox", { name: /Allow re-import/ }).click();
+    await expect.element(confirm).toMatchTextContent("The connector stays enabled");
+  });
+
   it("hides every destructive control from a viewer", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
 

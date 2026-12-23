@@ -13,6 +13,8 @@
     open: boolean;
     /** What the records came from, as the reader knows it. */
     name: string;
+    /** What the delete does here, in place of the usual sentence. */
+    description?: Snippet;
     recordCounts: [string, number][];
     /** How many days the record counts cover. Omitted for counts of every record. */
     windowDays?: number;
@@ -23,12 +25,14 @@
     /** What the re-import choice does here, in place of the usual sentence. */
     reimportNote?: Snippet<[allowReimport: boolean]>;
     onDelete: (allowReimport: boolean) => Promise<DataSourceDeleteResult>;
-    onDeleted?: () => void | Promise<void>;
+    /** `stillShown` is false when the reader closed the dialog before the delete was complete. */
+    onDeleted?: (stillShown: boolean) => void | Promise<void>;
   }
 
   let {
     open = $bindable(false),
     name,
+    description: ownDescription,
     recordCounts,
     windowDays,
     notFound,
@@ -42,36 +46,48 @@
   let allowReimport = $state(false);
   let failure = $state<{ title: string; error?: string } | null>(null);
 
+  // The reader can close the dialog while a delete runs, and open it again for another source. A
+  // delete then writes only to the showing it was started from.
+  let showing = 0;
   $effect(() => {
     if (open) return;
+    showing++;
     failure = null;
     allowReimport = false;
   });
 
   async function confirmDelete() {
+    const startedFrom = showing;
+    const deletedName = name;
+    const fail = (title: string, error: string | undefined) => {
+      if (showing === startedFrom) failure = { title, error };
+      else toast.error(`${title}: ${deletedName}`, { description: error });
+    };
+
     isDeleting = true;
     failure = null;
     try {
       const result = await onDelete(allowReimport);
       if (!result.success) {
-        failure = { title: "Failed to delete data", error: result.error ?? undefined };
+        fail("Failed to delete data", result.error ?? undefined);
         return;
       }
 
       toast.success(
-        `Deleted ${plural(result.totalDeleted ?? 0, ["# record", "# records"])} from ${name}`
+        `Deleted ${plural(result.totalDeleted ?? 0, ["# record", "# records"])} from ${deletedName}`
       );
-      open = false;
-      await onDeleted?.();
+      const stillShown = showing === startedFrom;
+      if (stillShown) open = false;
+      await onDeleted?.(stillShown);
     } catch (e) {
       // A rejected remote function throws SvelteKit's `HttpError`, a plain
       // `{ status, body }` object and not an `Error`, so the status is what
       // separates a delete with nothing to act on from a delete that failed.
       const missing = errorStatus(e) === 404 ? notFound : undefined;
-      failure = {
-        title: missing?.title ?? "Failed to delete data",
-        error: describeSubmitError(e, missing?.message ?? "Failed to delete data", refusals),
-      };
+      fail(
+        missing?.title ?? "Failed to delete data",
+        describeSubmitError(e, missing?.message ?? "Failed to delete data", refusals)
+      );
     } finally {
       isDeleting = false;
     }
@@ -80,7 +96,7 @@
 
 <ConfirmDialog
   bind:open
-  title="Permanently delete data"
+  title="Permanently delete data from {name}"
   confirmLabel={allowReimport ? "Delete and allow re-import" : "Delete all data"}
   confirmationPhrase="DELETE"
   destructive
@@ -88,7 +104,11 @@
   onConfirm={confirmDelete}
 >
   {#snippet description()}
-    Nocturne deletes all records from <strong>{name}</strong>. You cannot undo this action.
+    {#if ownDescription}
+      {@render ownDescription()}
+    {:else}
+      Nocturne deletes all records from <strong>{name}</strong>. You cannot undo this action.
+    {/if}
   {/snippet}
 
   <div class="space-y-4 text-sm">

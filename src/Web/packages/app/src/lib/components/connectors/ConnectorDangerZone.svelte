@@ -182,8 +182,12 @@
         "An import is in progress for this connector. Wait until it is complete, then try again.",
     }}
     onDelete={(allowReimport) => deleteConnectorData({ id: connectorId, allowReimport })}
-    onDeleted={onDataDeleted}
+    onDeleted={() => onDataDeleted?.()}
   >
+    {#snippet description()}
+      Nocturne deletes all the records that this connector imported from
+      <strong>{displayName}</strong>. You cannot undo this action.
+    {/snippet}
     {#snippet reimportNote(allowReimport)}
       {#if allowReimport}
         The connector stays enabled and imports this data again on its next sync, along with any of

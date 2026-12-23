@@ -35,7 +35,6 @@
   $effect(() => {
     if (open) {
       demoDeleteResult = null;
-      isDeletingDemo = false;
     }
   });
 
@@ -49,8 +48,9 @@
         totalDeleted: result.totalDeleted,
         error: result.error ?? undefined,
       };
-      if (result.success && onDeleteComplete) {
-        await onDeleteComplete();
+      if (result.success) {
+        showConfirm = false;
+        await onDeleteComplete?.();
       }
     } catch (e) {
       demoDeleteResult = {
@@ -59,7 +59,6 @@
       };
     } finally {
       isDeletingDemo = false;
-      showConfirm = false;
     }
   }
 </script>
@@ -82,7 +81,7 @@
           <div class="rounded-lg border border-success/30 bg-success/10 p-4">
             <div class="flex items-center gap-2 text-success">
               <CheckCircle class="h-5 w-5" />
-              <span class="font-medium">Demo data cleared successfully</span>
+              <span class="font-medium">Demo data deleted</span>
             </div>
             <p class="text-sm text-success mt-1">
               Deleted {formatNumber(demoDeleteResult.totalDeleted)} records
@@ -123,9 +122,13 @@
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (open = false)}>Close</Button>
       {#if canManage && !demoDeleteResult?.success}
-        <Button variant="destructive" onclick={() => (showConfirm = true)}>
+        <Button
+          variant="destructive"
+          onclick={() => (showConfirm = true)}
+          disabled={isDeletingDemo}
+        >
           <Trash2 class="h-4 w-4" />
-          Clear demo data
+          Delete demo data
         </Button>
       {/if}
     </Dialog.Footer>
@@ -142,6 +145,11 @@
   onConfirm={deleteDemoData}
 >
   {#snippet description()}
-    Nocturne deletes all demo data. Your real health data is not affected.
+    Nocturne deletes all demo data. Your real health data is not affected. You cannot undo this
+    action.
   {/snippet}
+
+  {#if demoDeleteResult?.success === false}
+    <p role="alert" class="text-sm text-destructive">{demoDeleteResult.error}</p>
+  {/if}
 </ConfirmDialog>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from "svelte-sonner";
   import { resolve } from "$app/paths";
   import { labelFor } from "#lib/components/ui/enum-value.js";
   import { formatMediumDate } from "#lib/utils/formatting.js";
@@ -116,7 +117,7 @@
 
   let dialogOpen = $state(false);
   let editing = $state<PatientDevice | null>(null);
-  let deleteId = $state<string | null>(null);
+  let toDelete = $state.raw<PatientDevice | null>(null);
   let isDeleting = $state(false);
   let deleteError = $state<string | null>(null);
 
@@ -188,20 +189,29 @@
     dialogOpen = true;
   }
 
-  function askToDelete(id: string | undefined) {
-    deleteError = null;
-    deleteId = id ?? null;
+  function deviceName(device: PatientDevice): string {
+    return [device.manufacturer, device.model].filter(Boolean).join(" ") || "Unknown device";
   }
 
+  function askToDelete(device: PatientDevice) {
+    deleteError = null;
+    toDelete = device;
+  }
+
+  // The reader can cancel while a delete runs, and ask to delete another device. A delete then
+  // changes only the dialog it was started from.
   async function handleDelete() {
-    if (!deleteId) return;
+    const deleted = toDelete;
+    if (!deleted?.id) return;
     isDeleting = true;
     deleteError = null;
     try {
-      await deviceList.remove(deleteId);
-      deleteId = null;
+      await deviceList.remove(deleted.id);
+      if (toDelete === deleted) toDelete = null;
     } catch (err) {
-      deleteError = describeSubmitError(err, "Failed to delete the device.");
+      const reason = describeSubmitError(err, "Failed to delete the device.");
+      if (toDelete === deleted) deleteError = reason;
+      else toast.error(`Failed to delete ${deviceName(deleted)}`, { description: reason });
     } finally {
       isDeleting = false;
     }
@@ -257,7 +267,7 @@
             </div>
             <div class="flex-1 min-w-0">
               <Card.Title class="text-sm font-medium">
-                {[device.manufacturer, device.model].filter(Boolean).join(" ") || "Unknown device"}
+                {deviceName(device)}
               </Card.Title>
               <Card.Description size="sm">
                 {device.deviceCategory
@@ -273,8 +283,8 @@
                 variant="ghost-destructive"
                 size="icon"
                 class="shrink-0"
-                aria-label="Delete device"
-                onclick={() => askToDelete(device.id)}
+                aria-label="Delete {deviceName(device)}"
+                onclick={() => askToDelete(device)}
               >
                 <Trash2 class="h-4 w-4" />
               </Button>
@@ -485,8 +495,8 @@
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Delete device"
-              onclick={() => askToDelete(device.id)}
+              aria-label="Delete {deviceName(device)}"
+              onclick={() => askToDelete(device)}
             >
               <Trash2 class="h-4 w-4 text-destructive" />
             </Button>
@@ -715,9 +725,9 @@
 {/if}
 
 <ConfirmDialog
-  open={deleteId !== null}
+  open={toDelete !== null}
   onOpenChange={(open) => {
-    if (!open) deleteId = null;
+    if (!open) toDelete = null;
   }}
   title="Delete device"
   confirmLabel="Delete"
@@ -726,7 +736,8 @@
   onConfirm={handleDelete}
 >
   {#snippet description()}
-    Are you sure you want to delete this device? This action cannot be undone.
+    Nocturne deletes <strong>{toDelete ? deviceName(toDelete) : ""}</strong> from your device list. You
+    cannot undo this action.
   {/snippet}
 
   {#if deleteError}

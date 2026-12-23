@@ -165,7 +165,7 @@ describe("PatientDeviceManager", () => {
     beforeEach(async () => {
       devicesCurrent = [makeDevice(id)];
       await render(PatientDeviceManager, { variant });
-      await page.getByRole("button", { name: "Delete device" }).click();
+      await page.getByRole("button", { name: "Delete Dexcom G7" }).click();
     });
 
     it("deletes only after the reader confirms, with nothing to type", async () => {
@@ -178,6 +178,10 @@ describe("PatientDeviceManager", () => {
 
       expect(deleteDevice).toHaveBeenCalledExactlyOnceWith(id);
       await expect.element(confirm).not.toBeInTheDocument();
+    });
+
+    it("names the device in the question", async () => {
+      await expect.element(page.getByRole("alertdialog")).toMatchTextContent("Dexcom G7");
     });
 
     it("keeps the device when the reader cancels", async () => {
@@ -195,6 +199,27 @@ describe("PatientDeviceManager", () => {
       await expect.element(page.getByRole("alert")).toHaveTextContent("The pump is in use.");
       await expect.element(page.getByRole("alertdialog")).toBeVisible();
     });
+  });
+
+  it("leaves the question about another device open when an earlier delete is complete", async () => {
+    let finish = () => {};
+    deleteDevice.mockReturnValueOnce(new Promise<void>((resolve) => (finish = () => resolve())));
+    devicesCurrent = [
+      makeDevice("11111111-1111-1111-1111-111111111111"),
+      makeDevice("22222222-2222-2222-2222-222222222222", { model: "ONE+" }),
+    ];
+    await render(PatientDeviceManager, { variant: "dialog" });
+    await page.getByRole("button", { name: "Delete Dexcom G7" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Delete Dexcom ONE+" }).click();
+    const confirm = page.getByRole("button", { name: "Delete", exact: true });
+    await expect.element(confirm).toBeDisabled();
+
+    finish();
+
+    await expect.element(confirm).toBeEnabled();
+    await expect.element(page.getByRole("alertdialog")).toMatchTextContent("Dexcom ONE+");
   });
 
   describe("usage dates", () => {
