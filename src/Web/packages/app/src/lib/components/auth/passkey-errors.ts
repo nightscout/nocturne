@@ -7,6 +7,16 @@
  */
 
 import { describeSubmitError } from "#lib/forms/submit-error.js";
+import {
+  alreadyRegistered,
+  blocked,
+  cancelled,
+  cannotBeUsed,
+  closedEarly,
+  optionsFailed,
+  stepFailed,
+  unsupported,
+} from "./passkey-messages.svelte.js";
 
 /** Raised when the server didn't return a usable options blob. */
 export class CeremonyOptionsError extends Error {
@@ -49,27 +59,6 @@ export function parseCeremonyOptions<T = Record<string, unknown>>(
 /** Which ceremony failed — the wording differs between the two. */
 export type PasskeyCeremony = "login" | "register";
 
-const CANCELLED: Record<PasskeyCeremony, string> = {
-  login:
-    "No passkey was used — try again, or sign in with a recovery code or your authenticator app.",
-  register: "No passkey was created — try again when your device prompts you.",
-};
-
-const ALREADY_REGISTERED =
-  "This device already has a passkey for that account. Try signing in with it instead.";
-
-const CANNOT_BE_USED = "That passkey can't be used here. Try another sign-in method.";
-
-const CLOSED_EARLY = "The passkey prompt closed before it finished. Please try again.";
-
-const BLOCKED =
-  "Your browser blocked the passkey prompt for this address. Check the address is correct and try again.";
-
-const UNSUPPORTED =
-  "This device can't be used to create a passkey. Use an authenticator app or a recovery code instead.";
-
-const OPTIONS_FAILED = "We couldn't start the passkey step. Please try again in a moment.";
-
 /**
  * @param err The thrown value.
  * @param ceremony Whether the user was signing in or creating a passkey.
@@ -78,9 +67,9 @@ const OPTIONS_FAILED = "We couldn't start the passkey step. Please try again in 
 export function describePasskeyError(
   err: unknown,
   ceremony: PasskeyCeremony,
-  fallback = "We couldn't complete that step. Please try again."
+  fallback = stepFailed()
 ): string {
-  if (err instanceof CeremonyOptionsError) return OPTIONS_FAILED;
+  if (err instanceof CeremonyOptionsError) return optionsFailed();
 
   if (err && typeof err === "object" && "name" in err) {
     const { name } = err;
@@ -88,16 +77,16 @@ export function describePasskeyError(
       // Cancelled, dismissed, or timed out — indistinguishable by design, so
       // the platform doesn't reveal whether a credential exists.
       case "NotAllowedError":
-        return CANCELLED[ceremony];
+        return cancelled()[ceremony];
       case "InvalidStateError":
-        return ceremony === "register" ? ALREADY_REGISTERED : CANNOT_BE_USED;
+        return ceremony === "register" ? alreadyRegistered() : cannotBeUsed();
       case "AbortError":
-        return CLOSED_EARLY;
+        return closedEarly();
       case "SecurityError":
-        return BLOCKED;
+        return blocked();
       case "NotSupportedError":
       case "ConstraintError":
-        return UNSUPPORTED;
+        return unsupported();
     }
   }
 
