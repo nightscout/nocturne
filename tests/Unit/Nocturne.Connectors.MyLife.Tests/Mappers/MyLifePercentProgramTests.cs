@@ -33,7 +33,7 @@ public class MyLifePercentProgramTests
         Event(MyLifeEventType.BasalRate, $$"""{"BasalRate": {{rate}}, "IsTempBasalRate": {{(temporary ? "true" : "false")}} }""", minutes);
 
     private static List<TempBasal> Map(params MyLifeEvent[] events) =>
-        [.. MyLifeStateSpanMapper.MapTempBasals(events, false, 0)];
+        [.. MyLifeStateSpanMapper.MapTempBasals(events)];
 
     /// <summary>Each record as its rate, and its start and end in minutes from <see cref="Start"/>.</summary>
     private static IEnumerable<(double? Rate, double From, double? To)> Shapes(IEnumerable<TempBasal> records) =>
@@ -128,7 +128,7 @@ public class MyLifePercentProgramTests
         var withoutRate = new List<MyLifeEvent>();
 
         var records = MyLifeStateSpanMapper
-            .MapTempBasals(events, MyLifeContext.Create(events, false, false, 0), withoutRate).ToList();
+            .MapTempBasals(events, MyLifeContext.Create(events, false), withoutRate).ToList();
 
         Shapes(records).Should().Equal((0.4, 0.0, 30.0));
         withoutRate.Should().ContainSingle().Which.Should().BeSameAs(unreadable);

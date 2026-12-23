@@ -32,7 +32,7 @@ public class MyLifeDecimalCommaTests
         };
 
     private static MyLifeResult Records(params MyLifeEvent[] events) =>
-        new MyLifeEventProcessor().MapRecords(events, enableMealCarbConsolidation: true, false, 0);
+        new MyLifeEventProcessor().MapRecords(events, true);
 
     private static List<double> ProgramRates(params string[] rates)
     {
@@ -75,7 +75,7 @@ public class MyLifeDecimalCommaTests
 
     [Fact]
     public void ABasalAmountKeepsItsSize() =>
-        MyLifeStateSpanMapper.MapTempBasals([Event(MyLifeEventType.Basal, "0,8")], false, 0)
+        MyLifeStateSpanMapper.MapTempBasals([Event(MyLifeEventType.Basal, "0,8")])
             .Should().ContainSingle().Which.Rate.Should().Be(0.8);
 
     [Fact]
@@ -87,7 +87,7 @@ public class MyLifeDecimalCommaTests
 
     private static void ShouldEndTheFirstWithAnUnknownRate(params MyLifeEvent[] events)
     {
-        var basals = MyLifeStateSpanMapper.MapTempBasals(events, false, 0).ToList();
+        var basals = MyLifeStateSpanMapper.MapTempBasals(events).ToList();
 
         basals.Select(b => b.Rate).Should().Equal(0.8, null, 0.0);
         basals[0].EndTimestamp.Should().Be(basals[0].StartTimestamp.AddHours(1));
@@ -105,7 +105,7 @@ public class MyLifeDecimalCommaTests
         var next = Event(MyLifeEventType.BasalRate, info: """{"BasalRate":0}""", minutes: 60);
 
         var basals = MyLifeStateSpanMapper.MapTempBasals(
-            knownFirst ? [known, unknown, next] : [unknown, known, next], false, 0).ToList();
+            knownFirst ? [known, unknown, next] : [unknown, known, next]).ToList();
 
         basals.Select(b => b.Rate).Should().Equal(0.8, 0.0);
         basals[0].EndTimestamp.Should().Be(basals[0].StartTimestamp.AddHours(1));
@@ -117,7 +117,7 @@ public class MyLifeDecimalCommaTests
             [
                 Event(MyLifeEventType.TempBasal, info: """{"ValueInUperH":"0,8","Minutes":30}"""),
                 Event(MyLifeEventType.BasalRate, info: "{}"),
-            ], false, 0)
+            ])
             .Should().ContainSingle().Which.Rate.Should().Be(0.8);
 
     [Fact]
@@ -126,7 +126,7 @@ public class MyLifeDecimalCommaTests
             [
                 Event(MyLifeEventType.TempBasal, info: """{"ValueInUperH":"0,8","Minutes":0}"""),
                 Event(MyLifeEventType.BasalRate, info: "{}"),
-            ], false, 0)
+            ])
             .Select(b => b.Rate).Should().BeEquivalentTo(new double?[] { 0.8, null });
 
     [Fact]
@@ -189,7 +189,7 @@ public class MyLifeDecimalCommaTests
     [InlineData("""{"ValueInUperH":"","Percentage":0,"Minutes":"22,5"}""", 0.0)]
     public void ATempBasalRateThatCannotBeReadIsNotTakenFromThePercentage(string info, double? expected)
     {
-        var basal = MyLifeStateSpanMapper.MapTempBasals([Event(MyLifeEventType.TempBasal, info: info)], false, 0)
+        var basal = MyLifeStateSpanMapper.MapTempBasals([Event(MyLifeEventType.TempBasal, info: info)])
             .Should().ContainSingle().Which;
 
         basal.Rate.Should().Be(expected);
@@ -199,7 +199,7 @@ public class MyLifeDecimalCommaTests
     [Fact]
     public void AnAmbiguousTempBasalLengthGivesNoEnd() =>
         MyLifeStateSpanMapper.MapTempBasals(
-                [Event(MyLifeEventType.TempBasal, info: $$"""{"ValueInUperH":"0,8","Minutes":"{{Ambiguous}}"}""")], false, 0)
+                [Event(MyLifeEventType.TempBasal, info: $$"""{"ValueInUperH":"0,8","Minutes":"{{Ambiguous}}"}""")])
             .Should().ContainSingle().Which.EndTimestamp.Should().BeNull();
 
     [Theory]

@@ -1,11 +1,13 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Models;
@@ -293,6 +295,104 @@ public class MyLifeConnectorServiceSyncWindowTests
         fixture.TempBasals[^1].Origin.Should().Be(expected);
     }
 
+    private static readonly SyncDataType[] MealTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake];
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task SyncDataAsync_CountsABolusWithNoReadableAmount_WhenItStoresBoluses(bool boluses, int expected)
+    {
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+        var fixture = new Fixture(EventAt(MyLifeEventType.BolusNormal, at, info: "{\"AmountOfBolus\":\"1.234,5\"}"), BolusAt(at.AddHours(1)));
+
+        var result = await fixture.RunAsync(new SyncRequest
+        {
+            From = TreatmentWatermark,
+            DataTypes = boluses ? [.. MealTypes] : [SyncDataType.CarbIntake],
+        });
+
+        result.DosesUnreadable.Should().Be(expected);
+        fixture.Logger.Warnings.Count(message => message.Contains("Left out 1 boluses", StringComparison.Ordinal))
+            .Should().Be(expected);
+        result.Success.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// The bolus is stored with its month before the entry of the next one is read, so it cannot take the entry's
+    /// carbs. Carbs it names itself are stored with it, and the entry repeats them.
+    /// </summary>
+    [Theory]
+    [InlineData("{\"AmountOfBolus\":2.5}", 30)]
+    [InlineData("{\"AmountOfBolus\":2.5,\"CalcCarbs\":25}", 25)]
+    public async Task SyncDataAsync_CarbsBesideABolusOfTheMonthBefore_AreStoredOnce(string bolus, double grams)
+    {
+        var monthStart = new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        var fixture = new Fixture(
+            EventAt(MyLifeEventType.BolusNormal, monthStart.AddSeconds(-30), info: bolus),
+            EventAt(MyLifeEventType.CarbCorrection, monthStart.AddSeconds(30), "30"));
+
+        await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. MealTypes] });
+
+        fixture.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(grams);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ACarbEntryOfTheMonthBefore_IsNotStoredAgainWithABolus()
+    {
+        var monthStart = new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        var fixture = new Fixture(
+            EventAt(MyLifeEventType.CarbCorrection, monthStart.AddSeconds(-30), "30"), BolusAt(monthStart.AddSeconds(30)));
+
+        await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. MealTypes] });
+
+        fixture.CarbIntakes.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ARateOfTheMonthBefore_StillCoversTheAmounts()
+    {
+        var monthStart = new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        var fixture = new Fixture(
+            EventAt(MyLifeEventType.BasalRate, monthStart.AddHours(-2), info: "{\"BasalRate\":0.8}"),
+            EventAt(MyLifeEventType.Alert, monthStart.AddMinutes(-10), info: "Low reservoir"),
+            EventAt(MyLifeEventType.Basal, monthStart.AddHours(1), "0.5"),
+            EventAt(MyLifeEventType.Basal, monthStart.AddHours(23), "0.6"));
+
+        await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [SyncDataType.StateSpans] });
+
+        fixture.TempBasals.Select(b => b.Rate).Should().Equal(0.8, 0.6);
+    }
+
+    [Theory]
+    [InlineData("0.6", TempBasalOrigin.Manual)]
+    [InlineData("0.8", TempBasalOrigin.Scheduled)]
+    public async Task SyncDataAsync_AnAmountOfAProgramFromTheMonthBefore_IsReadAgainstThatMonth(
+        string amount, TempBasalOrigin expected)
+    {
+        var monthStart = new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        var fixture = new Fixture(
+            EventAt(MyLifeEventType.Basal, monthStart.AddHours(-30), "0.8"),
+            EventAt(MyLifeEventType.TempBasal, monthStart.AddHours(-2), info: "{\"Percentage\":50,\"Minutes\":240}"),
+            EventAt(MyLifeEventType.Alert, monthStart.AddMinutes(-10), info: "Low reservoir"),
+            EventAt(MyLifeEventType.Basal, monthStart.AddHours(1), amount));
+
+        await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [SyncDataType.StateSpans] });
+
+        fixture.TempBasals[^1].Origin.Should().Be(expected);
+    }
+
+    [Fact]
+    public void AStoredConfigurationWithTheRemovedTempBasalSettings_StillLoads()
+    {
+        using var stored = JsonDocument.Parse(
+            """{"enableTempBasalConsolidation":true,"tempBasalConsolidationWindowMinutes":5,"enableMealCarbConsolidation":false}""");
+        var config = new MyLifeConnectorConfiguration();
+
+        ConnectorConfigurationBinder.ApplyJsonToConfig(stored, config);
+
+        config.EnableMealCarbConsolidation.Should().BeFalse();
+    }
+
     /// <summary>
     /// A scheduled run streams from the family furthest behind. Once the first run has published
     /// the stranded bolus, the second streams only from it, less the catch-up overlap.
@@ -450,6 +550,8 @@ public class MyLifeConnectorServiceSyncWindowTests
 
         public List<Bolus> Boluses { get; } = [];
 
+        public List<CarbIntake> CarbIntakes { get; } = [];
+
         public List<MyLifePumpSettingsReadout> Readouts { get; } = [];
 
         public List<TempBasal> TempBasals { get; } = [];
@@ -477,6 +579,13 @@ public class MyLifeConnectorServiceSyncWindowTests
                     It.IsAny<CancellationToken>()))
                 .Callback<IEnumerable<Bolus>, string, WriteOrigin, CancellationToken>(
                     (records, _, _, _) => Boluses.AddRange(records))
+                .ReturnsAsync(true);
+            treatments
+                .Setup(p => p.PublishCarbIntakesAsync(
+                    It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
+                    It.IsAny<CancellationToken>()))
+                .Callback<IEnumerable<CarbIntake>, string, WriteOrigin, CancellationToken>(
+                    (records, _, _, _) => CarbIntakes.AddRange(records))
                 .ReturnsAsync(true);
             treatments
                 .Setup(p => p.PublishTempBasalsAsync(

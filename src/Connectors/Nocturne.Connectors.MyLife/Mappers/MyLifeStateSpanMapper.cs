@@ -22,18 +22,11 @@ internal sealed class MyLifeStateSpanMapper
     ///     Maps MyLife events to TempBasal records for basal delivery.
     /// </summary>
     internal static IEnumerable<TempBasal> MapTempBasals(
-        IEnumerable<MyLifeEvent> events,
-        bool enableTempBasalConsolidation,
-        int tempBasalConsolidationWindowMinutes
+        IEnumerable<MyLifeEvent> events
     )
     {
         var eventList = events.ToList();
-        var context = MyLifeContext.Create(
-            eventList,
-            false,
-            enableTempBasalConsolidation,
-            tempBasalConsolidationWindowMinutes
-        );
+        var context = MyLifeContext.Create(eventList, enableMealCarbConsolidation: false);
 
         return MapTempBasals(eventList, context);
     }
@@ -53,13 +46,6 @@ internal sealed class MyLifeStateSpanMapper
         ICollection<MyLifeEvent>? withoutRate = null
     )
     {
-        // When BasalRate (17) events exist, skip Basal (22) events to avoid
-        // double-counting. BasalRate events are the authoritative rate source
-        // for algorithm pumps (CamAPS); Basal events are redundant delivery
-        // confirmations that overlap with the same time periods.
-        var hasBasalRateEvents = events.Any(e =>
-            !e.Deleted && e.EventTypeId == MyLifeEventType.BasalRate);
-
         var tempBasals = new List<TempBasal>();
         var programsWithoutRate = new List<TempBasal>();
         var reportedRates = new List<TempBasal>();
@@ -68,8 +54,7 @@ internal sealed class MyLifeStateSpanMapper
             if (ev.Deleted)
                 continue;
 
-            // Skip Basal amount events when BasalRate events are present
-            if (hasBasalRateEvents && ev.EventTypeId == MyLifeEventType.Basal)
+            if (context.AmountsUnderARate.Contains(ev))
                 continue;
 
             foreach (var handler in Handlers)

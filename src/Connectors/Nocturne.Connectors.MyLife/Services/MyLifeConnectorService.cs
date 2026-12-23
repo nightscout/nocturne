@@ -77,8 +77,7 @@ public class MyLifeConnectorService(
 
     /// <summary>
     /// Performs sync by streaming one calendar month at a time, mapping and publishing
-    /// each batch before moving on. A configurable overlap tail preserves cross-month
-    /// carb-bolus and temp-basal consolidation context.
+    /// each batch before moving on. The end of a month stays as context for the next.
     /// </summary>
     protected override async Task<SyncResult> SyncWithTokenAsync(
         SyncRequest request,
@@ -135,11 +134,6 @@ public class MyLifeConnectorService(
             var now = Clock.GetUtcNow().UtcDateTime;
             var until = request.To ?? now;
 
-            // Overlap window for cross-month consolidation context
-            var overlapMs = Math.Max(
-                (long)MyLifeTimeConstants.CarbSuppressionWindowMs,
-                (long)config.TempBasalConsolidationWindowMinutes * 60_000);
-
             var previousTail = new List<MyLifeEvent>();
             var glucoseSinceTicks = glucoseSince.ToMills() * 10_000;
             var treatmentSinceTicks = treatmentSince.ToMills() * 10_000;
@@ -153,11 +147,6 @@ public class MyLifeConnectorService(
                 until,
                 cancellationToken))
             {
-                // Build context from overlap tail + current month for cross-month consolidation
-                var contextEvents = previousTail.Count > 0
-                    ? previousTail.Concat(batch.Events).ToList()
-                    : batch.Events;
-
                 // SensorGlucose — filter by glucose since, publish inline (needs stamping)
                 if (needGlucose)
                 {
@@ -177,15 +166,22 @@ public class MyLifeConnectorService(
                         .ToList();
 
                     var treatmentContext = MyLifeContext.Create(
-                        contextEvents,
+                        batch.Events,
                         config.EnableMealCarbConsolidation,
-                        config.EnableTempBasalConsolidation,
-                        config.TempBasalConsolidationWindowMinutes);
+                        previousTail);
 
                     // Treatment records
                     if (needRecords)
                     {
                         var records = eventProcessor.MapRecords(treatmentEvents, treatmentContext);
+
+                        if (records.BolusesWithoutAmount > 0 && activeTypes.Contains(SyncDataType.Boluses))
+                        {
+                            result.DosesUnreadable += records.BolusesWithoutAmount;
+                            _logger.LogWarning(
+                                "[{ConnectorSource}] Left out {Count} boluses of {Month} with no amount that can be read",
+                                ConnectorSource, records.BolusesWithoutAmount, batch.Month);
+                        }
 
                         var monthCtx = batch.Month;
                         await PublishRecordTypeAsync(result, activeTypes,
@@ -223,7 +219,7 @@ public class MyLifeConnectorService(
                 }
 
                 // Update overlap tail for next month's context
-                UpdatePreviousTail(previousTail, batch.Events, overlapMs);
+                UpdatePreviousTail(previousTail, batch.Events);
             }
 
             // Publish Profile records and profile activations from pump settings
@@ -260,16 +256,14 @@ public class MyLifeConnectorService(
     /// </summary>
     private static void UpdatePreviousTail(
         List<MyLifeEvent> previousTail,
-        IReadOnlyList<MyLifeEvent> monthEvents,
-        long overlapMs)
+        IReadOnlyList<MyLifeEvent> monthEvents)
     {
         previousTail.Clear();
         if (monthEvents.Count == 0) return;
 
-        var maxTicks = monthEvents.Max(e => e.EventDateTime);
-        var overlapTicks = (long)overlapMs * 10_000;
-        var cutoff = maxTicks - overlapTicks;
+        var cutoff = monthEvents.Max(e => e.EventDateTime) - MyLifeTimeConstants.CarbSuppressionWindowMs * 10_000L;
         previousTail.AddRange(monthEvents.Where(e =>
-            e.EventDateTime >= cutoff || e.EventTypeId is MyLifeEventType.TempBasal or MyLifeEventType.BasalRate));
+            e.EventDateTime >= cutoff
+            || e.EventTypeId is MyLifeEventType.TempBasal or MyLifeEventType.BasalRate or MyLifeEventType.Basal));
     }
 }
