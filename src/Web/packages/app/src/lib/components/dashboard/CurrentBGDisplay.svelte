@@ -20,6 +20,7 @@
   import COBPill from "#lib/components/status-pills/COBPill.svelte";
   import BasalPill from "#lib/components/status-pills/BasalPill.svelte";
   import LoopPill from "#lib/components/status-pills/LoopPill.svelte";
+  import PumpValuePill from "#lib/components/status-pills/PumpValuePill.svelte";
   import TrackerPillBar from "#lib/components/status-pills/TrackerPillBar.svelte";
   import { visibleLegacyFallbacks } from "#lib/components/status-pills/tracker-pill-visibility.js";
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
@@ -252,10 +253,10 @@
             />
           {/if}
           {#if railItems.includes(RailItemId.Reservoir) && realtimeStore.currentReservoir !== null}
-            <StatusPill
+            <PumpValuePill
               value="{realtimeStore.currentReservoir.toFixed(1)}U"
               label="Pump"
-              showPopover={false}
+              lastSyncMills={realtimeStore.lastPumpSyncMills}
             />
           {/if}
           {#if railItems.includes(RailItemId.Loop)}

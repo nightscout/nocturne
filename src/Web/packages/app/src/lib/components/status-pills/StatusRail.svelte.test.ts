@@ -20,6 +20,7 @@ const { now, store, settings } = vi.hoisted(() => {
       demoMode: false,
       currentReservoir: 120 as number | null,
       currentLinkBatteryVoltage: null as number | null,
+      lastPumpSyncMills: Date.now() as number | null,
       trackerInstances: [] as unknown[],
       trackerDefinitions: [] as unknown[],
       legacyFallbacks: [] as unknown[],
@@ -95,6 +96,7 @@ describe("StatusRail", () => {
     settings.features.trackerPills.enabled = true;
     store.currentReservoir = 120;
     store.currentLinkBatteryVoltage = null;
+    store.lastPumpSyncMills = Date.now();
     store.trackerDefinitions = [SENSOR_DEFINITION];
     store.trackerInstances = [SENSOR_INSTANCE];
     store.legacyFallbacks = [];
@@ -210,6 +212,16 @@ describe("StatusRail", () => {
 
     await expect.element(page.getByTestId(DESKTOP).getByText("2.93 V")).toBeVisible();
     expect(railItems(DESKTOP)).toEqual([Cob, Basal, Iob, Loop, Reservoir, LinkBattery, Trackers]);
+  });
+
+  it("dates the reservoir and the link battery when the pump went silent", async () => {
+    store.currentLinkBatteryVoltage = 2.93;
+    store.lastPumpSyncMills = Date.now() - 3 * 3600_000;
+    await render(CurrentBGDisplay);
+
+    const desktop = page.getByTestId(DESKTOP);
+    await expect.element(desktop.getByText("120.0 U · 3h ago")).toBeVisible();
+    await expect.element(desktop.getByText("2.93 V · 3h ago")).toBeVisible();
   });
 
   it("shows the same rail, trackers included, in the mobile layout", async () => {

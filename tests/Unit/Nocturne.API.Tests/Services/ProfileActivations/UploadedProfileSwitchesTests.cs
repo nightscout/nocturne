@@ -58,13 +58,13 @@ public sealed class UploadedProfileSwitchesTests : IDisposable
 
     private static UpsertProfileActivationRequest Switch(
         string syncIdentifier, DateTime at, string profile, int? minutes = null, string dataSource = Uploader) => new()
-    {
-        Timestamp = at,
-        DataSource = dataSource,
-        SyncIdentifier = syncIdentifier,
-        BaseProfileName = profile,
-        DurationMinutes = minutes,
-    };
+        {
+            Timestamp = at,
+            DataSource = dataSource,
+            SyncIdentifier = syncIdentifier,
+            BaseProfileName = profile,
+            DurationMinutes = minutes,
+        };
 
     private async Task<ProfileActivation> UploadAsync(UpsertProfileActivationRequest request)
     {
@@ -279,8 +279,11 @@ public sealed class UploadedProfileSwitchesTests : IDisposable
     {
         var pump = new PatientDeviceEntity
         {
-            Id = Guid.CreateVersion7(), DeviceCategory = nameof(DeviceCategory.InsulinPump), Manufacturer = "Acme",
-            Model = "Pump One", IsCurrent = true,
+            Id = Guid.CreateVersion7(),
+            DeviceCategory = nameof(DeviceCategory.InsulinPump),
+            Manufacturer = "Acme",
+            Model = "Pump One",
+            IsCurrent = true,
         };
         _context.PatientDevices.Add(pump);
         await _context.SaveChangesAsync();
@@ -295,5 +298,12 @@ public sealed class UploadedProfileSwitchesTests : IDisposable
         await UploadAsync(Switch("switch-1", T0, "Weekend"));
 
         (await ReadAsync(written.Id)).PatientDeviceId.Should().Be(pump.Id);
+
+        var cleared = Switch("switch-1", T0, "Weekend");
+        cleared.PatientDeviceId = Guid.Empty;
+        await UploadAsync(cleared);
+
+        (await ReadAsync(written.Id)).PatientDeviceId.Should().BeNull();
+        (await _uploaded.UpsertAsync(cleared, default)).Outcome.Should().Be(UploadedProfileSwitchOutcome.Unchanged);
     }
 }

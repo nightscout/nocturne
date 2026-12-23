@@ -101,6 +101,76 @@ public class CurrentTherapyStateControllerTests
         Assert.IsType<CurrentTherapyStateResponse>(ok.Value).LinkBatteryVoltage.Should().BeNull();
     }
 
+    private async Task<CurrentTherapyStateResponse> ReadAsync() =>
+        Assert.IsType<CurrentTherapyStateResponse>(
+            Assert.IsType<OkObjectResult>((await _controller.GetCurrentTherapyState()).Result).Value);
+
+    private static long Mills(DateTime at) => new DateTimeOffset(at).ToUnixTimeMilliseconds();
+
+    /// <summary>An uploader that has lost its pump keeps sending the last values it read.</summary>
+    [Fact]
+    public async Task GetCurrentTherapyState_AnUploaderThatLostItsPump_DatesTheValuesFromThePumpClock()
+    {
+        var uploaded = new DateTime(2026, 6, 2, 8, 0, 0, DateTimeKind.Utc);
+        var read = uploaded.AddHours(-20);
+        _pumpSnapshotRepository
+            .Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PumpSnapshot { Reservoir = 60, Timestamp = uploaded, Clock = "2026-06-01T12:00:00Z" });
+
+        var response = await ReadAsync();
+
+        response.PumpSnapshotMills.Should().Be(Mills(uploaded));
+        response.LastPumpSyncMills.Should().Be(Mills(read));
+        (await ReadAsync()).LastPumpSyncMills.Should().Be(Mills(read), "no new pump data moves the time");
+    }
+
+    [Fact]
+    public async Task GetCurrentTherapyState_ASnapshotWithoutAPumpClock_DatesTheValuesFromItself()
+    {
+        var uploaded = new DateTime(2026, 6, 2, 8, 0, 0, DateTimeKind.Utc);
+        _pumpSnapshotRepository
+            .Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PumpSnapshot { Reservoir = 60, Timestamp = uploaded });
+
+        var response = await ReadAsync();
+
+        response.PumpSnapshotMills.Should().Be(Mills(uploaded));
+        response.LastPumpSyncMills.Should().Be(Mills(uploaded));
+    }
+
+    [Fact]
+    public async Task GetCurrentTherapyState_AModeWithNoSnapshot_HasItsStartAndNoSyncTime()
+    {
+        var mode = PumpMode(PumpModeState.Automatic, TimeSpan.FromDays(1));
+        OpenSpans(mode);
+
+        var response = await ReadAsync();
+
+        response.CurrentPumpMode.Should().Be(PumpModeState.Automatic);
+        response.PumpModeStartMills.Should().Be(mode.StartMills);
+        response.LastPumpSyncMills.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetCurrentTherapyState_AnEndedSuspension_GivesTheStartOfTheModeUnderIt()
+    {
+        var under = PumpMode(PumpModeState.Automatic, TimeSpan.FromHours(3));
+        OpenSpans(under, PumpMode(PumpModeState.Suspended, TimeSpan.FromMinutes(30)));
+        PumpDeliveryStores.HoldBoluses(_boluses, new Bolus { Timestamp = Now.AddMinutes(-10), Insulin = 1.5 });
+
+        (await ReadAsync()).PumpModeStartMills.Should().Be(under.StartMills);
+    }
+
+    [Fact]
+    public async Task GetCurrentTherapyState_AnUnrecognisedMode_HasNoStart()
+    {
+        var unknown = PumpMode(PumpModeState.Automatic, TimeSpan.FromHours(3));
+        unknown.State = "NotAModeWeKnow";
+        OpenSpans(unknown);
+
+        (await ReadAsync()).PumpModeStartMills.Should().BeNull();
+    }
+
     [Fact]
     public async Task GetCurrentTherapyState_NoPumpSnapshot_LeavesPumpFieldsNull()
     {
@@ -116,6 +186,8 @@ public class CurrentTherapyStateControllerTests
         response.PumpBatteryPercent.Should().BeNull();
         response.PumpBatteryVoltage.Should().BeNull();
         response.LinkBatteryVoltage.Should().BeNull();
+        response.PumpSnapshotMills.Should().BeNull();
+        response.LastPumpSyncMills.Should().BeNull();
     }
 
     [Fact]

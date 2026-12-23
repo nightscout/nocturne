@@ -63,7 +63,7 @@ public class CurrentTherapyStateController : ControllerBase
         var grantedScopes = HttpContext.GetGrantedScopes();
         var (pumpMode, pumpModeStart) = CurrentTherapyStateReadScopeGuard.ReadsPumpState(grantedScopes)
             ? await CurrentPumpModeAsync(cancellationToken)
-            : default;
+            : (null, null);
         var sensitivityPercent = await _sensitivityResolver.GetCurrentSensitivityPercentAsync(cancellationToken);
         var latestPump = await _pumpSnapshotRepository.GetLatestAsync(asOf: null, cancellationToken);
         var thresholds = await ChartThresholdsBuilder.BuildAsync(
@@ -102,7 +102,7 @@ public class CurrentTherapyStateController : ControllerBase
             .OrderByDescending(s => s.StartTimestamp)
             .ThenByDescending(s => s.Id, StringComparer.Ordinal)
             .FirstOrDefault();
-        return PumpModeLines.ModeOf(latest?.State) is { } mode ? (mode, latest!.StartMills) : default;
+        return PumpModeLines.ModeOf(latest?.State) is { } mode ? (mode, latest!.StartMills) : (null, null);
     }
 
     /// <summary>

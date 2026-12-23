@@ -30,6 +30,7 @@ const store = reactiveFields({
   pills: { ...NO_PILLS } as Record<string, unknown>,
   currentReservoir: null as number | null,
   currentLinkBatteryVoltage: null as number | null,
+  lastPumpSyncMills: Date.now() as number | null,
   isReady: false,
   readFailed: () => false,
 });

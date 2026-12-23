@@ -149,7 +149,7 @@ export type ListRead = "loaded" | "failed";
 /**
  * The reads a page can draw an empty state from. `trackers` is the definitions and the running
  * instances, which are read and drawn together. `glucose` is the readings, which the entries array
- * holds; `therapyState` is the reservoir, link battery and chart thresholds.
+ * holds; `therapyState` is the reservoir, link battery, their time, and the chart thresholds.
  */
 export const READ_LISTS = [
   "notifications",
@@ -335,6 +335,7 @@ export class RealtimeStore {
       if (answer === null) return this.markFailed("therapyState");
       this.currentReservoir = answer.state?.reservoir ?? null;
       this.currentLinkBatteryVoltage = answer.state?.linkBatteryVoltage ?? null;
+      this.lastPumpSyncMills = answer.state?.lastPumpSyncMills ?? null;
       this.chartThresholds = answer.state?.thresholds ?? null;
       this.markLoaded("therapyState");
     };
@@ -508,6 +509,12 @@ export class RealtimeStore {
 
   /** Latest battery voltage of the uploader's link to the pump, null when none is reported. */
   currentLinkBatteryVoltage = $state<number | null>(null);
+
+  /**
+   * When the pump last reported, null when that is not known. The reservoir and the link battery
+   * are as old as this, and stay held while the pump is silent.
+   */
+  lastPumpSyncMills = $state<number | null>(null);
 
   /** Glucose thresholds in force now, from the current therapy state; null until its first load. */
   chartThresholds = $state.raw<ChartThresholdsDto | null>(null);
