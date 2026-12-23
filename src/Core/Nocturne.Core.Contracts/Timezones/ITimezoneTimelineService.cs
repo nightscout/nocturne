@@ -30,7 +30,8 @@ public interface ITimezoneTimelineService
 
     /// <summary>
     /// Seeds the origin entry (covering all history) from the given IANA zone when the tenant has no
-    /// timeline yet. Idempotent: does nothing if any entry already exists or the zone is blank.
+    /// timeline yet. Idempotent: does nothing if any entry already exists or the zone is blank. A zone that
+    /// names none is refused and logged, because every time would be read as UTC through it.
     /// </summary>
     /// <returns>True if an origin entry was created.</returns>
     Task<bool> EnsureOriginAsync(string ianaTimezone, CancellationToken cancellationToken = default);
