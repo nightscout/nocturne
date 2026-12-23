@@ -1,6 +1,6 @@
 import { AlertLimitFact, ForecastCurve } from "@nocturne/api-client";
 import type { MetPoint } from "../types.js";
-import { formatGlucose } from "./format.js";
+import { formatGlucose, readingText } from "./format.js";
 
 /** The words for each forecast curve. A curve this build does not know is shown as the engine sent it. */
 export const CURVE_NAMES: Record<ForecastCurve, string> = {
@@ -53,7 +53,7 @@ export function describeMetBy(points: MetPoint[] | undefined, unit: "mg/dL" | "m
     const key = String(point.leafId ?? `at-${index}`);
     switch (point.kind) {
       case "threshold":
-        return [{ key, label: "Glucose", value: `${formatGlucose(point.value, unit)}${comparedWith(point, unit)}` }];
+        return [{ key, label: "Glucose", value: `${readingText({ mgdl: point.value, outsideSensorRange: point.outsideSensorRange }, unit)}${comparedWith(point, unit)}` }];
       case "predicted": {
         const curve =
           point.curve === undefined ? "Forecast" : isForecastCurve(point.curve) ? CURVE_NAMES[point.curve] : point.curve;

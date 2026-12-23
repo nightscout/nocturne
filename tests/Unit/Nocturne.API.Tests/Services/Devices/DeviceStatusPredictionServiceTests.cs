@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -24,6 +25,7 @@ public class DeviceStatusPredictionServiceTests
             .ReturnsAsync(new[] { snapshot });
         return new DeviceStatusPredictionService(
             repository.Object,
+            Mock.Of<IEntryService>(),
             new FakeTimeProvider(new DateTimeOffset(Now)),
             NullLogger<DeviceStatusPredictionService>.Instance);
     }
@@ -100,6 +102,7 @@ public class DeviceStatusPredictionServiceTests
             .ReturnsAsync(Array.Empty<ApsSnapshot>());
         var service = new DeviceStatusPredictionService(
             repository.Object,
+            Mock.Of<IEntryService>(),
             new FakeTimeProvider(new DateTimeOffset(Now)),
             NullLogger<DeviceStatusPredictionService>.Instance);
 

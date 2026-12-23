@@ -211,7 +211,7 @@ struct GPoint { double tMs = 0; double v = 0; };  // v is in the display unit
 struct GlucoseSnapshot {
     bool valid = false;     // a read was attempted
     bool ok = false;        // file parsed and has at least one reading
-    double current = 0; std::wstring trend; double delta = 0; bool hasDelta = false;
+    double current = 0; std::wstring pastRange; std::wstring trend; double delta = 0; bool hasDelta = false;
     std::vector<GPoint> readings, predicted;
     double currentMills = 0;          // current.mills (latest reading time), drives staleness
     double staleAfterMills = 0;       // the server's stale age; 0 when the summary has none
@@ -515,6 +515,13 @@ static GlucoseSnapshot ReadOneGlucoseFile(const std::wstring& path) {
     if (auto* cur = d.get("current"); cur && cur->type == JsonValue::Obj) {
         if (auto* p = cur->get("sgv"); p && p->isNum()) s.current = ToDisplayUnit(p->num);
         if (auto* p = cur->get("direction"); p && p->isStr()) s.trend = Widen(p->str);
+        // Glucose was past what the sensor can measure: sgv is a stand-in, so the CGM's word is shown.
+        // A flat arrow beside it would say that glucose holds still, which the sensor cannot know.
+        if (auto* p = cur->get("outsideSensorRange"); p && p->isStr()) {
+            if (p->str == "Below") s.pastRange = L"LOW";
+            else if (p->str == "Above") s.pastRange = L"HIGH";
+            if (!s.pastRange.empty() && s.trend == L"Flat") s.trend.clear();
+        }
         if (auto* p = cur->get("delta"); p && p->isNum()) { s.delta = ToDisplayUnit(p->num); s.hasDelta = true; }
         if (auto* p = cur->get("mills"); p && p->isNum()) s.currentMills = p->num;
     }
@@ -936,7 +943,7 @@ static void ApplyWidget(const GlucoseSnapshot& s) {
 
         if (auto cv = root.FindName(L"CurrentValue").try_as<Controls::TextBlock>()) {
             cv.Visibility(g_settings.showCurrentValue ? Visibility::Visible : Visibility::Collapsed);
-            cv.Text(s.ok ? FormatValue(s.current) : L"--");
+            cv.Text(!s.ok ? std::wstring(L"--") : s.pastRange.empty() ? FormatValue(s.current) : s.pastRange);
             cv.Foreground(MakeBrush(s.ok ? StateColor(s.current, rLo, rHi) : tc));
         }
         if (auto ta = root.FindName(L"TrendArrow").try_as<Controls::TextBlock>()) {

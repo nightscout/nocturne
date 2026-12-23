@@ -18,8 +18,9 @@ internal static class AlertPayloads
         AlertType = rule.ConditionType,
         RuleName = rule.Name,
         GlucoseValue = context.LatestValue,
+        OutsideSensorRange = context.LatestOutsideSensorRange,
         Trend = null,
-        TrendRate = context.TrendRate,
+        TrendRate = ShownRate(context),
         ReadingTimestamp = context.LatestTimestamp ?? now,
         ExcursionId = excursionId,
         InstanceId = instanceId,
@@ -28,6 +29,16 @@ internal static class AlertPayloads
         ActiveExcursionCount = activeExcursionCount,
         Severity = rule.Severity,
     };
+
+    /// <summary>
+    /// The rate the alert's texts draw an arrow for. Beside LOW or HIGH a rate that draws a flat one is left out: two
+    /// stand-ins do not differ while glucose still moves.
+    /// </summary>
+    private static decimal? ShownRate(SensorContext context) =>
+        context.TrendRate is { } rate && context.LatestOutsideSensorRange is not null
+            && DirectionExtensions.FromRate(rate) == Direction.Flat
+            ? null
+            : context.TrendRate;
 
     /// <summary>
     /// The notice that a rule cannot be evaluated, or with <paramref name="kind"/>

@@ -111,6 +111,6 @@ public class AlertPayloadsMetByTests
             new AlertMetPoint(0, AlertConditionType.Predicted, ForecastCurve.Zt, 25, 62.5m),
             new AlertMetPoint(1, AlertConditionType.EventualGlucose, null, null, 75m),
             new AlertMetPoint(4, AlertConditionType.Threshold, null, null, 66m, 70m, AlertLimitFact.TargetLow, -10m));
-        RustEnvelopeMapper.MetByFromWire(null).Should().BeEmpty();
+        RustEnvelopeMapper.MetByFromWire(null, null).Should().BeEmpty();
     }
 }

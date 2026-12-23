@@ -8,8 +8,9 @@ namespace Nocturne.Core.Models.V4;
 /// <remarks>
 /// The value beside it is a stand-in at the edge of the range or just past it, not a measurement. It still
 /// counts wherever a value does: alerts, statistics and forecasts read it as before, so a low or high rule
-/// fires on it. Only what is shown to a person changes: LOW or HIGH in place of the number, and no change
-/// since such a reading (<c>CurrentGlucoseChange</c>). It is stored only when the source said so, never
+/// fires on it. What is shown to a person changes: LOW or HIGH in place of the number, no flat arrow beside it,
+/// no change since such a reading (<c>CurrentGlucoseChange</c>), and a statistic or forecast computed over one is
+/// marked as an estimate (<see cref="SensorRangeShare"/>, <c>ForecastEstimate</c>). It is stored only when the source said so, never
 /// derived from a value, since one sensor's stand-in is another's measurement.
 /// </remarks>
 [JsonConverter(typeof(JsonStringEnumConverter<SensorRangeSide>))]
@@ -20,4 +21,15 @@ public enum SensorRangeSide
 
     /// <summary>Glucose is higher than the sensor can measure (HIGH).</summary>
     Above,
+}
+
+public static class SensorRangeSideExtensions
+{
+    /// <summary>What a text the server writes says in place of the value, as the CGM shows it.</summary>
+    public static string ToShownText(this SensorRangeSide side) => side switch
+    {
+        SensorRangeSide.Below => "LOW",
+        SensorRangeSide.Above => "HIGH",
+        _ => throw new ArgumentOutOfRangeException(nameof(side), side, null),
+    };
 }

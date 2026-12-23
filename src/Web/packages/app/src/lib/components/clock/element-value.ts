@@ -56,7 +56,9 @@ export function renderClockElementValue(
     case "forecast": {
       const minutes = element.minutesAhead || defaults?.minutesAhead;
       const forecast = data?.forecasts?.find((f) => f.minutesAhead === minutes);
-      return forecast?.mgdl == null ? "" : withUnits(bgText(forecast.mgdl, units));
+      if (forecast?.mgdl == null) return "";
+      const text = withUnits(bgText(forecast.mgdl, units));
+      return forecast.isEstimate ? `≈${text}` : text;
     }
     case "summary": {
       const hours = element.hours || defaults?.hours;

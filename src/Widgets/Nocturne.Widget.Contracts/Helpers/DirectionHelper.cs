@@ -1,3 +1,6 @@
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Widget;
+
 namespace Nocturne.Widget.Contracts.Helpers;
 
 /// <summary>
@@ -34,6 +37,13 @@ public static class DirectionHelper
     private const string FluentArrowDownGlyph = "\uE74B";
 
     private const string FluentChevronRightGlyph = "\uE76C";
+
+    /// <summary>
+    /// The direction to draw beside <paramref name="reading"/>, or null for none: a flat arrow beside LOW or HIGH
+    /// would say that glucose holds still, which the sensor cannot know.
+    /// </summary>
+    public static string? ShownDirection(V4GlucoseReading reading) =>
+        reading is { OutsideSensorRange: not null, Direction: Direction.Flat } ? null : reading.Direction.ToString();
 
     /// <summary>
     /// Returns a Unicode arrow character for the given direction string.

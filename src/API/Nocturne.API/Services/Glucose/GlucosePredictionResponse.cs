@@ -31,6 +31,12 @@ public class GlucosePredictionResponse
     /// </summary>
     public bool CarbsNotCounted { get; set; }
 
+    /// <summary>
+    /// True when a reading the forecast starts from was past what the sensor can measure, so the curves run from a
+    /// stand-in and are only an estimate; false when the caller cannot read glucose.
+    /// </summary>
+    public bool IsEstimate { get; set; }
+
     /// <summary>Sensitivity ratio used (1.0 = normal)</summary>
     public double? SensitivityRatio { get; set; }
 

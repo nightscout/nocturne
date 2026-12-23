@@ -802,6 +802,17 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         };
     }
 
+    /// <inheritdoc/>
+    public BasicGlucoseStats CalculateBasicStats(IReadOnlyCollection<SensorGlucose> readings)
+    {
+        var stats = CalculateBasicStats(ExtractGlucoseValues(readings));
+        SensorRangeSide? SideAt(double mgdl) =>
+            readings.FirstOrDefault(r => r.Mgdl == mgdl && r.OutsideSensorRange is not null)?.OutsideSensorRange;
+        stats.MinOutsideSensorRange = SideAt(stats.Min);
+        stats.MaxOutsideSensorRange = SideAt(stats.Max);
+        return stats;
+    }
+
     /// <summary>
     /// Calculate the mean (average) of a collection of values
     /// </summary>
@@ -1368,6 +1379,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var zones = GlucoseStatistics.ExcludingZones(thresholds);
         var zoneMinutes = new double[zones.ZoneCount];
         double targetMinutes = 0, tightTargetMinutes = 0;
+        double belowSensorMinutes = 0, aboveSensorMinutes = 0;
         var (instantMinutes, _) = GlucoseCadence.ReadingMinutes(instants);
         for (var i = 0; i < totalReadings; i++)
         {
@@ -1379,6 +1391,13 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 targetMinutes += minutes;
             if (v >= thresholds.TightTargetBottom && v <= thresholds.TightTargetTop)
                 tightTargetMinutes += minutes;
+            if (instants[i].OutsideSensorRange is { } side)
+            {
+                if (side == SensorRangeSide.Below)
+                    belowSensorMinutes += minutes;
+                else
+                    aboveSensorMinutes += minutes;
+            }
         }
 
         var durations = new TimeInRangeDurations
@@ -1449,6 +1468,11 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             RangeStats = rangeStats,
             AverageDailyMinutes = AverageDailyMinutesFrom(durations, coveredDays),
             AverageDailyEpisodes = AverageDailyEpisodesFrom(episodes, coveredDays),
+            OutsideSensorRange = belowSensorMinutes + aboveSensorMinutes > 0
+                ? new SensorRangeShare(
+                    GlucoseCadence.PercentOfCovered(belowSensorMinutes, coveredMinutes),
+                    GlucoseCadence.PercentOfCovered(aboveSensorMinutes, coveredMinutes))
+                : null,
         }, coveredMinutes);
     }
 
@@ -3503,7 +3527,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var sortedEntries = InTimeOrder(entries.Where(entry => entry.Mgdl > 0));
 
-        var basicStats = CalculateBasicStats(glucoseValues);
+        var basicStats = CalculateBasicStats(sortedEntries);
         var timeInRange = CalculateTimeInRange(sortedEntries, thresholds);
         var glycemicVariability = figuresOnly
             ? CalculateSpread(glucoseValues)

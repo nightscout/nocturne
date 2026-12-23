@@ -49,6 +49,7 @@ export function glucoseChartLabels(shared = false): ChartLabels {
   return {
     glucose: "Glucose",
     forecast: "Forecast",
+    forecastEstimate: "Forecast (estimate)",
     bolus: "Bolus",
     carbs: "Carbs",
     iob: "IOB",

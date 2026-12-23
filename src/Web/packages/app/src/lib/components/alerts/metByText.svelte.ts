@@ -2,9 +2,11 @@ import {
   AlertConditionType,
   AlertLimitFact,
   ForecastCurve,
+  SensorRangeSide,
   type AlertMetPoint,
 } from "@nocturne/api-client";
 import { bgLabel, bgText } from "#lib/utils/formatting.js";
+import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
 import { minutesText } from "#lib/utils/count-phrases.svelte.js";
 import { isStringEnumMember } from "#lib/utils/type-guards.js";
 import { forecastCurveLabel } from "./alert-labels.svelte";
@@ -19,7 +21,12 @@ export function metPointText(point: AlertMetPoint): string | null {
   const value = `${bgText(point.value)} ${bgLabel()}`;
   switch (point.kind) {
     case AlertConditionType.Threshold:
-      return withLimit(`Glucose: ${value}`, point);
+      return withLimit(
+        point.outsideSensorRange
+          ? `Glucose: ${shownGlucose(point.value, point.outsideSensorRange)}`
+          : `Glucose: ${value}`,
+        point
+      );
     case AlertConditionType.Predicted: {
       const curve = point.curve ? forecastCurveLabel(point.curve) : forecastLabel();
       return withLimit(
@@ -76,6 +83,9 @@ export function metPointsOf(metadata: unknown): AlertMetPoint[] {
         limit: numberOrNone(raw.limit),
         limitFact: raw.limitFact,
         limitOffset: numberOrNone(raw.limitOffset),
+        outsideSensorRange: isStringEnumMember(SensorRangeSide, raw.outsideSensorRange)
+          ? raw.outsideSensorRange
+          : undefined,
       },
     ];
   });

@@ -1,6 +1,7 @@
 using System.Runtime.Serialization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models.Alerts;
 
@@ -52,6 +53,9 @@ public sealed record ApsDetermination(DateTime At, decimal? EventualMgdl, decima
 /// <param name="Limit">For a limit from a fact, the limit compared against: the fact's value plus its offset.</param>
 /// <param name="LimitFact">For a limit from a fact, the fact.</param>
 /// <param name="LimitOffset">For a limit from a fact, the rule's offset to it in mg/dL; null when 0.</param>
+/// <param name="OutsideSensorRange">
+/// For <c>threshold</c>, set when <paramref name="Value"/> is the stand-in of a reading past the sensor's range.
+/// </param>
 public sealed record AlertMetPoint(
     int LeafId,
     AlertConditionType Kind,
@@ -60,7 +64,8 @@ public sealed record AlertMetPoint(
     decimal Value,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Limit = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AlertLimitFact? LimitFact = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? LimitOffset = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? LimitOffset = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SensorRangeSide? OutsideSensorRange = null);
 
 /// <summary>The JSON a list of <see cref="AlertMetPoint"/> is stored and sent in a notification as: camel case, enums by wire name.</summary>
 public static class AlertMetPoints

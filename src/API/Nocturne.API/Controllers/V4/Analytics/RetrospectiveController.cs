@@ -362,6 +362,7 @@ public class RetrospectiveController : ControllerBase
             {
                 Value = (int)before.GlucoseMgdl(),
                 Direction = before.Direction,
+                OutsideSensorRange = SideOf(before),
                 Delta = CalculateDelta(sortedEntries, before)
             };
         }
@@ -376,7 +377,8 @@ public class RetrospectiveController : ControllerBase
             {
                 Value = (int)Math.Round((double)interpolated),
                 Direction = ratio < 0.5 ? before.Direction : after.Direction,
-                Delta = afterValue - beforeValue
+                OutsideSensorRange = SideOf(ratio < 0.5 ? before : after),
+                Delta = SideOf(before) is null && SideOf(after) is null ? afterValue - beforeValue : null
             };
         }
         // Only have data before or after
@@ -386,6 +388,7 @@ public class RetrospectiveController : ControllerBase
             {
                 Value = (int)before.GlucoseMgdl(),
                 Direction = before.Direction,
+                OutsideSensorRange = SideOf(before),
                 Delta = CalculateDelta(sortedEntries, before)
             };
         }
@@ -395,13 +398,18 @@ public class RetrospectiveController : ControllerBase
             {
                 Value = (int)after.GlucoseMgdl(),
                 Direction = after.Direction,
+                OutsideSensorRange = SideOf(after),
                 Delta = null
             };
         }
         return null;
     }
+    private static SensorRangeSide? SideOf(Entry entry) =>
+        SensorGlucoseWireFields.ParseRangeSide(entry.OutsideSensorRange);
+
     /// <summary>
-    /// Calculate delta from previous entry
+    /// The change from the entry before; null when either is past the sensor's range, since a change from or to a
+    /// stand-in is not known.
     /// </summary>
     private int? CalculateDelta(List<Entry> entries, Entry current)
     {
@@ -410,7 +418,7 @@ public class RetrospectiveController : ControllerBase
             .Where(e => e.Mills < current.Mills && Math.Abs(e.Mills - targetPrevTime) < 10 * 60 * 1000)
             .OrderByDescending(e => e.Mills)
             .FirstOrDefault();
-        if (previous != null)
+        if (previous != null && SideOf(current) is null && SideOf(previous) is null)
         {
             var currentValue = (int)current.GlucoseMgdl();
             var previousValue = (int)previous.GlucoseMgdl();
@@ -449,6 +457,9 @@ public class GlucoseData
     public int Value { get; set; }
     public string? Direction { get; set; }
     public int? Delta { get; set; }
+
+    /// <inheritdoc cref="SensorGlucose.OutsideSensorRange"/>
+    public SensorRangeSide? OutsideSensorRange { get; set; }
 }
 /// <summary>
 /// IOB data at a specific point in time

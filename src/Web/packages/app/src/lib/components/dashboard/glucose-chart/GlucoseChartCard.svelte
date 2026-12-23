@@ -352,6 +352,11 @@
               class="text-xs text-muted-foreground"
             />
           {:else}
+            {#if effectiveShowPredictions && engine.predictionData?.isEstimate}
+              <p class="m-0 text-xs text-muted-foreground" data-testid="forecast-estimate">
+                The forecast starts from a LOW or HIGH reading, so it is only an estimate.
+              </p>
+            {/if}
             <PredictionSettings
               showPredictions={effectiveShowPredictions}
               predictionMode={predictionModeValue}

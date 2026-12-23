@@ -18,6 +18,7 @@
   import { reportGoals } from "#lib/components/reports/report-goals.svelte.js";
   import { STRIP_FACTS } from "#lib/components/reports/goal-note.svelte.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { sparklineEntries } from "#lib/components/calendar/sparkline-entry.js";
   import GlucoseSparkline from "#lib/components/calendar/GlucoseSparkline.svelte";
@@ -366,6 +367,7 @@
       >
         <h2 id="agp-glucose-metrics" class="text-base font-semibold">Glucose metrics</h2>
         <FigureStrip figures={metrics} />
+        <SensorRangeNote share={analysis?.timeInRange?.outsideSensorRange} />
       </section>
     </div>
 

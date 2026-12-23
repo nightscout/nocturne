@@ -139,6 +139,9 @@ public class WidgetSummaryService : IWidgetSummaryService
         if (includePredictions)
         {
             ProcessPredictions(response, newestCycle);
+            if (response.Predictions is { } forecast)
+                forecast.IsEstimate = await ForecastEstimate.OfLoopAsync(
+                    _entryService, newestCycle!.Timestamp.ToMills(), _logger, cancellationToken);
         }
 
         return response;

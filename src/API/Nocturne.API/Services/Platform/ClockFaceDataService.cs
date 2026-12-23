@@ -202,6 +202,7 @@ public sealed class ClockFaceDataService(
         {
             Timestamp = forecast.Timestamp,
             IntervalMinutes = forecast.IntervalMinutes,
+            IsEstimate = forecast.IsEstimate,
             Predictions = new PredictionCurves
             {
                 Default = Cut(ForecastCurve.Default, forecast.Predictions.Default),
@@ -379,7 +380,7 @@ public sealed class ClockFaceDataService(
         var minutesFromStart = Math.Max(0, (now - forecast.Timestamp).TotalMinutes) + minutesAhead;
         var index = (int)Math.Round(minutesFromStart / interval, MidpointRounding.AwayFromZero);
         return curve is not null && index < curve.Count
-            ? new ClockForecastDto { MinutesAhead = minutesAhead, Mgdl = curve[index] }
+            ? new ClockForecastDto { MinutesAhead = minutesAhead, Mgdl = curve[index], IsEstimate = forecast.IsEstimate }
             : null;
     }
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -17,15 +18,18 @@ namespace Nocturne.API.Services.Devices;
 public class DeviceStatusPredictionService : IPredictionService
 {
     private readonly IApsSnapshotRepository _apsSnapshots;
+    private readonly IEntryService _entries;
     private readonly TimeProvider _time;
     private readonly ILogger<DeviceStatusPredictionService> _logger;
 
     public DeviceStatusPredictionService(
         IApsSnapshotRepository apsSnapshots,
+        IEntryService entries,
         TimeProvider timeProvider,
         ILogger<DeviceStatusPredictionService> logger)
     {
         _apsSnapshots = apsSnapshots;
+        _entries = entries;
         _time = timeProvider;
         _logger = logger;
     }
@@ -63,11 +67,15 @@ public class DeviceStatusPredictionService : IPredictionService
             throw new NoForecastToGiveException("No device status data available for predictions");
         }
 
-        if (latest.AidAlgorithm == AidAlgorithm.Loop)
-            return ExtractFromLoopSnapshot(latest);
-
         // OpenAPS / AAPS / Trio all use the same prediction column layout
-        return ExtractFromOpenApsSnapshot(latest);
+        var forecast = latest.AidAlgorithm == AidAlgorithm.Loop
+            ? ExtractFromLoopSnapshot(latest)
+            : ExtractFromOpenApsSnapshot(latest);
+
+        // A replay shows no forecast and asks for one at every tick, so it does not read the mark.
+        if (asOf is null)
+            forecast.IsEstimate = await ForecastEstimate.OfLoopAsync(_entries, latest.Timestamp.ToMills(), _logger, cancellationToken);
+        return forecast;
     }
 
     private GlucosePredictionResponse ExtractFromOpenApsSnapshot(ApsSnapshot snapshot)

@@ -158,6 +158,7 @@ internal sealed class EngineAlarmRelay(
             AlertType = AlertRuleMapper.Readable(top.ConditionType),
             RuleName = top.RuleName,
             GlucoseValue = fresh?.Mgdl.ToDecimal(),
+            OutsideSensorRange = fresh?.OutsideSensorRange,
             Trend = null,
             TrendRate = null,
             ReadingTimestamp = fresh?.Timestamp ?? now.UtcDateTime,
@@ -348,11 +349,15 @@ internal sealed class EngineAlarmRelay(
 
         // NIGHTSCOUT-COMPAT: Nightscout clients show an alarm's title and message as sent, so the
         // backend renders them, in the tenant's units.
-        var message = payload.GlucoseValue is { } mgdl
-            ? useMmol
-                ? $"BG Now: {GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.Mmol).ToString("0.0", CultureInfo.InvariantCulture)} mmol/L"
-                : $"BG Now: {GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.MgDl).ToString("0", CultureInfo.InvariantCulture)} mg/dL"
-            : payload.RuleName;
+        var message = payload switch
+        {
+            { GlucoseValue: null } => payload.RuleName,
+            { OutsideSensorRange: { } side } => $"BG Now: {side.ToShownText()}",
+            { GlucoseValue: { } mgdl } when useMmol =>
+                $"BG Now: {GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.Mmol).ToString("0.0", CultureInfo.InvariantCulture)} mmol/L",
+            { GlucoseValue: { } mgdl } =>
+                $"BG Now: {GlucoseUnits.FromMgdl((double)mgdl, GlucoseUnit.MgDl).ToString("0", CultureInfo.InvariantCulture)} mg/dL",
+        };
 
         return new EngineAlarm(
             critical ? EngineAlarmEvents.UrgentAlarm : EngineAlarmEvents.Alarm,

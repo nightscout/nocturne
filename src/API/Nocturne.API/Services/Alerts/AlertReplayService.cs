@@ -328,6 +328,7 @@ internal sealed class AlertReplayService(
             var baseContext = new SensorContext
             {
                 LatestValue = valueless ? null : current?.Mgdl.ToDecimal(),
+                LatestOutsideSensorRange = valueless ? null : current?.OutsideSensorRange,
                 LatestTimestamp = current?.Timestamp,
                 LatestReceivedAt = current is not null && arrivals.Live(current) ? current.CreatedAt : null,
                 TrendRate = valueless ? null : trend.Rate,

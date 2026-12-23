@@ -26,6 +26,9 @@ pub struct CurrentBg {
     pub sgv_mgdl: f64,
     pub delta_mgdl: Option<f64>,
     pub direction: Option<String>,
+    /// The side of the sensor's range glucose was past, so `sgv_mgdl` is a stand-in: `Below`, `Above`
+    /// or a value a newer server sends.
+    pub outside_sensor_range: Option<String>,
     pub mills: i64,
     /// The server's `GlucoseStatus` for this reading, passed through unparsed.
     pub status: Option<String>,
@@ -47,6 +50,8 @@ struct CurrentReading {
     direction: Option<String>,
     mills: Option<i64>,
     status: Option<String>,
+    #[serde(rename = "outsideSensorRange")]
+    outside_sensor_range: Option<String>,
 }
 
 impl SummaryHead {
@@ -57,6 +62,7 @@ impl SummaryHead {
             sgv_mgdl: current.sgv?,
             delta_mgdl: current.delta,
             direction: current.direction,
+            outside_sensor_range: current.outside_sensor_range,
             mills: current.mills.unwrap_or(0),
             status: current.status,
             stale_after_mills: self.stale_after_mills,
@@ -122,6 +128,20 @@ mod tests {
         let bg = head.into_current_bg().unwrap();
 
         assert_eq!(serde_json::to_value(&bg).unwrap()["status"], "High");
+    }
+
+    #[test]
+    fn the_side_past_the_sensors_range_reaches_the_readout() {
+        let head: SummaryHead = serde_json::from_str(
+            r#"{"current":{"sgv":401,"mills":1,"outsideSensorRange":"Above"}}"#,
+        )
+        .unwrap();
+        let bg = head.into_current_bg().unwrap();
+
+        assert_eq!(
+            serde_json::to_value(&bg).unwrap()["outsideSensorRange"],
+            "Above"
+        );
     }
 
     #[test]

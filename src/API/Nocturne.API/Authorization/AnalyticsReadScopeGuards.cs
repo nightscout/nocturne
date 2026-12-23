@@ -214,6 +214,7 @@ internal static class PredictionReadScopeGuard
             data.CurrentBg = null;
             data.Delta = null;
             data.EventualBg = null;
+            data.IsEstimate = false;
             data.Predictions = new PredictionCurves();
         }
 

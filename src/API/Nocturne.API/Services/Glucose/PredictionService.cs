@@ -186,6 +186,7 @@ public class PredictionService : IPredictionService
             Iob = predictions?.Iob ?? iobData.Iob,
             Cob = hasCarbRatio ? predictions?.Cob ?? cob : null,
             CarbsNotCounted = !hasCarbRatio && treatments.Any(t => t.Carbs > 0),
+            IsEstimate = ForecastEstimate.Of(glucoseEntries),
             SensitivityRatio = predictions?.SensitivityRatio,
             IntervalMinutes = 5,
             Algorithm = Nocturne.Core.Models.V4.AidAlgorithm.OpenAps,

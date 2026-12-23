@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Alerts.Providers;
 
@@ -128,10 +129,8 @@ internal sealed class InAppProvider(
     private static string? BuildSubtitle(AlertPayload payload)
     {
         if (payload.GlucoseValue is null) return null;
-        var arrow = TrendArrow(payload.TrendRate);
-        return arrow is null
-            ? $"{payload.GlucoseValue:0}"
-            : $"{payload.GlucoseValue:0} {arrow}";
+        var value = payload.OutsideSensorRange?.ToShownText() ?? $"{payload.GlucoseValue:0}";
+        return TrendArrow(payload.TrendRate) is { } arrow ? $"{value} {arrow}" : value;
     }
 
     private static string? TrendArrow(decimal? trendRate) => trendRate is { } rate
