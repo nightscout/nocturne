@@ -4486,7 +4486,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var held = StoredUnder(stored.Of<V4Models.BolusCalculation>(), id);
             if (carbsAreUnread || (treatment.CarbsAreTakenAway && treatment.Carbs is null))
                 calculation.CarbInput = held?.CarbInput;
-            if (carbs is null && (treatment.Carbs is > 0 || (carbsAreUnread && held is not null && CalculationCarbs.AreItsOwn(held))))
+            if (!c.Writes<V4Models.CarbIntake>() && (treatment.Carbs is > 0 || (carbsAreUnread && held is not null && CalculationCarbs.AreItsOwn(held))))
                 CalculationCarbs.Mark(calculation);
         }
         // It holds insulin and carbs, so only a record of the treatments category keeps it, one per treatment.
