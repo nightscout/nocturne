@@ -74,6 +74,22 @@ public class GlookoConnectorServiceUnknownDoseTests
         DoseLines.Should().HaveCount(useV3Api ? 1 : 0);
     }
 
+    [Theory]
+    [InlineData("\"y\":null", 2, SyncDataType.Boluses, SyncDataType.BasalInjections)]
+    [InlineData("\"y\":null", 1, SyncDataType.Boluses)]
+    [InlineData("\"y\":null", 1, SyncDataType.BasalInjections)]
+    [InlineData("\"y\":null", 0, SyncDataType.CarbIntake)]
+    [InlineData("\"y\":0", 0, SyncDataType.Boluses, SyncDataType.BasalInjections)]
+    public async Task A_v3_pen_dose_with_no_amount_is_counted_under_its_type(
+        string amounts, int counted, params SyncDataType[] types)
+    {
+        var result = await SyncAsync(new GlookoEndpointHandler(v3PenAmounts: amounts), useV3Api: true, types: types);
+
+        result.Success.Should().BeTrue();
+        result.DosesUnreadable.Should().Be(counted);
+        _log.Warnings.Count(message => message.Contains("with no known amount")).Should().Be(counted);
+    }
+
     [Fact]
     public async Task The_log_says_how_the_doses_of_a_v3_series_were_read()
     {
