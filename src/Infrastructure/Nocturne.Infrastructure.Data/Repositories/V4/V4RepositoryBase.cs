@@ -1302,7 +1302,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <summary>The live records of <paramref name="ids"/>.</summary>
-    private async Task<IReadOnlyList<TModel>> LoadAsync(
+    protected async Task<IReadOnlyList<TModel>> LoadAsync(
         NocturneDbContext ctx, IReadOnlyCollection<Guid> ids, CancellationToken ct,
         Func<IQueryable<TEntity>, IQueryable<TEntity>>? narrow = null) =>
         ids.Count == 0

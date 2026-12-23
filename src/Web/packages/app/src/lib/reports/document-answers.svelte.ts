@@ -74,7 +74,7 @@ export function documentAnswers(): DocumentAnswers {
   });
   const answers: Record<string, Promise<unknown> | undefined> = { ...opening?.answers };
   const sent: Record<string, SentAnswer | undefined> = {};
-  /** By the query's name, the key it was first asked with. */
+  /** By the query's name, the key it was first asked with, or none when that was long after. */
   const firstAsked: Record<string, string | undefined> = {};
   for (const [key, answer] of Object.entries(opening?.answers ?? {})) {
     sent[key] = new SentAnswer(answer);
@@ -83,7 +83,9 @@ export function documentAnswers(): DocumentAnswers {
   return {
     over: (name, query) => (arg) => {
       const key = openingKey(name, arg);
-      firstAsked[name] ??= key;
+      if (!(name in firstAsked)) {
+        firstAsked[name] = isNewDocument(opening?.servedAt) ? key : undefined;
+      }
       const answer = firstAsked[name] === key ? sent[key] : undefined;
       return answer?.into(query(arg)) ?? query(arg);
     },

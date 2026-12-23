@@ -173,7 +173,6 @@ public class GlookoStateSpanMapper
         // PumpConnectivity mappings
         MapPumpConnectivitySeries(stateSpans, series.PumpCamapsNoPumpConnectivityMode, "camaps_no_pump", PumpConnectivityState.Disconnected);
         MapPumpConnectivitySeries(stateSpans, series.PumpCamapsBluetoothTurnedOffMode, "camaps_bt_off", PumpConnectivityState.BluetoothOff);
-        MapPumpConnectivitySeries(stateSpans, series.PumpCamapsNoCgmMode, "camaps_no_cgm", PumpConnectivityState.Disconnected);
 
         _logger.LogInformation(
             "[{ConnectorSource}] Transformed {Count} pump mode/connectivity state spans from v3 data",
