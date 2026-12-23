@@ -125,6 +125,7 @@ public class GrantCeilingSumReaderGuardTests
         $"{Extensions}: HttpContextExtensions.InheritAccessEnd",
         $"{Extensions}: HttpContextExtensions.InheritGivenHistoryClamp",
         $"{Extensions}: HttpContextExtensions.PublicSharingEndDateRefusal",
+        $"{Extensions}: HttpContextExtensions.SharingRefusal",
         $"{Extensions}: HttpContextExtensions.MayKeepDeviceCredentials",
     ];
 

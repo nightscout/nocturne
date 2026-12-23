@@ -411,6 +411,51 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
 
     [Theory]
     [InlineData(Act.Rotate)]
+    [InlineData(Act.GiveFullHistory)]
+    public async Task A_caller_can_only_share_the_categories_they_can_read_when_the_link_gained_one_meanwhile(Act act)
+    {
+        var s = await SeedAsync("gained", [Scope.SharingManage, Scope.GlucoseRead]);
+        var hash = (await new TenantRepository(Contexts(s.Tenant)).GetAsync(s.Tenant, Ct))!.ShareTokenHash;
+        var request = await StartAsync(s);
+
+        var result = await QueueAsync(
+            s, s.Public,
+            async () => await Shares(s).SetScopesAsync(s.Tenant, [Scope.GlucoseRead, Scope.TreatmentsRead]),
+            () => RunAsync(act, request));
+
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Title.Should().Be(GrantCeilingViolation.ExceedsGranter);
+        (await new TenantRepository(Contexts(s.Tenant)).GetAsync(s.Tenant, Ct))!.ShareTokenHash.Should().Be(hash);
+        (await Shares(s).GetAsync(s.Tenant, Ct)).FullHistory.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_limited_caller_turns_on_a_link_that_had_full_history_before_it_was_turned_off()
+    {
+        var s = await SeedAsync("on-again", SharingOnly, callerLimited: true);
+        await Shares(s).SetScopesAsync(s.Tenant, [Scope.GlucoseRead, Scope.TreatmentsRead]);
+        await Shares(s).SetFullHistoryAsync(s.Tenant, fullHistory: true);
+
+        ShouldRefuseMoreHistory(await RunAsync(Act.Rotate, await StartAsync(s)));
+        LinkOf(await RunAsync(Act.TurnOff, await StartAsync(s))).Enabled.Should().BeFalse();
+
+        var shown = LinkOf((await (await StartAsync(s)).GetShareLink(Ct)).Result!);
+        shown.FullHistory.Should().BeFalse();
+        shown.CallerMayNotAddScopes.Should().BeFalse();
+
+        var link = LinkOf(await RunAsync(Act.Rotate, await StartAsync(s)));
+
+        link.Enabled.Should().BeTrue();
+        link.FullHistory.Should().BeFalse();
+        link.Scopes.Should().BeEquivalentTo(shown.NewLinkScopes);
+        (await Members(s.Tenant).FindPublicMemberAsync(s.Tenant, Ct))!.LimitTo24Hours.Should().BeTrue();
+        (await Tokens(s).ResolveByTokenAsync(TokenOf(link))).Should().NotBeNull();
+        ShouldRefuseMoreHistory(await RunAsync(Act.GiveFullHistory, await StartAsync(s)));
+    }
+
+    [Theory]
+    [InlineData(Act.Rotate)]
     [InlineData(Act.SetScopes)]
     public async Task A_limited_caller_is_refused_when_the_share_got_full_history_meanwhile(Act act)
     {
