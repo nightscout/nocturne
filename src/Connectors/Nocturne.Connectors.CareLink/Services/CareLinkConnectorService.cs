@@ -112,9 +112,9 @@ public class CareLinkConnectorService
         var activeTypes = ResolveActiveTypes(request, config);
         var isStale = IsDataStale(data);
 
-        double? pumpOffsetMs = (await ResolvePumpOffsetAsync(data, result, cancellationToken))?.Ms;
+        var pumpOffset = await ResolvePumpOffsetAsync(data, result, cancellationToken);
 
-        if (pumpOffsetMs is { } ms)
+        if (pumpOffset is { Ms: var ms })
         {
             await PublishSensorGlucoseStepAsync(data, ms, config, activeTypes, isStale, result, cancellationToken);
             await PublishDeviceStatusStepAsync(data, ms, config, activeTypes, result, cancellationToken);
@@ -122,8 +122,8 @@ public class CareLinkConnectorService
         }
         await PublishLevelRiseStepAsync(CareLinkLevelRise.Reservoir, data, config, activeTypes, result, cancellationToken);
         await PublishLevelRiseStepAsync(CareLinkLevelRise.PumpBattery, data, config, activeTypes, result, cancellationToken);
-        if (pumpOffsetMs is { } treatmentMs)
-            await PublishTreatmentsStepAsync(data, treatmentMs, config, activeTypes, result, cancellationToken);
+        if (pumpOffset is not null)
+            await PublishTreatmentsStepAsync(data, pumpOffset, config, activeTypes, result, cancellationToken);
 
         return result;
     }
@@ -160,6 +160,10 @@ public class CareLinkConnectorService
         _logger.LogDebug(
             "[{ConnectorSource}] Pump offset {OffsetMinutes} min from {OffsetSource}; quarter-hour rounding residual {ResidualMinutes} min; pumpCommunicationState {PumpCommunicationState}",
             ConnectorSource, offset.Ms / 60_000, offset.Source, offset.ResidualMinutes, data.PumpCommunicationState);
+        if (offset.Source is CareLinkPumpOffsetSource.TenantZone)
+            _logger.LogWarning(
+                "[{ConnectorSource}] The CareLink payload has no server time; its pump times were read with the tenant's time zone",
+                ConnectorSource);
         return offset;
     }
 
@@ -467,14 +471,20 @@ public class CareLinkConnectorService
     ///     periodic payload. These are historical markers with their own timestamps, so staleness
     ///     does not apply.
     /// </summary>
+    /// <remarks>
+    ///     A temp basal's id holds its corrected start. Read with the tenant's zone, that start moves when the
+    ///     tenant edits the zone, so a stored span missing from the batch may be one the batch holds under
+    ///     another id, and none is deleted.
+    /// </remarks>
     private async Task PublishTreatmentsStepAsync(
         CareLinkData data,
-        double pumpOffsetMs,
+        CareLinkPumpOffset pumpOffset,
         CareLinkConnectorConfiguration config,
         HashSet<SyncDataType> activeTypes,
         SyncResult result,
         CancellationToken cancellationToken)
     {
+        var pumpOffsetMs = pumpOffset.Ms;
         try
         {
             var withoutAmount = new List<DateTime>();
@@ -493,7 +503,11 @@ public class CareLinkConnectorService
                 CareLinkTreatmentMapper.MapCarbIntakes(data, pumpOffsetMs), config, cancellationToken);
 
             await PublishRecordTypeAsync(result, activeTypes,
-                CareLinkTreatmentMapper.MapTempBasals(data, pumpOffsetMs), config, cancellationToken);
+                CareLinkTreatmentMapper.MapTempBasals(data, pumpOffsetMs), config, cancellationToken,
+                publish: Recorrecting || pumpOffset.Source is CareLinkPumpOffsetSource.ServerTime
+                    ? null
+                    : (publisher, spans, source, origin, token) =>
+                        publisher.Treatments.PublishTempBasalsAsync(spans, source, origin, token, reconcile: false));
 
             await PublishRecordTypeAsync(result, activeTypes,
                 CareLinkSystemEventMapper.MapNotifications(data.NotificationHistory, pumpOffsetMs),
