@@ -257,6 +257,7 @@ public class GrantCeilingSumReaderGuardTests
     [Theory]
     [InlineData("class C { bool M(HttpContext c) => c.HasScope(\"x\"); }", true)]
     [InlineData("using static Nocturne.API.Extensions.HttpContextExtensions;\nclass C { bool M(HttpContext c) => c.IsSuperuser(); }", true)]
+    [InlineData("class C { bool M(HttpContext c) => c.GetAuthContext()!.HasPermission(\"x\"); }", true)]
     [InlineData("class C { object? M(HttpContext c) => c.GetAuthContext()?.Scopes; }", true)]
     [InlineData("class C { object? M(HttpContext c) { var auth = c.GetAuthContext(); return auth?.Scopes; } }", true)]
     [InlineData("class C { object? M(AuthContext auth) => auth.Scopes; }", true)]
@@ -302,7 +303,7 @@ public class GrantCeilingSumReaderGuardTests
         compilation.MembersUsing(
             source,
             [.. SumAliases, nameof(AuthContext.Scopes)],
-            symbol => SumAliases.Any(alias => symbol.IsMember(typeof(HttpContextExtensions), alias))
+            symbol => SumAliases.Any(alias => symbol.IsMember(typeof(HttpContextExtensions), alias) || symbol.IsMember(typeof(AuthContext), alias))
                 || symbol.IsMember(typeof(AuthContext), nameof(AuthContext.Scopes))),
         // Every type has an Of, so only the files that can reach this one are bound.
         !source.Text.Contains(nameof(RequestMembership), StringComparison.Ordinal) ? MemberUses.None : compilation.MembersUsing(

@@ -122,8 +122,8 @@ public class CredentialWriterGuardTests
     private static readonly ILookup<string, string> WriterTypes =
         Writers.Select(writer => writer.Split('.')).ToLookup(parts => parts[1], parts => parts[0]);
 
-    /// <summary>The dev-only snapshot import, which writes the rows of an exported instance back.</summary>
-    private const string DevSnapshotImport = "src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs";
+    /// <summary>The dev-only snapshot import, tenant seed and recovery trigger, which write rows of their own.</summary>
+    private const string DevOnlyWrites = "src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs";
 
     /// <summary>
     /// The rows that hold a credential or a delegation, each with the only files that construct one.
@@ -153,7 +153,7 @@ public class CredentialWriterGuardTests
                 "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DeviceSubjectFilter.cs",
                 "src/Infrastructure/Nocturne.Infrastructure.Data/Services/MembershipReasons.cs",
                 Repositories + "TenantMembershipRepository.cs",
-                DevSnapshotImport,
+                DevOnlyWrites,
             ],
             ["TenantMemberRoleEntity"] =
             [
@@ -161,7 +161,7 @@ public class CredentialWriterGuardTests
                 Repositories + "TenantMembershipRepository.cs",
             ],
             ["TeamTenantAccessEntity"] = [Repositories + "TeamRepository.Access.cs"],
-            ["PasskeyCredentialEntity"] = [Repositories + "PasskeyCredentialRepository.cs", DevSnapshotImport],
+            ["PasskeyCredentialEntity"] = [Repositories + "PasskeyCredentialRepository.cs", DevOnlyWrites],
             ["TotpCredentialEntity"] = [Repositories + "TotpCredentialRepository.cs"],
             ["RecoveryCodeEntity"] = [Repositories + "RecoveryCodeRepository.cs"],
             ["SubjectOidcIdentityEntity"] = [Repositories + "SubjectRepository.cs"],
@@ -241,6 +241,15 @@ public class CredentialWriterGuardTests
             + "caller's subject nor its session matters. Unguarded:\n  "
             + string.Join("\n  ", unguarded));
     }
+
+    [Fact]
+    public void EveryNameTheGuardReadsIsBound() =>
+        Actions.SelectMany(a => a.Unbound).Distinct().Should().BeEmpty("an action whose call does not bind may mint, or may not refuse");
+
+    [Theory]
+    [InlineData("class C { [HttpPost] public object A(Missing m) => m.GenerateAccessToken(); }")]
+    [InlineData("class C { [HttpPost] public object A(Missing m) => m.GetAuthContext(); }")]
+    public void ANameTheGuardCannotBindIsReported(string source) => ActionsIn(source).Single().Unbound.Should().ContainSingle();
 
     [Fact]
     public void EveryRefusedElsewhereEntryStillMintsWithoutTheRefusal()
@@ -435,6 +444,7 @@ public class CredentialWriterGuardTests
     [InlineData("class C : ControllerBase { [HttpPost] public async Task A() { if (await IsCallerInactiveAsync()) return; } Task<bool> IsCallerInactiveAsync() => Task.FromResult(false); }", "")]
     [InlineData("class C : ControllerBase { [HttpPost] public async Task A(CancellationToken ct) { if (await HttpContext.IsCallerSubjectInactiveAsync(ct)) return; } }", "IsCallerSubjectInactiveAsync")]
     [InlineData("class C : ControllerBase { [HttpPost] public async Task A() { } Task<bool> Unused() => HttpContext.IsCallerInactiveAsync(default); }", "")]
+    [InlineData("class C { [HttpPost] public object A() => nameof(HttpContextExtensions.IsCallerInactiveAsync); }", "")]
     [InlineData("class C { [HttpPost] public async Task A() { var inactive = false; } }", "")]
     public void FindsTheRefusal(string source, string expected) =>
         string.Join(", ", ActionsIn(source).Single().Refusals).Should().Be(expected);
@@ -455,7 +465,7 @@ public class CredentialWriterGuardTests
     public void AnActionNeedsTheRefusalItsRouteCanSee(bool tenantless, string calls, bool unguarded)
     {
         var action = new MintingAction(
-            "N", "C", "A", ["IDirectGrantService.CreateAsync"], calls.Length == 0 ? [] : [calls]);
+            "N", "C", "A", ["IDirectGrantService.CreateAsync"], calls.Length == 0 ? [] : [calls], []);
 
         IsUnguarded(action, tenantless).Should().Be(unguarded);
     }
@@ -498,17 +508,19 @@ public class CredentialWriterGuardTests
                 || !method.GetAttributes().Any(attribute => attribute.AttributeClass.IsOrDerivesFrom(typeof(HttpMethodAttribute).FullName!)))
                 continue;
 
-            var used = Reach(compilation, method).SelectMany(body => Uses(compilation, body)).ToList();
+            var bodies = Reach(compilation, method);
+            var used = bodies.SelectMany(body => Uses(compilation, body)).ToList();
             found.Add(new MintingAction(
                 method.ContainingNamespace.IsGlobalNamespace ? "" : method.ContainingNamespace.ToDisplayString(),
                 method.ContainingType.Name,
                 method.Name,
                 [.. used.Select(WriterOf).OfType<string>().Distinct().Order(StringComparer.Ordinal)],
-                [.. used.OfType<IMethodSymbol>()
+                [.. bodies.SelectMany(body => Calls(compilation, body))
                     .Where(called => called.Name is not (Refusal or TenantlessRefusal) || called.IsMember(typeof(HttpContextExtensions), called.Name))
                     .Select(called => called.Name)
                     .Distinct()
-                    .Order(StringComparer.Ordinal)]));
+                    .Order(StringComparer.Ordinal)],
+                [.. bodies.SelectMany(body => Unbound(compilation, body)).Distinct()]));
         }
 
         return found;
@@ -565,6 +577,25 @@ public class CredentialWriterGuardTests
             .Where(symbol => symbol.ContainingType is not null);
     }
 
+    /// <summary>The methods a body calls. One it only names, in <c>nameof</c> or as a method group, runs nothing there.</summary>
+    private static IEnumerable<IMethodSymbol> Calls(CSharpCompilation compilation, SyntaxNode body)
+    {
+        var model = compilation.GetSemanticModel(body.SyntaxTree);
+        return body.DescendantNodes().OfType<InvocationExpressionSyntax>().Select(model.BoundLoosely).OfType<IMethodSymbol>();
+    }
+
+    /// <summary>The names in a body spelt as a writer, a refusal or a read of the caller that the model cannot bind to one method or its overloads.</summary>
+    private static IEnumerable<string> Unbound(CSharpCompilation compilation, SyntaxNode body)
+    {
+        var model = compilation.GetSemanticModel(body.SyntaxTree);
+        return body.DescendantNodes().OfType<SimpleNameSyntax>()
+            .Where(name => WriterTypes.Contains(name.Identifier.ValueText)
+                || name.Identifier.ValueText is Refusal or TenantlessRefusal or OwnerExistsCheck
+                || CallerReads.Contains(name.Identifier.ValueText))
+            .Where(name => model.BoundLoosely(name) is null)
+            .Select(name => $"{body.SyntaxTree.FilePath}: {EnclosingMember.Of(name)}: {name}");
+    }
+
     /// <summary>The writer or the row a use is: a method of a listed type, or of a type that implements it.</summary>
     private static string? WriterOf(ISymbol used) => used switch
     {
@@ -584,7 +615,8 @@ public class CredentialWriterGuardTests
 
     /// <summary>A controller action, the writers it reaches and whether it calls the refusal.</summary>
     private sealed record MintingAction(
-        string Namespace, string Type, string Name, IReadOnlyList<string> Reached, IReadOnlyList<string> Invoked)
+        string Namespace, string Type, string Name, IReadOnlyList<string> Reached, IReadOnlyList<string> Invoked,
+        IReadOnlyList<string> Unbound)
     {
         public string Key => $"{Type}.{Name}";
 

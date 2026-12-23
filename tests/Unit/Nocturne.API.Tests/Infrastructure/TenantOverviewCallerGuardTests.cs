@@ -103,6 +103,8 @@ public class TenantOverviewCallerGuardTests
     [InlineData("class C { object M(IServiceProvider p) => p.GetRequiredService<ITenantOverviewService>(); }", true)]
     [InlineData("using S = Nocturne.API.Services.Identity.ITenantOverviewService;\nclass C { C(S s) { } }", true)]
     [InlineData("class C { C(TenantOverviewService s) { } }", true)]
+    [InlineData("class Base(object o) { public object O => o; } class C(IServiceProvider p) : Base(p.GetRequiredService<ITenantOverviewService>()) { }", true)]
+    [InlineData("class TenantOverviewService { } class C { C(ITenantOverviewService s) { } }", true)]
     [InlineData("class C : ITenantOverviewService { }", false)]
     [InlineData("class C { void M(IServiceCollection s) => s.AddScoped<ITenantOverviewService, TenantOverviewService>(); }", false)]
     [InlineData("namespace Mine { interface ITenantOverviewService; class C { C(ITenantOverviewService s) { } } }", false)]
@@ -139,17 +141,18 @@ public class TenantOverviewCallerGuardTests
 
     /// <summary>
     /// The outermost types that name the service or its implementation, but for the implementation's own
-    /// files and the DI registration, which name it without reaching it.
+    /// parts and the DI registration, which name it without reaching it.
     /// </summary>
     private static MemberUses ReachingTheService(CSharpCompilation compilation, SourceFile source)
     {
-        if (TypesIn(source).Any(type => type.Identifier.ValueText == nameof(TenantOverviewService)))
-            return MemberUses.None;
-
+        var model = compilation.GetSemanticModel(source.Tree);
         var named = compilation.MembersNaming(
             source,
             [typeof(ITenantOverviewService), typeof(TenantOverviewService)],
-            name => IsRegistration(name) ? "" : OutermostType(name).Identifier.ValueText);
+            name => IsRegistration(name) ? ""
+                : name.Ancestors().OfType<TypeDeclarationSyntax>().LastOrDefault() is not { } outermost ? EnclosingMember.Of(name)
+                : model.GetDeclaredSymbol(outermost).Is(typeof(TenantOverviewService)) ? ""
+                : outermost.Identifier.ValueText);
 
         return new([.. named.Members.Where(member => !member.EndsWith(": ", StringComparison.Ordinal))], named.Unbound);
     }
@@ -161,8 +164,6 @@ public class TenantOverviewCallerGuardTests
     private static MemberUses AsTypes(SourceFile source, MemberUses members) => new(
         [.. members.Members.Select(member => $"{source.Path}: {member[(source.Path.Length + 2)..].Split('.')[0]}").Distinct()],
         members.Unbound);
-
-    private static TypeDeclarationSyntax OutermostType(SyntaxNode node) => node.Ancestors().OfType<TypeDeclarationSyntax>().Last();
 
     private static IEnumerable<TypeDeclarationSyntax> TypesIn(SourceFile source) =>
         source.Tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>().Where(type => !type.Ancestors().OfType<TypeDeclarationSyntax>().Any());

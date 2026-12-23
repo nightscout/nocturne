@@ -171,6 +171,9 @@ public class ChildScopeGuardTests
     [InlineData("class C { IServiceProvider p = null!; public IServiceScope Helper() => p.CreateScope(); } class D { void Helper() { } void M() { Helper(); } }", "C.Helper")]
     [InlineData("class C { IServiceProvider p = null!; public IServiceScope Helper() => p.CreateScope(); } class D { void M(C c) { using var s = c.Helper(); } }", "C.Helper,D.M")]
     [InlineData("class C { IServiceProvider p = null!; public IServiceScope Helper() => p.CreateScope(); } class Other { public void Helper() { } } class D { void M(Other o) { o.Helper(); } }", "C.Helper")]
+    [InlineData("interface I { IServiceScope Make(); } class C : I { IServiceProvider p = null!; public IServiceScope Make() => p.CreateScope(); } class D { void M(I i) { using var s = i.Make(); } }", "C.Make,D.M")]
+    [InlineData("abstract class B { public abstract IServiceScope Make(); } class C : B { IServiceProvider p = null!; public override IServiceScope Make() => p.CreateScope(); } class D { void M(B b) { using var s = b.Make(); } }", "C.Make,D.M")]
+    [InlineData("class C { void M(IServiceProvider p) { using var s = p.Create\\u0053cope(); } }", "C.M")]
     [InlineData("class C { void M(IServiceProvider p, TenantReader r) { var s = TenantJobScope.OpenFor(p, r, \"a\"); } }", null)]
     [InlineData("class C { void M(string path) { var s = File.Open(path, FileMode.Open); } }", null)]
     [InlineData("class C { void Open(string path) { } void M(string path) { Open(path); } }", null)]
@@ -186,6 +189,7 @@ public class ChildScopeGuardTests
     [Theory]
     [InlineData("class C { object M(Missing m) => m.CreateScope(); }")]
     [InlineData("class C { object M(IServiceProvider p) => Missing.Open(p, null, \"a\"); }")]
+    [InlineData("class C { IServiceProvider p = null!; public IServiceScope Helper() => p.CreateScope(); } class D { object M(Missing m) => m.Helper(); }")]
     public void ANameTheScanCannotBindIsReported(string source) => FoundIn(source).Unbound.Should().ContainSingle();
 
     private static MemberUses FoundIn(string source)
@@ -220,7 +224,7 @@ public class ChildScopeGuardTests
         for (var first = true; names.Count > 0; first = false)
         {
             var found = sources.AsParallel()
-                .Where(source => names.Any(name => source.Text.Contains(name, StringComparison.Ordinal)))
+                .Where(source => source.MayName(names))
                 .SelectMany(source => Uses(source.Tree, first))
                 .ToList();
 
@@ -231,8 +235,8 @@ public class ChildScopeGuardTests
                     openings[opening.Name.SyntaxTree] = here = [];
                 here.Add(opening);
 
-                if (opening.Bound && HelperAround(opening.Name) is { } helper && helpers.Add(helper))
-                    names.Add(helper.Name);
+                if (opening.Bound && HelperAround(opening.Name) is { } helper)
+                    names.UnionWith(WithDeclarations(helper).Where(helpers.Add).Select(declared => declared.Name[(declared.Name.LastIndexOf('.') + 1)..]));
             }
         }
 
@@ -244,7 +248,7 @@ public class ChildScopeGuardTests
             foreach (var name in tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>().Where(name => names.Contains(name.Identifier.ValueText)))
             {
                 var symbol = model.BoundLoosely(name);
-                if (openers && symbol is null && !SymbolMatching.IsUnreferenced(tree))
+                if (symbol is null && (!SymbolMatching.IsUnreferenced(tree) || RawScopeMethods.Contains(name.Identifier.ValueText)))
                     yield return new Opening(name, Bound: false);
                 else if (symbol is not null && (openers ? OpensAScope(symbol) : helpers.Contains(symbol.OriginalDefinition)))
                     yield return new Opening(name, Bound: true);
@@ -266,6 +270,22 @@ public class ChildScopeGuardTests
                 })
                 .FirstOrDefault(member => member is not null) is { } member && ReturnsScope(member) ? member.OriginalDefinition : null;
         }
+    }
+
+    /// <summary>A helper with the members it overrides or implements, through which it is called too.</summary>
+    private static IEnumerable<ISymbol> WithDeclarations(ISymbol helper)
+    {
+        for (var member = helper; member is not null; member = member switch
+             {
+                 IMethodSymbol method => method.OverriddenMethod,
+                 IPropertySymbol property => property.OverriddenProperty,
+                 _ => null,
+             })
+            yield return member.OriginalDefinition;
+
+        foreach (var declared in helper.ContainingType.AllInterfaces.SelectMany(type => type.GetMembers())
+                     .Where(declared => SymbolEqualityComparer.Default.Equals(helper.ContainingType.FindImplementationForInterfaceMember(declared), helper)))
+            yield return declared.OriginalDefinition;
     }
 
     private static bool OpensAScope(ISymbol symbol) =>

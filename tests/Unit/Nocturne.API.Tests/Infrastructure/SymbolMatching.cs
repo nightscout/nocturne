@@ -57,6 +57,24 @@ internal static class SymbolMatching
     private static readonly HashSet<string> UnresolvedNameErrors =
         ["CS0103", "CS0104", "CS0117", "CS0121", "CS0122", "CS0229", "CS0234", "CS0246", "CS1061"];
 
+    /// <summary>
+    /// Whether the source can hold an identifier spelt as one of <paramref name="names"/>. One with a <c>\u</c>
+    /// escape can spell any, since identifiers are compared by value.
+    /// </summary>
+    public static bool MayName(this SourceFile source, IEnumerable<string> names) =>
+        names.Any(name => source.Text.Contains(name, StringComparison.Ordinal))
+        || source.Text.Contains(@"\u", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether a name is the type a class derives from or implements, and not an argument to either.</summary>
+    private static bool IsBaseType(this SimpleNameSyntax name)
+    {
+        SyntaxNode node = name;
+        while (node.Parent is QualifiedNameSyntax qualified && qualified.Right == node || node.Parent is AliasQualifiedNameSyntax)
+            node = node.Parent;
+
+        return node.Parent is BaseTypeSyntax;
+    }
+
     /// <summary>The expression a name stands for in code: the member access or binding it ends, or the name itself.</summary>
     public static ExpressionSyntax Operand(this SimpleNameSyntax name) => name.Parent switch
     {
@@ -73,7 +91,7 @@ internal static class SymbolMatching
     /// qualified name), so only the files that hold one of <paramref name="names"/> are bound.
     /// </summary>
     public static MemberUses MembersUsing(this CSharpCompilation compilation, SourceFile source, IReadOnlyCollection<string> names, Func<ISymbol, bool> matches) =>
-        names.Any(name => source.Text.Contains(name, StringComparison.Ordinal))
+        source.MayName(names)
             ? compilation.MembersUsing(source.Tree, names, matches)
             : MemberUses.None;
 
@@ -140,12 +158,13 @@ internal static class SymbolMatching
             .Where(creation => creation.Type is not null || !IsUnreferenced(key))];
         });
 
-    private static readonly string[] UnreferencedRoots = ["src/Aspire/", "src/Desktop/", "src/Widgets/"];
+    private static readonly string[] UnreferencedRoots =
+        ["src/Aspire/Nocturne.Aspire.Host/", "src/Aspire/Nocturne.Aspire.Hosting/", "src/Desktop/", "src/Widgets/"];
 
     /// <summary>
     /// Whether <paramref name="tree"/> is code whose packages the compilation does not reference, so that a name in it
-    /// may not bind: the Aspire hosting code, and the Windows desktop apps and widgets. None of it uses a type of
-    /// the API or the data projects.
+    /// may not bind: the Aspire app host and its resources, and the Windows desktop apps and widgets. None of it uses
+    /// a type of the API or the data projects.
     /// </summary>
     public static bool IsUnreferenced(SyntaxTree tree) =>
         UnreferencedRoots.Any(root => tree.FilePath.StartsWith(root, StringComparison.Ordinal));
@@ -159,7 +178,7 @@ internal static class SymbolMatching
     /// </summary>
     public static MemberUses MembersWriting(this CSharpCompilation compilation, SourceFile source, IReadOnlyCollection<string> names, Func<ISymbol, bool> matches)
     {
-        if (!names.Any(name => source.Text.Contains(name, StringComparison.Ordinal)))
+        if (!source.MayName(names))
             return MemberUses.None;
 
         var model = compilation.GetSemanticModel(source.Tree);
@@ -178,17 +197,18 @@ internal static class SymbolMatching
     /// <summary>
     /// The members of <paramref name="source"/> that name one of <paramref name="types"/> as the type of a
     /// field, property, parameter or local, a type argument, a static receiver or in <c>nameof</c>, under its own
-    /// name or an alias, and the names spelt like one that the model cannot bind. A type that implements one,
-    /// naming it in its base list, is not counted, nor is a <c>using</c>.
+    /// name or an alias, or that import one with <c>using static</c>, and the names spelt like one that the model
+    /// cannot bind. A type that implements one, naming it as its base, is counted only with
+    /// <paramref name="bases"/>.
     /// </summary>
     /// <param name="describe">What to report of a use; <see cref="EnclosingMember.Of"/> when null.</param>
-    public static MemberUses MembersNaming(this CSharpCompilation compilation, SourceFile source, IReadOnlyCollection<Type> types, Func<SyntaxNode, string>? describe = null)
+    public static MemberUses MembersNaming(this CSharpCompilation compilation, SourceFile source, IReadOnlyCollection<Type> types, Func<SyntaxNode, string>? describe = null, bool bases = false)
     {
         var full = types.Select(DisplayName).ToHashSet(StringComparer.Ordinal);
         bool IsNamed(ISymbol? symbol) => symbol is INamedTypeSymbol type && full.Contains(type.OriginalDefinition.ToDisplayString());
 
         var names = types.Select(type => type.Name).Concat(compilation.GlobalAliases(IsNamed)).ToHashSet(StringComparer.Ordinal);
-        if (!names.Any(name => source.Text.Contains(name, StringComparison.Ordinal)))
+        if (!source.MayName(names))
             return MemberUses.None;
 
         var model = compilation.GetSemanticModel(source.Tree);
@@ -200,8 +220,8 @@ internal static class SymbolMatching
         var uses = new MemberUses([], []);
         foreach (var name in root.DescendantNodes().OfType<SimpleNameSyntax>()
                      .Where(name => names.Contains(name.Identifier.ValueText)
-                         && name.FirstAncestorOrSelf<BaseListSyntax>() is null
-                         && name.FirstAncestorOrSelf<UsingDirectiveSyntax>() is null))
+                         && (bases || !name.IsBaseType())
+                         && name.FirstAncestorOrSelf<UsingDirectiveSyntax>() is null or { StaticKeyword.RawKind: (int)SyntaxKind.StaticKeyword }))
         {
             if (model.BoundLoosely(name) is not { } symbol)
                 uses.Unbound.Add(Line(source.Tree, name));

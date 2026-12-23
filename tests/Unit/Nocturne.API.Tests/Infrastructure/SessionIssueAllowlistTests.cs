@@ -179,11 +179,16 @@ public partial class SessionIssueAllowlistTests
                 symbol.IsMemberOrImplementation(typeof(IRefreshTokenService), call)
                 || symbol.IsMemberOrImplementation(typeof(IFirstPartyTokenRepository), call))),
             compilation.MembersConstructing(source, typeof(RefreshTokenRecord), typeof(RefreshTokenEntity)),
-            new([.. writes.Select(node => $"{source.Path}: {EnclosingMember.Of(node)}"), .. SqlInserts(source)], []),
+            new(
+                [.. writes.Select(node => $"{source.Path}: {EnclosingMember.Of(node)}"), .. SqlInserts(source)],
+                MentionsRefreshRows(source) ? [.. EntityWrites.Unbound(model, source.Tree.GetRoot())] : []),
         ]);
     }
 
-    /// <summary>A file that reaches the rows names their set, the entity or the record: every property of theirs is read off one.</summary>
+    /// <summary>
+    /// The files read: those that name the rows' set, the entity or the record. One that takes a row from another
+    /// type's method into a <c>var</c> and names none of them is not seen.
+    /// </summary>
     private static bool MentionsRefreshRows(SourceFile source) => source.Text.Contains("RefreshToken", StringComparison.Ordinal);
 
     /// <summary>
@@ -384,6 +389,11 @@ public partial class SessionIssueAllowlistTests
     [InlineData("class C : IFirstPartyTokenRepository { }", null)]
     [InlineData("class C { C(IOAuthTokenRepository r) { } }", null)]
     public void FindsTheMemberHoldingTheStore(string source, string? expected) => Finds(TokenStoreHolders, source, expected);
+
+    [Fact]
+    public void ARowWriteTheScanCannotBindIsReported() =>
+        RefreshRowWriters.FoundIn(new SourceFile("src/X.cs", "class C { void M(NocturneDbContext db) => db.RefreshTokens.AddRange(Missing.Rows()); }"), Usings)
+            .Unbound.Should().ContainSingle();
 
     [Fact]
     public void ANameTheScanCannotBindIsReported() =>

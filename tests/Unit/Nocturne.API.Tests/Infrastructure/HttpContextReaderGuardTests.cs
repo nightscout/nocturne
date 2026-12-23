@@ -67,7 +67,7 @@ public class HttpContextReaderGuardTests
     private static readonly AllowlistFence Consumers = new(
         "a type taking IHttpContextAccessor reads whichever request is current on its thread",
         AccessorConsumers,
-        (compilation, source) => compilation.MembersNaming(source, [typeof(IHttpContextAccessor), typeof(HttpContextAccessor)], EnclosingMember.TypeOf));
+        (compilation, source) => compilation.MembersNaming(source, [typeof(IHttpContextAccessor), typeof(HttpContextAccessor)], EnclosingMember.TypeOf, bases: true));
 
     private static readonly AllowlistFence Readers = new(
         "work off the connection's own calls reads what the connection holds",
@@ -140,6 +140,8 @@ public class HttpContextReaderGuardTests
     [InlineData("using Acc = Microsoft.AspNetCore.Http.IHttpContextAccessor; class C { void M(Acc a) { } }", "C")]
     [InlineData("using Acc = Microsoft.AspNetCore.Http.HttpContextAccessor; class C { void M() { new Acc(); } }", "C")]
     [InlineData("using Acc = Microsoft.AspNetCore.Http.HttpContext; class C { void M(Acc a) { } }", null)]
+    [InlineData("class C { C(IHttp\\u0043ontextAccessor a) { } }", "C")]
+    [InlineData("class C : HttpContextAccessor { }", "C")]
     [InlineData("class C { void M(IServiceCollection s) { s.AddHttpContextAccessor(); } }", null)]
     [InlineData("class C { void M(HttpContext c) { var r = c.Request; } }", null)]
     [InlineData("class C { void M() { } } // IHttpContextAccessor", null)]
@@ -162,6 +164,7 @@ public class HttpContextReaderGuardTests
     [InlineData("class C { void M(IEnumerable<HubCallerContext> c) { var h = c.Select(GetHttpContextExtensions.GetHttpContext); } }", "C.M")]
     [InlineData("class C { void M(HubCallerContext c) { var h = c.Features.Get<IHttpContextFeature>(); } }", "C.M")]
     [InlineData("using F = Microsoft.AspNetCore.Http.Connections.Features.IHttpContextFeature; class C { void M(HubCallerContext c) { var h = c.Features.Get<F>(); } }", "C.M")]
+    [InlineData("class C { void M(HubCallerContext c) { var h = c.Get\\u0048ttpContext(); } }", "C.M")]
     [InlineData("class C { void M(HubCallerContext c) { var i = c.Items; } }", null)]
     [InlineData("class C { void M(Microsoft.AspNetCore.Mvc.ControllerBase c) { var h = c.HttpContext; } }", null)]
     [InlineData("class Other { public void GetHttpContext() { } } class C { void M(Other o) => o.GetHttpContext(); }", null)]

@@ -95,6 +95,11 @@ public partial class PeerKeyWritersGuardTests
     }
 
     [Fact]
+    public void AWriteTheScanCannotBindIsReported() =>
+        KeyWriters.FoundIn(new SourceFile("src/X.cs", "class C { void M(NocturneDbContext db) => db.PeerKeys.AddRange(Missing.Rows()); }"), Usings)
+            .Unbound.Should().ContainSingle();
+
+    [Fact]
     public void AMemberThatCallsAWriterOfTheSameFileIsAWriter() =>
         KeyWriters.FoundIn(
                 new SourceFile("src/X.cs", """
@@ -149,7 +154,9 @@ public partial class PeerKeyWritersGuardTests
             }
         }
 
-        return new([.. writers], [.. constructing.Unbound, .. columns.Unbound]);
+        return new(
+            [.. writers],
+            [.. constructing.Unbound, .. columns.Unbound, .. MentionsKeyRows().IsMatch(source.Text) ? EntityWrites.Unbound(model, root) : []]);
     }
 
     [GeneratedRegex(@"\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+peer_keys\b", RegexOptions.IgnoreCase)]

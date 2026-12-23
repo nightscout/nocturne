@@ -150,15 +150,23 @@ public class SignInCompletionAllowlistTests
 
     private static MemberUses SessionCookieAppends(CSharpCompilation compilation, SourceFile source)
     {
-        if (!SessionCookieNames.Any(name => source.Text.Contains(name, StringComparison.Ordinal)))
+        if (!source.MayName(SessionCookieNames))
             return MemberUses.None;
 
         var model = compilation.GetSemanticModel(source.Tree);
-        var appends = source.Tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Where(call => model.BoundLoosely(call).IsMemberOrImplementation(typeof(IResponseCookies), nameof(IResponseCookies.Append)))
-            .Where(call => call.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => IsSessionCookieName(model.BoundLoosely(name))));
+        var named = source.Tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Where(call => call.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => IsSessionCookieName(model.BoundLoosely(name))))
+            .ToLookup(call => model.GetSymbolInfo(call) switch
+            {
+                { Symbol: { } called } => called.IsMemberOrImplementation(typeof(IResponseCookies), nameof(IResponseCookies.Append)),
+                { CandidateSymbols: { IsEmpty: false } overloads } =>
+                    overloads.Any(called => called.IsMemberOrImplementation(typeof(IResponseCookies), nameof(IResponseCookies.Append))),
+                _ => (bool?)null,
+            });
 
-        return new([.. appends.Select(call => $"{source.Path}: {EnclosingMember.Of(call)}").Distinct()], []);
+        return new(
+            [.. named[true].Select(call => $"{source.Path}: {EnclosingMember.Of(call)}").Distinct()],
+            [.. named[null].Select(call => $"{source.Path}: {EnclosingMember.Of(call)}")]);
     }
 
     private static bool IsSessionCookieName(ISymbol? symbol) =>
@@ -325,6 +333,7 @@ public class SignInCompletionAllowlistTests
     [InlineData(nameof(SessionCookieWriters), "class C { void M(HttpResponse r, SessionTokenPair s, OidcOptions o) => SessionCookieExtensions.SetSessionCookies(r, s, o); }", "C.M")]
     [InlineData(nameof(SessionCookieWriters), "class C { void SetSessionCookies() { } void M() => SetSessionCookies(); }", null)]
     [InlineData(nameof(SessionCookieAppenders), "class C { void M(HttpResponse r, OidcOptions o) => r.Cookies.Append(o.Cookie.AccessTokenName, \"t\"); }", "C.M")]
+    [InlineData(nameof(SessionCookieAppenders), "class C { void M(HttpResponse r, OidcOptions o) => r.Cookies.Append(o.Cookie.AccessTokenName, Missing.Token()); }", "C.M")]
     [InlineData(nameof(SessionCookieAppenders), "class C { void M(HttpResponse r) => r.Cookies.Append(SessionCookieExtensions.IsAuthenticatedCookieName, \"true\"); }", "C.M")]
     [InlineData(nameof(SessionCookieAppenders), "using static Nocturne.API.Extensions.SessionCookieExtensions;\nclass C { void M(HttpResponse r) => r.Cookies.Append(IsAuthenticatedCookieName, \"true\"); }", "C.M")]
     [InlineData(nameof(SessionCookieAppenders), "class C { void M(HttpResponse r, OidcOptions o) => r.Cookies.Append(o.Cookie.StateCookieName, \"s\"); }", null)]

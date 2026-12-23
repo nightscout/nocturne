@@ -185,13 +185,16 @@ public partial class MembershipWriteGuardTests
     [Theory]
     [InlineData("class C { object M() => DevSnapshotMemberships.RestoreAsync(); }", true)]
     [InlineData("using D = Nocturne.Infrastructure.Data.Services.DevSnapshotMemberships;\nclass C { object M() => D.RestoreAsync(); }", true)]
+    [InlineData("using static Nocturne.Infrastructure.Data.Services.DevSnapshotMemberships;\nclass C { object M() => RestoreAsync(); }", true)]
     [InlineData("class C { void M() { } }", false)]
     public void DetectsTheDevPassThrough(string source, bool expected) => Detects(DevPassThroughs, source, expected);
 
-    [Fact]
-    public void AColumnTheScanCannotBindIsReported() =>
-        Writes.FoundIn(new SourceFile("src/X.cs", "class C { void M(Missing m, TenantMemberEntity n) => m.AccessEndsAt = null; }"), Usings)
-            .Unbound.Should().ContainSingle();
+    [Theory]
+    [InlineData("class C { void M(Missing m, TenantMemberEntity n) => m.AccessEndsAt = null; }")]
+    [InlineData("class C { void M(Db db) => db.TenantMembers.AddRange(Missing.Rows()); }")]
+    [InlineData("class C { void M(Missing db, TenantMemberEntity n) => db.Entry(n).State = EntityState.Deleted; }")]
+    public void AWriteTheScanCannotBindIsReported(string source) =>
+        Writes.FoundIn(new SourceFile("src/X.cs", source), Usings).Unbound.Should().ContainSingle();
 
     private static void Detects(AllowlistFence fence, string source, bool expected)
     {
@@ -213,12 +216,17 @@ public partial class MembershipWriteGuardTests
 
         return MemberUses.Of(
         [
-            new([.. rowWrites.Concat(SqlNaming(source.Tree)).Select(node => $"{source.Path}: {EnclosingMember.Of(node)}")], []),
+            new(
+                [.. rowWrites.Concat(SqlNaming(source.Tree)).Select(node => $"{source.Path}: {EnclosingMember.Of(node)}")],
+                Mentions().IsMatch(source.Text) ? [.. EntityWrites.Unbound(model, source.Tree.GetRoot())] : []),
             ColumnWrites(compilation, source, Columns),
         ]);
     }
 
-    /// <summary>A file that reaches one of the rows names its set, its type or a navigation to it.</summary>
+    /// <summary>
+    /// The files read: those that name a set, a type or a navigation of the rows. One that takes a row from
+    /// another type's method into a <c>var</c> and names none of them is not seen.
+    /// </summary>
     [GeneratedRegex("Member|ReasonRole|Memberships")]
     private static partial Regex Mentions();
 

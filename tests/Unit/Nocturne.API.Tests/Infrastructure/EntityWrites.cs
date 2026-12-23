@@ -10,7 +10,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// </summary>
 /// <remarks>
 /// Not seen: a write that names the column by string or through the change tracker's values
-/// (<c>CurrentValues.SetValues</c>), an entity passed as <c>object</c> with no conversion in sight, reflection, and
+/// (<c>CurrentValues.SetValues</c>), a navigation written through a local (<c>var links = member.MemberRoles;
+/// links.Clear();</c>), an entity passed as <c>object</c> with no conversion in sight, reflection, and
 /// SQL, which <see cref="SqlLiterals"/> reads.
 /// </remarks>
 internal sealed class EntityWrites(params Type[] entities)
@@ -58,6 +59,31 @@ internal sealed class EntityWrites(params Type[] entities)
 
         return assignment.Parent is not InitializerExpressionSyntax && IsNavigation(property);
     }
+
+    /// <summary>
+    /// The writes in <paramref name="node"/>'s tree spelt as one of the calls or assignments above that the model
+    /// cannot bind: such a call may write one of the entities, so a guard reports it.
+    /// </summary>
+    public static IEnumerable<string> Unbound(SemanticModel model, SyntaxNode node) => node.DescendantNodes()
+        .Where(candidate => candidate switch
+        {
+            InvocationExpressionSyntax call => NameOf(call.Expression) is { } name
+                && (Adds.Contains(name) || CollectionWrites.Contains(name) || BulkMethods.Contains(name))
+                && model.GetSymbolInfo(call) is { Symbol: null, CandidateSymbols: var candidates }
+                && candidates.Length != 1,
+            AssignmentExpressionSyntax { Left: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "State" or "CurrentValue" } target } =>
+                model.BoundLoosely(target) is null,
+            _ => false,
+        })
+        .Select(candidate => $"{candidate.SyntaxTree.FilePath}: {EnclosingMember.Of(candidate)}");
+
+    private static string? NameOf(ExpressionSyntax called) => called switch
+    {
+        MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+        MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
+        SimpleNameSyntax name => name.Identifier.ValueText,
+        _ => null,
+    };
 
     /// <summary>Whether <paramref name="type"/> is one of the entities, or a sequence, array, pair or anonymous type that carries one.</summary>
     public bool Holds(ITypeSymbol? type) => type switch

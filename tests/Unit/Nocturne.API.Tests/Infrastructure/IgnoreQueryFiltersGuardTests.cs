@@ -152,7 +152,7 @@ public class IgnoreQueryFiltersGuardTests
     /// <summary>The members with a use of the method, a call or a method group, that <paramref name="counts"/>.</summary>
     private static MemberUses Calls(CSharpCompilation compilation, SourceFile source, Func<(SemanticModel Model, ExpressionSyntax Use), bool> counts)
     {
-        if (!source.Text.Contains(Method, StringComparison.Ordinal))
+        if (!source.MayName([Method]))
             return MemberUses.None;
 
         var model = compilation.GetSemanticModel(source.Tree);

@@ -44,6 +44,7 @@ public class PerOperationContextGuardTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/ReaderCachePartition.cs: ReaderCachePartition.Current",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReadContext.cs: TenantReadContext.HistoryClamped",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReader.cs: TenantReader.Of",
+        // Whether a scope has been narrowed yet, before a reader is carried into it.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReader.cs: TenantReader.ReadsAsNoOne",
     ];
 
@@ -109,6 +110,7 @@ public class PerOperationContextGuardTests
 
     [Theory]
     [InlineData("class C { object M(IServiceProvider sp) => sp.GetRequiredService<NocturneDbContext>(); }", true)]
+    [InlineData("class C { Func<NocturneDbContext> M(IServiceProvider sp) => sp.GetRequiredService<NocturneDbContext>; }", true)]
     [InlineData("class C { object? M(IServiceProvider sp) => sp.GetService<Nocturne.Infrastructure.Data.NocturneDbContext>(); }", true)]
     [InlineData("using Db = Nocturne.Infrastructure.Data.NocturneDbContext;\nclass C { object M(IServiceProvider sp) => sp.GetRequiredService<Db>(); }", true)]
     [InlineData("class C { NocturneDbContext M(IServiceProvider sp) => Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<NocturneDbContext>(sp); }", true)]
@@ -135,6 +137,7 @@ public class PerOperationContextGuardTests
     [InlineData("class C { void M(IServiceCollection s) => s.AddDbContextPool<NocturneDbContext>(o => { }); }", true)]
     [InlineData("class C { void M(IServiceCollection s) => s.AddPooledDbContextFactory<NocturneDbContext>(o => { }); }", true)]
     [InlineData("class C { void M(IServiceCollection s) => s.AddDbContextFactory<NocturneDbContext>(o => { }); }", true)]
+    [InlineData("class C { void M(IHostApplicationBuilder b) => b.AddNpgsqlDbContext<NocturneDbContext>(\"db\"); }", true)]
     [InlineData("class C { void M(IServiceCollection s) => s.AddScoped<NocturneDbContext>(); }", true)]
     [InlineData("class C { void M(IServiceCollection s, NocturneDbContext db) => s.AddSingleton(db); }", true)]
     [InlineData("class C { void M(IServiceCollection s) => s.AddDbContext<OtherContext>(); }", false)]
@@ -158,6 +161,10 @@ public class PerOperationContextGuardTests
     [InlineData("/// <see cref=\"ICategoryReadContext.IsHistoryClamped\"/>\nclass C { }", false)]
     public void DetectsAClampRead(string source, bool expected) => Detects(ClampReads, source, expected);
 
+    [Fact]
+    public void AContextTheScanCannotBindIsReported() =>
+        ConstructorContexts.FoundIn(new SourceFile("src/X.cs", "class C { C(NocturneDbContext db) { } }")).Unbound.Should().ContainSingle();
+
     private static void Detects(AllowlistFence fence, string source, bool expected)
     {
         var found = fence.FoundIn(new SourceFile("src/X.cs", source), Usings);
@@ -180,8 +187,22 @@ public class PerOperationContextGuardTests
             var model = compilation.GetSemanticModel(source.Tree);
             return new(
                 [.. source.Tree.GetRoot().DescendantNodes().Where(node => does(model, node)).Select(node => $"{source.Path}: {EnclosingMember.Of(node)}").Distinct()],
-                []);
+                [.. source.Tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>()
+                    .Where(name => name.Identifier.ValueText is Context or RawFactory or nameof(FromServicesAttribute) or "FromServices")
+                    .Where(name => model.BoundLoosely(name) is null)
+                    .Select(name => $"{source.Path}: {EnclosingMember.Of(name)}")]);
         });
+
+    private const string Context = nameof(NocturneDbContext);
+
+    private const string RawFactory = "IDbContextFactory";
+
+    /// <summary>A type argument that is the context, bound on its own so that it counts whether or not the method does.</summary>
+    private static bool TakesContext(SemanticModel model, GenericNameSyntax generic) =>
+        generic.TypeArgumentList.Arguments.Any(argument => IsContext(model.GetTypeInfo(argument).Type));
+
+    private static bool Registers(string name) =>
+        name.StartsWith("Add", StringComparison.Ordinal) || name.StartsWith("TryAdd", StringComparison.Ordinal);
 
     private static bool IsContext(ITypeSymbol? type) => type.Is(typeof(NocturneDbContext));
 
@@ -201,6 +222,7 @@ public class PerOperationContextGuardTests
     /// </summary>
     private static bool ResolvesContext(SemanticModel model, SyntaxNode node) => node switch
     {
+        GenericNameSyntax generic when Resolvers.Contains(generic.Identifier.ValueText) => TakesContext(model, generic),
         InvocationExpressionSyntax call when Named(call, name => Resolvers.Contains(name)) =>
             model.BoundLoosely(call) is IMethodSymbol method && method.TypeArguments.Any(IsContext)
             || call.ArgumentList.Arguments.Any(argument => argument.Expression is TypeOfExpressionSyntax { Type: var type } && IsContext(model.GetTypeInfo(type).Type)),
@@ -218,7 +240,8 @@ public class PerOperationContextGuardTests
     private static bool CreatesOrRegistersContext(SemanticModel model, SyntaxNode node) => node switch
     {
         BaseObjectCreationExpressionSyntax creation => IsContext(model.GetTypeInfo(creation).Type),
-        InvocationExpressionSyntax call when Named(call, name => name.StartsWith("Add", StringComparison.Ordinal) || name.StartsWith("TryAdd", StringComparison.Ordinal)) =>
+        GenericNameSyntax generic when Registers(generic.Identifier.ValueText) => TakesContext(model, generic),
+        InvocationExpressionSyntax call when Named(call, Registers) =>
             model.BoundLoosely(call) is IMethodSymbol method && method.TypeArguments.Any(IsContext),
         _ => false,
     };
@@ -226,7 +249,7 @@ public class PerOperationContextGuardTests
     private static bool UsesRawFactory(SemanticModel model, SyntaxNode node) =>
         node is SimpleNameSyntax and not IdentifierNameSyntax { IsVar: true }
         && node.FirstAncestorOrSelf<UsingDirectiveSyntax>() is null
-        && model.BoundLoosely(node) is INamedTypeSymbol { Name: "IDbContextFactory" } factory
+        && model.BoundLoosely(node) is INamedTypeSymbol { Name: RawFactory } factory
         && factory.ContainingNamespace.ToDisplayString() == typeof(DbContext).Namespace
         && factory.TypeArguments.Any(IsContext);
 

@@ -59,9 +59,16 @@ internal sealed class AllowlistFence(
 
     /// <summary>Members of an inline source that do it and are not allowed to.</summary>
     public IReadOnlyList<string> Unlisted(SourceFile source, string support = "") =>
-        [.. FoundIn(source, support).Members.Except(_allowed)];
+        [.. Bound(source, support).Except(_allowed)];
 
     /// <summary>Entries an inline source does not match.</summary>
     public IReadOnlyList<string> Stale(SourceFile source, string support = "") =>
-        [.. _allowed.Except(FoundIn(source, support).Members)];
+        [.. _allowed.Except(Bound(source, support))];
+
+    private List<string> Bound(SourceFile source, string support)
+    {
+        var found = FoundIn(source, support);
+        found.Unbound.Should().BeEmpty("a snippet that does not bind pins nothing");
+        return found.Members;
+    }
 }

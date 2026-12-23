@@ -174,6 +174,7 @@ public class EndOnlyMembershipReadGuardTests
     [InlineData("class C { bool M(TenantMemberEntity m, DateTime now) => m.AccessEndsAt is not { } end || end > now; }", true)]
     [InlineData("class C { object M(IQueryable<TenantMemberEntity> q, DateTime now) => q.Where(m => m.AccessEndsAt <= now); }", true)]
     [InlineData("class C { bool M(TenantMemberEntity m, DateTime now) => m.AccessEndsAt!.Value <= now; }", true)]
+    [InlineData("class C { bool M((Guid Id, DateTime? AccessEndsAt) row, DateTime now) => row.AccessEndsAt <= now; }", true)]
     [InlineData("class C { bool M(TenantMemberEntity m, DateTime now) => m is { AccessEndsAt: null } || m.AccessEndsAt.HasValue; }", false)]
     [InlineData("class C { bool M(TenantMemberEntity m, bool other) => other || m.AccessEndsAt is not null; }", false)]
     [InlineData("class C { object M(IQueryable<TenantMemberEntity> q, DateTime now) => q.LiveAt(now); }", false)]
@@ -224,7 +225,7 @@ public class EndOnlyMembershipReadGuardTests
 
     /// <summary>
     /// The access end of a membership, a reason, a team's access or a grant, or its value: the repository's
-    /// types all call it <c>AccessEndsAt</c>, and an anonymous projection keeps the name.
+    /// types all call it <c>AccessEndsAt</c>, and an anonymous projection or a tuple keeps the name.
     /// </summary>
     private static bool IsAccessEnd(SemanticModel model, ExpressionSyntax expression) => expression switch
     {
@@ -233,7 +234,7 @@ public class EndOnlyMembershipReadGuardTests
         ConditionalAccessExpressionSyntax conditional => IsAccessEnd(model, conditional.WhenNotNull),
         MemberAccessExpressionSyntax { Name.Identifier.ValueText: nameof(Nullable<DateTime>.Value) } value when IsAccessEnd(model, value.Expression) => true,
         MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or IdentifierNameSyntax =>
-            model.BoundLoosely(expression) is IPropertySymbol { Name: AccessEnd },
+            model.BoundLoosely(expression) is IPropertySymbol { Name: AccessEnd } or IFieldSymbol { Name: AccessEnd } or IParameterSymbol { Name: AccessEnd },
         _ => false,
     };
 
