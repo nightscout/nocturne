@@ -60,15 +60,24 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
 
         var definition = new TrackerDefinitionEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenant, CreatedBy = "owner", Name = "Insulin", LifespanHours = 72,
-            Mode = TrackerMode.Duration, TriggerEventTypes = """["Insulin Change","Reservoir Change"]""",
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            CreatedBy = "owner",
+            Name = "Insulin",
+            LifespanHours = 72,
+            Mode = TrackerMode.Duration,
+            TriggerEventTypes = """["Insulin Change","Reservoir Change"]""",
             StartEventType = "Insulin Change",
         };
         _definition = definition.Id;
         _context.TrackerDefinitions.Add(definition);
         _context.TrackerInstances.Add(new TrackerInstanceEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenant, CreatedBy = "owner", DefinitionId = _definition, StartedAt = PreviousStart,
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            CreatedBy = "owner",
+            DefinitionId = _definition,
+            StartedAt = PreviousStart,
         });
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
@@ -89,8 +98,14 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
         await using var db = await _contexts.CreateAsync();
         db.LinkedRecords.Add(new LinkedRecordEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenant, CanonicalId = Guid.CreateVersion7(), RecordType = "deviceevent",
-            RecordId = stored.Id, SourceTimestamp = stored.Mills, DataSource = DeduplicationInput.UnknownDataSource, IsPrimary = true,
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            CanonicalId = Guid.CreateVersion7(),
+            RecordType = "deviceevent",
+            RecordId = stored.Id,
+            SourceTimestamp = stored.Mills,
+            DataSource = DeduplicationInput.UnknownDataSource,
+            IsPrimary = true,
         });
         await db.SaveChangesAsync();
         return stored;
@@ -157,12 +172,16 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
         await OneRunSinceAsync(entry.Timestamp, entry.Id);
     }
 
-    [Fact]
-    public async Task An_imported_entry_takes_the_run_of_the_inferred_copy_it_outranks()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_imported_entry_takes_the_run_of_the_inferred_copy_it_outranks(bool batch)
     {
         await Events().CreateAsync(Inferred(), WriteOrigin.Live);
 
-        var entry = (await Events().BulkCreateAsync([Entry(20)], WriteOrigin.Backfill)).Single();
+        var entry = batch
+            ? (await Events().BulkCreateAsync([Entry(20)], WriteOrigin.Backfill)).Single()
+            : await Events().CreateAsync(Entry(20), WriteOrigin.Backfill);
 
         await OneRunSinceAsync(entry.Timestamp, entry.Id);
     }

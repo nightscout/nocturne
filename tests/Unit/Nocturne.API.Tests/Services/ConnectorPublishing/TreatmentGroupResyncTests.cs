@@ -55,7 +55,10 @@ public sealed class TreatmentGroupResyncTests : IDisposable
     {
         _store.Context.CarbIntakes.Add(new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(), Timestamp = Noon.AddMinutes(1), Carbs = carbs, CorrelationId = group,
+            Id = Guid.CreateVersion7(),
+            Timestamp = Noon.AddMinutes(1),
+            Carbs = carbs,
+            CorrelationId = group,
         });
         await _store.Context.SaveChangesAsync();
         _store.Context.ChangeTracker.Clear();

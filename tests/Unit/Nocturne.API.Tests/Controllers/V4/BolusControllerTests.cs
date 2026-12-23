@@ -144,7 +144,11 @@ public class BolusControllerTests
         var named = Guid.NewGuid();
         CreateBolusRequest Request(string key, Guid? group = null) => new()
         {
-            Timestamp = DateTimeOffset.UtcNow, Insulin = 5, DataSource = "app", SyncIdentifier = key, CorrelationId = group,
+            Timestamp = DateTimeOffset.UtcNow,
+            Insulin = 5,
+            DataSource = "app",
+            SyncIdentifier = key,
+            CorrelationId = group,
         };
         CreateBolusRequest[] requests = [Request("stored"), Request("new"), Request("stored", named)];
 
