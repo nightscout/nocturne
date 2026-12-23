@@ -31,10 +31,11 @@ internal sealed class RemovedPumpEvents(
     /// <summary>What a delete removed that the suspensions still have to follow.</summary>
     /// <param name="Resumes">The deleted resumes.</param>
     /// <param name="Suspensions">The deleted suspensions.</param>
+    /// <param name="Reopened">The spans the deleted suspensions had ended, by row id.</param>
     internal sealed record Removed(
-        IReadOnlyList<PumpModeSpanClock.Transition> Resumes, IReadOnlyList<StateSpan> Suspensions)
+        IReadOnlyList<PumpModeSpanClock.Transition> Resumes, IReadOnlyList<StateSpan> Suspensions, IReadOnlyCollection<Guid> Reopened)
     {
-        public static Removed None { get; } = new([], []);
+        public static Removed None { get; } = new([], [], []);
     }
 
     /// <summary>The events among <paramref name="deviceEvents"/> the suspension fold reads.</summary>
@@ -69,13 +70,14 @@ internal sealed class RemovedPumpEvents(
                 .Distinct(StringComparer.Ordinal),
         ];
         if (keys.Length == 0)
-            return new(resumes, []);
+            return new(resumes, [], []);
 
         var opened = db.StateSpans.Where(s => s.Category == nameof(StateSpanCategory.PumpMode) && keys.Contains(s.LegacyId!));
         var suspensions = await opened.AsNoTracking().ToListAsync(ct);
+        var reopened = new HashSet<Guid>();
         if (suspensions.Count > 0)
-            await db.AuditedSoftDeleteAsync(opened, new SystemAuditContext(), scope, copies, ct);
-        return new(resumes, [.. suspensions.Select(StateSpanMapper.ToDomainModel)]);
+            await db.AuditedSoftDeleteAsync(opened, new SystemAuditContext(), scope, copies, reopened, ct);
+        return new(resumes, [.. suspensions.Select(StateSpanMapper.ToDomainModel)], reopened);
     }
 
     /// <summary>Settles the suspensions after the commit of the delete that removed <paramref name="removed"/>.</summary>

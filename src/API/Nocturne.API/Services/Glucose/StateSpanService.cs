@@ -194,6 +194,11 @@ public class StateSpanService : IStateSpanService
         => _repository.GetStateSpansKeyedOrEndingAsync(category, originalIds, endingAt, firstSuspensionAfter, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
+        IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)
+        => _repository.GetStateSpansKeyedAsync(originalIds, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingPastClampAsync(
         StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,

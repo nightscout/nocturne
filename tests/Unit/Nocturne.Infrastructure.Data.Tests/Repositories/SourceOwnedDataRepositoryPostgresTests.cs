@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Contracts.V4;
@@ -13,6 +14,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
@@ -111,6 +113,97 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         });
         await db.SaveChangesAsync();
         return tenant;
+    }
+
+    /// <summary>Counts the connections contexts open, each of which writes the session.</summary>
+    private sealed class OpenCount : DbConnectionInterceptor
+    {
+        public int Opened { get; private set; }
+
+        public int Open { get; private set; }
+
+        public override Task ConnectionOpenedAsync(
+            DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            Opened++;
+            Open++;
+            return Task.CompletedTask;
+        }
+
+        public override Task ConnectionClosedAsync(DbConnection connection, ConnectionEndEventData eventData)
+        {
+            Open--;
+            return Task.CompletedTask;
+        }
+    }
+
+    public static TheoryData<string, Func<INocturneDbContextFactory, Task>> ReadsOfEveryTable()
+    {
+        var now = DateTime.UtcNow;
+        SourceOwnedDataRepository Sources(INocturneDbContextFactory contexts) =>
+            new(contexts, User(), Mock.Of<IStatusOverrideKeeper>());
+        return new()
+        {
+            { "buckets", c => Sources(c).BucketsAsync(now.AddDays(-1), now, default) },
+            { "writer buckets", c => Sources(c).WriterBucketsAsync(now.AddDays(-1), now, shownOnly: true, default) },
+            { "rows by data source", c => Sources(c).HoldsRowsByDataSourceAsync("nobody", default) },
+            { "rows by handle", c => Sources(c).HoldsRowsAsync("nobody", default) },
+            { "stats", c => Sources(c).StatsBySourceAsync(Source, now, default) },
+            { "latest treatment", c => Sources(c).LatestTreatmentTimestampAsync(Source, default) },
+            { "demo data", c => new DemoDataPurgeRepository(
+                c, TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()).HoldsDataAsync(default) },
+            { "last modified", c => new CollectionLastModifiedReader(c).LastModifiedAsync("treatments", default) },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(ReadsOfEveryTable))]
+    public async Task AReadOfManyTablesOpensOneConnection(string read, Func<INocturneDbContextFactory, Task> run)
+    {
+        var tenant = await SeedTenantAsync();
+        var opens = new OpenCount();
+        var queries = new QueryCapture();
+
+        await run(new SuppliedContextFactory(() => Context(tenant, opens, queries)));
+
+        queries.Queries.Should().HaveCountGreaterThan(1, "{0} reads several tables", read);
+        opens.Opened.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task CountingASourceHoldsAConnectionForItsTablesButNotWhileTheOverrideKeeperReads()
+    {
+        const string device = "openaps://rig";
+        var tenant = await SeedTenantAsync();
+        var start = DateTime.UtcNow.AddHours(-1);
+        await using (var db = Context(tenant))
+        {
+            db.ApsSnapshots.Add(new ApsSnapshotEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "status-1", DataSource = Source, Device = device,
+                AidAlgorithm = "OpenAps", Timestamp = start,
+            });
+            db.StateSpans.Add(new StateSpanEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "status-1", Source = device,
+                Category = nameof(StateSpanCategory.Override), State = "Custom", StartTimestamp = start,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var opens = new OpenCount();
+        var atKeeper = (Open: -1, Opened: -1);
+        var keeper = new Mock<IStatusOverrideKeeper>();
+        keeper.Setup(k => k.CountUnheldAsync(
+                It.IsAny<OpenedStatusOverrides>(), It.IsAny<RecordSelector>(), It.IsAny<CancellationToken>()))
+            .Callback(() => atKeeper = (opens.Open, opens.Opened))
+            .ReturnsAsync(1);
+
+        await new SourceOwnedDataRepository(new SuppliedContextFactory(() => Context(tenant, opens)), User(), keeper.Object)
+            .CountsBySourceAsync(Source, CancellationToken.None);
+
+        atKeeper.Open.Should().Be(0);
+        opens.Opened.Should().Be(atKeeper.Opened + 1);
     }
 
     [Fact]

@@ -290,9 +290,15 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         await SendAsync(second);
         await SendAsync(PumpEvent("Pump Resume", At(10)));
 
+        var broadcasts = Fixture.Services.GetRequiredService<BroadcastLog>();
+        broadcasts.Clear();
+
         await DeleteAsync(second, Delete.V1);
 
         (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
+        broadcasts.Sent.Select(sent => JsonNode.Parse(sent)).OfType<JsonObject>()
+            .Where(change => change["Type"]?.GetValue<string>() == nameof(StateSpan))
+            .Should().Contain(change => change["Updated"]!.AsArray().Count == 1, "the suspension before it is longer now");
     }
 
     [Fact]
