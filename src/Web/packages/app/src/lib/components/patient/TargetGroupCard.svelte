@@ -1,19 +1,25 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import Users from "@lucide/svelte/icons/users";
   import * as Card from "#lib/components/ui/card/index.js";
   import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { FormError } from "#lib/forms/index.js";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { bgRange } from "#lib/utils/formatting.js";
   import { targetGroupDescription, targetGroupLabel } from "#lib/utils/target-group-text.svelte.js";
-  import type { DiabetesPopulation } from "@nocturne/api-client";
+  import type { ClinicalTargets, DiabetesPopulation } from "@nocturne/api-client";
   import {
     getTargetGroup,
     setTargetGroup,
   } from "#lib/api/generated/patientRecords.generated.remote.js";
   import { editProfile, getProfileSummary } from "#lib/api/generated/profiles.generated.remote.js";
+
+  const canWrite = $derived(
+    satisfiesScope(page.data.effectivePermissions ?? [], "therapy.readwrite")
+  );
 
   /** The default profile, whose target range the offer writes. */
   const profiles = getProfileSummary(undefined);
@@ -31,6 +37,7 @@
   const setting = getTargetGroup();
   const group = $derived(setting.current?.group ?? setting.current?.default);
   const choices = $derived(setting.current?.choices ?? []);
+  const inForce = $derived(choices.find((choice) => choice.group === group));
 
   let saving = $state(false);
   let error = $state<string | undefined>(undefined);
@@ -91,28 +98,38 @@
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">
-    <RadioGroup.Root
-      class="grid gap-2 @3xl:grid-cols-2"
-      aria-label="Target group"
-      value={group === undefined ? undefined : String(group)}
-      disabled={saving}
-      onValueChange={choose}
-    >
-      {#each choices as choice (choice.group)}
-        {#if choice.group !== undefined}
-          <RadioGroup.Card value={String(choice.group)} data-testid="target-group-{choice.group}">
-            <span class="text-sm font-medium">
-              {targetGroupLabel(choice.group)}
-            </span>
-            {#if choice.targets}
-              <span class="text-sm text-muted-foreground">
-                {targetGroupDescription(choice.targets)}
-              </span>
-            {/if}
-          </RadioGroup.Card>
-        {/if}
-      {/each}
-    </RadioGroup.Root>
+    {#snippet texts(group: DiabetesPopulation, targets: ClinicalTargets | undefined)}
+      <span class="text-sm font-medium">
+        {targetGroupLabel(group)}
+      </span>
+      {#if targets}
+        <span class="text-sm text-muted-foreground">
+          {targetGroupDescription(targets)}
+        </span>
+      {/if}
+    {/snippet}
+
+    {#if canWrite}
+      <RadioGroup.Root
+        class="grid gap-2 @3xl:grid-cols-2"
+        aria-label="Target group"
+        value={group === undefined ? undefined : String(group)}
+        disabled={saving}
+        onValueChange={choose}
+      >
+        {#each choices as choice (choice.group)}
+          {#if choice.group !== undefined}
+            <RadioGroup.Card value={String(choice.group)} data-testid="target-group-{choice.group}">
+              {@render texts(choice.group, choice.targets)}
+            </RadioGroup.Card>
+          {/if}
+        {/each}
+      </RadioGroup.Root>
+    {:else if inForce?.group !== undefined}
+      <p class="flex flex-col gap-1" data-testid="target-group-in-force">
+        {@render texts(inForce.group, inForce.targets)}
+      </p>
+    {/if}
 
     {#if offered?.targetLow != null && offered?.targetHigh != null}
       <div class="flex flex-wrap items-center gap-3" data-testid="target-group-suggestion">
