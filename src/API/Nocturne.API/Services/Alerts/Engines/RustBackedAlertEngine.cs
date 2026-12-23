@@ -127,7 +127,7 @@ internal sealed class RustBackedAlertEngine(
             RustEnvelopeMapper.TransitionFromWire(result.Transition!.Value),
             result.CloseReason is { } reason ? RustEnvelopeMapper.CloseReasonFromWire(reason) : null,
             RustEnvelopeMapper.PostStateFromWire(response.Tracker!, heldFacts),
-            result.Silent);
+            result.Silent ? new ExcursionSilence(now, response.SupersededBy) : null);
         // The engine decided on the row read under the lease, which an edit can have changed
         // since the snapshot was loaded.
         var write = await ExcursionTransitionWriter.ApplyAsync(

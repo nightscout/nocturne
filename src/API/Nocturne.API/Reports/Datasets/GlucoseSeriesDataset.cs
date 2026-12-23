@@ -53,7 +53,7 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
         new("cob", "COB", ReportFieldKind.Number, "g", "Carbs on board at the reading.",
             Scope.TreatmentsRead, ChartColor.Carbs, Aggregate: ReportAggregate.Mean),
         new("basalRate", "Basal rate", ReportFieldKind.Number, "U/h", "The basal rate running at the reading.",
-            Scope.TreatmentsRead, ChartColor.InsulinBasal, Step: true, Aggregate: ReportAggregate.Last),
+            Scope.TreatmentsRead, ChartColor.InsulinBasal, Step: true, Aggregate: ReportAggregate.Last) { NullEnds = true },
     ];
 
     public override IReadOnlyList<ReportPanelKind> PanelKinds { get; } = [ReportPanelKind.Table];
@@ -156,7 +156,7 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
             ["targetHigh"] = high,
             ["iob"] = AtOrBefore(iob, r.Time, p => p.Timestamp, p => p.Value is { } v ? ScaledRounding.Round(v, 2) : null),
             ["cob"] = AtOrBefore(cob, r.Time, p => p.Timestamp, p => p.Value is { } v ? ScaledRounding.Round(v, 1) : null),
-            ["basalRate"] = AtOrBefore(basal, r.Time, p => p.Timestamp, p => ScaledRounding.Round(p.Rate, 3)),
+            ["basalRate"] = AtOrBefore(basal, r.Time, p => p.Timestamp, p => p.Rate is { } rate ? ScaledRounding.Round(rate, 3) : null),
         })];
     }
 
@@ -188,7 +188,7 @@ internal sealed class GlucoseSeriesDataset : ReportDataset<GlucoseSeriesParamete
     {
         if (data.GlucoseData.Count > 0)
             readLog.Record(ReportReadCategory.Glucose, data.GlucoseData.Count);
-        var treatments = data.IobSeries.Count + data.CobSeries.Count + data.BasalSeries.Count;
+        var treatments = data.IobSeries.Count + data.CobSeries.Count + data.BasalSeries.Count(p => p.Rate is not null);
         if (treatments > 0)
             readLog.Record(ReportReadCategory.Treatments, treatments);
     }

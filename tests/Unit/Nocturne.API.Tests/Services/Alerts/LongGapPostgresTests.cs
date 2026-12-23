@@ -487,7 +487,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         excursion.AcknowledgedAt.Should().BeNull();
         excursion.SilencedAt.Should().NotBeNull();
         (await patient.Alerts.EndSilenceAsync(
-            excursion.Id, T0.AddMinutes(2), hysteresisStartedAt: null, renotifyAt: null, level: 0, renotifyFrom: null,
+            excursion.Id, T0.AddMinutes(2), endedAt: T0.AddMinutes(3), hysteresisStartedAt: null, renotifyAt: null, level: 0, renotifyFrom: null, mutedBy: null,
             CancellationToken.None))
             .Should().Be(QuietEnd.Lost, "it was decided on an acknowledged alert, so it would send nothing");
     }

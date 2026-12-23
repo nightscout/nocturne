@@ -70,7 +70,7 @@ public class TenantUsageReaderPostgresTests(TenantUsageReaderPostgresTests.Datab
     }
 
     [Fact]
-    public async Task AReasonThatNamesNoCauseIsClassifiedFromItsMessage()
+    public async Task AReasonThatNamesNoCauseIsNotClassifiedFromItsMessage()
     {
         var tenant = await SeedTenantAsync(
             ("dexcom", ConnectorSyncReason.FetchFailed, "HTTP 401 (Unauthorized)"),
@@ -78,8 +78,8 @@ public class TenantUsageReaderPostgresTests(TenantUsageReaderPostgresTests.Datab
 
         var categories = await CategoriesAsync(tenant);
 
-        categories["dexcom"].Should().Be(ConnectorErrorCategory.Auth);
-        categories["glooko"].Should().Be(ConnectorErrorCategory.RateLimited);
+        categories["dexcom"].Should().Be(ConnectorErrorCategory.Upstream);
+        categories["glooko"].Should().Be(ConnectorErrorCategory.Unknown);
     }
 
     [Fact]

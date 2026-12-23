@@ -168,6 +168,10 @@ public class DailySummaryDay
     [JsonPropertyName("isBasalEstimated")]
     public bool IsBasalEstimated { get; set; }
 
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>, for this day.</summary>
+    [JsonPropertyName("basalScheduleMissingHours")]
+    public double BasalScheduleMissingHours { get; set; }
+
     [JsonPropertyName("totalDailyDose")]
     public double? TotalDailyDose { get; set; }
 

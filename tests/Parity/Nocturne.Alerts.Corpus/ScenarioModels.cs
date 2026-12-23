@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.Alerts.Corpus;
 
@@ -123,6 +124,9 @@ public sealed record ScenarioRule
     /// <summary>The rules it silences while open; replay reads it (engine-semantics.md §6.5.6).</summary>
     public List<Guid>? Supersedes { get; init; }
 
+    /// <summary>What <see cref="Supersedes"/> compares; replay reads it, and absent is compared with none.</summary>
+    public AlertRuleSeverity? Severity { get; init; }
+
     /// <summary>Its repeat policy in the engine's wire shape (engine-semantics.md §6.5.7); absent repeats nothing.</summary>
     public JsonElement? Renotify { get; init; }
 }
@@ -143,7 +147,11 @@ public sealed record ScenarioSupersession
 {
     public Dictionary<Guid, List<Guid>> Supersedes { get; init; } = [];
 
+    public Dictionary<Guid, AlertRuleSeverity> Severities { get; init; } = [];
+
     public List<Guid> Open { get; init; } = [];
+
+    public List<Guid> Muted { get; init; } = [];
 }
 
 /// <summary>

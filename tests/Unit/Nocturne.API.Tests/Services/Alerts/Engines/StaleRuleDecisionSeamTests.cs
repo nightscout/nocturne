@@ -482,9 +482,9 @@ public class StaleRuleDecisionSeamTests
             inner.GetRuleAsync(alertRuleId, ct);
 
         public Task<AlertExcursion> CreateExcursionAsync(
-            Guid alertRuleId, DateTime startedAt, DateTime? silencedAt, DateTime? renotifyFrom,
+            Guid alertRuleId, DateTime startedAt, ExcursionSilence? silence, DateTime? renotifyFrom,
         CancellationToken ct = default) =>
-            inner.CreateExcursionAsync(alertRuleId, startedAt, silencedAt, renotifyFrom, ct);
+            inner.CreateExcursionAsync(alertRuleId, startedAt, silence, renotifyFrom, ct);
 
         public Task<AlertExcursion?> GetExcursionAsync(Guid excursionId, CancellationToken ct = default) =>
             inner.GetExcursionAsync(excursionId, ct);
