@@ -86,8 +86,33 @@ public class PropertiesDDataLoadingTests
     [Fact]
     public async Task Summary_LoadsEachCollectionItReadsOnce()
     {
-        var ddata = DDataService();
-        var summary = new SummaryService(
+        await Summary(DDataService()).GetSummaryAsync(6);
+
+        VerifyLoads(sgvs: 1, treatments: 1, mbgs: 0, cals: 0, profiles: 1, deviceStatus: 1, food: 0, activity: 0, dbStats: 0);
+        _iobCob.Verify(
+            r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task Summary_IsTheSameAsFromEveryCollection()
+    {
+        var loader = DDataService();
+        var everything = new Mock<IDDataService>();
+        everything
+            .Setup(d => d.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .Returns((long at, DDataCollections _, CancellationToken ct) => loader.GetDDataAsync(at, DDataCollections.All, ct));
+
+        var summary = await Summary(loader).GetSummaryAsync(6);
+
+        summary.Should().BeEquivalentTo(await Summary(everything.Object).GetSummaryAsync(6));
+        summary.State.Battery.Should().Be(75, "the level is the icon step below 85%");
+        summary.State.Bwp.Should().NotBe(0);
+        summary.State.Cage.Should().Be(10);
+    }
+
+    private SummaryService Summary(IDDataService ddata) =>
+        new(
             ddata,
             Properties(ddata),
             _iobCob.Object,
@@ -96,14 +121,6 @@ public class PropertiesDDataLoadingTests
             Mock.Of<IProfileProjectionService>(),
             _time,
             NullLogger<SummaryService>.Instance);
-
-        await summary.GetSummaryAsync(6);
-
-        VerifyLoads(sgvs: 1, treatments: 1, mbgs: 0, cals: 0, profiles: 1, deviceStatus: 1, food: 0, activity: 0, dbStats: 0);
-        _iobCob.Verify(
-            r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
 
     [Fact]
     public async Task AllProperties_LoadOnlyTheCollectionsAPropertyReads()
@@ -148,6 +165,7 @@ public class PropertiesDDataLoadingTests
 
     [Theory]
     [InlineData("bgnow")]
+    [InlineData("buckets")]
     [InlineData("delta")]
     [InlineData("direction")]
     [InlineData("rawbg")]

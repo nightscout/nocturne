@@ -36,7 +36,8 @@ internal static class PropertyDDataSources
 
     /// <summary>
     /// The collections every property together needs. A property added without an entry is missing its data
-    /// here; <c>PropertiesDDataLoadingTests.EveryPropertyBuilt_HasASourceEntry</c> fails on one.
+    /// here; <c>PropertiesDDataLoadingTests.EveryPropertyBuilt_HasASourceEntry</c> fails on one its data
+    /// builds, so a property built only in some conditions needs those in that test's data.
     /// </summary>
     internal static readonly DDataCollections EveryProperty = For(Sources.Keys);
 
