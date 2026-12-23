@@ -110,19 +110,37 @@ describe("connectionStreamName", () => {
 describe("uploadingAppName", () => {
   beforeEach(() => {
     pageState.data = {
-      dataSourceLabels: [...served, { id: "api-client", kind: DataSourceKind.ApiClient }],
+      dataSourceLabels: [
+        { id: "aaps", brandName: "AndroidAPS", appSignatures: ["openaps://androidaps", "aaps"] },
+        { id: "openaps", brandName: "OpenAPS", appSignatures: ["openaps://"] },
+        { id: "loop", brandName: "Loop", appSignatures: ["loop"] },
+        { id: "spike", brandName: "Spike", appSignatures: [] },
+        { id: "nightscout-connector", brandName: "Nightscout" },
+        { id: "manual", kind: DataSourceKind.ManualEntry },
+        { id: "api-client", kind: DataSourceKind.ApiClient },
+      ],
     };
   });
 
   it.each([
-    ["XDrip", "xDrip+"],
-    ["api-client", "API client"],
-    ["some-new-app", "Some New App"],
-  ])("names the app behind %s", (source, name) => {
-    expect(uploadingAppName(source)).toBe(name);
+    [{ dataSource: "Spike" }, "Spike"],
+    [{ dataSource: "api-client" }, "API client"],
+    [{ dataSource: "some-new-app" }, "Some New App"],
+    [{ device: "loop://iPhone" }, "Loop"],
+    [{ app: "AAPS", device: "Mom" }, "AndroidAPS"],
+    [{ device: "openaps://AndroidAPS" }, "AndroidAPS"],
+    [{ device: "openaps://phone" }, "OpenAPS"],
+    [{ dataSource: "nightscout-connector", device: "loop://iPhone" }, "Loop"],
+  ])("names the app behind %o", (record, name) => {
+    expect(uploadingAppName(record)).toBe(name);
   });
 
-  it.each(["manual", "MongoDB-Import", null, undefined])("is null for %s", (source) => {
-    expect(uploadingAppName(source)).toBeNull();
+  it.each([
+    [{}],
+    [{ device: "Mom" }],
+    [{ dataSource: "manual", device: "Mom" }],
+    [{ dataSource: "nightscout-connector", device: "Mom" }],
+  ])("is null for %o", (record) => {
+    expect(uploadingAppName(record)).toBeNull();
   });
 });

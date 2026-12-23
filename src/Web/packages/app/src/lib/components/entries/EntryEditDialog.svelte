@@ -49,6 +49,7 @@
   import {
     amountOf,
     deleteEntries,
+    keptText,
     offerUndo,
     removalText,
     type StoredEntry,
@@ -208,6 +209,9 @@
   /** What Delete took and no Undo was offered for yet: a delete that failed in part can be repeated. */
   let taken: StoredEntry[] = [];
 
+  /** The ids of the records whose last delete failed and may have worked. */
+  let unsure: string[] = [];
+
   /** The records the dialog opened on that it did not delete. */
   const openedRecords = $derived(
     [entry, ...correlatedRecords].filter(
@@ -242,6 +246,9 @@
     return [...opened, ...saved];
   });
 
+  const deletable = $derived(storedEntries.filter(({ kind }) => canWriteEntryKind(kind)));
+  const kept = $derived(storedEntries.filter(({ kind }) => !canWriteEntryKind(kind)));
+
   function removedEntry(kind: EntryCategoryId): StoredEntry | undefined {
     const id = removals.includes(kind) ? openedRecord(kind)?.data.id : undefined;
     return storedEntries.find((stored) => stored.id === id);
@@ -250,7 +257,7 @@
   /** The apps that uploaded a dose or carbs of this entry, which they count from their own copy. */
   const countingApps = $derived.by(() => {
     const doses = openedRecords.filter((r) => amountOf(r) !== undefined);
-    const names = doses.map((r) => uploadingAppName(r.data.dataSource ?? r.data.device));
+    const names = doses.map((r) => uploadingAppName(r.data));
     return [...new Set(names.filter((name) => name !== null))];
   });
 
@@ -423,6 +430,7 @@
     deletedIds = [];
     removals = [];
     taken = [];
+    unsure = [];
     saveError = null;
     if (entry) {
       // Reset all sections
@@ -496,7 +504,8 @@
   }
 
   /** A section saved since the dialog opened stays: removing it would not take its record back. */
-  const canRemoveSection = (key: EntryCategoryId) => activeSectionCount > 1 && !savedRecords[key];
+  const canRemoveSection = (key: EntryCategoryId) =>
+    activeSectionCount > 1 && !savedRecords[key] && canWriteEntryKind(key);
 
   function removeSection(key: EntryCategoryId) {
     if (!canRemoveSection(key)) return;
@@ -603,6 +612,7 @@
         continue;
       }
       const content = contentOf(key);
+      delete savedAs[key];
       const [stored, complete] = await new Promise<[StoredRecord | undefined, boolean]>(
         (resolve) => {
           finishSection = (...result) => resolve(result);
@@ -620,9 +630,10 @@
    */
   async function deleteRemoved() {
     const records = removals.map(removedEntry).filter((record) => record !== undefined);
-    const { done, already, error } = await deleteEntries(records);
-    noteDeleted([...done, ...already]);
-    saveError = error;
+    const outcome = await deleteEntries(records, unsure);
+    unsure = outcome.unsure;
+    noteDeleted(outcome.gone);
+    saveError = outcome.error;
   }
 
   /** Takes deleted records out of the dialog, so that no later save writes to them. */
@@ -734,9 +745,10 @@
     isDeleting = true;
     let error: string | null;
     try {
-      const outcome = await deleteEntries(storedEntries);
-      taken.push(...outcome.done);
-      noteDeleted([...outcome.done, ...outcome.already]);
+      const outcome = await deleteEntries(deletable, unsure);
+      unsure = outcome.unsure;
+      taken.push(...outcome.taken);
+      noteDeleted(outcome.gone);
       error = outcome.error;
     } finally {
       isDeleting = false;
@@ -1100,9 +1112,13 @@
       </p>
     {/each}
 
+    {#if deletable.length > 0 && kept.length > 0}
+      <p class="text-sm text-muted-foreground">{keptText(kept)}</p>
+    {/if}
+
     <!-- Footer -->
     <Dialog.Footer class="gap-2">
-      {#if storedEntries.length > 0}
+      {#if deletable.length > 0}
         <Button
           type="button"
           variant="destructive"

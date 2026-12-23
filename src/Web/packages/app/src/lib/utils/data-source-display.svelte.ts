@@ -1,5 +1,6 @@
 import { DataSourceKind, type ConnectionStream, type DataSourceLabel } from "@nocturne/api-client";
 import { page } from "$app/state";
+import type { EntryRecord } from "#lib/constants/entry-categories.js";
 
 /** How a source with no brand name reads. Built per call so each label follows the active locale. */
 function kindLabels(): Record<DataSourceKind, string> {
@@ -56,14 +57,30 @@ export function getDataSourceDisplayName(source: string | null | undefined): str
 
 /**
  * The name of the app that uploaded a record and has a copy of its own, or null for a record that a
- * person, an import or Nocturne itself made: a source whose served kind is not an API client.
+ * person, a connector, an import or Nocturne itself made. An app that sends no data source is known
+ * by how it signs, which the catalogue holds; any other signature can be a person's name.
  */
-export function uploadingAppName(source: string | null | undefined): string | null {
-  const labels: readonly DataSourceLabel[] | undefined = page.data.dataSourceLabels;
-  const id = source?.toLowerCase();
-  const kind = labels?.find((label) => label.id === id)?.kind;
-  if (kind && kind !== DataSourceKind.ApiClient) return null;
-  return getDataSourceDisplayName(source);
+export function uploadingAppName(
+  record: Pick<EntryRecord["data"], "dataSource" | "app" | "device">
+): string | null {
+  const labels: readonly DataSourceLabel[] = page.data.dataSourceLabels ?? [];
+  const signed = [record.app, record.device].map((name) => name?.toLowerCase());
+  let app: string | null = null;
+  let longest = 0;
+  for (const { brandName, appSignatures } of labels) {
+    for (const signature of appSignatures ?? []) {
+      if (!brandName || signature.length <= longest) continue;
+      if (!signed.some((name) => name?.startsWith(signature))) continue;
+      app = brandName;
+      longest = signature.length;
+    }
+  }
+  if (app) return app;
+
+  const source = record.dataSource?.toLowerCase();
+  const label = labels.find(({ id }) => id === source);
+  if (label && !label.appSignatures && label.kind !== DataSourceKind.ApiClient) return null;
+  return getDataSourceDisplayName(record.dataSource);
 }
 
 /**

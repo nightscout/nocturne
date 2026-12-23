@@ -52,10 +52,13 @@ function phrase({ kind, amount }: StoredEntry): string {
     case "basalInjection":
       return `${value} U of long-acting insulin`;
     case "bgCheck":
+      // @wc-include
       return "a BG check";
     case "note":
+      // @wc-include
       return "a note";
     case "deviceEvent":
+      // @wc-include
       return "a device event";
   }
 }
@@ -79,46 +82,78 @@ export function removalText({ kind, amount }: StoredEntry): string {
   }
 }
 
-export interface Outcome {
-  /** The records the call changed. */
+interface Outcome {
+  /** The records the calls changed. */
   done: StoredEntry[];
-  /** The records that were already as the call would leave them. */
+  /** The records that were already as a call would leave them. */
   already: StoredEntry[];
-  failed: StoredEntry[];
-  /** What the person is told about the failed ones, or null when there are none. */
-  error: string | null;
+  failed: { record: StoredEntry; reason: unknown }[];
 }
 
 async function each(
   records: readonly StoredEntry[],
-  act: (record: StoredEntry) => Promise<unknown>,
-  failure: (names: string) => string
+  act: (record: StoredEntry) => Promise<unknown>
 ): Promise<Outcome> {
   const settled = await Promise.allSettled(records.map(act));
-  const outcome: Outcome = { done: [], already: [], failed: [], error: null };
-  let reason: unknown;
+  const outcome: Outcome = { done: [], already: [], failed: [] };
   settled.forEach((result, i) => {
     if (result.status === "fulfilled") outcome.done.push(records[i]);
     else if (errorStatus(result.reason) === 404) outcome.already.push(records[i]);
     else {
       console.error("Failed to delete or restore an entry:", result.reason);
-      reason ??= result.reason;
-      outcome.failed.push(records[i]);
+      outcome.failed.push({ record: records[i], reason: result.reason });
     }
   });
-  if (outcome.failed.length > 0) {
-    outcome.error = describeSubmitError(reason, failure(formatList(outcome.failed.map(phrase))));
-    confirmIdentity.askAfterRefusal(reason);
-  }
   return outcome;
 }
 
-export function deleteEntries(records: readonly StoredEntry[]): Promise<Outcome> {
-  return each(
-    records,
-    ({ kind, id }) => REMOTES[kind].remove(id),
-    (names) => `Nocturne did not delete ${names}. Try again.`
-  );
+/** What the person is told about failed records; the first refusal can also ask to sign in again. */
+function failureText(failed: Outcome["failed"], sentence: (names: string) => string): string {
+  const [{ reason }] = failed;
+  confirmIdentity.askAfterRefusal(reason);
+  return describeSubmitError(reason, sentence(formatList(failed.map((f) => phrase(f.record)))));
+}
+
+/** Whether a failed call can have reached the server and worked, its answer lost. */
+function mayHaveWorked(reason: unknown): boolean {
+  const status = errorStatus(reason);
+  return status === undefined || status >= 500;
+}
+
+export interface Deletion {
+  /** The records these calls deleted. */
+  taken: StoredEntry[];
+  /** The records that are gone now, whoever deleted them. */
+  gone: StoredEntry[];
+  /** The ids of the failed records that may be gone all the same. */
+  unsure: string[];
+  /** What the person is told about the failed ones, or null when there are none. */
+  error: string | null;
+}
+
+/**
+ * Deletes records at once. `unsure` is that of the attempt before: a record in it that is gone now
+ * went with that attempt.
+ */
+export async function deleteEntries(
+  records: readonly StoredEntry[],
+  unsure: readonly string[]
+): Promise<Deletion> {
+  const { done, already, failed } = await each(records, ({ kind, id }) => REMOTES[kind].remove(id));
+  return {
+    taken: [...done, ...already.filter(({ id }) => unsure.includes(id))],
+    gone: [...done, ...already],
+    unsure: failed.filter((f) => mayHaveWorked(f.reason)).map((f) => f.record.id),
+    error: failed.length
+      ? failureText(failed, (names) => `Nocturne did not delete ${names}. Try again.`)
+      : null,
+  };
+}
+
+/** What the person is told about records that stay because the viewer cannot write their kind. */
+export function keptText(kept: readonly StoredEntry[]): string {
+  const names = formatList(kept.map(phrase));
+  return `You do not have permission to delete ${names}. That part stays stored.`;
 }
 
 /**
@@ -134,18 +169,32 @@ export function offerUndo(taken: readonly StoredEntry[], onRestored: () => void)
 }
 
 async function restore(records: readonly StoredEntry[], onRestored: () => void): Promise<void> {
-  const { done, failed, error } = await each(
-    records,
-    ({ kind, id }) => REMOTES[kind].restore(id),
-    (names) => `Nocturne did not restore ${names}. Try again.`
-  );
+  const { done, failed } = await each(records, ({ kind, id }) => REMOTES[kind].restore(id));
   if (done.length > 0) onRestored();
-  if (error) {
-    toast.error(error, {
-      duration: 10_000,
-      action: { label: "Try again", onClick: () => restore(failed, onRestored) },
-    });
-  } else {
-    toast.success("Entry restored");
+
+  // The app that uploaded a record can have sent it again since, and that one stays.
+  const replaced = failed.filter((f) => errorStatus(f.reason) === 409);
+  if (replaced.length > 0) {
+    const names = formatList(replaced.map((f) => phrase(f.record)));
+    toast.error(`Nocturne did not restore ${names}. A newer record is in its place.`);
   }
+
+  const rest = failed.filter((f) => !replaced.includes(f));
+  if (rest.length > 0) {
+    toast.error(
+      failureText(rest, (names) => `Nocturne did not restore ${names}. Try again.`),
+      {
+        duration: 10_000,
+        action: {
+          label: "Try again",
+          onClick: () =>
+            restore(
+              rest.map((f) => f.record),
+              onRestored
+            ),
+        },
+      }
+    );
+  }
+  if (failed.length === 0) toast.success("Entry restored");
 }

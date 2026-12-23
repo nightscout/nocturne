@@ -49,6 +49,17 @@ public class ConnectorMetadataServiceLabelsTests
     }
 
     [Fact]
+    public void OnlyAnApp_IsServedWithTheSignaturesItUploadsUnder()
+    {
+        Labels[DataSources.AndroidAps].AppSignatures.Should().BeEquivalentTo("openaps://androidaps", "androidaps", "aaps");
+        Labels[DataSources.Spike].AppSignatures.Should().BeEmpty();
+        Labels["label-test-connector"].AppSignatures.Should().BeNull();
+        Labels[DataSources.CsvImport].AppSignatures.Should().BeNull();
+        DataSourceNames.AppSignatures.Keys.Should().BeSubsetOf(DataSourceNames.Brands.Keys);
+        DataSourceNames.AppSignatures.Values.SelectMany(s => s).Should().OnlyContain(s => s == s.ToLowerInvariant());
+    }
+
+    [Fact]
     public void ASourceWithNoBrand_IsServedWithItsKindAndNoBrandName()
     {
         Labels[DataSources.CsvImport].Kind.Should().Be(DataSourceKind.CsvImport);

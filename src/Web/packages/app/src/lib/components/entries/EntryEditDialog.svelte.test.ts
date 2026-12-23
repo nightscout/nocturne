@@ -594,6 +594,28 @@ describe("EntryEditDialog saves", () => {
       expect(received("bolus.update", 1)).toMatchObject({ request: { correlationId: GROUP } });
     });
 
+    it("saves a section again whose last save failed, also when it holds what was saved before", async () => {
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
+      handlers["bolus.update"].mockRejectedValueOnce({ status: 500 });
+      handlers["carbs.create"]
+        .mockRejectedValueOnce({ status: 500 })
+        .mockRejectedValueOnce({ status: 500 });
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await saveButton().click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await page.getByLabelText("Insulin (U)").fill("5");
+      await saveButton().click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(2));
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bolus.update", 1)).toMatchObject({ request: { insulin: 2 } });
+    });
+
     it("names each section that failed", async () => {
       handlers["bolus.create"].mockRejectedValueOnce({ status: 500 });
       handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
@@ -765,7 +787,80 @@ describe("EntryEditDialog saves", () => {
       });
     });
 
+    it("cannot be removed or deleted in the part whose kind the viewer cannot write", async () => {
+      pageState.data = { effectivePermissions: ["treatments.readwrite"] };
+      const check: EntryRecord = {
+        kind: "bgCheck",
+        data: { id: id(3), mills: at, glucose: 120, correlationId: GROUP },
+      };
+      const onClose = await open([carbs, check]);
+
+      await expect.element(removeCarbs).toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: "Remove BG check" }))
+        .not.toBeInTheDocument();
+      await expect
+        .element(page.getByText("You do not have permission to delete a BG check."))
+        .toBeVisible();
+      await deleteButton.click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(commands["bgCheck.remove"]).not.toHaveBeenCalled();
+      expect(toastSaid.mock.calls[0][0]).toBe("Deleted 4 U and 45 g");
+    });
+
     describe("Delete", () => {
+      it("takes both records of a kind that the group holds twice", async () => {
+        const more: EntryRecord = {
+          kind: "carbs",
+          data: { id: id(3), mills: at, carbs: 12, correlationId: GROUP },
+        };
+        const onClose = await open([carbs, more]);
+
+        await deleteButton.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(commands["carbs.remove"].mock.calls).toEqual([[id(2)], [id(3)]]);
+        expect(toastSaid.mock.calls[0][0]).toBe("Deleted 4 U, 45 g, and 12 g");
+      });
+
+      it("offers the Undo of a record whose delete worked but whose answer was lost", async () => {
+        commands["bolus.remove"]
+          .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+          .mockRejectedValueOnce({ status: 404 });
+        const onClose = await open();
+
+        await deleteButton.click();
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+        await deleteButton.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(toastSaid.mock.calls[0][0]).toBe("Deleted 45 g and 4 U");
+      });
+
+      it("offers no Undo of a record that another device deleted", async () => {
+        commands["bolus.remove"].mockRejectedValueOnce({ status: 404 });
+        const onClose = await open();
+
+        await deleteButton.click();
+
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(toastSaid.mock.calls[0][0]).toBe("Deleted 45 g");
+      });
+
+      it("says that a newer record is in the place of one that Undo cannot restore", async () => {
+        commands["bolus.restore"].mockRejectedValueOnce({ status: 409, body: { message: "held" } });
+        await open();
+
+        await deleteButton.click();
+        await vi.waitFor(() => expect(toastSaid).toHaveBeenCalledOnce());
+        await toastSaid.mock.calls[0][1].action.onClick();
+
+        expect(toastError.mock.calls).toEqual([
+          ["Nocturne did not restore 4 U. A newer record is in its place."],
+        ]);
+      });
+
       it("names what went, and Undo restores all of it", async () => {
         const onClose = await open([carbs, note]);
 
@@ -866,7 +961,7 @@ describe("EntryEditDialog saves", () => {
 
     describe("the app that uploaded it", () => {
       const dataSourceLabels = [
-        { id: "loop", brandName: "Loop" },
+        { id: "loop", brandName: "Loop", appSignatures: ["loop"] },
         { id: "manual", kind: DataSourceKind.ManualEntry },
       ];
       const stillCounts = page.getByText("still counts a dose or carbs that you delete here.");
@@ -875,7 +970,7 @@ describe("EntryEditDialog saves", () => {
         pageState.data = { effectivePermissions: ["*"], dataSourceLabels };
         const uploaded: EntryRecord = {
           kind: "bolus",
-          data: { ...bolus.data, dataSource: "loop" },
+          data: { ...bolus.data, device: "loop://iPhone" },
         };
         await render(EntryEditDialog, {
           open: true,

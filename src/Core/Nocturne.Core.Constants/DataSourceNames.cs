@@ -34,6 +34,23 @@ public static class DataSourceNames
         [DataSources.Prelude] = "Prelude",
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// How the apps sign what they upload with no data source: the text, in lower case, that the
+    /// <c>app</c> or <c>enteredBy</c> of such a record starts with. The longest that fits names the app.
+    /// </summary>
+    public static readonly FrozenDictionary<string, string[]> AppSignatures = new Dictionary<string, string[]>(
+        StringComparer.OrdinalIgnoreCase
+    )
+    {
+        [DataSources.Loop] = ["loop"],
+        [DataSources.OpenAps] = ["openaps://"],
+        [DataSources.AndroidAps] = ["openaps://androidaps", "androidaps", "aaps"],
+        [DataSources.IAps] = ["iaps", "freeaps"],
+        [DataSources.Trio] = ["trio"],
+        [DataSources.XDrip] = ["xdrip"],
+        [DataSources.XDrip4iOS] = ["xdrip4ios"],
+    }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The kinds of the sources that have no brand.</summary>
     public static readonly FrozenDictionary<string, DataSourceKind> Kinds = new Dictionary<string, DataSourceKind>(
         StringComparer.OrdinalIgnoreCase
