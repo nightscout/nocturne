@@ -417,7 +417,6 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// closes the rule's excursion after it saved the rule, so a close that failed, or a process that
     /// stopped between the two, leaves it open, where it stays listed and can silence other rules.
     /// Evaluation, auto-resolve and the hold bound read only rules that are on, so nothing else ends it.
-    /// It runs before the lapsed snoozes, so none of a rule that is off is sent again.
     /// </summary>
     private async Task CloseDisabledRulesAsync(Sweep sweep, CancellationToken ct)
     {

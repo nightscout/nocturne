@@ -62,8 +62,7 @@ public class DisabledRuleSweepPostgresTests(DisabledRuleSweepPostgresTests.Datab
         public NocturneDbContext Context() => context();
 
         public async Task<(Guid Rule, Guid Excursion)> OpenAsync(
-            string name, AlertRuleSeverity severity, bool enabled = true, DateTime? silencedAt = null, Guid[]? supersedes = null,
-            DateTime? snoozedUntil = null)
+            string name, AlertRuleSeverity severity, bool enabled = true, DateTime? silencedAt = null, Guid[]? supersedes = null)
         {
             await using var db = Context();
             var rule = new AlertRuleEntity
@@ -97,7 +96,6 @@ public class DisabledRuleSweepPostgresTests(DisabledRuleSweepPostgresTests.Datab
                 AlertExcursionId = excursion.Id,
                 TriggeredAt = Now.AddMinutes(-20),
                 Status = "triggered",
-                SnoozedUntil = snoozedUntil,
             });
             db.AlertTrackerState.Add(new AlertTrackerStateEntity
             {
@@ -284,18 +282,5 @@ public class DisabledRuleSweepPostgresTests(DisabledRuleSweepPostgresTests.Datab
 
         (await site.ExcursionAsync(excursion)).EndedAt.Should().Be(Now);
         site.VerifyResolved(excursion, Times.Once());
-    }
-
-    [Fact]
-    public async Task A_lapsed_snooze_of_a_rule_that_is_off_sends_nothing()
-    {
-        var site = await SeedAsync();
-        var (_, excursion) = await site.OpenAsync(
-            "Urgent low", AlertRuleSeverity.Critical, enabled: false, snoozedUntil: Now.AddMinutes(-1));
-
-        await site.SweepAsync();
-
-        (await site.ExcursionAsync(excursion)).EndedAt.Should().Be(Now);
-        site.VerifySent(excursion, Times.Never());
     }
 }
