@@ -530,6 +530,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_test");
 
+                    b.Property<string>("MetBy")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("met_by");
+
                     b.Property<DateTime?>("ReceiptConfirmedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("receipt_confirmed_at");
