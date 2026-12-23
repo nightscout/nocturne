@@ -38,10 +38,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
             .ReturnsAsync([]);
         _aps.Setup(a => a.GetLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        _stateSpans
-            .Setup(s => s.GetByCategory(
-                StateSpanCategory.TemporaryTarget, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+        TargetsStored();
     }
 
     public void Dispose() => _cache.Dispose();
@@ -286,14 +283,9 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     public async Task Lanes_ReadTemporaryTargetsInMgdl_ClippedToTheWindow_WithoutCancelledOnes()
     {
         Spans(new ProfileSpan("Default", From, To, null));
-        _stateSpans
-            .Setup(s => s.GetByCategory(
-                StateSpanCategory.TemporaryTarget, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-            [
-                Target(From + 2 * Hour, From + 3 * Hour, nameof(TemporaryTargetState.Cancelled), 100, 100, null),
-                Target(From - Hour, From + Hour, nameof(TemporaryTargetState.Active), 8, 7, "mmol"),
-            ]);
+        TargetsStored(
+            Target(From + 2 * Hour, From + 3 * Hour, nameof(TemporaryTargetState.Cancelled), 100, 100, null),
+            Target(From - Hour, From + Hour, nameof(TemporaryTargetState.Active), 8, 7, "mmol"));
 
         var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
 
@@ -310,14 +302,24 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     public async Task Lanes_LeaveOutACancelledTemporaryTargetInAnyCase(string state)
     {
         Spans(new ProfileSpan("Default", From, To, null));
-        _stateSpans
-            .Setup(s => s.GetByCategory(
-                StateSpanCategory.TemporaryTarget, It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Target(From + 2 * Hour, From + 3 * Hour, state, 100, 100, null)]);
+        TargetsStored(Target(From + 2 * Hour, From + 3 * Hour, state, 100, 100, null));
 
         var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
 
         lanes.TemporaryTargets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Lanes_EndATemporaryTargetAtItsCancel()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        TargetsStored(
+            Target(From + Hour, From + 3 * Hour, nameof(TemporaryTargetState.Active), 140, 140, null),
+            Target(From + 2 * Hour, null, nameof(TemporaryTargetState.Cancelled), 0, 0, null));
+
+        var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
+
+        lanes.TemporaryTargets!.Select(t => (t.StartMills, t.EndMills)).Should().Equal((From + Hour, From + 2 * Hour));
     }
 
     [Fact]
@@ -333,8 +335,8 @@ public sealed class ProfileHistoryServiceTests : IDisposable
             a => a.GetLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
         _stateSpans.Verify(
-            s => s.GetByCategory(
-                It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            s => s.GetByCategories(
+                It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -345,7 +347,12 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         SensitivityRatio = ratio,
     };
 
-    private static StateSpan Target(long start, long end, string state, double top, double bottom, string? units)
+    private void TargetsStored(params StateSpan[] targets) => _stateSpans
+        .Setup(s => s.GetByCategories(
+            It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+        .ReturnsAsync(new Dictionary<StateSpanCategory, List<StateSpan>> { [StateSpanCategory.TemporaryTarget] = [.. targets] });
+
+    private static StateSpan Target(long start, long? end, string state, double top, double bottom, string? units)
     {
         var metadata = new Dictionary<string, object> { ["targetTop"] = top, ["targetBottom"] = bottom };
         if (units is not null)
@@ -355,7 +362,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
             Category = StateSpanCategory.TemporaryTarget,
             State = state,
             StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(start).UtcDateTime,
-            EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(end).UtcDateTime,
+            EndTimestamp = end is { } e ? DateTimeOffset.FromUnixTimeMilliseconds(e).UtcDateTime : null,
             Metadata = metadata,
         };
     }

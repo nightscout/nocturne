@@ -189,9 +189,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
     private static List<ChartTemporaryTargetDto> MapTemporaryTargets(IEnumerable<StateSpan> spans)
     {
         var targets = new List<ChartTemporaryTargetDto>();
-        foreach (var span in spans
-            .Where(s => !TemporaryTargetStates.IsCancelled(s.State))
-            .OrderBy(s => s.StartMills))
+        foreach (var (span, end) in TemporaryTargetRuns.Of(spans))
         {
             var (top, bottom) = TemporaryTargetUnits.ToMgdl(
                 (double?)span.Metadata.TryReadDecimal("targetTop"),
@@ -202,7 +200,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                 {
                     Id = span.Id ?? "",
                     StartMills = span.StartMills,
-                    EndMills = span.EndMills,
+                    EndMills = end,
                     Low = low,
                     High = high,
                     Reason = span.Metadata.TryReadString("reason"),

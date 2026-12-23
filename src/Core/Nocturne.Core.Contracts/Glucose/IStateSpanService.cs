@@ -168,12 +168,7 @@ public interface IStateSpanService
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Returns the <see cref="StateSpan"/> of <paramref name="category"/> that contains
-    /// <paramref name="at"/> (<c>StartTimestamp &lt;= at &lt; EndTimestamp</c>),
-    /// filtered by <paramref name="state"/> unless it is <c>null</c>, which matches any state.
-    /// Latest <c>StartTimestamp</c> wins on overlap; returns <c>null</c> if no span is active.
-    /// </summary>
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetActiveAtAsync"/>
     Task<StateSpan?> GetActiveAtAsync(
         StateSpanCategory category,
         string? state,

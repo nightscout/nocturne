@@ -362,7 +362,7 @@ as false or true.
 | `time_since_last_fluid` | same | `LastFluidAt` (the newest fluid intake with a volume) | `Compare(now − anchor, op, minutes)`; **null anchor ⇒ unknown** (`fluid`, absent), unlike carbs and boluses: a loop records every carb and bolus it acts on, so none recorded means none, but fluid is only what a person logs, so none recorded says nothing about drinking | `==` against the anchor as for carbs; unknown without one |
 | `day_of_week` | `days: [..]` (`AlertWeekday` names) | `TenantTimeZoneId`, now | local `now.DayOfWeek ∈ days` | tenant tz null/unknown ⇒ UTC; never unknown |
 | `pump_state` | `mode`, `is_active`, `for_minutes?` | `ActivePumpModes` | `is_active:false`: true whenever no active span is of `mode` (**including no active span**). `is_active:true`: a span of `mode` must be active; `for_minutes` anchors at its `StartedAt` (`>=`) | no guard; no active span is an answer; with no span of `mode`, an active span whose mode is a name the engine has no member for (§4) is unknown wherever the answer depends on it (table below) |
-| `state_span_active` | `category`, `state?`, `is_active`, `for_minutes?` | `ActiveStateSpans[(category, state)]` | `is_active:false`: true iff no snapshot under the exact `(category, state)` key (null state = "any of category": the enricher loads that key shape). `is_active:true`: snapshot must exist; `for_minutes` anchors at `StartedAt` | no guard: never unknown; a span of a category the engine has no member for (§4) is not in the lookup |
+| `state_span_active` | `category`, `state?`, `is_active`, `for_minutes?` | `ActiveStateSpans[(category, state)]` | `is_active:false`: true iff no snapshot under the exact `(category, state)` key (null state = "any of category": the enricher loads that key shape). `is_active:true`: snapshot must exist; `for_minutes` anchors at `StartedAt` | no guard: never unknown; a span of a category the engine has no member for (§4) is not in the lookup. What the host counts as active is below |
 | `sensor_state` | `states: [..]` (`SensorState` names), `for_minutes?` | `SensorState`, `LatestValue`, now | the state at `now` (§4: none once its `until` has passed) is one of `states`; then if `for_minutes` set: `now − Since >= for_minutes` | no state and `LatestValue` present: **false** when every listed state is `no_value` (a reading with a value is not `no_value`), else **unknown** (a state no source reported may hold); no state and no value ⇒ **unknown**; a name the engine has no member for ⇒ **unknown**; `for_minutes` set and `Since` null ⇒ **unknown**; a state not listed ⇒ false. Not gated by the sensor's state: it reads it |
 | `eventual_glucose` | `operator`, `value` (mg/dL) or `value_from` | `ApsDetermination.EventualMgdl`, `ApsDetermination.At`, now, and what `value_from` names | `Compare` | no determination, or one without the value ⇒ **unknown** (`absent`); older than the rule's glucose freshness bound ⇒ **unknown** (`stale`, below) |
 | `carbs_required` | `operator`, `value` (grams) | `ApsDetermination.CarbsRequiredGrams`, `ApsDetermination.At`, now | `Compare` | as `eventual_glucose` |
@@ -373,6 +373,24 @@ as false or true.
 
 `sleep_session_active` (`is_active`; `SleepSessionActive`; true while the flag equals
 `is_active`) is never unknown: no session is the state.
+
+**What an open state span means.** The engine takes a span in `ActiveStateSpans` as active; the host
+decides which ones are, at `now`, and in replay at the past instant (`IStateSpanRepository.GetActiveAtAsync`).
+A span is active from its start until its end, and one stored with no end is active until something
+ends it, however long ago it started. By category:
+
+| Category | With no end stored |
+|---|---|
+| `TemporaryTarget` | A cancel is stored as a span with no end, and is never active. A target is active until its own end or the start of the next target or cancel, whichever is first, whoever uploaded that one (`TemporaryTargetRuns`). `state: "Cancelled"` therefore never matches: `is_active:true` is always false and `is_active:false` always true. |
+| `Override` | Active until its end, a person or the uploader ends it, or the next override starts. An indefinite override may last weeks. |
+| `Illness`, `Travel` | Active until a person or the uploader ends it. An illness may last weeks. |
+| `Exercise` | An activity or a treatment sent with no duration is stored as ended at its start, so it is never active. A span another source leaves open, such as a pump's exercise mode, is active until it is ended. |
+| `PumpConnectivity` | Active until the source sends its end. Glooko's length of 0 is an end at the start; no length is no end. |
+| `DataExclusion`, `Motion` | Active until its end; a motion state also ends where the next one starts. |
+| `Profile` | Not read from state spans: the profile activation in force at `now`. |
+
+A rule with `is_active:false` becomes true at the end of the span, so for a temporary target it becomes
+true at the cancel.
 
 **Forecast curves.** The context carries forecast series by name (`ForecastCurve`, §1.1):
 `default` and the oref curves `iob`, `cob`, `uam` and `zt`. `default` is whatever series the host

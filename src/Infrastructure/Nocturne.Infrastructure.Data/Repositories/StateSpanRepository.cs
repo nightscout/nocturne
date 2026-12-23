@@ -1888,6 +1888,9 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
+        if (category == StateSpanCategory.TemporaryTarget)
+            return await RunningTargetAtAsync(db, state, at, cancellationToken);
+
         var categoryString = category.ToString();
         var entity = await Readable(db)
             .Where(s => s.Category == categoryString && (state == null || s.State == state))
@@ -1896,6 +1899,28 @@ public class StateSpanRepository : IStateSpanRepository
             .OrderByDescending(s => s.StartTimestamp)
             .FirstOrDefaultAsync(cancellationToken);
         return entity is null ? null : Served(db, entity);
+    }
+
+    /// <summary>
+    /// The target running at <paramref name="at"/> by <see cref="TemporaryTargetRuns"/>. Only the spans at the
+    /// newest start are read: every earlier target was ended there.
+    /// </summary>
+    private static async Task<StateSpan?> RunningTargetAtAsync(
+        NocturneDbContext db, string? state, DateTime at, CancellationToken cancellationToken)
+    {
+        var started = Readable(db)
+            .Where(s => s.Category == nameof(StateSpanCategory.TemporaryTarget) && s.StartTimestamp <= at)
+            .ExcludeDuplicates();
+        var newest = await NewestFirst(started).FirstOrDefaultAsync(cancellationToken);
+        if (newest is null)
+            return null;
+
+        var spans = await NewestFirst(started.Where(s => s.StartTimestamp == newest.StartTimestamp))
+            .ToListAsync(cancellationToken);
+        return TemporaryTargetRuns.Of(spans.Select(s => Served(db, s)))
+            .Where(run => (run.EndMills is null || run.EndMills > at.ToMills()) && (state is null || run.Span.State == state))
+            .Select(run => run.Span)
+            .FirstOrDefault();
     }
 
     /// <inheritdoc />
@@ -1986,6 +2011,11 @@ public class StateSpanRepository : IStateSpanRepository
                     var newest = await NewestFirst(before).FirstOrDefaultAsync(cancellationToken);
                     if (newest is { EndTimestamp: null })
                         entities.Add(newest);
+
+                    // A target keeps its planned end in the store, so it can reach into a window that begins
+                    // after a later target or cancel ended it (TemporaryTargetRuns).
+                    if (newest is not null && category == nameof(StateSpanCategory.TemporaryTarget))
+                        entities.RemoveAll(s => s.Category == category && s.StartTimestamp < newest.StartTimestamp);
                 }
                 else
                 {

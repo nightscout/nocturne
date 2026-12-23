@@ -557,6 +557,32 @@ public class DDataServiceTests
     }
 
     [Fact]
+    public void ProcessDurations_CutsTemporaryTargetsAsTheStoredSpansAreRead()
+    {
+        const long start = 1_780_000_000_000;
+        const long minute = 60_000;
+        (long Mills, double Duration)[] uploaded =
+            [(start, 60), (start + 20 * minute, 0), (start + 40 * minute, 60), (start + 70 * minute, 45)];
+
+        var served = _ddataService
+            .ProcessDurations([.. uploaded.Select(t => new Treatment { Mills = t.Mills, Duration = t.Duration })], false)
+            .Select(t => (t.Mills, End: t.Mills + t.Duration * minute))
+            .ToList();
+        var read = TemporaryTargetRuns.Of(uploaded.Select(t => new StateSpan
+        {
+            Category = StateSpanCategory.TemporaryTarget,
+            State = t.Duration > 0 ? "Active" : "Cancelled",
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(t.Mills).UtcDateTime,
+            EndTimestamp = t.Duration > 0
+                ? DateTimeOffset.FromUnixTimeMilliseconds(t.Mills).UtcDateTime.AddMinutes(t.Duration)
+                : null,
+        })).Select(r => (Mills: r.Span.StartMills, End: (double?)r.EndMills)).ToList();
+
+        Assert.Equal(read, served);
+        Assert.Equal(new[] { 20d, 70d, 115d }, served.Select(t => (t.End!.Value - start) / minute));
+    }
+
+    [Fact]
     public void ProcessTreatments_ServesAnUploadedDurationAsTheTreatmentsReadServesIt()
     {
         var uploaded = new Treatment

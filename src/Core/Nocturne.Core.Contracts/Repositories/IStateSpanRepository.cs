@@ -383,7 +383,8 @@ public interface IStateSpanRepository
     /// <paramref name="at"/> (<c>StartTimestamp &lt;= at &lt; EndTimestamp</c>),
     /// filtered by <paramref name="state"/> unless it is <c>null</c>, which matches any state. When
     /// multiple spans overlap the instant, the one with the most recent <c>StartTimestamp</c> wins.
-    /// Returns <c>null</c> if no span is active.
+    /// Returns <c>null</c> if no span is active. A temporary target is active until it ends or the next target
+    /// or cancel starts, and a cancel never is (<see cref="TemporaryTargetRuns"/>).
     /// </summary>
     Task<StateSpan?> GetActiveAtAsync(
         StateSpanCategory category,
