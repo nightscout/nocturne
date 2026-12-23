@@ -6,7 +6,8 @@
 //!
 //! Directional leaves and their low/high side:
 //! - `threshold`, `rate_of_change` and `predicted` by their `operator`:
-//!   `<` `<=` → low, `>` `>=` → high (`==` → none)
+//!   `<` `<=` → low, `>` `>=` → high (`==` → none). A `predicted` whose limit
+//!   names `latest_glucose` has none
 //! - `glucose_bucket.buckets`   very_low/low → low,  high/very_high → high
 //!   (in_range/tight_range → neither; a set leaf can span both)
 //! - `glucose_extreme` by its `operator` where it agrees with `of`: `min` with
@@ -19,7 +20,7 @@
 
 use serde_json::Value;
 
-use crate::enums::{CmpOp, GlucoseBucket, WindowExtreme};
+use crate::enums::{CmpOp, GlucoseBucket, LimitFact, WindowExtreme};
 use crate::model::{ConditionKind, Container, Node, Payload, parse_payload};
 
 /// A rule's low/high classification.
@@ -102,6 +103,9 @@ fn walk(node: &Node, under_not: bool, acc: &mut Acc) {
     match node.payload() {
         Payload::Threshold(p) => acc.mark(operator_side(p.operator), under_not),
         Payload::RateOfChange(p) => acc.mark(operator_side(p.operator), under_not),
+        // A limit from the newest reading asks how far the forecast moves, as `glucose_change`
+        // does below, so it has no side either.
+        Payload::Predicted(_) if node.payload().limit_fact() == Some(LimitFact::LatestGlucose) => {}
         Payload::Predicted(p) => acc.mark(operator_side(p.operator), under_not),
         Payload::GlucoseBucket(p) => {
             for &bucket in &p.buckets {
@@ -207,6 +211,47 @@ mod tests {
                 side,
                 "{operator}"
             );
+        }
+    }
+
+    fn predicted_from(fact: &str, operator: &str) -> Value {
+        json!({
+            "operator": operator,
+            "value_from": { "fact": fact, "offset": -30 },
+            "within_minutes": 30
+        })
+    }
+
+    #[test]
+    fn a_predicted_against_the_latest_glucose_is_undirected_and_against_a_target_keeps_its_side() {
+        for (operator, side) in SIDES {
+            assert_eq!(
+                class("predicted", predicted_from("latest_glucose", operator)),
+                ScopeClass::Undirected,
+                "{operator}"
+            );
+            for target in ["target_low", "target_high"] {
+                assert_eq!(
+                    class("predicted", predicted_from(target, operator)),
+                    side,
+                    "{operator} {target}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_predicted_against_the_latest_glucose_leaves_the_side_of_a_leaf_beside_it() {
+        let relative = json!({
+            "type": "predicted",
+            "predicted": predicted_from("latest_glucose", "<")
+        });
+        for (operator, side) in SIDES {
+            for beside in [relative.clone(), not(relative.clone())] {
+                let params =
+                    json!({ "operator": "and", "conditions": [threshold(operator), beside] });
+                assert_eq!(class("composite", params), side, "{operator}");
+            }
         }
     }
 

@@ -708,7 +708,11 @@ for `of: min` with `<` or `<=`, and a high for `of: max` with `>` or `>=`. Every
 as `min` with `>` or `max` with `<`, says the window stayed in range and has no side, as `==` has
 none. A `glucose_count` takes the side of its `reading` operator, whether it tallies a `count` or a
 `percent`. A `glucose_change` has no side: a fast fall is not a low, and a mute that silenced it
-would fail unsafe. A leaf with a side under a `not` makes the rule `undirected`, as for every other kind.
+would fail unsafe. For the same reason a `predicted` whose limit names `latest_glucose` has none: it
+asks how far the forecast moves from the newest reading, which can be a fall from 250 to 200. A
+`predicted` against a number or a target keeps the side of its operator. An `eventual_glucose` has none,
+whatever its limit. A leaf with a side under a
+`not` makes the rule `undirected`, as for every other kind.
 
 **Clear margin.** `threshold`, `rate_of_change`, `predicted`, `iob`, `cob`, `reservoir`,
 `pump_battery`, `uploader_battery`, `transmitter_battery`, `temp_basal`, `sensitivity_ratio`,
