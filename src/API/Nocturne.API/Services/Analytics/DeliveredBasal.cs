@@ -89,7 +89,15 @@ public sealed class BasalRecords
         from == From && to == To ? this : new(from, to, _temps, _algorithmBoluses, Suspensions, _injections);
 
     /// <summary>The basal delivered from the window's start to <paramref name="untilMills"/>.</summary>
-    internal async Task<DeliveredBasal> DeliverAsync(BasalScheduleAccess schedule, long untilMills, CancellationToken ct)
+    /// <param name="schedule">Counts for the time a pump reported nothing.</param>
+    /// <param name="untilMills">The end of the window, or now.</param>
+    /// <param name="showsAPump"><see cref="InsulinDeliveryReader.ShowsAPumpAsync(BasalRecords, CancellationToken)"/>, asked only when no schedule is found.</param>
+    /// <param name="ct">Cancels the reads.</param>
+    internal async Task<DeliveredBasal> DeliverAsync(
+        BasalScheduleAccess schedule,
+        long untilMills,
+        Func<BasalRecords, CancellationToken, Task<bool>> showsAPump,
+        CancellationToken ct)
     {
         var window = IntervalSet.Of(From.ToMills(), untilMills);
         var recorded = StatisticsService.DeliveredWithin(TempBasals, Suspensions, From, untilMills);
@@ -102,7 +110,7 @@ public sealed class BasalRecords
         var needsSchedule = leftToSchedule.Union(rateNotRecorded);
         var profile = needsSchedule.IsEmpty ? null : await schedule.ReadAsync(ct);
         List<TempBasal> fill = profile is null ? [] : Fill(leftToSchedule, profile);
-        var withoutSchedule = profile is null || (profile.Segments.Count == 0 && !HoldsAPumpRecord)
+        var withoutSchedule = profile is null || (profile.Segments.Count == 0 && !await showsAPump(this, ct))
             ? IntervalSet.Empty
             : needsSchedule.Subtract(IntervalSet.Of(profile.Segments.Select(s => new MillsInterval(s.StartMills, s.EndMills))));
 
@@ -119,8 +127,8 @@ public sealed class BasalRecords
             scheduleRead: profile is not null);
     }
 
-    /// <summary>Whether a record read shows a pump: a person on none has no basal schedule to miss.</summary>
-    private bool HoldsAPumpRecord =>
+    /// <summary>Whether a delivery record or a suspension read shows a pump.</summary>
+    internal bool HoldsAPumpRecord =>
         _temps.Count > 0 || _algorithmBoluses.Count > 0 || Suspensions.RecordedChanges.Any();
 
     /// <summary>

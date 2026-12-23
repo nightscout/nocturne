@@ -102,6 +102,38 @@ public class DeliveredBasalTests
             .BeApproximately(3.0 + 2.0 + 0.5 + 1.5, 1e-9, "the total covers only what is known");
     }
 
+    /// <param name="atHours">When the pump was last in contact, from the start of the window.</param>
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData(3, 6)]
+    [InlineData(-71, 6)]
+    [InlineData(-73, 0)]
+    public async Task WithNoScheduleAndNoDeliveryRecord_APumpStatusShowsThatAScheduleIsMissing(int? atHours, double missing)
+    {
+        var statuses = new Mock<IPumpSnapshotRepository>();
+        statuses
+            .Setup(r => r.GetLatestFromPumpAsync(Start.AddHours(6), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(atHours is { } at ? new PumpSnapshot { Timestamp = Start.AddHours(at) } : null);
+        var reader = InsulinDeliveryReaders.Over(
+            time: new FakeTimeProvider(new DateTimeOffset(Start.AddHours(1000))), pumpSnapshots: statuses.Object);
+
+        var basal = await reader.DeliverAsync(Records(6), Start, Start.AddHours(6), Known(), CancellationToken.None);
+
+        basal.ScheduleMissingHours.Should().Be(missing);
+    }
+
+    [Fact]
+    public async Task APumpStatus_IsNotReadWhereAScheduleOrADeliveryRecordAnswers()
+    {
+        var statuses = new Mock<IPumpSnapshotRepository>(MockBehavior.Strict);
+        var reader = InsulinDeliveryReaders.Over(
+            time: new FakeTimeProvider(new DateTimeOffset(Start.AddHours(1000))), pumpSnapshots: statuses.Object);
+
+        await reader.DeliverAsync(Records(6), Start, Start.AddHours(6), Flat(), CancellationToken.None);
+        await reader.DeliverAsync(Records(6, [Temp(0, 1, 3.0)]), Start, Start.AddHours(6), Known(), CancellationToken.None);
+        await reader.DeliverAsync(Records(6), Start, Start.AddHours(6), BasalScheduleAccess.NotReadable, CancellationToken.None);
+    }
+
     [Fact]
     public async Task ATempWhoseRateIsNotKnown_WithNoSchedule_IsMissingScheduleThoughNoGapIsLeft()
     {

@@ -461,8 +461,10 @@ public class DataOverviewService : IDataOverviewService
 
             var first = new DateOnly(year, month, 1);
             var end = first.AddMonths(1) < today ? first.AddMonths(1) : today;
-            period.IsBasalEstimated = basal?.IsEstimatedWithin(
-                LocalSlotBinning.DayStartMills(first, tz), LocalSlotBinning.DayStartMills(end, tz)) ?? true;
+            var (fromMills, toMills) = (LocalSlotBinning.DayStartMills(first, tz), LocalSlotBinning.DayStartMills(end, tz));
+            period.IsBasalEstimated = basal?.IsEstimatedWithin(fromMills, toMills) ?? true;
+            if (period.TotalDailyDose is not null)
+                period.BasalScheduleMissingHours = basal?.ScheduleMissingHoursWithin(fromMills, toMills) ?? 0;
             periods.Add(period);
         }
 

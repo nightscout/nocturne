@@ -45,6 +45,7 @@ public partial class StatisticsControllerTests
     private readonly Mock<IDeviceEventRepository> _deviceEventRepoMock = new();
     private readonly Mock<IAidMetricsService> _aidMetricsServiceMock = new();
     private readonly Mock<IStateSpanRepository> _stateSpanRepoMock = new();
+    private readonly Mock<IPumpSnapshotRepository> _pumpSnapshotRepoMock = new();
     private readonly Mock<ITenantGlucoseUnits> _glucoseUnitsMock = new();
     private readonly Mock<IPatientRecordRepository> _patientRecordsMock = new();
     private readonly Mock<ILogger<TenantClockResolver>> _clockLoggerMock = new();
@@ -102,6 +103,7 @@ public partial class StatisticsControllerTests
             _tempBasalRepoMock.Object,
             _basalInjectionRepoMock.Object,
             _stateSpanRepoMock.Object,
+            _pumpSnapshotRepoMock.Object,
             _basalSegmentsMock.Object,
             statistics,
             readContext,

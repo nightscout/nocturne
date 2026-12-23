@@ -72,6 +72,7 @@ public sealed class InsulinDeliveryReader(
     ITempBasalRepository tempBasalRepository,
     IBasalInjectionRepository basalInjectionRepository,
     IStateSpanRepository stateSpanRepository,
+    IPumpSnapshotRepository pumpSnapshotRepository,
     IBasalSegmentService basalSegments,
     IStatisticsService statisticsService,
     ICategoryReadContext categoryReadContext,
@@ -121,7 +122,24 @@ public sealed class InsulinDeliveryReader(
     /// </summary>
     public Task<DeliveredBasal> DeliverAsync(
         BasalRecords records, DateTime startUtc, DateTime endUtc, BasalScheduleAccess schedule, CancellationToken ct) =>
-        records.Within(startUtc, endUtc).DeliverAsync(schedule, UntilMills(endUtc), ct);
+        records.Within(startUtc, endUtc).DeliverAsync(schedule, UntilMills(endUtc), ShowsAPumpAsync, ct);
+
+    /// <summary>
+    /// <see cref="ShowsAPumpAsync(BasalRecords, CancellationToken)"/> of the records a figure over <c>[from, to]</c> is
+    /// delivered from.
+    /// </summary>
+    public async Task<bool> ShowsAPumpAsync(DateTime from, DateTime to, CancellationToken ct) =>
+        await ShowsAPumpAsync(await ReadBasalAsync(from, to, ct), ct);
+
+    /// <summary>
+    /// Whether the person was on a pump in the window or shortly before it (<see cref="BasalRecords.ReadStart"/>): a
+    /// record of what one delivered, a suspension or a status it sent. A person on none has no basal schedule to miss,
+    /// so the hours a total leaves out and the gaps the charts draw both ask this.
+    /// </summary>
+    private async Task<bool> ShowsAPumpAsync(BasalRecords records, CancellationToken ct) =>
+        records.HoldsAPumpRecord
+        || (await pumpSnapshotRepository.GetLatestFromPumpAsync(records.To, ct) is { } status
+            && ChartDataService.PumpContactMills(status) >= BasalRecords.ReadStart(records.From).ToMills());
 
     /// <summary>
     /// The basal that left the pump between two instants, for the insulin its reservoir still holds. An injection does
@@ -143,7 +161,7 @@ public sealed class InsulinDeliveryReader(
             await bolusRepository.GetAlgorithmTimesAsync(readStart, to, null, ct),
             await ReadPumpSuspensionsAsync(from, to, ct),
             []);
-        var delivered = await records.DeliverAsync(ScheduleOver(from, to), to.ToMills(), ct);
+        var delivered = await records.DeliverAsync(ScheduleOver(from, to), to.ToMills(), ShowsAPumpAsync, ct);
         return new PumpDelivered(
             delivered.Pieces.Sum(p => StatisticsService.GetTempBasalInsulin(p) ?? 0), delivered.UncountedTime, temps.Count);
     }

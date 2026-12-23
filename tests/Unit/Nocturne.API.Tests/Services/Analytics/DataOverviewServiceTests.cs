@@ -210,9 +210,9 @@ public class DataOverviewServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("2024-06-16T12:00:00Z", 0.07)]
-    [InlineData("2024-06-15T12:30:00Z", null)]
-    public async Task GetGriTimelineAsync_AveragesOverTheDaysThatAreOver(string now, double? expected)
+    [InlineData("2024-06-16T12:00:00Z", 0.07, 15 * 24 - 1)]
+    [InlineData("2024-06-15T12:30:00Z", null, 0)]
+    public async Task GetGriTimelineAsync_AveragesOverTheDaysThatAreOver(string now, double? expected, double missingHours)
     {
         SeedGriReadings(2024, 6);
         await _dbContext.SaveChangesAsync();
@@ -220,6 +220,7 @@ public class DataOverviewServiceTests : IDisposable
         var result = await ServiceWithBasalSchedule(time: At(now)).GetGriTimelineAsync(2024);
 
         result.Periods.Single().TotalDailyDose.Should().Be(expected, "the 1 U of 15 June counts once that day is over");
+        result.Periods.Single().BasalScheduleMissingHours.Should().Be(missingHours, "one hour of the days that are over has a schedule");
     }
 
     [Fact]

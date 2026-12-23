@@ -655,7 +655,8 @@ public class RollingFiguresDatasetTests
             FluidIntakeParameters.Name,
         ];
         var facts = sources.SelectMany(source => catalogue.FlagFacts.Where(f => f.Dataset == source && f.Kind == "period").Select(f => f.Field.Name));
-        entry.Fields.Select(f => f.Name).Should().Equal([RollingFiguresDataset.TimeField, .. facts, GlucoseStatisticsDataset.BasalEstimatedField.Name]);
+        entry.Fields.Select(f => f.Name).Should().Equal([RollingFiguresDataset.TimeField, .. facts, GlucoseStatisticsDataset.BasalEstimatedField.Name,
+            GlucoseStatisticsDataset.BasalScheduleMissingField.Name]);
         entry.Fields.Single(f => f.Name == "basalEstimated").Scope.Should().Be(Scope.TreatmentsRead);
         entry.Fields.Single(f => f.Name == "tdd").Permitted.Should().BeFalse("the reader lacks treatments.read");
         entry.Fields.Single(f => f.Name == "stepsPerDay").Permitted.Should().BeFalse("the reader lacks stepcount.read");

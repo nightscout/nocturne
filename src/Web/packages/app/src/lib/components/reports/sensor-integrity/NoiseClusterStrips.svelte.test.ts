@@ -14,10 +14,15 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   }),
 }));
 
-const day = (dateMs: number, readings: number[]): DayBucket => ({
+const day = (dateMs: number, readings: number[], runStarts: number[] = []): DayBucket => ({
   dateMs,
   label: `Day ${dateMs}`,
-  points: readings.map((y, i) => ({ x: 120 * (i + 1), y })),
+  points: readings.map((y, i) => ({
+    time: new Date(120 * 60_000 * (i + 1)),
+    startsRun: runStarts.includes(i),
+    x: 120 * (i + 1),
+    y,
+  })),
   bands: [],
   hypos: [],
   clusterCount: 0,
@@ -61,6 +66,23 @@ describe("NoiseClusterStrips", () => {
     );
 
     expect(second / first).toBeCloseTo((380 - 100) / (150 - 100), 1);
+  });
+
+  it.each([
+    ["strip", false, 1],
+    ["day chart", true, 5],
+  ])("breaks the line of the %s at a gap, with a dot for a reading alone", async (_, detailed, dots) => {
+    const { container } = await render(NoiseDayChart, {
+      bucket: day(1, [100, 150, 120, 130, 140], [2, 3]),
+      detailed,
+    });
+
+    await expect.poll(() => container.querySelectorAll("svg path.fill-none").length).toBe(1);
+    const path = container.querySelector("svg path.fill-none")?.getAttribute("d") ?? "";
+    // Two runs of two readings, and the lone reading, which a line cannot show.
+    const drawnRuns = path.split("M").filter((run) => /[LC]/.test(run));
+    expect(drawnRuns).toHaveLength(2);
+    expect(container.querySelectorAll("svg circle")).toHaveLength(dots);
   });
 
   it("draws nothing for days with no readings", async () => {

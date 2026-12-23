@@ -92,6 +92,9 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
 
     public override string RequiredScope => Scope.GlucoseRead;
 
+    private const string MissingA = "basalScheduleMissingHoursA";
+    private const string MissingB = "basalScheduleMissingHoursB";
+
     private static readonly IReadOnlyList<ReportField> RowFields =
     [
         new("metric", "Figure key", ReportFieldKind.Category, null, "The figure's key: tirTarget, gmi, cv and so on."),
@@ -108,7 +111,17 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
             "better or worse: whether B's value is better than A's for this figure; empty where neither a rise nor a fall is better, or nothing changed."),
         new("color", "Color", ReportFieldKind.Category, null, "A glucose range's theme color, for the time in each range rows; their bar is drawn in it."),
         GlucoseStatisticsDataset.BasalEstimatedField with { Scope = null },
+        ScheduleMissingField(MissingA, "A"),
+        ScheduleMissingField(MissingB, "B"),
     ];
+
+    /// <summary><see cref="GlucoseStatisticsDataset.BasalScheduleMissingField"/> of one period.</summary>
+    private static ReportField ScheduleMissingField(string name, string period) => GlucoseStatisticsDataset.BasalScheduleMissingField with
+    {
+        Name = name,
+        Label = $"{GlucoseStatisticsDataset.BasalScheduleMissingField.Label}, period {period}",
+        Scope = null,
+    };
 
     public override IReadOnlyList<ReportField> Fields => RowFields;
 
@@ -301,7 +314,7 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
         var treatments = request.HasScope(Scope.TreatmentsRead);
         var (periodA, periodB) = (await FiguresAsync(request, a, zone, cancellationToken), await FiguresAsync(request, b, zone, cancellationToken));
         var comparison = PeriodComparisonCalculator.Build(periodA, periodB, request.UseMmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl);
-        var rows = Rows(comparison, treatments, periodA.Insulin.IsBasalEstimated || periodB.Insulin.IsBasalEstimated);
+        var rows = Rows(comparison, treatments, periodA.Insulin, periodB.Insulin);
 
         return new ReportDatasetOutput
         {
@@ -378,9 +391,10 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
     /// <summary>
     /// One row per figure the calculator compared, insulin figures only for a token that reads treatments. The
     /// percent change is rounded to one decimal for the cell. A figure that counts basal says whether the basal of
-    /// either period is not exact (<paramref name="basalEstimated"/>).
+    /// either period is not exact, and the hours each leaves out.
     /// </summary>
-    internal static IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows(PeriodComparison comparison, bool treatments, bool basalEstimated)
+    internal static IReadOnlyList<IReadOnlyDictionary<string, object?>> Rows(
+        PeriodComparison comparison, bool treatments, InsulinDeliveryStatistics insulinA, InsulinDeliveryStatistics insulinB)
     {
         var compared = comparison.Metrics.ToDictionary(m => m.Metric);
         var glucoseUnit = comparison.Units == GlucoseUnit.Mmol ? "mmol/L" : "mg/dL";
@@ -411,7 +425,9 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
                 ["unit"] = figure.Unit == GlucoseUnitToken ? glucoseUnit : figure.Unit,
                 ["verdict"] = verdict,
                 ["color"] = figure.Color,
-                [GlucoseStatisticsDataset.BasalEstimatedField.Name] = figure.Basal ? basalEstimated : null,
+                [GlucoseStatisticsDataset.BasalEstimatedField.Name] = figure.Basal ? insulinA.IsBasalEstimated || insulinB.IsBasalEstimated : null,
+                [MissingA] = figure.Basal ? insulinA.BasalScheduleMissingHours : null,
+                [MissingB] = figure.Basal ? insulinB.BasalScheduleMissingHours : null,
             });
         }
         return rows;
@@ -463,7 +479,9 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
             var change = row["delta"] is double d
                 ? $" (change {(d > 0 ? "+" : "")}{F(d)}{unit}{(row["verdict"] is string v ? $", {v}" : "")})"
                 : "";
-            lines.Add($"{row["label"]}: {F(row["a"])}{(row["a"] is null ? "" : unit)} in A, {F(row["b"])}{(row["b"] is null ? "" : unit)} in B{change}.");
+            lines.Add($"{row["label"]}: {F(row["a"])}{(row["a"] is null ? "" : unit)} in A, {F(row["b"])}{(row["b"] is null ? "" : unit)} in B{change}."
+                + GlucoseStatisticsDataset.ScheduleMissingNote(row.GetValueOrDefault(MissingA), " in A")
+                + GlucoseStatisticsDataset.ScheduleMissingNote(row.GetValueOrDefault(MissingB), " in B"));
         }
         if (!treatments)
             lines.Add("Insulin and carb figures are not shown: they need the treatments.read scope, which this token does not hold.");

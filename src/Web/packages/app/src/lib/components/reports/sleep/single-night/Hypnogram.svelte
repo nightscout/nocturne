@@ -63,14 +63,19 @@
 
   const basalPoints = $derived.by(() => {
     if (basalQuery.error) return [];
-    const points = basalQuery.current?.points ?? [];
-    if (!points.some((p) => p.rate != null)) return [];
-    return points
+    return (basalQuery.current?.points ?? [])
       .filter((p) => p.timestamp != null)
       .toSorted((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
   });
-  const maxBasalRate = $derived(basalQuery.error ? undefined : basalQuery.current?.maxBasalRate);
+  // A gap beside no rate above 0 still needs a lane to be drawn on.
+  const maxBasalRate = $derived.by(() => {
+    if (basalQuery.error) return undefined;
+    const max = basalQuery.current?.maxBasalRate;
+    return max === 0 && basalPoints.some((p) => p.rate == null) ? 1 : max;
+  });
   const basalAxisMax = $derived(maxBasalRate === undefined ? null : paddedAxisMax(0, maxBasalRate));
+  // The last point holds to here.
+  const basalUntil = $derived(new Date(Math.min(windowEnd.getTime(), Date.now())));
   const hasBasal = $derived(basalPoints.length > 0 && basalAxisMax !== null);
 
   interface StageSpan {
@@ -150,7 +155,7 @@
   }
 
   /**
-   * Step-after path over scheduledRate, held until the next point (last held to windowEnd). A point
+   * Step-after path over scheduledRate, held until the next point (last held to basalUntil). A point
    * with no scheduled rate has no schedule covering it, so it breaks the path.
    */
   function buildScheduledPath(xScale: (d: Date) => number, max: number): string {
@@ -166,7 +171,7 @@
       const x2 =
         i < basalPoints.length - 1
           ? xScale(new Date(basalPoints[i + 1].timestamp ?? 0))
-          : xScale(windowEnd);
+          : xScale(basalUntil);
       const y = basalLaneY(p.scheduledRate, max);
       d += `${inRun ? "L" : "M"} ${x1} ${y} L ${x2} ${y} `;
       inRun = true;
@@ -387,7 +392,7 @@
               {@const segEnd =
                 i < basalPoints.length - 1
                   ? new Date(basalPoints[i + 1].timestamp ?? 0)
-                  : windowEnd}
+                  : basalUntil}
               {#if point.rate == null}
                 {@const x1 = context.xScale(segStart)}
                 <Pattern

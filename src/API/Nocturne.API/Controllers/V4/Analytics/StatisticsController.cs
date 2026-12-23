@@ -872,6 +872,7 @@ public class StatisticsController : ControllerBase
             carbs
         );
         result.IsBasalEstimated = basal.IsEstimated;
+        result.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         // A clamped caller is served part of yesterday, and nothing in the records says so.
         if (!HttpContext.IsCallerHistoryClamped())
             CompleteDayDose.AddTo(result, insulin, basal, startDt, _timeProvider.GetUtcNow(), tz);
@@ -1065,6 +1066,7 @@ public class StatisticsController : ControllerBase
             profileSegments
         );
         result.IsBasalEstimated = basal.IsEstimated;
+        result.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         return Ok(result);
     }
 

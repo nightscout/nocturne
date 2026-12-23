@@ -119,7 +119,7 @@ public class PeriodComparisonTests
     /// <summary>The dataset's rows over the calculator's comparison of two periods, by figure key.</summary>
     private static Dictionary<string, IReadOnlyDictionary<string, object?>> Rows(
         PeriodComparisonCalculator.PeriodFigures a, PeriodComparisonCalculator.PeriodFigures b, bool treatments, bool useMmol = false) =>
-        PeriodComparisonDataset.Rows(PeriodComparisonCalculator.Build(a, b, useMmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl), treatments, basalEstimated: false)
+        PeriodComparisonDataset.Rows(PeriodComparisonCalculator.Build(a, b, useMmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl), treatments, new(), new())
             .ToDictionary(r => (string)r["metric"]!);
 
     [Fact]
@@ -150,7 +150,7 @@ public class PeriodComparisonTests
         var b = Side(70, 150.6, 34, insulin, veryLow: 2, gmi: 6.91, ownRange: 61.2);
         var comparison = PeriodComparisonCalculator.Build(a, b, GlucoseUnit.MgDl);
 
-        var rows = PeriodComparisonDataset.Rows(comparison, treatments: true, basalEstimated: false);
+        var rows = PeriodComparisonDataset.Rows(comparison, treatments: true, new(), new());
 
         var figures = PeriodComparisonDataset.Figures.ToDictionary(f => f.Key, f => f.Metric);
         foreach (var row in rows)
@@ -169,12 +169,16 @@ public class PeriodComparisonTests
         var insulin = new InsulinDeliveryStatistics { InsulinEventCount = 30, Tdd = 42.04, TotalBasalPerDay = 20, BasalPercent = 48, IcRatio = 9.876, CarbCount = 12, CarbsPerDay = 180.4 };
         var comparison = PeriodComparisonCalculator.Build(Side(60, 160.4, 38, insulin), Side(70, 150.6, 34, insulin), GlucoseUnit.MgDl);
 
-        var rows = PeriodComparisonDataset.Rows(comparison, treatments: true, basalEstimated).ToDictionary(r => (string)r["metric"]!);
+        var rows = PeriodComparisonDataset.Rows(comparison, treatments: true,
+            new() { BasalScheduleMissingHours = 2.5 }, new() { IsBasalEstimated = basalEstimated, BasalScheduleMissingHours = 7 }).ToDictionary(r => (string)r["metric"]!);
 
         rows["insulinPerDay"]["basalEstimated"].Should().Be(basalEstimated);
         rows["basalPerDay"]["basalEstimated"].Should().Be(basalEstimated);
         rows["basalPercent"]["basalEstimated"].Should().Be(basalEstimated);
         rows["icr"]["basalEstimated"].Should().BeNull("the carb ratio counts no basal");
+        foreach (var basal in new[] { "insulinPerDay", "basalPerDay", "basalPercent" })
+            (rows[basal]["basalScheduleMissingHoursA"], rows[basal]["basalScheduleMissingHoursB"]).Should().Be((2.5, 7.0));
+        rows["icr"]["basalScheduleMissingHoursA"].Should().BeNull();
         rows["inRange"]["basalEstimated"].Should().BeNull();
     }
 

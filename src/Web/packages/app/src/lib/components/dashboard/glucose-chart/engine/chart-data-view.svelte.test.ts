@@ -299,18 +299,15 @@ describe("createStaticChartView", () => {
     expect(engine.finders.findBasalValue(engine.basalData, date(25))?.rate).toBeUndefined();
   });
 
-  it("draws a gap that fills the window only for a person with a pump", () => {
-    const basalSeries = [{ timestamp: at(0), origin: BasalDeliveryOrigin.Unknown }];
-
-    const without = engineFor({ basalSeries });
-    expect([without.basalData, without.basalGaps, without.maxBasalRate]).toEqual([[], [], 0]);
-
-    const formerly = engineFor({ basalSeries, lastPumpSyncMills: at(-5 * 24 * 60) });
-    expect(formerly.basalGaps).toEqual([]);
-
-    const pump = engineFor({ basalSeries, lastPumpSyncMills: at(-60) });
+  it("draws a series with no known rate as one gap, and nothing for a series with no point", () => {
+    const pump = engineFor({
+      basalSeries: [{ timestamp: at(0), origin: BasalDeliveryOrigin.Unknown }],
+    });
     expect(pump.basalGaps).toEqual([{ start: date(0), end: new Date(TO) }]);
     expect(pump.maxBasalRate).toBe(1);
+
+    const without = engineFor({ basalSeries: [] });
+    expect([without.basalGaps, without.maxBasalRate]).toEqual([[], 0]);
   });
 
   it("gives a gap after a suspension a track to be drawn on", () => {

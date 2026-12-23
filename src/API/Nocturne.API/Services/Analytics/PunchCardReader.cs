@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -96,6 +97,14 @@ public sealed class PunchCardReader(
             {
                 day.IsBasalEstimated = basal.IsEstimatedWithin(day.Timestamp, day.EndTimestamp);
                 day.BasalScheduleMissingHours = basal.ScheduleMissingHoursWithin(day.Timestamp, day.EndTimestamp);
+            }
+
+            var today = LocalSlotBinning.DayStartMills(LocalSlotBinning.LocalDay(timeProvider.GetUtcNow().ToUnixTimeMilliseconds(), timeZone), timeZone);
+            foreach (var month in card.Months)
+            {
+                if (month.Summary is { Tdd: not null } summary)
+                    summary.BasalScheduleMissingHours = basal.ScheduleMissingHoursWithin(
+                        month.Days.Min(d => d.Timestamp), Math.Min(today, month.Days.Max(d => d.EndTimestamp)));
             }
         }
 
