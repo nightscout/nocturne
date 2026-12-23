@@ -600,6 +600,85 @@ fn a_decision_ahead_within_the_tolerance_starts_the_hold_once_unreported() {
     }
 }
 
+/// Two pump modes and a tracker of the auto-resolve tree start ahead of the
+/// clock: each fact is reported once, by its furthest instant, wherever in the
+/// rule it is read.
+#[test]
+fn every_anchor_ahead_is_reported_by_its_furthest_instant() {
+    let t0 = base();
+    let mode = |mode: &str| {
+        json!({ "type": "pump_state",
+            "pump_state": { "mode": mode, "is_active": true, "for_minutes": 30 } })
+    };
+    let wire: WireRule = serde_json::from_value(json!({
+        "id": RULE_ID,
+        "condition_type": "composite",
+        "condition_params": { SCHEMA_VERSION: CURRENT_SCHEMA, "operator": "or",
+            "conditions": [mode("Sleep"), mode("Exercise"),
+                { "type": "threshold", "threshold": { "operator": "<", "value": 70 } }] },
+        "auto_resolve_enabled": true,
+        "auto_resolve_params": { SCHEMA_VERSION: CURRENT_SCHEMA, "type": "override_active",
+            "override_active": { "is_active": true, "for_minutes": 30 } },
+    }))
+    .unwrap();
+    let rule = Rule::try_from(wire).unwrap();
+    let ahead = |minutes| t0 + TimeDelta::minutes(minutes);
+    for (sleep, exercise) in [(20, 45), (45, 20)] {
+        let ctx: SensorContext = serde_json::from_value(json!({
+            "latest_value": 60,
+            "latest_timestamp": t0,
+            "active_pump_modes": [
+                { "mode": "Sleep", "started_at": ahead(sleep) },
+                { "mode": "Exercise", "started_at": ahead(exercise) },
+            ],
+            "active_override": { "started_at": ahead(10) },
+        }))
+        .unwrap();
+        let e = evaluate_rule(&rule, &ctx, t0, &mut EngineState::new(), false)
+            .evaluation
+            .unwrap();
+        assert_eq!(
+            e.clock_anomaly.iter().collect::<Vec<_>>(),
+            [
+                (ClockAnchor::ActiveOverride, TimeDelta::minutes(10)),
+                (ClockAnchor::ActivePumpModes, TimeDelta::minutes(45)),
+            ]
+        );
+    }
+}
+
+/// A hold that began ahead of the clock is reported, and reaches no bound.
+#[test]
+fn a_hold_ahead_of_the_clock_is_reported() {
+    let t0 = base();
+    let since = t0 + TimeDelta::minutes(30);
+    let mut state = restored(TrackerState {
+        state: TrackerStateKind::Active,
+        active_excursion: Some(1),
+        last_excursion: 1,
+        updated_at: since,
+        hysteresis_started_at: None,
+        awaiting_rearm: false,
+        held_since: Some(since),
+        lifecycle: Default::default(),
+    });
+    let e = evaluate_rule(
+        &low_rule(),
+        &SensorContext::default(),
+        t0,
+        &mut state,
+        false,
+    )
+    .evaluation
+    .unwrap();
+    assert!(!e.held_too_long);
+    assert!(
+        e.clock_anomaly
+            .iter()
+            .any(|a| a == (ClockAnchor::HeldSince, TimeDelta::minutes(30)))
+    );
+}
+
 /// A stored state an older engine wrote after a hold began: `updated_at`
 /// later than `held_since`, in any state that engine can leave (an active or
 /// idle rule, or a hysteresis it began before the stale bound).

@@ -559,6 +559,26 @@ fn hysteresis_changes_when_its_window_closes() {
     assert_next_change(&ahead, now() + min(3));
 }
 
+/// While the excursion is open every limit may be read widened, so an
+/// evaluation that closes it changes again at once, even where only one of
+/// the leaves takes a margin.
+#[test]
+fn a_close_beside_a_leaf_that_takes_no_margin_changes_at_once() {
+    let body = json!({ "operator": "and", "conditions": [
+        { "type": "threshold", "threshold": { "operator": "<", "value": 70, "clear_margin": 10 } },
+        { "type": "iob", "iob": { "operator": ">", "value": 1 } }
+    ] });
+    let closing = Case::new(
+        rule("composite", body),
+        ctx(json!({ "latest_value": 75, "iob_units": 0 })),
+    )
+    .seeded(Seed {
+        timers: vec![],
+        tracker: Some(tracker(TrackerStateKind::Hysteresis, Some(now() - min(1)))),
+    });
+    assert_eq!(closing.next_change(), Some(now() + RESOLUTION));
+}
+
 #[test]
 fn time_of_day_changes_at_its_next_edge_and_wraps_midnight() {
     let window = json!({ "from": "22:00", "to": "06:00", "timezone": "Etc/UTC" });
@@ -605,6 +625,30 @@ fn a_fold_back_over_an_edge_changes_at_the_fold() {
     )
     .at(at("2026-04-04T15:40:00Z"));
     assert_next_change(&case, at("2026-04-04T16:00:00Z"));
+}
+
+/// Sydney reads 02:30 twice on 2026-04-05, at 15:30 UTC and at 16:30 UTC: the
+/// window that opens there opens both times.
+#[test]
+fn an_edge_the_clock_reads_twice_changes_at_both() {
+    let from_half_past_two = |now| {
+        Case::new(
+            rule(
+                "time_of_day",
+                json!({ "from": "02:30", "to": "05:00", "timezone": "Australia/Sydney" }),
+            ),
+            ctx(json!({})),
+        )
+        .at(at(now))
+    };
+    assert_next_change(
+        &from_half_past_two("2026-04-04T15:10:00Z"),
+        at("2026-04-04T15:30:00Z"),
+    );
+    assert_next_change(
+        &from_half_past_two("2026-04-04T16:10:00Z"),
+        at("2026-04-04T16:30:00Z"),
+    );
 }
 
 #[test]

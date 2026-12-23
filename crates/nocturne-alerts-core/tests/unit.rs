@@ -771,6 +771,40 @@ fn temp_basal_percent_with_zero_scheduled_rate_is_unknown() {
     );
 }
 
+/// `[from, to)` in the resolved zone, midnight inside the window or not.
+#[test]
+fn time_of_day_opens_at_its_first_instant_and_is_closed_at_its_last() {
+    let ctx = SensorContext {
+        tenant_time_zone_id: Some("Australia/Sydney".into()),
+        ..Default::default()
+    };
+    // Sydney is ten hours ahead of UTC in June.
+    let utc = |hour, minute, second| {
+        Utc.with_ymd_and_hms(2026, 6, 10, hour, minute, second)
+            .unwrap()
+    };
+    let truth = |window: &Value, now| eval_payload_at(ConditionKind::TimeOfDay, window, &ctx, now);
+    let day = json!({ "from": "08:00", "to": "17:30" });
+    let night = json!({ "from": "22:00", "to": "07:00" });
+    for (window, first, last) in [
+        (day, utc(22, 0, 0), utc(7, 30, 0)),
+        (night, utc(12, 0, 0), utc(21, 0, 0)),
+    ] {
+        assert_eq!(
+            truth(&window, first - TimeDelta::seconds(1)),
+            False,
+            "{window}"
+        );
+        assert_eq!(truth(&window, first), True, "{window}");
+        assert_eq!(
+            truth(&window, last - TimeDelta::seconds(1)),
+            True,
+            "{window}"
+        );
+        assert_eq!(truth(&window, last), False, "{window}");
+    }
+}
+
 #[test]
 fn sleep_session_active_matches_the_asserted_side_of_the_signal() {
     let active = SensorContext {
@@ -1403,6 +1437,25 @@ fn evaluation(rule: &Rule, state: &mut EngineState, minutes: i64, mgdl: i64) -> 
     evaluate_rule(rule, &reading_ctx(minutes, mgdl), at(minutes), state, false)
         .evaluation
         .unwrap()
+}
+
+#[test]
+fn a_stored_resolve_tree_closes_nothing_while_auto_resolve_is_off() {
+    let rule = Rule {
+        auto_resolve_enabled: false,
+        auto_resolve_params: Some(json!({
+            "schema_version": 2,
+            "type": "threshold",
+            "threshold": { "operator": ">", "value": 60 },
+        })),
+        ..relapsing_low_rule()
+    };
+    let mut state = EngineState::new();
+    for minute in [0, 5, 10] {
+        let e = evaluation(&rule, &mut state, minute, 65);
+        assert!(!e.auto_resolved, "at {minute}");
+        assert!(state.tracker.excursion_open(rule_id()), "at {minute}");
+    }
 }
 
 #[test]

@@ -357,6 +357,49 @@ mod tests {
     }
 
     #[test]
+    fn a_step_increases_on_the_step_right_before_it() {
+        assert_eq!(
+            codes(&json!({
+                "interval_minutes": 5,
+                "steps": [
+                    { "after": 1, "level": 1 },
+                    { "after": 5, "level": 5 },
+                    { "after": 3, "level": 3 }
+                ]
+            })),
+            [
+                ("renotify.steps[2]".into(), "not_increasing", Some("after")),
+                ("renotify.steps[2]".into(), "not_increasing", Some("level")),
+            ]
+        );
+    }
+
+    #[test]
+    fn every_problem_with_a_step_is_reported_on_that_step() {
+        let steps = |steps: Value| codes(&json!({ "interval_minutes": 5, "steps": steps }));
+        let first = |code, field| vec![("renotify.steps[0]".to_string(), code, field)];
+        assert_eq!(steps(json!([7])), first("not_an_object", None));
+        assert_eq!(
+            steps(json!([{ "after": 2, "level": 1, "lvl": 3 }])),
+            first("unknown_field", None)
+        );
+        for missing in [
+            json!([{ "after": 2 }]),
+            json!([{ "after": 2, "level": null }]),
+        ] {
+            assert_eq!(steps(missing), first("field_missing", Some("level")));
+        }
+        assert_eq!(
+            steps(json!([{ "after": 1.5, "level": 1 }])),
+            first("invalid_field", Some("after"))
+        );
+        assert_eq!(
+            steps(json!({ "after": 2, "level": 1 })),
+            [("renotify".into(), "invalid_field", Some("steps"))]
+        );
+    }
+
+    #[test]
     fn a_step_is_after_one_or_more_at_a_level_from_one_to_nine() {
         assert_eq!(
             codes(&json!({
