@@ -212,7 +212,7 @@ describe("alerts page", () => {
     [["alerts.readwrite"], true],
   ])("says what to do about a rule that needs review to %s: %s", async (granted, told) => {
     pageState.data = { effectivePermissions: granted };
-    rules = [{ ...lowRule, reviewReason: "severity_unrecognized" }];
+    rules = [{ ...lowRule, reviewReasons: ["severity_unrecognized"] }];
 
     await render(AlertsPage, {});
 
@@ -298,6 +298,26 @@ describe("alerts page", () => {
     await vi.waitFor(() =>
       expect(toastError).toHaveBeenCalledWith(
         "Changing alerts requires the alerts.readwrite permission."
+      )
+    );
+  });
+
+  it("says which condition keeps a rule from being turned on", async () => {
+    pageState.data = { effectivePermissions: ["alerts.readwrite"] };
+    setEnabledImpl = async () =>
+      error(400, {
+        message: "The rule's conditions cannot be saved.",
+        issues: [{ scope: "condition", path: "root", reason: "not_found", field: "alert_id" }],
+      } as App.Error);
+
+    await render(AlertsPage, {});
+
+    await expect.element(enableSwitch()).toBeVisible();
+    await enableSwitch().click();
+
+    await vi.waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "An alert-state condition uses a rule that does not exist, so this rule cannot alert. Choose another rule, or remove the condition."
       )
     );
   });
