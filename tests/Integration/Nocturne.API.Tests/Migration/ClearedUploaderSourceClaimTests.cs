@@ -1,7 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Constants;
@@ -109,8 +108,8 @@ public class ClearedUploaderSourceClaimTests(ApiIntegrationTestFixture fixture, 
         int deleted;
         await using (var scope = OpenTenantScope())
         using (NightscoutPull.Begin())
-            deleted = await scope.ServiceProvider.GetRequiredService<ITreatmentDecomposer>()
-                .DeleteFromSourceAsync(Connector, new HashSet<string> { _id });
+            deleted = await scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments
+                .DeleteTreatmentsAsync(Connector, new HashSet<string> { _id });
 
         var stored = await StoredAsync();
         deleted.Should().Be(cleared ? 1 : 0);
@@ -125,7 +124,12 @@ public class ClearedUploaderSourceClaimTests(ApiIntegrationTestFixture fixture, 
     {
         Activity Exercise(string? source) => new()
         {
-            Id = _id, Type = "Running", Mills = _at, Duration = 30, EnteredBy = Uploader, DataSource = source,
+            Id = _id,
+            Type = "Running",
+            Mills = _at,
+            Duration = 30,
+            EnteredBy = Uploader,
+            DataSource = source,
         };
         await using (var scope = OpenTenantScope())
             await scope.ServiceProvider.GetRequiredService<IActivityService>()
