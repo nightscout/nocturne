@@ -16,11 +16,11 @@ export function profileSourceName(
 }
 
 /**
- * Who manages the profile in use: the app that sent it, "nobody" when no profile is stored, null when
- * a person entered it here, and undefined while that is not known: no answer yet, a failed read, or a
- * server that does not say where the profile comes from. Asks only when one of the missing `settings`
- * is held by the profile and the reader can read it, so a site with nothing missing sends no request.
- * Read it in a `$derived`.
+ * Who manages the profile in use: the app that sent it, "nobody" when no profile is stored, null
+ * when a person entered it here, and undefined while that is not known: no answer yet, a failed
+ * read, or a server that does not say where the profile comes from. Asks only when one of the
+ * missing `settings` is held by the profile and the reader can read it, so a site with nothing
+ * missing sends no request. Read it in a `$derived`.
  */
 export function activeProfileManager(
   settings: readonly MissingTherapySettingValue[],

@@ -108,16 +108,19 @@ describe("missingTherapySettingCopy for a profile that another app manages", () 
     [MissingTherapySetting.Targets, "a target range"],
   ];
 
-  it.each(SENT)("says that the app did not send %s, and where a writer sets it", (setting, what) => {
-    expect(missingTherapySettingCopy(setting, OWNER, GLOOKO)).toMatchObject({
-      fix: null,
-      managed: `Glooko manages this profile and did not send ${what}.`,
-      view: {
-        text: "Set the value in Glooko, or copy the profile to set it in Nocturne.",
-        href: "/settings/profile?name=Work%20days",
-      },
-    });
-  });
+  it.each(SENT)(
+    "says that the app did not send %s, and where a writer sets it",
+    (setting, what) => {
+      expect(missingTherapySettingCopy(setting, OWNER, GLOOKO)).toMatchObject({
+        fix: null,
+        managed: `Glooko manages this profile and did not send ${what}.`,
+        view: {
+          text: "Set the value in Glooko, or copy the profile to set it in Nocturne.",
+          href: "/settings/profile?name=Work%20days",
+        },
+      });
+    }
+  );
 
   it.each(SENT)("does not invent a name when the app is unknown: %s", (setting, what) => {
     expect(missingTherapySettingCopy(setting, OWNER, UNNAMED)).toMatchObject({

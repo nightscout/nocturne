@@ -71,9 +71,11 @@ describe("COBPill with an unknown COB", () => {
 
     await page.getByRole("button", { name: /COB/ }).click();
     await expect
-      .element(page.getByText(
+      .element(
+        page.getByText(
           "MyLife manages this profile and did not send a carb ratio. Set the value in MyLife, or copy the profile to set it in Nocturne."
-        ))
+        )
+      )
       .toBeVisible();
     expect(page.getByText(/^Set a carb ratio/).elements()).toHaveLength(0);
   });

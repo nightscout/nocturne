@@ -24,7 +24,7 @@ describe("CopyProfileDialog", () => {
     await render(CopyProfileDialog, props);
 
     await expect.element(page.getByRole("radio", { name: /^Yes/ })).toBeChecked();
-    await expect.element(page.getByText(/may dose\s+with these values/)).toBeVisible();
+    await expect.element(page.getByText(/can dose\s+with these values/)).toBeVisible();
     await submit().click();
 
     await expect

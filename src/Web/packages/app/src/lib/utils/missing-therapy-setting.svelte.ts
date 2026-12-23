@@ -48,8 +48,8 @@ export interface MissingTherapySettingCopy {
   /** That the profile came from elsewhere without the setting; null unless that is known. */
   managed: string | null;
   /**
-   * What a reader who can change therapy settings does about a setting of a profile that is read-only
-   * here, with a link to the profile, where they can copy it.
+   * What a reader who can change therapy settings does about a setting of a profile that is
+   * read-only here, with a link to the profile, where they can copy it.
    */
   view: ProfileView | null;
 }
@@ -57,8 +57,8 @@ export interface MissingTherapySettingCopy {
 /**
  * The copy for a therapy setting the server says a calculation lacked, for a reader with the
  * `granted` scopes (`page.data.effectivePermissions`). Unknown scopes read as none. `manager` is
- * the answer of `activeProfileManager`: "nobody" while there is no profile, null for a profile that is
- * set here, undefined while that is not known.
+ * the answer of `activeProfileManager`: "nobody" while there is no profile, null for a profile that
+ * is set here, undefined while that is not known.
  */
 export function missingTherapySettingCopy(
   setting: MissingTherapySettingValue,
@@ -67,16 +67,18 @@ export function missingTherapySettingCopy(
 ): MissingTherapySettingCopy {
   const words = missingSettingWords(setting);
   const scopes = granted ?? [];
-  if (isProfileSetting(setting) && manager === "nobody") {
-    return { ...words, fix: enterProfile(scopes), managed: null, view: null };
-  }
-  if (isProfileSetting(setting) && manager !== null) {
-    return {
-      ...words,
-      fix: null,
-      managed: manager ? notSent(setting, manager) : null,
-      view: satisfiesScope(scopes, "therapy.readwrite") ? profileView(manager) : null,
-    };
+  if (isProfileSetting(setting)) {
+    if (manager === "nobody") {
+      return { ...words, fix: enterProfile(scopes), managed: null, view: null };
+    }
+    if (manager !== null) {
+      return {
+        ...words,
+        fix: null,
+        managed: manager ? notSent(setting, manager) : null,
+        view: satisfiesScope(scopes, "therapy.readwrite") ? profileView(manager) : null,
+      };
+    }
   }
   return { ...words, fix: therapySettingFix(setting, scopes), managed: null, view: null };
 }
@@ -143,7 +145,10 @@ function profileView(manager: ProfileManager | undefined): ProfileView {
   };
 }
 
-/** An app can manage a profile and never send a setting (MyLife sends basal rates only), so the copy is named too. */
+/**
+ * An app can manage a profile and never send a setting (MyLife sends basal rates only), so the copy
+ * is named too.
+ */
 function readOnlyAdvice(manager: ProfileManager | undefined): string {
   if (!manager) return "View the therapy profile.";
   if (manager.imported) return "Copy the profile to set the value in Nocturne.";

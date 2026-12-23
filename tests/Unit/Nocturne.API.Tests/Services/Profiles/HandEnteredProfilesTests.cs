@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Profiles;
+using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -149,6 +150,25 @@ public class HandEnteredProfilesTests : IDisposable
 
         (await _db.TherapySettings.AsNoTracking().SingleAsync(t => t.IsDefault)).Id.Should().Be(
             stored.Id, "moving the flag would change which profile the versions before this one read");
+    }
+
+    [Theory]
+    [InlineData(DataSources.ManualEntry, 10, 12)]
+    // Nightscout reads its newest document for a time before every document.
+    [InlineData(null, 12, 12)]
+    public void ATimeBeforeAProfile_ReadsTheFirstVersionOfAHandEnteredOne_AndTheNewestOfAnUploadedOne(
+        string? dataSource, double before, double now)
+    {
+        CarbRatioSchedule Version(int daysOld, double value) => new()
+        {
+            Timestamp = DaysAgo(daysOld), DataSource = dataSource, Entries = [new() { Time = "00:00", Value = value }],
+        };
+        CarbRatioSchedule[] newestFirst = [Version(0, 12), Version(3, 10)];
+
+        ProfileVersionCache.ActiveAt(newestFirst, DaysAgo(7))!.Entries.Single().Value.Should().Be(before);
+        ProfileVersionCache.ActiveAt(newestFirst, DaysAgo(0))!.Entries.Single().Value.Should().Be(now);
+        ProfileVersionCache.Slice(newestFirst, DaysAgo(7).ToMills(), DaysAgo(-1).ToMills())
+            .Select(s => s.Version.Entries.Single().Value).Should().Equal(before, 10, 12);
     }
 
     [Fact]

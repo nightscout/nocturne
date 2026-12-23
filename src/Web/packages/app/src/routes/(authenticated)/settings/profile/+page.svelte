@@ -555,7 +555,8 @@
           {profileNames}
           blockedBy={[origin, defaultOrigin].find((o) => o?.updatedRecently)}
           oncopied={(name) =>
-            goto(resolve(`settings/profile?name=${encodeURIComponent(name)}`), { reset: false })}
+            goto(resolve(`settings/profile?name=${encodeURIComponent(name)}`), { reset: false })
+          }
         />
 
         <!-- Additional Therapy Metadata -->

@@ -113,7 +113,11 @@ describe("settings/profile editing", () => {
 
   it.each([
     ["Synced", "Loop", /Managed by Loop.*Change these settings in Loop/],
-    ["Synced", undefined, /Managed by another app.*Change these settings in the app that sent them/],
+    [
+      "Synced",
+      undefined,
+      /Managed by another app.*Change these settings in the app that sent them/,
+    ],
     ["Imported", undefined, /Imported from Nightscout.*copy the profile/],
   ] as const)(
     "offers no change of a %s profile from %s, and a copy instead",

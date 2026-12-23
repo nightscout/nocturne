@@ -84,7 +84,9 @@ describe("GlucoseChartCard with no forecast", () => {
       .toMatchTextContent(
         "Forecast off: no insulin sensitivity set. MyLife manages this profile and did not send an insulin sensitivity. Set the value in MyLife, or copy the profile to set it in Nocturne."
       );
-    await expect.element(note.getByRole("link")).toMatchTextContent(/^Set the value in MyLife, or copy the profile to set it in Nocturne\.$/);
+    await expect
+      .element(note.getByRole("link"))
+      .toMatchTextContent(/^Set the value in MyLife, or copy the profile to set it in Nocturne\.$/);
   });
 
   it("only links to the profile while it is not known who manages it", async () => {

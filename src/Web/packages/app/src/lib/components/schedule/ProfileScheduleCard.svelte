@@ -41,8 +41,8 @@
     /** The profile's entries now; glucose values are in mg/dL */
     entries: Entry[];
     /**
-     * The id of the settings row these values were read with, for a profile that can be changed here.
-     * Without it the card only shows the schedule.
+     * The id of the settings row these values were read with, for a profile that can be changed
+     * here. Without it the card only shows the schedule.
      */
     versionId?: string;
     wrongUnitRules?: WrongUnitRule[];
@@ -106,8 +106,9 @@
   const glucose = $derived(kind === "sensitivity" || kind === "targetRange");
 
   /**
-   * What the open editor edits: the units its values are typed in and the version they were read from. Both stay
-   * as they were when it opened, so a change of either meanwhile cannot relabel what was typed or hide a conflict.
+   * What the open editor edits: the units its values are typed in and the version they were read
+   * from. Both stay as they were when it opened, so a change of either meanwhile cannot relabel
+   * what was typed or hide a conflict.
    */
   let editing = $state.raw<{ units: "mg/dl" | "mmol"; versionId: string } | null>(null);
   const units = $derived(editing?.units ?? glucoseUnits.current);
@@ -158,7 +159,7 @@
   <Alert.Root variant="warning">
     <TriangleAlert class="h-4 w-4" />
     <Alert.Description>
-      Other apps can read this profile. An app that imports its settings from Nocturne may dose with
+      Other apps can read this profile. An app that imports its settings from Nocturne can dose with
       these values.
     </Alert.Description>
   </Alert.Root>
@@ -197,12 +198,7 @@
   >
     {#snippet actions()}
       {#if versionId}
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label="Edit {look.title}"
-          onclick={edit}
-        >
+        <Button variant="ghost" size="sm" aria-label="Edit {look.title}" onclick={edit}>
           <Pencil class="mr-1 h-4 w-4" />
           Edit
         </Button>

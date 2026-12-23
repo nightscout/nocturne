@@ -13,10 +13,7 @@
     getTargetGroup,
     setTargetGroup,
   } from "#lib/api/generated/patientRecords.generated.remote.js";
-  import {
-    editProfile,
-    getProfileSummary,
-  } from "#lib/api/generated/profiles.generated.remote.js";
+  import { editProfile, getProfileSummary } from "#lib/api/generated/profiles.generated.remote.js";
 
   /** The default profile, whose target range the offer writes. */
   const profiles = getProfileSummary(undefined);
@@ -132,14 +129,17 @@
           </Button>
           <p class="basis-full text-xs text-muted-foreground">
             {#if readOnly}
-              Your default profile, “{profileName}”, was not entered in Nocturne, so its target range
-              cannot change here. Change it in the app that manages the profile, or
-              <a class="underline underline-offset-2" href={resolve("/(authenticated)/settings/profile")}>
+              Your default profile, “{profileName}”, was not entered in Nocturne, so its target
+              range cannot change here. Change it in the app that manages the profile, or
+              <a
+                class="underline underline-offset-2"
+                href={resolve("/(authenticated)/settings/profile")}
+              >
                 copy the profile
               </a>.
             {:else}
-              This range becomes the target range of your default profile, “{profileName}”, from now. An
-              app that imports its settings from Nocturne may dose with it.
+              This range becomes the target range of your default profile, “{profileName}”, from
+              now. An app that imports its settings from Nocturne can dose with it.
             {/if}
           </p>
         {:else if profiles.current?.therapySettings?.length === 0}

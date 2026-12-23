@@ -39,7 +39,7 @@ afterEach(() => {
 describe("ProfileScheduleCard", () => {
   it.each(KINDS)("shows $kind and offers no change without a version", async ({ kind, title }) => {
     const view = await render(ProfileScheduleCard, { kind, profileName: "Loop", entries: [] });
-    await expect.element(page.getByText(title)).toBeVisible();
+    await expect.element(page.getByText(title, { exact: true })).toBeVisible();
     expect(page.getByRole("button").elements()).toHaveLength(0);
 
     await view.rerender({ entries: [{ time: "00:00", value: 54, low: 90, high: 126 }] });
@@ -50,7 +50,12 @@ describe("ProfileScheduleCard", () => {
   it.each(KINDS.filter(({ kind }) => kind !== "targetRange"))(
     "adds $kind blank and sends what was typed, with the version it was read from",
     async ({ kind, title, add }) => {
-      await render(ProfileScheduleCard, { kind, profileName: "Mine", entries: [], versionId: "v1" });
+      await render(ProfileScheduleCard, {
+        kind,
+        profileName: "Mine",
+        entries: [],
+        versionId: "v1",
+      });
       await page.getByRole("button", { name: add }).click();
 
       await expect.element(field(`${title} from 00:00`)).toHaveValue(null);
@@ -156,12 +161,12 @@ describe("ProfileScheduleCard", () => {
       entries: [{ time: "00:00", value: 0.8 }],
       versionId: "v1",
     });
-    expect(page.getByText(/may dose with these values/).elements()).toHaveLength(0);
+    expect(page.getByText(/can dose with these values/).elements()).toHaveLength(0);
 
     await page.getByRole("button", { name: "Edit Basal rates" }).click();
 
     await expect
-      .element(page.getByText(/An app that imports its settings from Nocturne may dose with/))
+      .element(page.getByText(/An app that imports its settings from Nocturne can dose with/))
       .toBeVisible();
   });
 
@@ -171,9 +176,7 @@ describe("ProfileScheduleCard", () => {
       profileName: "Mine",
       entries: [],
       versionId: "v1",
-      wrongUnitRules: [
-        { field: TherapyGlucoseField.Sensitivity, glucoseUnits: "mmol", above: 25 },
-      ],
+      wrongUnitRules: [{ field: TherapyGlucoseField.Sensitivity, glucoseUnits: "mmol", above: 25 }],
     });
     await page.getByRole("button", { name: "Set the insulin sensitivity" }).click();
     await type("Insulin sensitivity (ISF) from 00:00", "54");

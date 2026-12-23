@@ -18,18 +18,15 @@
     profileName: string;
     /** The names in use, which the copy cannot have */
     profileNames: readonly string[];
-    /** The uploaded profile whose recent update keeps the copy from becoming the default, if there is one */
+    /**
+     * The uploaded profile whose recent update keeps the copy from becoming the default, if there
+     * is one
+     */
     blockedBy?: ProfileOrigin;
     oncopied: (name: string) => void | Promise<void>;
   }
 
-  let {
-    open = $bindable(false),
-    profileName,
-    profileNames,
-    blockedBy,
-    oncopied,
-  }: Props = $props();
+  let { open = $bindable(false), profileName, profileNames, blockedBy, oncopied }: Props = $props();
 
   const taken = $derived(new Set(profileNames.map((name) => name.toLowerCase())));
 
@@ -118,15 +115,13 @@
             {#if blockedBy.lastUpdate}
               {blockedBy.profileName} had an update on {formatLongDate(blockedBy.lastUpdate)}.
             {/if}
-            An app that sent an update in the last 30 days may still dose with its own profile.
+            An app that sent an update in the last 30 days can still dose with its own profile.
             Nocturne must calculate with the same values as the app.
           </Alert.Description>
         </Alert.Root>
       {:else}
         <fieldset class="grid gap-2">
-          <legend class="mb-2 text-sm font-medium">
-            Use the copy as the default profile?
-          </legend>
+          <legend class="mb-2 text-sm font-medium">Use the copy as the default profile?</legend>
           <RadioGroup.Root
             value={becomesDefault ? "yes" : "no"}
             onValueChange={(value: string) => (becomesDefault = value === "yes")}
@@ -146,7 +141,7 @@
       <Alert.Root variant="warning">
         <TriangleAlert class="h-4 w-4" />
         <Alert.Description>
-          Other apps can read this profile. An app that imports its settings from Nocturne may dose
+          Other apps can read this profile. An app that imports its settings from Nocturne can dose
           with these values.
         </Alert.Description>
       </Alert.Root>

@@ -74,7 +74,7 @@ describe("activeProfileManager", () => {
 
   it("names the app that entered the profile when there is no data source, else none", () => {
     serve({ profileInUse: { ...MANAGED, dataSource: undefined } });
-    expect(activeProfileManager(["targets"], ["*"])?.app).toBe("Uploader");
+    expect(activeProfileManager(["targets"], ["*"])).toMatchObject({ app: "Uploader" });
 
     serve({ profileInUse: { ...MANAGED, dataSource: undefined, enteredBy: undefined } });
     expect(activeProfileManager(["targets"], ["*"])).toEqual({
