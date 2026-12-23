@@ -853,7 +853,7 @@ public class PasskeyControllerTests : IDisposable
 
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         ((RecoveryModeRedeemResponse)ok.Value!).Username.Should().Be("orphan");
-        _recoveryCodeService.Verify(r => r.InvalidateAllAsync(orphanId), Times.Once,
+        _recoveryCodeService.Verify(r => r.InvalidateAllAsync(orphanId, It.IsNotNull<DbUnitOfWork>()), Times.Once,
             "recovery codes the member may have lost stop working once someone else restores access");
         RecoveryCookieSet().Should().Contain("samesite=lax").And.Contain("httponly")
             .And.NotContain("domain=", "the session is spent on the host it was started from");
@@ -871,7 +871,7 @@ public class PasskeyControllerTests : IDisposable
 
         Assert.Equal(400, Assert.IsType<ObjectResult>(result.Result).StatusCode);
         RecoveryCookieSet().Should().BeNull();
-        _recoveryCodeService.Verify(r => r.InvalidateAllAsync(It.IsAny<Guid>()), Times.Never);
+        _recoveryCodeService.Verify(r => r.InvalidateAllAsync(It.IsAny<Guid>(), It.IsAny<DbUnitOfWork?>()), Times.Never);
     }
 
     [Fact]
@@ -4520,11 +4520,20 @@ public class PasskeyControllerTests : IDisposable
 
     #endregion
 
+    /// <summary>A code that verifies: it is spent once what it buys has run.</summary>
+    private static async Task<bool> SpendingAsync(Guid? subjectId, string code, Func<CancellationToken, Task>? withSpend)
+    {
+        if (withSpend is not null)
+            await withSpend(CancellationToken.None);
+        return true;
+    }
+
     [Fact]
     public async Task RecoveryVerify_WithAValidCode_EndsTheTrustOfEveryDevice()
     {
         var subjectId = await SeedMemberAsync("rhys", withPasskey: true);
-        _recoveryCodeService.Setup(s => s.VerifyAndConsumeAsync(subjectId, "ABCD-1234")).ReturnsAsync(true);
+        _recoveryCodeService.Setup(s => s.VerifyAndConsumeAsync(subjectId, "ABCD-1234", It.IsAny<Func<CancellationToken, Task>?>()))
+            .Returns(SpendingAsync);
 
         var result = await _controller.RecoveryVerify(
             new RecoveryVerifyRequest { Username = "rhys", Code = "ABCD-1234" });
@@ -4537,7 +4546,8 @@ public class PasskeyControllerTests : IDisposable
     public async Task RecoveryVerify_RecordsAnUnfinishedSignInRatherThanALogin()
     {
         var subjectId = await SeedMemberAsync("rhys", withPasskey: true);
-        _recoveryCodeService.Setup(s => s.VerifyAndConsumeAsync(subjectId, "ABCD-1234")).ReturnsAsync(true);
+        _recoveryCodeService.Setup(s => s.VerifyAndConsumeAsync(subjectId, "ABCD-1234", It.IsAny<Func<CancellationToken, Task>?>()))
+            .Returns(SpendingAsync);
 
         await _controller.RecoveryVerify(new RecoveryVerifyRequest { Username = "rhys", Code = "ABCD-1234" });
 
@@ -4557,7 +4567,7 @@ public class PasskeyControllerTests : IDisposable
     public async Task RecoveryVerify_WithARejectedCode_LeavesTrustedDevicesAlone()
     {
         var subjectId = await SeedMemberAsync("rhys", withPasskey: true);
-        _recoveryCodeService.Setup(s => s.VerifyAndConsumeAsync(subjectId, "WRONG")).ReturnsAsync(false);
+        _recoveryCodeService.Setup(s => s.VerifyAndConsumeAsync(subjectId, "WRONG", It.IsAny<Func<CancellationToken, Task>?>())).ReturnsAsync(false);
 
         await _controller.RecoveryVerify(new RecoveryVerifyRequest { Username = "rhys", Code = "WRONG" });
 
@@ -4585,7 +4595,7 @@ public class PasskeyControllerTests : IDisposable
         var objectResult = Assert.IsType<ObjectResult>(result.Result);
         Assert.Equal(400, objectResult.StatusCode);
         // The unknown username still goes through the same fixed-cost verify path.
-        _recoveryCodeService.Verify(s => s.VerifyAndConsumeAsync(null, "123456"), Times.Once);
+        _recoveryCodeService.Verify(s => s.VerifyAndConsumeAsync(null, "123456", It.IsAny<Func<CancellationToken, Task>?>()), Times.Once);
     }
 
     #region Relying-party host

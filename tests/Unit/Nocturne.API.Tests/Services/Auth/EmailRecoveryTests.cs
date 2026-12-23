@@ -693,7 +693,7 @@ public class EmailRecoveryTests : IDisposable
         var result = await RedeemAsync(await EmailedLinkAsync(), controller);
 
         result.Result.Should().BeOfType<OkObjectResult>();
-        recoveryCodes.Verify(r => r.InvalidateAllAsync(memberId), Times.Once);
+        recoveryCodes.Verify(r => r.InvalidateAllAsync(memberId, It.IsNotNull<DbUnitOfWork>()), Times.Once);
     }
 
     #endregion

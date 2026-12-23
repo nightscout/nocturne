@@ -374,7 +374,8 @@ public class PasskeyController : ControllerBase
         }
 
         var tenantId = _tenantAccessor.TenantId;
-        await using var db = await _dbContextFactory.CreateAsync();
+        await using var unit = await DbUnitOfWork.OpenAsync(_dbContextFactory);
+        var db = unit.Context;
         SubjectRecord? subject = null;
         string? session = null;
         var redeemed = await loginCodeService.RedeemAsync(
@@ -397,11 +398,11 @@ public class PasskeyController : ControllerBase
             },
             // The session is started inside the claim, so a session that cannot start leaves the code
             // unspent. Whoever held the member's own recovery codes, the member's way back in is now
-            // this enrolment, so codes they may have lost stop working.
+            // this enrolment, so codes they may have lost stop working, in the claim's own commit.
             withSpend: async (code, ct) =>
             {
                 session = await _recoverySession.IssueAsync(HttpContext, code.SubjectId, ct);
-                await _recoveryCodeService.InvalidateAllAsync(code.SubjectId);
+                await _recoveryCodeService.InvalidateAllAsync(code.SubjectId, unit);
             },
             HttpContext.GetClientAddress(),
             Request.Headers.UserAgent.ToString(),
@@ -582,8 +583,9 @@ public class PasskeyController : ControllerBase
     /// Verify a recovery code and issue a restricted recovery session
     /// </summary>
     /// <remarks>
-    /// Unlike <see cref="RecoveryModeRedeem"/>, the session starts after the code is spent, so a
-    /// session that cannot start costs one of the member's own codes; they hold several.
+    /// As in <see cref="RecoveryModeRedeem"/>, the session is started inside the spend, so a failure
+    /// before the member can be handed a session leaves the code unspent. The devices it stopped
+    /// trusting stay untrusted, which costs them one authenticator code each.
     /// </remarks>
     [HttpPost("recovery/verify")]
     [AllowAnonymous]
@@ -607,7 +609,9 @@ public class PasskeyController : ControllerBase
             tenantId, request.Username, activeOnly: true, _time.GetUtcNow().UtcDateTime, HttpContext.RequestAborted);
 
         // Unknown usernames go through the same verification; see IRecoveryCodeService.VerifyAndConsumeAsync.
-        var verified = await _recoveryCodeService.VerifyAndConsumeAsync(subject?.Id, request.Code);
+        string? session = null;
+        var verified = await _recoveryCodeService.VerifyAndConsumeAsync(
+            subject?.Id, request.Code, async _ => session = await StartRecoveryAsync(subject!.Id));
         if (!verified)
         {
             await _auditService.LogAsync(AuthAuditEventType.FailedAuth, subject?.Id, success: false,
@@ -619,8 +623,29 @@ public class PasskeyController : ControllerBase
 
         var subjectId = subject!.Id;
 
-        // A recovery code is what someone who lost their factors uses, so nothing an earlier
-        // sign-in left behind may shorten the next one.
+        // Not a completed login: the recovery session only enrols a passkey, and the sign-in with
+        // that passkey writes the success row.
+        await _auditService.LogAsync(AuthAuditEventType.Login, subjectId, success: false,
+            ipAddress: HttpContext.GetClientAddress(),
+            userAgent: Request.Headers.UserAgent.ToString(),
+            detailsJson: JsonSerializer.Serialize(new { method = "recovery_code", passkeyEnrolmentPending = true }));
+
+        _recoverySession.Present(HttpContext, session!);
+
+        return Ok(new RecoveryVerifyResponse
+        {
+            Success = true,
+            RemainingCodes = await _recoveryCodeService.GetRemainingCountAsync(subjectId),
+        });
+    }
+
+    /// <summary>
+    /// What one of the member's own recovery codes buys: a recovery session, whose code it returns. A
+    /// recovery code is what someone who lost their factors uses, so nothing an earlier sign-in left
+    /// behind may shorten the next one, and every trusted device goes first.
+    /// </summary>
+    private async Task<string> StartRecoveryAsync(Guid subjectId)
+    {
         var untrusted = await _trustedDevices.RevokeAllAsync(subjectId, HttpContext.RequestAborted);
         if (untrusted > 0)
         {
@@ -630,20 +655,7 @@ public class PasskeyController : ControllerBase
                 detailsJson: JsonSerializer.Serialize(new { all = true, count = untrusted, reason = "recovery_code" }));
         }
 
-        // Not a completed login: the recovery session only enrols a passkey, and the sign-in with
-        // that passkey writes the success row.
-        await _auditService.LogAsync(AuthAuditEventType.Login, subjectId, success: false,
-            ipAddress: HttpContext.GetClientAddress(),
-            userAgent: Request.Headers.UserAgent.ToString(),
-            detailsJson: JsonSerializer.Serialize(new { method = "recovery_code", passkeyEnrolmentPending = true }));
-
-        await _recoverySession.StartAsync(HttpContext, subjectId, HttpContext.RequestAborted);
-
-        return Ok(new RecoveryVerifyResponse
-        {
-            Success = true,
-            RemainingCodes = await _recoveryCodeService.GetRemainingCountAsync(subjectId),
-        });
+        return await _recoverySession.IssueAsync(HttpContext, subjectId, HttpContext.RequestAborted);
     }
 
     /// <summary>

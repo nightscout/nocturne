@@ -1,4 +1,7 @@
-namespace Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Auth;
+using Nocturne.Infrastructure.Data;
+
+namespace Nocturne.API.Services.Auth;
 
 /// <summary>
 /// Service for managing single-use recovery codes for break-glass account access.
@@ -38,13 +41,20 @@ public interface IRecoveryCodeService
     /// Verifies a recovery code and consumes it so it cannot be reused. A null subject id is
     /// padded to the same hashing cost as a known one and always fails.
     /// </summary>
-    Task<bool> VerifyAndConsumeAsync(Guid? subjectId, string code);
+    /// <param name="subjectId">Whose code it is; null when no such account is known.</param>
+    /// <param name="code">The code as it was typed.</param>
+    /// <param name="withSpend">
+    /// What the code buys, run only for a code that verified and before it is spent for good: when it
+    /// throws, the code stays live (<see cref="IRecoveryCodeRepository.TryConsumeAsync"/>).
+    /// </param>
+    Task<bool> VerifyAndConsumeAsync(Guid? subjectId, string code, Func<CancellationToken, Task>? withSpend = null);
 
     /// <summary>
     /// Invalidates every unused code the subject holds, so <see cref="WereCodesResetAsync"/>
-    /// prompts them for a fresh set.
+    /// prompts them for a fresh set. With <paramref name="unit"/>, commits with its owner's writes or
+    /// not at all.
     /// </summary>
-    Task InvalidateAllAsync(Guid subjectId);
+    Task InvalidateAllAsync(Guid subjectId, DbUnitOfWork? unit = null);
 
     /// <summary>Returns the number of unused recovery codes remaining for the subject.</summary>
     Task<int> GetRemainingCountAsync(Guid subjectId);

@@ -4,7 +4,6 @@ namespace Nocturne.Core.Contracts.Auth;
 /// Service for managing WebAuthn/FIDO2 passkey authentication.
 /// </summary>
 /// <seealso cref="ITotpService"/>
-/// <seealso cref="IRecoveryCodeService"/>
 /// <seealso cref="ISubjectService"/>
 public interface IPasskeyService
 {

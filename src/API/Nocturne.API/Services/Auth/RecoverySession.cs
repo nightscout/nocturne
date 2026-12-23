@@ -40,13 +40,6 @@ public sealed class RecoverySession(
     private static readonly IReadOnlyCollection<LoginCodePurpose> Purposes = [LoginCodePurpose.RecoverySession];
 
     /// <summary>
-    /// Starts a session for <paramref name="subjectId"/> on the request's tenant and hands it to the
-    /// caller (<see cref="IssueAsync"/>, <see cref="Present"/>).
-    /// </summary>
-    public async Task StartAsync(HttpContext http, Guid subjectId, CancellationToken ct) =>
-        Present(http, await IssueAsync(http, subjectId, ct));
-
-    /// <summary>
     /// Writes a session for <paramref name="subjectId"/> on the request's tenant and returns its
     /// code, without handing it to the caller. A session the member already had is ended
     /// (<see cref="LoginCodeService.SupersededBy"/>). Split from <see cref="Present"/> so a caller
