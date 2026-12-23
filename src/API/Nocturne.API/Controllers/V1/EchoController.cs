@@ -76,11 +76,22 @@ public class EchoController(TimeProvider timeProvider) : ControllerBase
     /// NIGHTSCOUT-COMPAT: Nightscout shows a value in the type it stores the field in. A stored record is matched
     /// by its own type here, so each value is shown as it was sent.
     /// </remarks>
-    private static Dictionary<string, object> FindObject(string? find) =>
-        find?.TrimStart().StartsWith('{') == true
-            ? JsonSerializer.Deserialize<Dictionary<string, object>>(find) ?? []
-            : LegacyFindQueryString.ToObject(QueryHelpers.ParseQuery(find)).GetValueOrDefault("find")
+    private static Dictionary<string, object> FindObject(string? find)
+    {
+        if (find?.TrimStart().StartsWith('{') != true)
+            return LegacyFindQueryString.ToObject(QueryHelpers.ParseQuery(find)).GetValueOrDefault("find")
                 as Dictionary<string, object> ?? [];
+
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, object>>(find) ?? [];
+        }
+        catch (JsonException)
+        {
+            // A read takes a find that does not parse as none (FindQuery.Parse).
+            return [];
+        }
+    }
 }
 
 /// <summary>How a v1 query is read.</summary>

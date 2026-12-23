@@ -63,6 +63,8 @@ public class V1ReadQueryIntegrationTests(ApiIntegrationTestFixture fixture, ITes
     [InlineData("/api/v1/entries/sgv?find[sgv][$foo]=1")]
     [InlineData("/api/v1/treatments?find[sgv][$foo]=1")]
     [InlineData("/api/v1/treatments/*?find[sgv][$foo]=1")]
+    [InlineData("/api/v1/treatments/0123456789abcdef01234567?find[sgv][$foo]=1")]
+    [InlineData("/api/v1/devicestatus/0123456789abcdef01234567?find[sgv][$foo]=1")]
     [InlineData("/api/v1/devicestatus?find[sgv][$foo]=1")]
     [InlineData("/api/v1/devicestatus/*?find[sgv][$foo]=1")]
     public async Task ADeleteThatCannotBeRead_IsRefusedWithTheReason(string path) =>

@@ -92,6 +92,13 @@ public class V1ReadRoutesIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     }
 
     [Theory]
+    [InlineData("/api/v1/echo/treatments?find={bad")]
+    [InlineData("/api/v1/echo/treatments/Note?find={bad}")]
+    [InlineData("/api/v1/echo/entries?find={bad")]
+    public async Task Echo_AnswersAFindThatDoesNotParse(string path) =>
+        (await GetAsync(path)).GetProperty("query").ValueKind.Should().Be(JsonValueKind.Object);
+
+    [Theory]
     [InlineData("/api/v1/echo/entries?find[sgv][$foo]=1")]
     [InlineData("/api/v1/echo/unknown")]
     public async Task Echo_RefusesWhatARead_Refuses(string path)

@@ -61,7 +61,7 @@ internal static class UploaderBatteryProperty
         if (Level(reading) is not { } level)
             return;
 
-        uploader["value"] = battery == 0 ? Volts(reading) : battery;
+        uploader["value"] = battery == 0 ? JsonValue.Create(Volts(reading)) : JsonValue.Create(battery);
         if (Volts(reading) is { } volts)
         {
             uploader["voltage"] = volts;

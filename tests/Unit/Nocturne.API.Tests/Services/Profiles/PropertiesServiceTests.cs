@@ -1715,7 +1715,7 @@ public class PropertiesServiceTests
         var ddata = CreateTestDData();
         ddata.DeviceStatus =
         [
-            new() { Id = "a", Device = "openaps://rig", Mills = now - 60_000, Uploader = new() { Battery = battery } },
+            new() { Id = "0123456789abcdef01234567", Device = "openaps://rig", Mills = now - 60_000, Uploader = new() { Battery = battery } },
             new() { Id = "b", Device = "", Mills = now - 60_000, Uploader = new() { Battery = 90 } },
             new() { Id = "c", Device = "old", Mills = now - 31 * 60_000, Uploader = new() { Battery = 1 } },
         ];
@@ -1733,7 +1733,7 @@ public class PropertiesServiceTests
         var devices = upbat.GetProperty("devices");
         devices.EnumerateObject().Select(d => d.Name).Should().BeEquivalentTo("openaps://rig", "uploader");
         devices.GetProperty("openaps://rig").GetProperty("name").GetString().Should().Be("rig");
-        devices.GetProperty("openaps://rig").GetProperty("statuses")[0].GetProperty("_id").GetString().Should().Be("a");
+        devices.GetProperty("openaps://rig").GetProperty("statuses")[0].GetProperty("_id").GetString().Should().Be("0123456789abcdef01234567");
     }
 
     [Fact]

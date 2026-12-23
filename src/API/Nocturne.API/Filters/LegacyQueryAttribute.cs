@@ -14,8 +14,9 @@ namespace Nocturne.API.Filters;
 /// </summary>
 /// <remarks>
 /// Belongs on every v1 action that applies the request's <c>find</c>. An action that ignores it, such as
-/// <c>entries/current</c>, answers a bad one in Nightscout too, and so does a read or delete of one record by
-/// its ObjectId. A caller without the scope is answered 401 or 403 before the query is judged.
+/// <c>entries/current</c>, answers a bad one in Nightscout too, and so do an entry's own routes and
+/// <c>echo</c> for an ObjectId, which replaces the whole query. A treatment or device status route adds its id to the
+/// query instead, so there a bad find is refused before anything is deleted. A caller without the scope is answered 401 or 403 before the query is judged.
 /// </remarks>
 /// <param name="collection">
 /// The collection the action queries, or <see langword="null"/> when its <c>storage</c> or <c>echo</c> route
@@ -41,7 +42,8 @@ public sealed class LegacyQueryAttribute(string? collection = null) : ActionFilt
     public override void OnActionExecuting(ActionExecutingContext context)
     {
         var route = context.RouteData.Values;
-        if (MongoObjectId.IsObjectIdAnyCase((route["id"] ?? route["spec"]) as string))
+        var entryId = collection == "entries" ? route["id"] ?? route["spec"] : null;
+        if (MongoObjectId.IsObjectIdAnyCase((entryId ?? (route.ContainsKey("echo") ? route["spec"] : null)) as string))
             return;
 
         var queried = (collection ?? route["storage"] as string ?? route["echo"] as string ?? "").ToLowerInvariant();
