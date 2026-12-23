@@ -7,6 +7,8 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 
 namespace Nocturne.Connectors.Core.Utilities;
 
@@ -95,8 +97,9 @@ public static class ConnectorFaults
         UnusableConnectorAddressException or UriFormatException => ConnectorSyncReason.RequestRefused,
         HttpRequestException { StatusCode: { } status } => ReasonOf(status),
         HttpRequestException { HttpRequestError: not HttpRequestError.Unknown }
-            or HttpIOException or SocketException or TimeoutException =>
+            or HttpIOException or SocketException or TimeoutException or TimeoutRejectedException =>
             ConnectorSyncReason.SourceUnreachable,
+        BrokenCircuitException => ConnectorSyncReason.SourceUnavailable,
         JsonException or InvalidDataException => ConnectorSyncReason.AnswerUnreadable,
         _ => null,
     };

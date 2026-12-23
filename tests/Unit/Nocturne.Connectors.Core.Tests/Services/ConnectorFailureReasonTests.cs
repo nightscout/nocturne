@@ -11,6 +11,8 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Outbound;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Services;
@@ -47,6 +49,8 @@ public class ConnectorFailureReasonTests
         { "socket in a read", new IOException("read", new SocketException((int)SocketError.ConnectionReset)), ConnectorSyncReason.SourceUnreachable },
         { "cut off body", new HttpIOException(HttpRequestError.ResponseEnded), ConnectorSyncReason.SourceUnreachable },
         { "request timeout", new TaskCanceledException("timeout", new TimeoutException()), ConnectorSyncReason.SourceUnreachable },
+        { "resilience timeout", new TimeoutRejectedException("timeout", new OperationCanceledException()), ConnectorSyncReason.SourceUnreachable },
+        { "open circuit", new BrokenCircuitException(), ConnectorSyncReason.SourceUnavailable },
         { "unknown host refused", new OutboundRefusedException("Could not find 'x'"), ConnectorSyncReason.SourceUnreachable },
         { "final refusal", new OutboundRefusedException("link-local", isFinal: true), ConnectorSyncReason.RequestRefused },
         { "bad address", new UnusableConnectorAddressException("must be http"), ConnectorSyncReason.RequestRefused },

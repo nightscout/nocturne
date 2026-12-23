@@ -1005,7 +1005,7 @@ public class ConnectorBackgroundServiceTests
         var sut = new TestConnectorBackgroundService(
             new SyncResult { Success = true },
             logger,
-            onSync: () => throw new OperationCanceledException("The request was canceled due to the configured HttpClient.Timeout."));
+            onSync: () => throw new OperationCanceledException("The operation was canceled."));
 
         var run = () => RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant);
 
@@ -1013,7 +1013,7 @@ public class ConnectorBackgroundServiceTests
         logger.Messages.Should().NotContain(m => m.Contains("exceeded"));
         VerifyUnhealthyWrite(
             configServiceMock,
-            "OperationCanceledException: The request was canceled due to the configured HttpClient.Timeout.",
+            "OperationCanceledException: The operation was canceled.",
             ConnectorSyncReason.Failed);
     }
 
