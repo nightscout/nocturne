@@ -162,6 +162,21 @@ public class ProfileProjectionIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task V3Patch_OfTheProjectedDocument_StoresItWithThePatch()
+    {
+        var client = CreateAuthenticatedClient();
+        await SeedSchedulesAsync(client);
+        var id = (await ProjectedAsync(client)).GetProperty("_id").GetString();
+
+        var patched = await client.PatchAsJsonAsync($"/api/v3/profile/{id}", new { enteredBy = "someone" });
+
+        patched.StatusCode.Should().Be(HttpStatusCode.OK, await patched.Content.ReadAsStringAsync());
+        var stored = (await GetAsync(client, $"/api/v3/profile/{id}")).GetProperty("result");
+        stored.GetProperty("enteredBy").GetString().Should().Be("someone");
+        stored.GetProperty("store").EnumerateObject().Single().Value.GetProperty("basal")[0].GetProperty("value").GetDouble().Should().Be(0.8);
+    }
+
+    [Fact]
     public async Task V3Put_OfTheProjectedDocument_StoresIt()
     {
         var client = CreateAuthenticatedClient();

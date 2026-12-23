@@ -287,12 +287,19 @@ public class SettingsController : BaseV3Controller<Settings>
         settings.Id = TextOf(document, "_id");
         settings.Key = stored?.Key ?? identifier;
         settings.SrvCreated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        settings.CreatedAt = CreatedAtOf(document);
         var written = (await _settings.CreateSettingsAsync([settings], cancellationToken)).Single();
 
         return replaces
             ? V3DeduplicatedAs(written.Key, written.SrvModified)
             : V3Inserted(nameof(GetSettingsById), written.Key);
     }
+
+    /// <summary>The <c>created_at</c> Nightscout gives a v3 upload: its <c>date</c> as text, or null when no text can hold it.</summary>
+    private static string? CreatedAtOf(JsonElement document) =>
+        document.GetProperty("date").GetInt64() is var mills && mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
+            ? IsoTimestamp.FromUnixMilliseconds(mills)
+            : null;
 
     private static string? TextOf(JsonElement document, string field) =>
         document.TryGetProperty(field, out var value)
@@ -375,6 +382,7 @@ public class SettingsController : BaseV3Controller<Settings>
         }
 
         settings.SrvModified = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        settings.CreatedAt = CreatedAtOf(settingsData);
         var outcome = await _settings.PutSettingsAsync(id, settings, cancellationToken);
         _logger.LogDebug("PUT of settings with ID {Id}: {Outcome}", id, outcome);
 

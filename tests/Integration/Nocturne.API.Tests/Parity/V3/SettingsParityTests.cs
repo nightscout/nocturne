@@ -204,12 +204,30 @@ public class SettingsParityTests : ParityTestBase
     #region UPDATE - PUT /api/v3/settings/{id}
 
     [Fact]
+    public async Task Create_Repeated_ReturnsSameShape()
+    {
+        foreach (var amount in new[] { 100, 101 })
+        {
+            await AssertPostParityAsync("/api/v3/settings", new
+            {
+                identifier = "parity-repeat", size = amount,
+                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(), utcOffset = 0, app = "test",
+            });
+        }
+
+        await AssertGetParityAsync("/api/v3/settings");
+    }
+
+    [Fact]
     public async Task Update_NotFound_ReturnsSameShape()
     {
         var settings = new
         {
             type = "thresholds",
-            value = new { bgHigh = 280 }
+            value = new { bgHigh = 280 },
+            date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+            utcOffset = 0,
+            app = "test"
         };
 
         await AssertPutParityAsync("/api/v3/settings/nonexistent123456789012", settings);

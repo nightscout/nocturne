@@ -232,12 +232,29 @@ public class DeviceStatusParityTests : ParityTestBase
     #region UPDATE - PUT /api/v3/devicestatus/{id}
 
     [Fact]
+    public async Task Create_Repeated_ReturnsSameShape()
+    {
+        foreach (var amount in new[] { 100, 101 })
+        {
+            await AssertPostParityAsync("/api/v3/devicestatus", new
+            {
+                device = "test-device", uploaderBattery = amount,
+                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(), utcOffset = 0, app = "test",
+            });
+        }
+
+        await AssertGetParityAsync("/api/v3/devicestatus");
+    }
+
+    [Fact]
     public async Task Update_NotFound_ReturnsSameShape()
     {
         var status = new
         {
             device = "openaps://test",
-            created_at = TestTimeProvider.GetTestTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+            date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+            utcOffset = 0,
+            app = "test"
         };
 
         await AssertPutParityAsync("/api/v3/devicestatus/nonexistent123456789012", status);

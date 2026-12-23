@@ -404,14 +404,13 @@ public class ProfileController : BaseV3Controller<Profile>
         if (EmptyBodyRefusal(patchData) is { } empty)
             return empty;
 
-        if (await _projectionService.GetProfileByIdAsync(id, cancellationToken) is not { } served)
+        if ((await _projectionService.GetProfileByIdAsync(id, cancellationToken) ?? await ProjectedAsync(id, cancellationToken)) is not { } served)
             return await ProfileMissingAsync(id, cancellationToken);
 
         if (UnwrittenUpdateAnswer(V3Collection.Profile, patchData, ToV3Document(served, served.Id), id, replace: false) is { } refused)
             return refused;
 
-        // The document as stored, since the write takes it whole. One served from the schedules alone is not stored yet,
-        // and this write stores it, as a PUT of it does.
+        // The document as stored, since the write takes it whole.
         var profile = await _projectionService.GetStoredProfileByIdAsync(id, cancellationToken) ?? served;
         JsonMergePatch.ApplyClientPatch(profile, patchData);
         _documentProcessingService.SanitizeNamed(profile, JsonMergePatch.NamesOf(patchData));
@@ -423,6 +422,16 @@ public class ProfileController : BaseV3Controller<Profile>
             _ => V3Patched(),
         };
     }
+
+    /// <summary>
+    /// The document v1 serves from the schedules of a tenant that stores none, when <paramref name="id"/> is its id. A
+    /// patch of it stores it, as a PUT of it does.
+    /// </summary>
+    private async Task<Profile?> ProjectedAsync(string id, CancellationToken ct) =>
+        await _projectionService.GetProjectedProfileAsync(ct) is { } projected
+        && MongoObjectId.Coerce(projected.Id) == MongoObjectId.Coerce(id)
+            ? projected
+            : null;
 
     private ActionResult NothingToWrite() =>
         CreateV3ErrorResponse(400, "Invalid request body", ProfileUpdate.NothingToWriteMessage);

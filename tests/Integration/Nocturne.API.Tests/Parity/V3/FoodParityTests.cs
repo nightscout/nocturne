@@ -236,6 +236,19 @@ public class FoodParityTests : ParityTestBase
     #region UPDATE - PUT /api/v3/food/{id}
 
     [Fact]
+    public async Task Create_Repeated_ReturnsSameShape()
+    {
+        foreach (var amount in new[] { 100, 101 })
+        {
+            await AssertPostParityAsync("/api/v3/food", new
+            {
+                type = "food", name = "Apple", carbs = amount,
+                date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(), utcOffset = 0, app = "test",
+            });
+        }
+    }
+
+    [Fact]
     public async Task Update_NotFound_ReturnsSameShape()
     {
         var food = new
@@ -243,7 +256,10 @@ public class FoodParityTests : ParityTestBase
             type = "food",
             name = "Updated Food",
             category = "Test",
-            carbs = 30
+            carbs = 30,
+            date = TestTimeProvider.GetTestTime().ToUnixTimeMilliseconds(),
+            utcOffset = 0,
+            app = "test"
         };
 
         await AssertPutParityAsync("/api/v3/food/nonexistent123456789012", food);
