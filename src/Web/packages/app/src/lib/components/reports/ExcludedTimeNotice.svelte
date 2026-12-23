@@ -60,13 +60,7 @@
    * the readings.
    */
   export async function settle(): Promise<void> {
-    await Promise.all(
-      reads.map(async ({ query }) => {
-        if (query.current) return;
-        await query.refresh();
-        if (!query.current) throw new Error("The excluded time is not known");
-      })
-    );
+    await Promise.all(reads.map(({ query }) => (query.current ? undefined : query.refresh())));
   }
   setReportPrintPreparation(settle);
 </script>

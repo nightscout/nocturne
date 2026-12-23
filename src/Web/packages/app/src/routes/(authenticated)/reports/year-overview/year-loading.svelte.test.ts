@@ -102,6 +102,11 @@ describe("year overview page loading", () => {
     });
 
     it("stops the print when it cannot be read, also where Print came before the years", async () => {
+      let discover!: () => void;
+      const years = { years: [2025], availableDataSources: [] };
+      requests.metadata.mockImplementation(
+        () => new Promise((resolve) => (discover = () => resolve(years)))
+      );
       excluded.answer = () => {
         throw new Error("down");
       };
@@ -109,7 +114,9 @@ describe("year overview page loading", () => {
       window.addEventListener("unhandledrejection", failed);
       try {
         await render(Harness);
+        await vi.waitFor(() => expect(requests.metadata).toHaveBeenCalledOnce());
         await page.getByRole("button", { name: "Prepare print" }).click();
+        discover();
 
         await vi.waitFor(() => expect(failed).toHaveBeenCalled());
         await expect.element(page.getByTestId("print-ready")).toMatchTextContent("false");
