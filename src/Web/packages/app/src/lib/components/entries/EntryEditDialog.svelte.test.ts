@@ -717,13 +717,13 @@ describe("EntryEditDialog saves", () => {
         await saveButton().click();
         await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
         await expect.element(saveButton()).toBeEnabled();
+        expect(refreshAll).not.toHaveBeenCalled();
         return view;
       }
 
       it("waits while the dialog is open, and runs once after the second save", async () => {
         const onClose = vi.fn();
         await savePartly(onClose);
-        expect(refreshAll).not.toHaveBeenCalled();
         await expect.element(page.getByLabelText("Carbs (g)")).toHaveValue(30);
 
         await saveButton().click();
