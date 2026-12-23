@@ -72,9 +72,12 @@ Every platform's credentials can be supplied two ways. Pick whichever fits your 
 2. Go to **Platform > Administration > Integrations**.
 3. Find the platform's card, fill in its fields, turn the **Enabled** switch on, and select **Save**.
 
-Credentials entered here are **encrypted at rest** and stored per-instance. The fields are
-write-only: once saved, a field shows a **Set** badge and the input stays blank. Leave it
-blank on a later save to keep the existing value.
+Credentials entered here are **encrypted at rest** and stored per-instance. A saved
+field shows a **Set** badge.
+
+- A secret, such as a token, is never shown again. Leave its field blank to keep the saved value.
+- A field that is not a secret, such as an ID or an address, shows the saved value. Clear an
+  optional field and select **Save** to remove its value. You cannot clear a required field.
 
 <Callout type="warning" title="Restart after saving">
 
