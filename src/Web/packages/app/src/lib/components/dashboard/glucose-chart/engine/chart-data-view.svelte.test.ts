@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
-import type { DashboardChartData } from "@nocturne/api-client";
+import { BasalDeliveryOrigin, type DashboardChartData } from "@nocturne/api-client";
 import { transformChartData } from "@nocturne/charts/core";
 import { PUMP_SYNC_STALE_MS } from "@nocturne/charts/core";
 import {
@@ -241,6 +241,47 @@ describe("createStaticChartView", () => {
 
     expect(engine.scheduledBasalData.map((p) => p.rate)).toEqual([undefined, undefined]);
     expect(engine.hasScheduledBasal).toBe(false);
+  });
+
+  it("marks each stretch with no known rate as a gap, up to the next point or the window's end", () => {
+    const engine = engineFor({
+      maxBasalRate: 2,
+      basalSeries: [
+        { timestamp: at(0), rate: 0.8 },
+        { timestamp: at(20), origin: BasalDeliveryOrigin.Unknown },
+        { timestamp: at(30), rate: 2 },
+        { timestamp: at(40), origin: BasalDeliveryOrigin.Unknown },
+      ],
+    });
+
+    expect(engine.basalGaps).toEqual([
+      { start: date(20), end: date(30) },
+      { start: date(40), end: new Date(TO) },
+    ]);
+    expect(engine.finders.findBasalValue(engine.basalData, date(25))?.rate).toBeUndefined();
+  });
+
+  it("draws a gap that fills the window only for a person with a pump", () => {
+    const basalSeries = [{ timestamp: at(0), origin: BasalDeliveryOrigin.Unknown }];
+
+    const without = engineFor({ basalSeries });
+    expect([without.basalData, without.basalGaps, without.maxBasalRate]).toEqual([[], [], 0]);
+
+    const formerly = engineFor({ basalSeries, lastPumpSyncMills: at(-5 * 24 * 60) });
+    expect(formerly.basalGaps).toEqual([]);
+
+    const pump = engineFor({ basalSeries, lastPumpSyncMills: at(-60) });
+    expect(pump.basalGaps).toEqual([{ start: date(0), end: new Date(TO) }]);
+    expect(pump.maxBasalRate).toBe(1);
+  });
+
+  it("gives a gap after a suspension a track to be drawn on", () => {
+    const engine = engineFor({
+      basalSeries: [{ timestamp: at(0), rate: 0 }, { timestamp: at(9) }],
+    });
+
+    expect(engine.basalGaps).toHaveLength(1);
+    expect(engine.maxBasalRate).toBe(1);
   });
 
   it("marks basal stale from the last pump sync to the end of the window", () => {

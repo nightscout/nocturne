@@ -14,6 +14,7 @@
   import * as tz from "#lib/api/generated/timezoneTimelines.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { plural } from "#lib/utils/plural.js";
   import { formatDateTime, formatList, formatMediumDate } from "#lib/utils/formatting.js";
   import {
     RecorrectOutcomeKind,
@@ -68,6 +69,13 @@
       default:
         return `${name}: re-import failed.`;
     }
+  }
+
+  function corrected(result: RecorrectOutcome): boolean {
+    return (
+      result.outcome === RecorrectOutcomeKind.Resynced ||
+      result.outcome === RecorrectOutcomeKind.CutShort
+    );
   }
 
   function isOrigin(e: TimezoneTimelineEntry): boolean {
@@ -235,6 +243,12 @@
           {#each recorrectOutcomes as o (o.connectorId)}
             <li>
               {outcomeText(namesByConnector.get(o.connectorId) ?? o.connectorId ?? "", o)}
+              {#if corrected(o) && o.unreadable}
+                {plural(o.unreadable, [
+                  "Nocturne could not read # record. If Nocturne already has a copy of it, the time of that copy did not change.",
+                  "Nocturne could not read # records. If Nocturne already has a copy of a record, the time of that copy did not change.",
+                ])}
+              {/if}
             </li>
           {/each}
         </ul>

@@ -2,6 +2,7 @@
   import { LegacyConsumableKind, PumpModeState, type SystemEventType } from "./enums.js";
   import TextureSwatch from "./print/TextureSwatch.svelte";
   import BgCheckSwatch from "./legend/BgCheckSwatch.svelte";
+  import BasalGapSwatch from "./legend/BasalGapSwatch.svelte";
   import SensorErrorSwatch from "./legend/SensorErrorSwatch.svelte";
   import type { Snippet } from "svelte";
   import { cn } from "@nocturne/ui/utils";
@@ -100,6 +101,8 @@
     hasExcludedTime?: boolean;
     /** Hatched basal: inferred from the schedule, or past the pump's last sync. */
     hasUnreportedBasal?: boolean;
+    /** Part of the time in view has no known basal rate, so the basal track hatches it. */
+    hasBasalGap?: boolean;
     hasScheduledBasal?: boolean;
     /** Toggles left out, for tracks the host has no data for (e.g. a scope it was not granted). */
     omitted?: readonly LegendToggle[];
@@ -143,6 +146,7 @@
     hasInvalidReadings = false,
     hasExcludedTime = false,
     hasUnreportedBasal = false,
+    hasBasalGap = false,
     hasScheduledBasal = false,
     glucoseUnits,
     locale,
@@ -245,6 +249,7 @@
   <div class="h-3 w-3 rounded-sm bg-muted-foreground/15"></div>
 {/snippet}
 {#snippet hatchSwatch()}<TextureSwatch texture="basal-unreported" color="transparent" />{/snippet}
+{#snippet basalGapSwatch()}<BasalGapSwatch />{/snippet}
 {#snippet overrideIcon()}
   <div class="w-3 h-2 rounded border border-pump-mode-boost bg-pump-mode-boost opacity-30"></div>
 {/snippet}
@@ -321,6 +326,9 @@
   {/if}
   {#if hasUnreportedBasal}
     {@render printKey(hatchSwatch, labels.notReportedByPump)}
+  {/if}
+  {#if hasBasalGap}
+    {@render legendIndicator(basalGapSwatch, labels.noBasalSchedule)}
   {/if}
   {#if !omitted.includes("iob")}
     {@render legendToggle(showIob, onToggleIob, labels.iob, iobIcon)}

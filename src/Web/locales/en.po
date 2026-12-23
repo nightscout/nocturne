@@ -134,37 +134,32 @@ msgstr "Failed to deny the request."
 #~ msgid "Quick Connect"
 #~ msgstr "Quick Connect"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Automatically configure xDrip+ with your Nocturne instance."
 msgstr "Automatically configure xDrip+ with your Nocturne instance."
 
-#: src/lib/components/XdripQuickConnect.svelte
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "<0/> Open in xDrip+"
-msgstr "<0/> Open in xDrip+"
+#~ msgid "<0/> Open in xDrip+"
+#~ msgstr "<0/> Open in xDrip+"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Or scan from another device"
 msgstr "Or scan from another device"
 
-#: src/lib/components/XdripQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "QR code to connect xDrip+"
-msgstr "QR code to connect xDrip+"
+#~ msgid "QR code to connect xDrip+"
+#~ msgstr "QR code to connect xDrip+"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Scan this QR code with your phone's camera"
 msgstr "Scan this QR code with your phone's camera"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Or open this link on your phone"
 msgstr "Or open this link on your phone"
 
 #~ msgid "Enter Authorization Code"
 #~ msgstr "Enter Authorization Code"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "If xDrip+ shows an authorization code, enter it here."
 msgstr "If xDrip+ shows an authorization code, enter it here."
 
@@ -205,9 +200,8 @@ msgstr "<0/> Approve"
 msgid "<0/> Continue"
 msgstr "<0/> Continue"
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "<0/> Waiting for data from xDrip+..."
-msgstr "<0/> Waiting for data from xDrip+..."
+#~ msgid "<0/> Waiting for data from xDrip+..."
+#~ msgstr "<0/> Waiting for data from xDrip+..."
 
 #~ msgid "<0/> Connected! Data is flowing from xDrip+."
 #~ msgstr "<0/> Connected! Data is flowing from xDrip+."
@@ -215,7 +209,7 @@ msgstr "<0/> Waiting for data from xDrip+..."
 #~ msgid "No data from xDrip+ yet. This is normal if xDrip+ hasn't had a new reading."
 #~ msgstr "No data from xDrip+ yet. This is normal if xDrip+ hasn't had a new reading."
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/WaitForData.svelte
 msgid "Check now"
 msgstr "Check now"
 
@@ -3230,7 +3224,9 @@ msgid "Scan this QR code with your phone's camera to open {0} and start the conn
 msgstr "Scan this QR code with your phone's camera to open {0} and start the connection."
 
 #. 0: app ? app.name \\: ''
+#. 0: app.name
 #: src/lib/components/connectors/UploaderSetupView.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "QR code to connect {0}"
 msgstr "QR code to connect {0}"
 
@@ -13001,27 +12997,23 @@ msgstr "These notes will be pre-filled when applying this preset."
 #~ msgid "Delete Preset"
 #~ msgstr "Delete Preset"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Opening xDrip+"
-msgstr "Opening xDrip+"
+#~ msgid "Opening xDrip+"
+#~ msgstr "Opening xDrip+"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Redirecting to xDrip+ to start the connection..."
-msgstr "Redirecting to xDrip+ to start the connection..."
+#~ msgid "Redirecting to xDrip+ to start the connection..."
+#~ msgstr "Redirecting to xDrip+ to start the connection..."
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Connect xDrip+"
-msgstr "Connect xDrip+"
+#~ msgid "Connect xDrip+"
+#~ msgstr "Connect xDrip+"
 
 #~ msgid "xDrip+ didn't open automatically. You can try these options:"
 #~ msgstr "xDrip+ didn't open automatically. You can try these options:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/ConnectPage.svelte
 msgid "Manual setup"
 msgstr "Manual setup"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In xDrip+, go to Settings > Cloud Upload > Nocturne, enter this URL:"
 msgstr "In xDrip+, go to Settings > Cloud Upload > Nocturne, enter this URL:"
 
@@ -13031,9 +13023,8 @@ msgstr "In xDrip+, go to Settings > Cloud Upload > Nocturne, enter this URL:"
 #~ msgid "Don't have xDrip+ installed?"
 #~ msgstr "Don't have xDrip+ installed?"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "<0/> Download xDrip+"
-msgstr "<0/> Download xDrip+"
+#~ msgid "<0/> Download xDrip+"
+#~ msgstr "<0/> Download xDrip+"
 
 #~ msgid "Connect a Data Source - Setup - Nocturne"
 #~ msgstr "Connect a Data Source - Setup - Nocturne"
@@ -15329,24 +15320,20 @@ msgstr "An unexpected error occurred"
 msgid "Go home"
 msgstr "Go home"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Scan the QR with Prelude, then approve the code it shows you here."
 msgstr "Scan the QR with Prelude, then approve the code it shows you here."
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/PreludeQuickConnect.svelte
-msgid "QR code to connect Prelude"
-msgstr "QR code to connect Prelude"
+#~ msgid "QR code to connect Prelude"
+#~ msgstr "QR code to connect Prelude"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "<0/> Open in Prelude"
-msgstr "<0/> Open in Prelude"
+#~ msgid "<0/> Open in Prelude"
+#~ msgstr "<0/> Open in Prelude"
 
 #~ msgid "In Prelude, tap Settings → Account → Connect with QR and scan this code"
 #~ msgstr "In Prelude, tap Settings → Account → Connect with QR and scan this code"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Prelude displays a short code after it scans. Enter it here to approve."
 msgstr "Prelude displays a short code after it scans. Enter it here to approve."
 
@@ -17433,35 +17420,31 @@ msgstr "Choose a slug and display name for your Nocturne instance. The slug is a
 #~ msgid "We're streaming entries, treatments, and profiles from your Nightscout into Nocturne's store. You can navigate away — this continues in the background."
 #~ msgstr "We're streaming entries, treatments, and profiles from your Nightscout into Nocturne's store. You can navigate away — this continues in the background."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Opening Prelude"
-msgstr "Opening Prelude"
+#~ msgid "Opening Prelude"
+#~ msgstr "Opening Prelude"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Redirecting to Prelude to start the connection..."
-msgstr "Redirecting to Prelude to start the connection..."
+#~ msgid "Redirecting to Prelude to start the connection..."
+#~ msgstr "Redirecting to Prelude to start the connection..."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Connect Prelude"
-msgstr "Connect Prelude"
+#~ msgid "Connect Prelude"
+#~ msgstr "Connect Prelude"
 
 #~ msgid "Prelude didn't open automatically. You can try these options:"
 #~ msgstr "Prelude didn't open automatically. You can try these options:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In Prelude, open Settings > Account > Connect with QR (or use Manual setup), and enter this URL:"
 msgstr "In Prelude, open Settings > Account > Connect with QR (or use Manual setup), and enter this URL:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Then approve the code Prelude shows you back on this site."
 msgstr "Then approve the code Prelude shows you back on this site."
 
 #~ msgid "Don't have Prelude installed?"
 #~ msgstr "Don't have Prelude installed?"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "<0/> Download Prelude"
-msgstr "<0/> Download Prelude"
+#~ msgid "<0/> Download Prelude"
+#~ msgstr "<0/> Download Prelude"
 
 #~ msgid "GlucoseChartContext"
 #~ msgstr "GlucoseChartContext"
@@ -28881,13 +28864,11 @@ msgstr "Each row is one hour of the day. Each column is one horizon. The color o
 #~ msgid "The link expires in {0}. They must sign in or create an account to accept."
 #~ msgstr "The link expires in {0}. They must sign in or create an account to accept."
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "<0/> Connected. Data is flowing from xDrip+."
-msgstr "<0/> Connected. Data is flowing from xDrip+."
+#~ msgid "<0/> Connected. Data is flowing from xDrip+."
+#~ msgstr "<0/> Connected. Data is flowing from xDrip+."
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "No data from xDrip+ yet. This is normal when xDrip+ has no new reading."
-msgstr "No data from xDrip+ yet. This is normal when xDrip+ has no new reading."
+#~ msgid "No data from xDrip+ yet. This is normal when xDrip+ has no new reading."
+#~ msgstr "No data from xDrip+ yet. This is normal when xDrip+ has no new reading."
 
 #: src/lib/connectors/google-health-error.svelte.ts
 msgid "A page or connection error occurred. Reload the page. If this continues, report the technical code."
@@ -29601,21 +29582,17 @@ msgstr "Where you were"
 msgid "Are you sure you want to delete this tracker definition? This action cannot be undone. Any active instances using this definition will remain, but you will not be able to start new ones."
 msgstr "Are you sure you want to delete this tracker definition? This action cannot be undone. Any active instances using this definition will remain, but you will not be able to start new ones."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Prelude did not open automatically. You can try these options:"
-msgstr "Prelude did not open automatically. You can try these options:"
+#~ msgid "Prelude did not open automatically. You can try these options:"
+#~ msgstr "Prelude did not open automatically. You can try these options:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Prelude not installed?"
-msgstr "Prelude not installed?"
+#~ msgid "Prelude not installed?"
+#~ msgstr "Prelude not installed?"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "xDrip+ did not open automatically. You can try these options:"
-msgstr "xDrip+ did not open automatically. You can try these options:"
+#~ msgid "xDrip+ did not open automatically. You can try these options:"
+#~ msgstr "xDrip+ did not open automatically. You can try these options:"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "xDrip+ not installed?"
-msgstr "xDrip+ not installed?"
+#~ msgid "xDrip+ not installed?"
+#~ msgstr "xDrip+ not installed?"
 
 #: src/routes/(unauthenticated)/auth/handoff/+page.svelte
 msgid "This sign-in link did not work"
@@ -32254,18 +32231,16 @@ msgstr "Invalid or expired device code. Check the code and try again."
 msgid "Could not approve the device. The code possibly expired."
 msgstr "Could not approve the device. The code possibly expired."
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Quick connect"
 msgstr "Quick connect"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In Prelude, select Settings → Account → Connect with QR and scan this code"
 msgstr "In Prelude, select Settings → Account → Connect with QR and scan this code"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
 #: src/lib/components/connectors/UploaderSetupView.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Enter authorization code"
 msgstr "Enter authorization code"
 
@@ -34288,7 +34263,7 @@ msgstr "<0>Storage.</0> The container images account for about 2.5 GB before any
 msgid "Full installation guide <0/>"
 msgstr "Full installation guide <0/>"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Then select \"Connect to Nocturne\" to authorize."
 msgstr "Then select \"Connect to Nocturne\" to authorize."
 
@@ -37644,7 +37619,9 @@ msgstr "<0/> Copy the file"
 #~ msgstr "Download the file first. Then you can copy it."
 
 #. 0: guide.fileName
+#. 0: app.name
 #: ../portal/src/lib/components/docs/EnvFileGenerator.svelte
+#: src/lib/components/quick-connect/ConnectPage.svelte
 msgid "<0/> Download {0}"
 msgstr "<0/> Download {0}"
 
@@ -66829,6 +66806,53 @@ msgstr "We could not find your default profile, so its target range cannot chang
 #: src/lib/components/alerts/receipts.svelte.ts
 msgid "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
 msgstr "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
+
+#. 0: app.name
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
+msgid "<0/> Open in {0}"
+msgstr "<0/> Open in {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Opening {0}"
+msgstr "Opening {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Redirecting to {0} to start the connection..."
+msgstr "Redirecting to {0} to start the connection..."
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "Connect {0}"
+msgstr "Connect {0}"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "{0} did not open automatically. You can try these options:"
+msgstr "{0} did not open automatically. You can try these options:"
+
+#. 0: app.name
+#: src/lib/components/quick-connect/ConnectPage.svelte
+msgid "{0} not installed?"
+msgstr "{0} not installed?"
+
+#. 0: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "<0/> Waiting for data from {0}..."
+msgstr "<0/> Waiting for data from {0}..."
+
+#. 0: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "<0/> Connected. Data is flowing from {0}."
+msgstr "<0/> Connected. Data is flowing from {0}."
+
+#. 0: name; 1: name
+#: src/lib/components/quick-connect/WaitForData.svelte
+msgid "No data from {0} yet. This is normal when {1} has no new reading."
+msgstr "No data from {0} yet. This is normal when {1} has no new reading."
 
 #: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
 msgid "Next window"
