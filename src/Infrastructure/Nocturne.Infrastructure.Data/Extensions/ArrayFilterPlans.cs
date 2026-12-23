@@ -25,6 +25,11 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// the pool as it came. Statements outside such a transaction keep their generic plans, whose
 /// planning auto-prepare is there to save.
 /// </para>
+/// <para>
+/// A statement that selects whole rows by the ids a costly inner read finds takes them as
+/// <c>id = ANY(ARRAY(SELECT ...))</c>, not <c>id IN (SELECT ...)</c>. PostgreSQL makes the second a join, and with no
+/// statistics it can run the whole inner read again for every row of the tenant. It runs the first once in any plan.
+/// </para>
 /// </remarks>
 public static class ArrayFilterPlans
 {
