@@ -189,7 +189,7 @@
       />
       <Rule
         y={thresholds.low}
-        stroke={paint(theme, "var(--glucose-very-low)", undefined, 0.5)}
+        stroke={paint(theme, "var(--glucose-low)", undefined, 0.5)}
         dashArray={dashOf("target-range-limit")}
       />
       {#each [...new Set([thresholds.targetLow, thresholds.targetHigh])] as target (target)}

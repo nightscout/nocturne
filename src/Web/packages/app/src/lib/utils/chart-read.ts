@@ -3,7 +3,8 @@ import { transformChartData, type TransformedChartData } from "@nocturne/charts/
 /**
  * One read of the chart's window. `readAt` is when it was asked for, in ms by the web server's
  * clock, which stamps the page's data and the browser's own reads alike. It says which of two reads
- * is the later one whatever order they arrive in: the later one holds every change the earlier has.
+ * is the later one whatever order they arrive in: the later one holds every change the earlier
+ * has.
  */
 export type ChartRead = TransformedChartData & { readAt: number };
 

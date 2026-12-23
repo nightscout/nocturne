@@ -3,6 +3,21 @@ import { resolveChartColor, getGlucoseColor } from "./colors.js";
 import { resolveChartThresholds } from "./thresholds.js";
 
 /**
+ * What an override is called: the name its uploader gave it, as a device status (`name`) or a
+ * treatment (`reasonDisplay`, `reason`) carries it, else its state.
+ */
+export function overrideName(span: {
+  state?: string;
+  metadata?: Record<string, unknown> | null;
+}): string | undefined {
+  const { name, reasonDisplay, reason } = span.metadata ?? {};
+  const given = [name, reasonDisplay, reason].find(
+    (value): value is string => typeof value === "string" && value.trim() !== ""
+  );
+  return given ?? span.state;
+}
+
+/**
  * Transform the API's DashboardChartData into the shape consumed by chart components. Converts
  * mills timestamps to Date objects and resolves chart colors to CSS variables. Glucose values are
  * kept in mg/dL; unit conversion to mmol/L is applied at the display layer (Y-axis labels,
@@ -99,7 +114,7 @@ export function transformChartData(data: DashboardChartDataDto) {
 
     pumpModeSpans: mapSpans(data.pumpModeSpans),
     profileSpans: mapSpans(data.profileSpans),
-    overrideSpans: mapSpans(data.overrideSpans),
+    overrideSpans: mapSpans(data.overrideSpans).map((s) => ({ ...s, state: overrideName(s) })),
     temporaryTargetSpans: (data.temporaryTargetSpans ?? []).map((t) => ({
       id: t.id ?? "",
       startTime: new Date(t.startMills ?? 0),

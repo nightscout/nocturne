@@ -11,16 +11,18 @@ import {
   type StateSpan,
 } from "#lib/api/index.js";
 import { readable } from "#lib/server/patient-timezone.js";
+import { overrideName } from "@nocturne/charts/core";
 
 const windowSchema = z.object({
   from: z.number(),
   to: z.number(),
 });
 
-/** A stretch of time drawn in a context lane. */
+/** A stretch of time drawn in a context lane, whose label the page words from its state. */
 export interface LaneSpan {
   id: string;
-  label: string;
+  state: string;
+  category?: StateSpanCategory;
   startMills: number;
   endMills: number;
   color: string;
@@ -49,14 +51,15 @@ function clip(
   spans: StateSpan[] | null | undefined,
   from: number,
   to: number,
-  label: (span: StateSpan) => string,
-  color: (span: StateSpan) => string
+  color: (span: StateSpan) => string,
+  state: (span: StateSpan) => string | undefined = (span) => span.state
 ): LaneSpan[] {
   return (spans ?? [])
     .filter((s) => (s.endMills ?? to) > from && (s.startMills ?? 0) < to)
     .map((s, i) => ({
       id: s.id ?? `${s.category}-${s.startMills}-${i}`,
-      label: label(s),
+      state: state(s) ?? "",
+      category: s.category,
       startMills: Math.max(s.startMills ?? 0, from),
       endMills: Math.min(s.endMills ?? to, to),
       color: color(s),
@@ -103,25 +106,17 @@ export const getTimelineStage = query(windowSchema, async ({ from, to }) => {
           pumpModes.data,
           from,
           to,
-          (s) => s.state ?? "",
           (s) => PUMP_MODE_COLORS[s.state ?? ""] ?? "var(--muted-foreground)"
         )
       : null,
     overrides: overrides
-      ? clip(
-          overrides.data,
-          from,
-          to,
-          (s) => String(s.metadata?.reasonDisplay ?? s.metadata?.reason ?? s.state ?? ""),
-          () => "var(--chart-2)"
-        )
+      ? clip(overrides.data, from, to, () => "var(--chart-2)", overrideName)
       : null,
     activities: activities
       ? clip(
           activities.data,
           from,
           to,
-          (s) => s.state ?? "",
           (s) => (s.category && ACTIVITY_COLORS[s.category]) || "var(--muted-foreground)"
         )
       : null,
@@ -130,7 +125,7 @@ export const getTimelineStage = query(windowSchema, async ({ from, to }) => {
           .filter((s: SleepSession) => (s.endMills ?? to) > from && (s.startMills ?? 0) < to)
           .map((s: SleepSession, i: number): LaneSpan => ({
             id: s.id ?? `sleep-${s.startMills}-${i}`,
-            label: "",
+            state: "",
             startMills: Math.max(s.startMills ?? 0, from),
             endMills: Math.min(s.endMills ?? to, to),
             color: "var(--pump-mode-sleep)",

@@ -4,6 +4,7 @@ import type { Component } from "svelte";
 import {
   LegacyConsumableKind,
   ProfileAttribute,
+  StateSpanCategory,
   type GlucoseTrace,
   type ProfileChange,
   type ProfileVersion,
@@ -121,7 +122,7 @@ function stageProps(overrides: Record<string, unknown> = {}) {
     pumpModes: [
       {
         id: "pm",
-        label: "Automatic",
+        state: "Automatic",
         startMills: from,
         endMills: to,
         color: "var(--pump-mode-automatic)",
@@ -132,7 +133,7 @@ function stageProps(overrides: Record<string, unknown> = {}) {
     sleep: [
       {
         id: "s",
-        label: "",
+        state: "",
         startMills: from,
         endMills: from + 6 * hour,
         color: "var(--pump-mode-sleep)",
@@ -222,6 +223,32 @@ describe("therapy timeline stage", () => {
       expect(marker.element().querySelector("svg")?.innerHTML).toBe(await shapeOf(icon));
     }
     expect(await shapeOf(SiteChangeIcon)).not.toBe(await shapeOf(SensorIcon));
+  });
+
+  it("words each span as the chart does, and an activity that only repeats its category as the category", async () => {
+    const span = (id: string, state: string, category?: StateSpanCategory) => ({
+      id,
+      state,
+      category,
+      startMills: from,
+      endMills: to,
+      color: "",
+    });
+    const screen = await render(
+      TimelineStage,
+      stageProps({
+        pumpModes: [span("p", "EaseOff")],
+        overrides: [span("o", "Running")],
+        activities: [
+          span("a", "exercise", StateSpanCategory.Exercise),
+          span("b", "Swim", StateSpanCategory.Exercise),
+          span("c", "", StateSpanCategory.Travel),
+        ],
+      })
+    );
+
+    for (const label of ["Ease off", "Running", "Exercise", "Swim", "Travel"])
+      await expect.element(screen.getByTitle(new RegExp(`^${label}, `))).toBeInTheDocument();
   });
 
   it("draws a lane for each schedule, the glucose and the context data, and a mark for the change", async () => {

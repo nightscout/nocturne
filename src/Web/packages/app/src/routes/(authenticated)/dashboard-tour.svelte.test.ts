@@ -89,13 +89,16 @@ const pageData: HarnessProps["data"] = {
     roles: [],
     permissions: [],
   },
-  initialChartData: transformChartData({
-    maxBasalRate: 0,
-    maxIob: 0,
-    minIob: 0,
-    maxCob: 0,
-    glucoseData: [],
-  }),
+  initialChartData: {
+    ...transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      glucoseData: [],
+    }),
+    readAt: 0,
+  },
   plotSnapshot: null,
   initialUiSettings: null,
   initialPredictionsAvailable: null,

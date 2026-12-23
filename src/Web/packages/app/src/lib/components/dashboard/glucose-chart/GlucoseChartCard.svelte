@@ -452,6 +452,7 @@
       glucoseValue={inspection.glucosePoint.sgv}
       glucoseColor={inspection.glucosePoint.color}
       invalid={inspection.glucosePoint.invalid}
+      direction={inspection.glucosePoint.direction}
       previousGlucoseValue={inspection.context.previousGlucoseValue}
       dataSource={inspection.context.dataSource}
       glucoseData={engine.glucoseData}

@@ -40,6 +40,7 @@ export function chartSpanStateLabel(state: string): string {
 export function glucoseChartLabels(): ChartLabels {
   return {
     glucose: "Glucose",
+    forecast: "Forecast",
     bolus: "Bolus",
     carbs: "Carbs",
     iob: "IOB",

@@ -363,7 +363,7 @@ describe("dashboard page load", () => {
   it("asks once for 48 hours of chart data, without the heart-rate and step series", async () => {
     const getDashboardChartData = vi.fn().mockResolvedValue({});
 
-    const data = await runLoad(getDashboardChartData);
+    await runLoad(getDashboardChartData);
 
     expect(getDashboardChartData).toHaveBeenCalledOnce();
     const [start, end, , healthSeries] = getDashboardChartData.mock.calls[0];

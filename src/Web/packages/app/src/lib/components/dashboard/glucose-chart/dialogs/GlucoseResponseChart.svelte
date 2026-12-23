@@ -104,7 +104,7 @@
           <Rule y={thresholds.high} class="stroke-glucose-high/40" dashArray="4,4" />
 
           <!-- Low threshold line -->
-          <Rule y={thresholds.low} class="stroke-glucose-very-low/40" dashArray="4,4" />
+          <Rule y={thresholds.low} class="stroke-glucose-low/40" dashArray="4,4" />
         {/if}
 
         <!-- Center time vertical rule -->

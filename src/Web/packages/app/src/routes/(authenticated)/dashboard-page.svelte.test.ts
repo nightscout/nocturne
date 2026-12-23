@@ -103,13 +103,16 @@ const pageData: HarnessProps["data"] = {
     roles: [],
     permissions: [],
   },
-  initialChartData: transformChartData({
-    maxBasalRate: 0,
-    maxIob: 0,
-    minIob: 0,
-    maxCob: 0,
-    glucoseData: [{ time: Date.now(), sgv: 120 }],
-  }),
+  initialChartData: {
+    ...transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      glucoseData: [{ time: Date.now(), sgv: 120 }],
+    }),
+    readAt: 0,
+  },
   plotSnapshot: null,
   initialUiSettings: null,
   initialPredictionsAvailable: null,
@@ -124,13 +127,16 @@ const pageData: HarnessProps["data"] = {
 const noGlucose: HarnessProps["data"] = {
   ...pageData,
   canViewRealtimeData: true,
-  initialChartData: transformChartData({
-    maxBasalRate: 0,
-    maxIob: 0,
-    minIob: 0,
-    maxCob: 0,
-    glucoseData: [],
-  }),
+  initialChartData: {
+    ...transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      glucoseData: [],
+    }),
+    readAt: 0,
+  },
 };
 
 const grid = () => page.getByTestId("widget-grid");

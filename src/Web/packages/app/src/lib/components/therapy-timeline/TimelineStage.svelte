@@ -6,8 +6,8 @@
    */
   import { scaleTime } from "d3-scale";
   import {
-    LegacyConsumableKind,
     ProfileAttribute,
+    type StateSpanCategory,
     type BasalDeliverySpanDto,
     type DeviceRenewalEvent,
     type GlucoseTrace,
@@ -15,7 +15,10 @@
     type ProfileLaneStep,
     type ProfileLanes,
   } from "#lib/api/index.js";
+  import { stateSpanCategoryLabel } from "#lib/components/alerts/alert-labels.svelte.js";
+  import { chartSpanStateLabel } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { getRenewalLabel } from "#lib/constants/device-event-types.svelte.js";
   import { renewalIcons } from "@nocturne/charts/icons";
   import {
     bgLabel,
@@ -45,9 +48,10 @@
     isSwitch,
   } from "./timeline-format.js";
 
-  interface LaneSpan {
+  interface StageSpan {
     id: string;
-    label: string;
+    state: string;
+    category?: StateSpanCategory;
     startMills: number;
     endMills: number;
     color: string;
@@ -60,10 +64,10 @@
     lanes: ProfileLanes | null;
     glucose: GlucoseTrace | null;
     basalDelivery: BasalDeliverySpanDto[] | null;
-    pumpModes: LaneSpan[] | null;
-    overrides: LaneSpan[] | null;
-    activities: LaneSpan[] | null;
-    sleep: LaneSpan[] | null;
+    pumpModes: StageSpan[] | null;
+    overrides: StageSpan[] | null;
+    activities: StageSpan[] | null;
+    sleep: StageSpan[] | null;
     deviceEvents: Required<Pick<DeviceRenewalEvent, "id" | "mills" | "renewal">>[] | null;
     changes: ProfileChange[];
     selectedChange: number | null;
@@ -216,24 +220,21 @@
     return isMidnight(tick) ? formatShortDate(tick) : hourLabel(tick);
   }
 
-  function renewalTitle(renewal: LegacyConsumableKind): string {
-    switch (renewal) {
-      case LegacyConsumableKind.Sensor:
-        return "Sensor change";
-      case LegacyConsumableKind.Site:
-        return "Site change";
-      case LegacyConsumableKind.Reservoir:
-        return "Reservoir change";
-      case LegacyConsumableKind.PumpBattery:
-        return "Pump battery change";
-    }
+  const worded = (spans: StageSpan[], label: (span: StageSpan) => string) =>
+    spans.map((span) => ({ ...span, label: label(span) }));
+
+  /** An activity's own words, unless they only repeat its category or it has none. */
+  function activityLabel({ state, category }: StageSpan): string {
+    return category && (!state || state.toLowerCase() === category.toLowerCase())
+      ? stateSpanCategoryLabel(category)
+      : chartSpanStateLabel(state);
   }
 
   const deviceMarkers = $derived(
     (deviceEvents ?? []).map((e) => ({
       id: e.id,
       mills: e.mills,
-      title: renewalTitle(e.renewal),
+      title: getRenewalLabel(e.renewal),
     }))
   );
   const iconOf = $derived(
@@ -523,19 +524,31 @@
 
     {#if !hidden.has("pump")}
       {#if pumpModes !== null}
-        <SpanLane label="Pump mode" xDomain={stageWindow} spans={pumpModes} />
+        <SpanLane
+          label="Pump mode"
+          xDomain={stageWindow}
+          spans={worded(pumpModes, (s) => chartSpanStateLabel(s.state))}
+        />
       {/if}
       {#if overrides !== null}
-        <SpanLane label="Override" xDomain={stageWindow} spans={overrides} />
+        <SpanLane
+          label="Override"
+          xDomain={stageWindow}
+          spans={worded(overrides, (s) => chartSpanStateLabel(s.state))}
+        />
       {/if}
     {/if}
 
     {#if !hidden.has("life")}
       {#if activities !== null}
-        <SpanLane label="Activity" xDomain={stageWindow} spans={activities} />
+        <SpanLane
+          label="Activity"
+          xDomain={stageWindow}
+          spans={worded(activities, activityLabel)}
+        />
       {/if}
       {#if sleep !== null}
-        <SpanLane label="Sleep" xDomain={stageWindow} spans={sleep} />
+        <SpanLane label="Sleep" xDomain={stageWindow} spans={worded(sleep, () => "")} />
       {/if}
     {/if}
 

@@ -298,12 +298,15 @@ describe("chart data engine — realtime glucose source", () => {
       await mountSidebar(
         {
           ...sidebar,
-          initialChartData: transformChartData({
-            maxBasalRate: 0,
-            maxIob: 0,
-            minIob: 0,
-            maxCob: 0,
-          }),
+          initialChartData: {
+            ...transformChartData({
+              maxBasalRate: 0,
+              maxIob: 0,
+              minIob: 0,
+              maxCob: 0,
+            }),
+            readAt: 0,
+          },
         },
         (s) => {
           store = s;
@@ -342,9 +345,12 @@ describe("chart data engine — predictions", () => {
         entries: [],
         options: {
           focusHours: 3,
-          initialChartData: transformChartData({
-            glucoseData: [{ time: Date.now() - MINUTE, sgv: 120 }],
-          } as never),
+          initialChartData: {
+            ...transformChartData({
+              glucoseData: [{ time: Date.now() - MINUTE, sgv: 120 }],
+            } as never),
+            readAt: 0,
+          },
         },
         onengine: () => {},
       },
@@ -358,10 +364,12 @@ describe("chart data engine — predictions", () => {
     try {
       vi.mocked(getPredictionStatus).mockImplementation((() => pendingQuery()) as never);
       forecast.fetches = 0;
-      const withReading = (minutesAgo: number) =>
-        transformChartData({
+      const withReading = (minutesAgo: number) => ({
+        ...transformChartData({
           glucoseData: [{ time: Date.now() - minutesAgo * MINUTE, sgv: 120 }],
-        } as never);
+        } as never),
+        readAt: Date.now(),
+      });
       vi.mocked(getChartData).mockImplementation((() =>
         remoteQuery(() => withReading(1))) as never);
 
@@ -649,9 +657,7 @@ describe("chart data engine: refresh of a live window", () => {
   };
 
   it("adopts replaced page data as a fresh window", async () => {
-    const options = reactiveOptions(
-      noData()
-    );
+    const options = reactiveOptions(noData());
     const { engine } = await mount(undefined, undefined, options);
 
     // Every successful form submit runs invalidateAll(), which hands the page new data.
@@ -864,9 +870,7 @@ describe("chart data engine: refresh of a live window", () => {
   });
 
   it("still refreshes when page data is replaced inside the debounce of a write", async () => {
-    const options = reactiveOptions(
-      noData()
-    );
+    const options = reactiveOptions(noData());
     const { engine, store } = await mount(undefined, undefined, options);
 
     store.noteTreatmentWrite();
