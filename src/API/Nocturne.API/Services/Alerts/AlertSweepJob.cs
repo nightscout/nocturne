@@ -1156,7 +1156,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             return cached.References;
         }
 
-        bool references;
+        bool? references = null;
         try
         {
             references = RuleTrees.ReferencesWallClock(rule);
@@ -1166,36 +1166,25 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             logger.LogWarning(ex,
                 "The engine could not read the condition trees of rule {AlertRuleId}; it evaluates per reading only",
                 rule.Id);
-            references = false;
         }
 
         var waits = false;
-        try
-        {
-            waits = references && RuleTrees.WaitsForNextChange(rule);
-        }
-        catch (RustAlertEngineException ex)
-        {
-            logger.LogWarning(ex,
-                "The engine could not read the facts rule {AlertRuleId} reads; the sweep evaluates it every run",
-                rule.Id);
-        }
-
         var followsTargetRange = false;
         try
         {
-            followsTargetRange = !references && RuleTrees.FollowsTargetRange(rule);
+            waits = references is true && RuleTrees.WaitsForNextChange(rule);
+            followsTargetRange = references is false && RuleTrees.FollowsTargetRange(rule);
         }
         catch (RustAlertEngineException ex)
         {
             logger.LogWarning(ex,
-                "The engine could not read the facts rule {AlertRuleId} reads; a target range that moves reaches it at its next reading",
+                "The engine could not read the facts rule {AlertRuleId} reads; the sweep evaluates it every run when it is on the wall clock, and otherwise not where a target range moves",
                 rule.Id);
         }
 
         verdicts[rule.Id] = new WallClockVerdict(
             rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled, rule.AutoResolveParams, rule.OnUnknown,
-            references, waits, followsTargetRange);
-        return references;
+            references ?? false, waits, followsTargetRange);
+        return references ?? false;
     }
 }

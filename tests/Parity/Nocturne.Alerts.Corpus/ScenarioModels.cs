@@ -196,6 +196,7 @@ public sealed record ScenarioContext
     [JsonPropertyName("glucose_bucket")] public string? GlucoseBucket { get; init; }
     [JsonPropertyName("target_low")] public decimal? TargetLow { get; init; }
     [JsonPropertyName("target_high")] public decimal? TargetHigh { get; init; }
+    [JsonPropertyName("target_range_holds_until")] public DateTime? TargetRangeHoldsUntil { get; init; }
     [JsonPropertyName("last_carb_at")] public DateTime? LastCarbAt { get; init; }
     [JsonPropertyName("last_fluid_at")] public DateTime? LastFluidAt { get; init; }
     [JsonPropertyName("last_bolus_at")] public DateTime? LastBolusAt { get; init; }

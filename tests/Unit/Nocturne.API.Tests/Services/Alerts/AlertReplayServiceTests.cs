@@ -45,6 +45,7 @@ public class AlertReplayServiceTests
     private readonly Mock<IStateSpanService> _stateSpanService = new();
     private readonly Mock<Nocturne.Core.Contracts.Repositories.IStateSpanRepository> _suspensionStore = MockStateSpans.Empty();
     private readonly Mock<Nocturne.API.Services.Devices.IReservoirEstimationService> _reservoirEstimation = new();
+    private readonly Mock<Nocturne.Core.Contracts.Profiles.Resolvers.ITargetRangeResolver> _targetRanges = new();
     private readonly SensorContextEnricher _enricher;
     private readonly AlertReplayService _sut;
 
@@ -82,7 +83,7 @@ public class AlertReplayServiceTests
             _stateSpanService.Object,
             _alertRepository.Object,
             DoNotDisturbNows.Over(_alertSettings.Object, _dndWindows.Object),
-            new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.ITargetRangeResolver>().Object,
+            _targetRanges.Object,
             new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.IProfileActivationResolver>().Object,
             new Mock<Nocturne.Core.Contracts.Profiles.Resolvers.ITherapySettingsResolver>().Object,
             new Mock<Nocturne.Core.Contracts.Sleep.ISleepService>().Object,
@@ -168,6 +169,35 @@ public class AlertReplayServiceTests
     private static AlertRuleSnapshot SignalLoss(Guid id, int minutes) =>
         new(id, Guid.NewGuid(), "signal-loss", AlertConditionType.SignalLoss,
             $$"""{"schema_version":2,"timeout_minutes":{{minutes}}}""", AlertRuleSeverity.Warning, "{}", 0, false, null);
+
+    /// <summary>
+    /// The target range moves from 70 to 80 at 07:00 between two readings of 78, and a rule over it fires
+    /// there, as the live sweep evaluates it, not at the reading after; a rule over a number does not.
+    /// </summary>
+    [NativeFact]
+    public async Task A_rule_over_the_target_range_is_evaluated_where_the_range_moves()
+    {
+        var windowStart = new DateTime(2026, 4, 28, 6, 50, 0, DateTimeKind.Utc);
+        var boundary = new DateTime(2026, 4, 28, 7, 0, 0, DateTimeKind.Utc);
+        var target = ThresholdRule(Guid.NewGuid(), "<", 0m) with
+        {
+            ConditionParams = """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}""",
+        };
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([target]);
+        _targetRanges.Setup(r => r.FindBGTargetEntryAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long at, string? _, CancellationToken _) =>
+                new TargetRangeEntry { Low = at < boundary.ToMills() ? 70 : 80, High = 180 });
+        _targetRanges.Setup(r => r.BGTargetHoldsUntilAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime at, CancellationToken _) => at < boundary ? boundary : at.AddDays(1));
+        SetupReadings(Reading(windowStart.AddMinutes(8), 78), Reading(windowStart.AddMinutes(12.5), 78));
+
+        var result = await _sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(20), CancellationToken.None);
+
+        result.Events.Should().ContainSingle().Which.At.Should().Be(boundary);
+        _targetRanges.Verify(
+            r => r.BGTargetHoldsUntilAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Exactly(2),
+            "a tick before the range can move keeps the instant it has");
+    }
 
     /// <summary>
     /// Every rule is evaluated at the window's start and at each reading where live evaluated it:
