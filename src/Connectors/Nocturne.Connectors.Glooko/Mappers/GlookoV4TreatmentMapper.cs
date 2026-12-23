@@ -221,9 +221,10 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
     /// <summary>
     /// Whether two amounts are the same to a hundredth of a unit, so a graph value that Glooko rounded, or that a
-    /// sum left a trace in, still counts as the amount it draws.
+    /// sum left a trace in, still counts as the amount it draws. The limit is just above half a hundredth, which
+    /// rounding an amount such as 0.075 changes it by.
     /// </summary>
-    private static bool SameUnits(double a, double b) => Math.Abs(a - b) < 0.005;
+    private static bool SameUnits(double a, double b) => Math.Abs(a - b) < 0.0051;
 
     /// <summary>
     /// The stored rows of the boluses that <see cref="MapBatchData"/> leaves out because Glooko marks them deleted,
