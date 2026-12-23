@@ -7,7 +7,7 @@
   import { getActogramData } from "#lib/api/actogram.remote.js";
   import { getBasalSeries } from "#lib/api/generated/chartDatas.generated.remote.js";
   import { bgLabel, formatLocale, toDate, bgText } from "#lib/utils/formatting.js";
-  import { resolveChartColor } from "@nocturne/charts/core";
+  import { basalLayers, resolveChartColor } from "@nocturne/charts/core";
   import { glucoseAxisMax, paddedAxisMax } from "@nocturne/charts/core";
   import {
     laneForStage,
@@ -139,6 +139,7 @@
       case BasalDeliveryOrigin.Algorithm:
         return 0.8;
       case BasalDeliveryOrigin.Manual:
+      case BasalDeliveryOrigin.ExtendedBolus:
         return 0.9;
       case BasalDeliveryOrigin.Suspended:
         return 0.5;
@@ -210,6 +211,7 @@
     /** The time has a basal lane but no known rate. */
     basalUnknown: boolean;
     scheduledBasalRate: number | null;
+    extendedBolusRate: number | null;
   }
 
   function nearestGlucose(at: number): TooltipData["glucose"] {
@@ -235,18 +237,21 @@
     rate: number | null;
     unknown: boolean;
     scheduled: number | null;
+    extendedBolus: number | null;
   } {
-    if (!hasBasal) return { rate: null, unknown: false, scheduled: null };
+    if (!hasBasal) return { rate: null, unknown: false, scheduled: null, extendedBolus: null };
     let rate: number | null = null;
     let unknown = false;
     let scheduled: number | null = null;
+    let extendedBolus: number | null = null;
     for (const p of basalPoints) {
       if ((p.timestamp ?? 0) > at) break;
       rate = p.rate ?? null;
       unknown = rate === null;
       scheduled = p.scheduledRate ?? null;
+      extendedBolus = p.extendedBolusRate ?? null;
     }
-    return { rate, unknown, scheduled };
+    return { rate, unknown, scheduled, extendedBolus };
   }
 
   function tooltipDataAt(time: Date): TooltipData {
@@ -259,6 +264,7 @@
       basalRate: basal.rate,
       basalUnknown: basal.unknown,
       scheduledBasalRate: basal.scheduled,
+      extendedBolusRate: basal.extendedBolus,
     };
   }
 </script>
@@ -406,19 +412,20 @@
                   {/snippet}
                 </Pattern>
               {/if}
-              {@const h = basalFloor - basalLaneY(point.rate ?? 0, basalAxisMax)}
-              {#if h > 0}
+              {@const fillColor = resolveChartColor(point.fillColor ?? "insulin-basal")}
+              {#each basalLayers({ ...point, fillColor }) as layer (layer.from)}
                 {@const x1 = context.xScale(segStart)}
                 {@const x2 = context.xScale(segEnd)}
+                {@const top = basalLaneY(layer.to, basalAxisMax)}
                 <Rect
                   x={x1}
-                  y={basalLaneY(point.rate ?? 0, basalAxisMax)}
+                  y={top}
                   width={Math.max(x2 - x1, 1)}
-                  height={h}
-                  fill={resolveChartColor(point.fillColor ?? "insulin-basal")}
+                  height={basalLaneY(layer.from, basalAxisMax) - top}
+                  fill={layer.fillColor}
                   opacity={basalOpacity(point.origin)}
                 />
-              {/if}
+              {/each}
             {/each}
 
             <!-- Scheduled rate, dashed step line -->
@@ -483,7 +490,16 @@
                     <span class="ml-auto pl-3 font-medium">{sleepLaneLabel(d.stageLane)}</span>
                   </div>
                 {/if}
-                {#if d.basalRate != null}
+                {#if d.extendedBolusRate != null}
+                  <div class="flex items-center gap-1.5">
+                    <div class="size-2 rounded-full bg-insulin-extended-bolus"></div>
+                    <span class="text-muted-foreground">Extended bolus</span>
+                    <span class="ml-auto pl-3 font-medium tabular-nums">
+                      {d.extendedBolusRate.toFixed(2)} U/h
+                    </span>
+                  </div>
+                {/if}
+                {#if d.basalRate != null && d.extendedBolusRate == null}
                   <div class="flex items-center gap-1.5">
                     <div class="size-2 rounded-full bg-insulin-basal"></div>
                     <span class="text-muted-foreground">Basal</span>

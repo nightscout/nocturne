@@ -1596,60 +1596,108 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// Gives each row a write that <see cref="DecomposerBase.RemovesNothing"/> left under a re-typed treatment, and
-    /// that another record of the batch was written onto by its sync key, that record's own legacy id
+    /// that another record of the import was written onto by its sync key, that record's own legacy id
     /// (<see cref="IDecomposedTreatmentKeys.HandOverAsync"/>). Kept under the re-typed treatment's, the record
     /// would go with that treatment's absent parts at the next pull of it (<see cref="DropAbsentAsync"/>). A write
     /// that removes rows needs none of this: the record's own write drops such a row first (<see cref="TakenOverRows"/>).
     /// </summary>
     /// <remarks>
     /// It runs once the batch is stored, since a row leaves the re-typed treatment's id only when another row of that
-    /// treatment holds it. A part can be left out without a refusal: another record of the batch holds its sync key,
-    /// or the user deleted it. Until then, and when it does not run, the row stays under the re-typed treatment's
-    /// id. Meal carbs keyed apart from their bolus are never under that id, so they are not handed over.
+    /// treatment holds it. The re-typed treatment and the other record can be on two pages, in either order, so what
+    /// this one says of either is noted (<see cref="ImportedRows"/>). A part can be left out without a refusal:
+    /// another record of the import holds its sync key, or the user deleted it. Until then, and when it does not run,
+    /// the row stays under the re-typed treatment's id. Meal carbs keyed apart from their bolus are never under that
+    /// id, so they are not handed over.
     /// </remarks>
     /// <returns>The table and the former legacy id of each row handed over.</returns>
     private async Task<IReadOnlySet<(Type Model, string LegacyId)>> HandOverTakenRowsAsync(
-        IReadOnlyList<BatchTreatment> writing, StoredRows stored, BatchModels models, TreatmentDecomposition result,
-        CancellationToken ct)
+        StoredRows stored, BatchModels models, TreatmentDecomposition result, CancellationToken ct)
     {
         var handedOver = new HashSet<(Type Model, string LegacyId)>();
-        if (!RemovesNothing)
+        if (RowsOfImport is not { } rows)
             return handedOver;
 
-        var absent = AbsentFrom(
-            models.Classified.Where(t => !result.Rejected.ContainsKey(t.Index)), stored, models, new HashSet<string>());
-        var left = absent.Tables
-            .SelectMany(table => stored.Records.GetValueOrDefault(table.Key, [])
-                .Where(r => r.LegacyId is { } id && table.Value.Contains(id)))
-            .ToDictionary(r => r.Id);
-        if (left.Count == 0)
-            return handedOver;
-
-        // The written row still answers with the re-typed treatment's legacy id; its group is its new record's.
-        var byGroup = writing.Where(w => w.Treatment.Id is not null && !result.Rejected.ContainsKey(w.Index))
-            .ToLookup(w => w.CorrelationId, w => w.Treatment.Id!);
-        var taken = new List<(V4Models.IV4Record Record, LegacyIdHandover Handover)>();
-        foreach (var record in result.StoredRecords.OfType<V4Models.IV4Record>())
+        var touched = new HashSet<(Type Model, string LegacyId)>();
+        var accepted = models.Classified.Where(t => !result.Rejected.ContainsKey(t.Index)).ToList();
+        var absent = AbsentFrom(accepted, stored, models, new HashSet<string>());
+        // Another record reaches a row by its sync key, or as the carbs of its meal. The rest would only fill the checkpoint.
+        var keyed = stored.Group.Where(r => !string.IsNullOrEmpty(r.SyncIdentifier)).Select(r => (r.Model, r.LegacyId)).ToHashSet();
+        foreach (var id in accepted.Select(t => t.Treatment.Id).OfType<string>())
         {
-            if (record.CorrelationId is { } group
-                && left.TryGetValue(record.Id, out var row) && row.GetType() == record.GetType()
-                && byGroup[group].Where(id => id != row.LegacyId).Distinct().ToList() is [var owner])
-                taken.Add((record, new LegacyIdHandover(record.GetType(), record.Id, row.LegacyId!, owner)));
+            foreach (var table in DecomposedTreatmentTables.All)
+            {
+                var retyped = absent.Tables.TryGetValue(table.Model, out var ids) && ids.Contains(id)
+                    && (table.Model == typeof(V4Models.CarbIntake) || keyed.Contains((table.Model, id)));
+                rows.NoteRetyped(table.Model, id, retyped);
+                if (retyped)
+                    touched.Add((table.Model, id));
+            }
         }
 
-        if (taken.Count == 0)
+        // The written row still answers with the legacy id it was stored under; its group is its new record's.
+        var byGroup = accepted.Where(w => w.Treatment.Id is not null).ToLookup(w => w.CorrelationId, w => w.Treatment.Id!);
+        var own = accepted.Where(w => w.Treatment.Id is not null)
+            .ToDictionary(w => w.Treatment.Id!, w => w.Classification.Tables, StringComparer.Ordinal);
+        var written = new Dictionary<Guid, V4Models.IV4Record>();
+        foreach (var record in result.StoredRecords.OfType<V4Models.IV4Record>())
+        {
+            if (record is not { LegacyId: { } id, CorrelationId: { } group })
+                continue;
+
+            var owner = !(own.TryGetValue(id, out var tables) && tables.Contains(record.GetType()))
+                && byGroup[group].Where(o => o != id).Distinct().ToList() is [var other] ? other : null;
+            rows.NoteWritten(record.GetType(), id, record.Id, owner);
+            if (owner is not null)
+            {
+                written[record.Id] = record;
+                touched.Add((record.GetType(), id));
+            }
+        }
+
+        var due = touched.Select(row => rows.HandoverOf(row.Model, row.LegacyId)).OfType<LegacyIdHandover>().ToList();
+        if (due.Count == 0)
             return handedOver;
 
-        var moved = await _keys.HandOverAsync([.. taken.Select(t => t.Handover).Distinct()], ct);
-        foreach (var (record, handover) in taken.Where(t => moved.Contains(t.Record.Id)))
+        var moved = await _keys.HandOverAsync(due, ct);
+        foreach (var handover in due.Where(h => moved.Contains(h.RowId)))
         {
-            record.LegacyId = handover.To;
+            rows.Forget(handover);
+            if (written.TryGetValue(handover.RowId, out var record))
+                record.LegacyId = handover.To;
             handedOver.Add((handover.Model, handover.From));
         }
 
         if (handedOver.Count > 0)
             await ReportWrittenAsync([.. handedOver.Select(h => h.Model).Distinct()]);
         return handedOver;
+    }
+
+    /// <summary>
+    /// The rows stored under the ids of <paramref name="treatments"/> that an earlier page of the import wrote with
+    /// another record (<see cref="ImportedRows"/>), in tables these no longer write. Such a row has the other
+    /// record's group and sync key, which the re-typed treatment's new parts must not take: a note of the other
+    /// record holds that key too, and would be overwritten.
+    /// </summary>
+    private static HashSet<(Type Model, string LegacyId)> HeldForAnotherRecord(
+        IReadOnlyList<Treatment> treatments, IReadOnlyList<TreatmentClassification> classifications)
+    {
+        if (RowsOfImport is not { } rows)
+            return [];
+
+        var held = new HashSet<(Type Model, string LegacyId)>();
+        var written = new HashSet<(Type Model, string LegacyId)>();
+        foreach (var (treatment, classification) in treatments.Zip(classifications))
+        {
+            if (treatment.Id is not { } id)
+                continue;
+
+            written.UnionWith(classification.Tables.Concat(classification.Keeps).Select(table => (table, id)));
+            held.UnionWith(DecomposedTreatmentTables.All
+                .Where(table => rows.HoldsAnother(table.Model, id)).Select(table => (table.Model, id)));
+        }
+
+        held.ExceptWith(written);
+        return held;
     }
 
     /// <summary>
@@ -2241,11 +2289,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var echoes = await PointAtStoredTreatmentsAsync(treatments, ct);
 
         var stored = await LoadStoredAsync(treatments.Select(t => t.Id), ct);
+        var classifications = treatments.Select(ClassifyTreatment).ToList();
+        stored = stored with { OfAnother = HeldForAnotherRecord(treatments, classifications) };
         var storedCorrelations = stored.CorrelationIds();
         var correlationIds = new Dictionary<string, Guid>(storedCorrelations, StringComparer.Ordinal);
         var leftCarbs = await LoadLeftCarbsAsync(treatments, stored, correlationIds, ct);
         var batch = treatments
-            .Select((t, i) => new BatchTreatment(i, t, ClassifyTreatment(t), CorrelationIdFor(t.Id, correlationIds)) { Edits = editing })
+            .Select((t, i) => new BatchTreatment(i, t, classifications[i], CorrelationIdFor(t.Id, correlationIds)) { Edits = editing })
             .ToList();
         result.Begin([.. batch.Select(b => b.CorrelationId)]);
         result.CorrelationId = (batch.FirstOrDefault(b => !b.Classification.ProducesNothing) ?? batch[0]).CorrelationId;
@@ -2446,7 +2496,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     ExceptionDispatchInfo.Capture(refusal).Throw();
             });
             await DropAcceptedAsync(WritesAfterFirstDrop);
-            var handedOver = await HandOverTakenRowsAsync(writing, stored, models, result, ct);
+            var handedOver = await HandOverTakenRowsAsync(stored, models, result, ct);
             appliedInPart = RemovesNothing ? KeepsAbsent(models, stored, handedOver) : [];
             await WriteSitePlacementsAsync(deviceEvents, writing, result, TreatmentOf, ct);
         }
@@ -3149,6 +3199,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         /// <summary>The legacy ids of the treatment spans the pull still serves and the batch does not write.</summary>
         public IReadOnlyCollection<string> ServedSpans { get; init; } = [];
 
+        /// <summary>The rows <see cref="HeldForAnotherRecord"/> found, which are no siblings of a part added under their legacy id.</summary>
+        public IReadOnlySet<(Type Model, string LegacyId)> OfAnother { get; init; } =
+            new HashSet<(Type Model, string LegacyId)>();
+
         /// <summary>The categories of the live treatment spans stored under each legacy id.</summary>
         public IReadOnlyDictionary<string, HashSet<string>> SpanKeys { get; } =
             SpanRows.ToDictionary(s => s.Key, s => s.Value.Select(r => r.Category).ToHashSet(), StringComparer.Ordinal);
@@ -3181,7 +3235,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 return null;
 
             var tables = rows
-                .Where(r => r.LegacyId == legacyId)
+                .Where(r => r.LegacyId == legacyId && !OfAnother.Contains((r.Model, legacyId)))
                 .OrderBy(r => LegacyTreatmentTables.CorrelationRank(r.Model))
                 .Select(r => (r.DataSource, r.SyncIdentifier));
             // A span may hold the uploader's own source cut, and the added part keeps the whole of it.
@@ -3233,14 +3287,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         /// <summary>
         /// The correlation id each legacy id's group carries, from the first table holding a non-empty one,
-        /// in <see cref="LegacyTreatmentTables.ByCorrelationPrecedence"/>.
+        /// in <see cref="LegacyTreatmentTables.ByCorrelationPrecedence"/>, less <see cref="OfAnother"/>.
         /// </summary>
         public Dictionary<string, Guid> CorrelationIds()
         {
             var ids = new Dictionary<string, Guid>(StringComparer.Ordinal);
             foreach (var row in Group.OrderBy(r => LegacyTreatmentTables.CorrelationRank(r.Model)))
             {
-                if (row.CorrelationId is { } correlationId && correlationId != Guid.Empty)
+                if (row.CorrelationId is { } correlationId && correlationId != Guid.Empty
+                    && !OfAnother.Contains((row.Model, row.LegacyId)))
                     ids.TryAdd(row.LegacyId, correlationId);
             }
 
