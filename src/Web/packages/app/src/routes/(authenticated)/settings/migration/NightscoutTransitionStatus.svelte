@@ -47,7 +47,7 @@
   function blockerText(blocker: DisconnectBlocker): string {
     switch (blocker) {
       case DisconnectBlocker.ConnectorNotConfigured:
-        return "The Nightscout connector is not configured.";
+        return "The Nightscout connector is off or is not set up correctly.";
       case DisconnectBlocker.MigrationNotStarted:
         return "Nocturne has not imported your history yet.";
       case DisconnectBlocker.WriteBackUnhealthy:

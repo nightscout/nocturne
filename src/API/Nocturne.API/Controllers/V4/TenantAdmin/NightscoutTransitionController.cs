@@ -201,17 +201,17 @@ public class NightscoutTransitionController : ControllerBase
             return recommendation;
         }
 
-        if (writeBack.CircuitBreakerOpen)
-        {
-            recommendation.Status = "not-ready";
-            recommendation.Blockers.Add(DisconnectBlocker.WriteBackUnhealthy);
-            return recommendation;
-        }
-
         if (!writeBack.Enabled)
         {
             recommendation.Status = "almost-ready";
             recommendation.Blockers.Add(DisconnectBlocker.WriteBackNotEnabled);
+            return recommendation;
+        }
+
+        if (writeBack.CircuitBreakerOpen)
+        {
+            recommendation.Status = "not-ready";
+            recommendation.Blockers.Add(DisconnectBlocker.WriteBackUnhealthy);
             return recommendation;
         }
 

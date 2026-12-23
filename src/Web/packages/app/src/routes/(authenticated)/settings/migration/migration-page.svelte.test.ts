@@ -666,7 +666,10 @@ describe("settings/migration status", () => {
   });
 
   it.each([
-    [DisconnectBlocker.ConnectorNotConfigured, "The Nightscout connector is not configured."],
+    [
+      DisconnectBlocker.ConnectorNotConfigured,
+      "The Nightscout connector is off or is not set up correctly.",
+    ],
     [DisconnectBlocker.WriteBackUnhealthy, "The write-back connection is failing."],
     [DisconnectBlocker.WriteBackNotEnabled, "Write-back is turned off."],
   ])("shows its own text for the %s blocker", async (blocker, text) => {

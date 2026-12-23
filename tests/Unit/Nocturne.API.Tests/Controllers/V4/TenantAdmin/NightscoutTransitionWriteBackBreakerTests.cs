@@ -11,7 +11,6 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
-using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Controllers.V4.TenantAdmin;
@@ -113,6 +112,16 @@ public class NightscoutTransitionWriteBackBreakerTests
 
         status.Recommendation.Status.Should().Be("almost-ready");
         status.WriteBack.Enabled.Should().BeFalse();
+        status.Recommendation.Blockers.Should().Equal(DisconnectBlocker.WriteBackNotEnabled);
+    }
+
+    [Fact]
+    public async Task AWriteBackTurnedOffWhileItsBreakerIsOpen_IsReportedAsOff()
+    {
+        Fail(Tenant, NightscoutBreakerTraffic.WriteBack);
+
+        var status = await StatusAsync(new NightscoutConnectorConfiguration());
+
         status.Recommendation.Blockers.Should().Equal(DisconnectBlocker.WriteBackNotEnabled);
     }
 
