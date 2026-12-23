@@ -88,8 +88,23 @@ public enum ConnectorSyncReason
     /// </summary>
     SignInUnavailable,
 
-    /// <summary>A fetch from the vendor failed.</summary>
+    /// <summary>A fetch from the source failed and nothing names the cause.</summary>
     FetchFailed,
+
+    /// <summary>The source refused a request for data: it answered 401 or 403 after it accepted the sign-in.</summary>
+    AccessRefused,
+
+    /// <summary>The source refused a request because it had too many of them.</summary>
+    RateLimited,
+
+    /// <summary>No answer came from the source: its name did not resolve, the connection failed, or it took too long.</summary>
+    SourceUnreachable,
+
+    /// <summary>The source answered that it has a fault of its own.</summary>
+    SourceUnavailable,
+
+    /// <summary>The source answered with something the connector cannot read.</summary>
+    AnswerUnreadable,
 
     /// <summary>Storing the fetched records failed.</summary>
     PublishFailed,

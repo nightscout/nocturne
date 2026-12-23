@@ -4,9 +4,11 @@ using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Mappers;
 using Nocturne.Connectors.Tidepool.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Tidepool.Services;
@@ -74,14 +76,14 @@ public class TidepoolConnectorService
         {
             try
             {
-                var (bgValues, bgRefusal) = await FetchDataAsync<TidepoolBgValue[]>(
+                var (bgValues, bgRefusal, bgFailure) = await FetchDataAsync<TidepoolBgValue[]>(
                     config, session,
                     $"{TidepoolConstants.DataTypes.Cbg},{TidepoolConstants.DataTypes.Smbg}",
                     from, request.To, cancellationToken);
 
                 if (bgValues is null)
                 {
-                    RecordFetchFailure(result, SyncDataType.Glucose, activeTypes, bgRefusal);
+                    RecordFetchFailure(result, SyncDataType.Glucose, activeTypes, bgRefusal, bgFailure);
                 }
                 else
                 {
@@ -104,8 +106,8 @@ public class TidepoolConnectorService
                 var foodTask = FetchDataAsync<TidepoolFood[]>(config, session, TidepoolConstants.DataTypes.Food, from, request.To, cancellationToken);
                 await Task.WhenAll(bolusTask, foodTask);
 
-                var (boluses, bolusRefusal) = await bolusTask;
-                var (foods, foodRefusal) = await foodTask;
+                var (boluses, bolusRefusal, bolusFailure) = await bolusTask;
+                var (foods, foodRefusal, foodFailure) = await foodTask;
 
                 var (mappedBoluses, mappedCarbs, _) = _v4TreatmentMapper.MapTreatments(boluses, foods);
 
@@ -113,9 +115,9 @@ public class TidepoolConnectorService
                 // that pairs a carb intake with a bolus needs the boluses even when boluses
                 // themselves are not being synced.
                 if (boluses is null)
-                    RecordFetchFailure(result, SyncDataType.Boluses, activeTypes, bolusRefusal);
+                    RecordFetchFailure(result, SyncDataType.Boluses, activeTypes, bolusRefusal, bolusFailure);
                 if (foods is null)
-                    RecordFetchFailure(result, SyncDataType.CarbIntake, activeTypes, foodRefusal);
+                    RecordFetchFailure(result, SyncDataType.CarbIntake, activeTypes, foodRefusal, foodFailure);
 
                 // Boluses come from the bolus fetch and carb intakes from the food fetch, so each
                 // type is reported only when its own fetch came back.
@@ -144,9 +146,10 @@ public class TidepoolConnectorService
     ///     response, or exhausted retries. A caller must not read that as an empty window: a type
     ///     the sync could not check has to go unreported, because the count the tenant's sync card
     ///     renders as "checked, found nothing" is a claim the source was reached. With a null
-    ///     collection, the refusal is what to tell the tenant when Tidepool refused a new session too.
+    ///     collection, the refusal is what to tell the tenant when Tidepool refused a new session too, and
+    ///     the failure is why, read here because two fetches run at once and the base keeps only the last.
     /// </returns>
-    private async Task<(T? Data, string? Refusal)> FetchDataAsync<T>(
+    private async Task<(T? Data, string? Refusal, ConnectorSyncReason? Failure)> FetchDataAsync<T>(
         TidepoolConnectorConfiguration config, TokenSession session,
         string dataType, DateTime? startDate, DateTime? endDate, CancellationToken cancellationToken) where T : class
     {
@@ -157,7 +160,7 @@ public class TidepoolConnectorService
             _logger.LogWarning(
                 "[{ConnectorSource}] Cannot fetch data: missing user ID",
                 ConnectorSource);
-            return (null, null);
+            return (null, null, ConnectorSyncReason.SignInUnavailable);
         }
 
         try
@@ -175,11 +178,11 @@ public class TidepoolConnectorService
                 operationName: $"FetchTidepoolData({dataType})",
                 cancellationToken: cancellationToken
             );
-            return (data, null);
+            return (data, null, data is null ? RequestFailure : null);
         }
         catch (SourceRefusedAccessException ex)
         {
-            return (null, ex.Message);
+            return (null, ex.Message, ConnectorFaults.ReasonOf(ex));
         }
     }
 

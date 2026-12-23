@@ -111,8 +111,7 @@ public class MyFitnessPalConnectorService
         var read = await FetchDiaryAsync(config, clock, from, walkToEnd, cancellationToken);
         if (read == null)
         {
-            result.Success = false;
-            result.Errors.Add("Failed to fetch diary data from MyFitnessPal");
+            RecordFetchFailure(result, "Failed to fetch diary data from MyFitnessPal", RequestFailure);
             return result;
         }
 
