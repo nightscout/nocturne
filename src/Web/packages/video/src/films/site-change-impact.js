@@ -29,9 +29,9 @@ export default {
       heading: "Ninety days of site changes",
       beats: [
         {
-          element: "div.items-center.gap-4.text-sm > div:first-child",
+          element: "div.gap-x-4.text-sm > div:first-child",
           at: [0.55, 1.5],
-          do: [{ click: "div.items-center.gap-4.text-sm > div:first-child span.font-medium" }],
+          do: [{ click: "div.gap-x-4.text-sm > div:first-child span.font-medium" }],
           note: "Now the report uses 30 site changes from 90 days, one every 3 days.",
         },
       ],

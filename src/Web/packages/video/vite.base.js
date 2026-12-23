@@ -59,6 +59,11 @@ export function baseConfig({ out, content, aliases = [], compilerOptions }) {
         },
       },
       {
+        name: "paint-in-a-task",
+        enforce: "pre",
+        resolveId: (source) => (/\/after-next-paint(\.js)?$/.test(source) ? here("src/replay/after-next-paint.js") : null),
+      },
+      {
         // app.css loads the fonts from the app's static root.
         name: "copy-fonts",
         closeBundle() {

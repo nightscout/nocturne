@@ -54,8 +54,7 @@ for (const [name, { route }] of Object.entries(reports)) {
   const capturedAt = Date.now();
 
   const recording = await recordRemote(page, { label: name, transform: slim });
-  await page.goto(`${base}${route}`, { waitUntil: "networkidle", timeout: 120_000 });
-  await recording.readDocument();
+  await recording.open(base, route, 120_000);
   await scrollThrough(page, 40, 120_000);
   const acted = await performFilmActions(page, film, recording.setPhase);
   await page.waitForTimeout(1000);

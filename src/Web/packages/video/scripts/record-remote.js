@@ -5,6 +5,9 @@
 import { parse, stringify } from "devalue";
 import { argKey } from "../src/replay/arg-key.js";
 
+/** Where a capture opens the app: no film shows it, and it asks for little. */
+const START = "/settings/appearance";
+
 const isRemote = (url) => url.pathname.startsWith("/_app/remote/");
 
 /**
@@ -18,6 +21,15 @@ const isRemote = (url) => url.pathname.startsWith("/_app/remote/");
 export async function recordRemote(page, { label, transform = (encoded) => encoded }) {
   const phases = [{ asked: {}, answers: {} }];
   let current = 0;
+  /** Keeps a query's answer from SvelteKit's own store of them, keyed `hash/name/payload`. */
+  const keep = ({ asked, answers }, key, entry) => {
+    if (entry.e) return;
+    const [, query, payload = ""] = key.split("/");
+    asked[query] ??= [];
+    if (!asked[query].includes(payload)) asked[query].push(payload);
+    answers[query] ??= {};
+    answers[query][payload] = transform(stringify(entry.v));
+  };
   const record = async (intercepted) => {
     const url = new URL(intercepted.request().url());
     const fn = url.pathname.split("/").pop();
@@ -44,39 +56,32 @@ export async function recordRemote(page, { label, transform = (encoded) => encod
     }
     answers[fn] ??= {};
     answers[fn][payload] = transform(stringify(data._));
-    for (const [key, entry] of Object.entries(data.q ?? {})) {
-      if (entry.e) continue;
-      const [, query, refreshed = ""] = key.split("/");
-      asked[query] ??= [];
-      if (!asked[query].includes(refreshed)) asked[query].push(refreshed);
-      answers[query] ??= {};
-      answers[query][refreshed] = transform(stringify(entry.v));
-    }
+    for (const [key, entry] of Object.entries(data.q ?? {})) keep(phases[current], key, entry);
   };
   await page.route(isRemote, record);
   return {
     phases,
     /**
-     * Records the answers the server wrote into the document it rendered. The page hydrates from
-     * them and sends no request for those queries. Call it after each navigation.
+     * Opens `path` as a link in the app does. A page the server renders gets its answers with the
+     * document and asks for none of them; one the app opens itself asks for each, which `record`
+     * sees. What the start page and the shell around both hold already is not asked for again, so
+     * it is read from the start page's document.
      */
-    async readDocument() {
+    async open(base, path, timeout) {
+      await page.goto(`${base}${START}`, { waitUntil: "networkidle", timeout });
       const inlined = await page.evaluate(() => {
         const name = Object.keys(globalThis).find((key) => key.startsWith("__sveltekit_"));
         return globalThis[name]?.data?.q ?? {};
       });
-      const { asked, answers } = phases[current];
-      for (const [key, entry] of Object.entries(inlined)) {
-        const [, fn, payload = ""] = key.split("/");
-        if (entry.e) {
-          console.warn(`${label}: the server failed ${fn}; not recorded`);
-          continue;
-        }
-        asked[fn] ??= [];
-        if (!asked[fn].includes(payload)) asked[fn].unshift(payload);
-        answers[fn] ??= {};
-        answers[fn][payload] ??= transform(stringify(entry.v));
-      }
+      for (const [key, entry] of Object.entries(inlined)) keep(phases[current], key, entry);
+      await page.evaluate((href) => {
+        const link = Object.assign(document.createElement("a"), { href });
+        document.body.append(link);
+        link.click();
+        link.remove();
+      }, path);
+      await page.waitForURL((url) => url.pathname === new URL(path, base).pathname, { timeout });
+      await page.waitForLoadState("networkidle", { timeout });
     },
     setPhase(k) {
       phases[k] = { asked: {}, answers: {} };

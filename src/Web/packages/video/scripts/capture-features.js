@@ -148,8 +148,7 @@ for (const [name, { pages }] of Object.entries(features)) {
   const recording = await recordRemote(page, { label: name });
   for (const { route } of pages) {
     const path = route.replace(/\{(\w+)\}/g, (_, key) => params[key]);
-    await page.goto(`${seeded.url}${path}`, { waitUntil: "networkidle", timeout: 180_000 });
-    await recording.readDocument();
+    await recording.open(seeded.url, path, 180_000);
     await scrollThrough(page, 20, 180_000);
   }
   // Back to the top, where the film starts, before acting.
