@@ -696,8 +696,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         /// </summary>
         public Dictionary<string, DateTime> Served { get; } = [];
 
-        /// <summary>The <c>_id</c> of each record the read returned, as the source served it.</summary>
-        public HashSet<string> ServedIds { get; } = new(StringComparer.Ordinal);
+        /// <summary>A copy of each treatment with a sync identifier as it was read, for a second publish: the first rewrites the record.</summary>
+        public List<Treatment> SyncKeyed { get; } = [];
 
         /// <summary>
         ///     The <see cref="IdentifierCopies"/> of the whole read, which are served but not published again. A
@@ -735,8 +735,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             foreach (var record in page.Where(r => TimeOf(r) is not { } at || at >= ReadFrom))
             {
                 Records.Add(record);
-                if (record.Id is { Length: > 0 } servedId)
-                    ServedIds.Add(servedId);
+                if (record is Treatment { Id.Length: > 0, SyncIdentifier.Length: > 0 } keyed)
+                    SyncKeyed.Add(keyed.ShallowCopy());
                 if (TimeOf(record) is not { } at)
                     continue;
 
@@ -807,14 +807,17 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     }
 
     /// <summary>
-    ///     The treatments of the read with a sync identifier that no publish of this sync stored: one it stored has the id
-    ///     of its row. The store leaves out all but the newest document with one sync identifier, so when that one is
-    ///     deleted, another of them is what the source still holds of the dose.
+    ///     The treatments of the read that may hold what the sync just took from the store. The store keeps the newest of
+    ///     the documents with one sync identifier, so when that one is deleted, re-typed or marked invalid, another is what
+    ///     the source still holds of the dose. After a delete, whose document was not read, these are all with a sync
+    ///     identifier; otherwise those that share theirs.
     /// </summary>
-    private static List<Treatment> OtherDocuments(RecentRecords<Treatment> recent) =>
+    private static List<Treatment> OtherDocuments(RecentRecords<Treatment> recent, bool deleted) =>
     [
-        .. recent.Records.Where(t => !string.IsNullOrEmpty(t.SyncIdentifier) && t.Id is { } id
-            && recent.ServedIds.Contains(id) && recent.Copies?.Shadows(t) != true),
+        .. recent.SyncKeyed.Where(t => recent.Copies?.Shadows(t) != true)
+            .GroupBy(t => t.SyncIdentifier, StringComparer.Ordinal)
+            .Where(documents => deleted || documents.Skip(1).Any())
+            .SelectMany(documents => documents),
     ];
 
     /// <summary>The partial window's start, <see cref="RecentReconcileWindow"/> below the crawl's resume point.</summary>
@@ -1101,8 +1104,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     <see cref="IGlucosePublisher.PublishRecentEntriesAsync"/>,
     ///     <see cref="IMetadataPublisher.PublishRecentActivityAsync"/>). Nightscout's v1 API hard-deletes and
     ///     leaves no tombstone to page for. Stored rows the read did not return are therefore deleted
-    ///     once the source confirms them gone (<see cref="DeleteGoneUpstreamAsync"/>), after which what it holds beside
-    ///     them is published again (<see cref="OtherDocuments"/>), and one it holds
+    ///     once the source confirms them gone (<see cref="DeleteGoneUpstreamAsync"/>), after which other documents
+    ///     of the same doses are published again (<see cref="OtherDocuments"/>), and one it holds
     ///     at another time is published at that time (<see cref="FoundUpstream{T}"/>).
     /// </summary>
     /// <param name="crawledFrom">The crawl's own lower bound; it already published what lies above.</param>
@@ -1141,8 +1144,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             .Select(t => LegacyIdCase.Stored(t.Id)!).ToHashSet(StringComparer.Ordinal);
         var pointed = PointAtHashedRows(foundTreatments, named);
         var followed = await PublishRecentAsync(found, config, cancellationToken);
-        var left = gone.Count > 0 && recent is RecentRecords<Treatment> read
-            ? await PublishRecentAsync(OtherDocuments(read), config, cancellationToken)
+        var left = recent is RecentRecords<Treatment> read
+            ? await PublishRecentAsync(OtherDocuments(read, deleted: gone.Count > 0), config, cancellationToken)
             : new PagedCrawlOutcome(0, true);
         if (followed.Success)
         {

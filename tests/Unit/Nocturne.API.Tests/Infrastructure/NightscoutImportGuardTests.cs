@@ -5,7 +5,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
 /// Only the migration job says that a write is an import. Only the decomposers' shared base asks, and
-/// <see cref="NightscoutRead"/>, which does not tell an import from a pull. A write
+/// <see cref="NightscoutDocuments"/>, which does not tell an import from a pull. A write
 /// marked so is matched against what write-back sent and leaves out empty doses, which an upload must never be.
 /// </summary>
 [Trait("Category", "Unit")]
@@ -31,7 +31,7 @@ public class NightscoutImportGuardTests
         FilesNaming(nameof(NightscoutImport.IsUnderWay)).Should().BeEquivalentTo(
             [
                 "src/API/Nocturne.API/Services/V4/DecomposerBase.cs",
-                "src/Core/Nocturne.Core.Contracts/Events/NightscoutRead.cs",
+                "src/Core/Nocturne.Core.Contracts/Events/NightscoutDocuments.cs",
             ],
             "what an import does differently is decided in one place");
 }

@@ -8,7 +8,7 @@ namespace Nocturne.Core.Contracts.Events;
 /// Such a document may be the copy of a record write-back sent there, and may be read after a newer one: the order of a
 /// read says nothing of the order the documents were written in, as the order of uploads does.
 /// </remarks>
-public static class NightscoutRead
+public static class NightscoutDocuments
 {
-    public static bool IsUnderWay => NightscoutPull.IsUnderWay || NightscoutImport.IsUnderWay;
+    public static bool AreUnderWay => NightscoutPull.IsUnderWay || NightscoutImport.IsUnderWay;
 }

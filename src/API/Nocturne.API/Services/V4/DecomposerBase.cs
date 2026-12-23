@@ -324,8 +324,8 @@ public abstract class DecomposerBase
         public bool SendAccepted => Governing.Any(WriteBackFingerprint.SendAccepted);
     }
 
-    /// <inheritdoc cref="NightscoutRead"/>
-    protected static bool ReadFromNightscout => NightscoutRead.IsUnderWay;
+    /// <inheritdoc cref="NightscoutDocuments"/>
+    protected static bool ReadFromNightscout => NightscoutDocuments.AreUnderWay;
 
     /// <summary>
     /// Whether the write under way removes no stored row, as an import does not, whatever its documents leave

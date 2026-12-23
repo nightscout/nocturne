@@ -284,12 +284,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         {
             var stored = new Treatment
             {
-                Id = HashedKey,
-                EventType = eventType,
-                Insulin = 2,
-                Carbs = carbs,
-                CreatedAt = at.ToString("O"),
-                DataSource = source,
+                Id = HashedKey, EventType = eventType, Insulin = 2, Carbs = carbs, CreatedAt = at.ToString("O"), DataSource = source,
                 SyncIdentifier = syncIdentifier,
             };
             (await scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments
@@ -1216,9 +1211,9 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     /// Carbs of three hours ago that hold the one sync identifier of the test, in a document the source stored
     /// <paramref name="storedAfter"/> that time.
     /// </summary>
-    private string AddVersion(double grams, TimeSpan storedAfter)
+    private string AddVersion(double grams, TimeSpan storedAfter, Action<JsonObject>? fill = null)
     {
-        var at = _started.AddDays(3).AddHours(-3);
+        var at = _doseAt;
         var id = $"{(at + storedAfter).ToUnixTimeSeconds():x8}aabbccddee{Random.Shared.Next(0xFFFFFF):x6}";
         _upstream.Add(id, at, t =>
         {
@@ -1226,9 +1221,12 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             t["carbs"] = grams;
             t["enteredBy"] = "Loop";
             t["syncIdentifier"] = $"sync-{_config.Url}";
+            fill?.Invoke(t);
         });
         return id;
     }
+
+    private readonly DateTimeOffset _doseAt = DateTimeOffset.UtcNow.AddHours(-3);
 
     private async Task<List<(string? LegacyId, double Carbs, Guid Row)>> VersionsAsync()
     {
@@ -1277,5 +1275,88 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         await CatchUpAsync();
 
         (await VersionsAsync()).Select(v => (v.LegacyId, v.Carbs)).Should().Equal(newerDeleted ? (older, 30.0) : (newer, 45.0));
+    }
+
+    /// <summary>
+    /// The older document keeps a part that the newer one never took, so that it looks unchanged when the newer one goes.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(LeftDocuments))]
+    public async Task A_dose_comes_back_from_the_document_that_is_left_whatever_else_that_one_holds(
+        string documents, string end, bool together)
+    {
+        void Older(JsonObject t) => Fill(t, documents == "note" ? null : 5, 30, documents == "note" ? "lunch" : null);
+        void Newer(JsonObject t) => Fill(
+            t, documents == "meal and bolus" ? 6 : null, documents == "meal and bolus" ? null : 45, documents == "note" ? "lunch" : null);
+        AddVersion(30, TimeSpan.FromMinutes(1), Older);
+        AddRecentCarbs();
+        if (!together)
+            await ImportAsync();
+        var newer = AddVersion(45, TimeSpan.FromMinutes(2), Newer);
+        if (together)
+            await ImportAsync();
+        await CatchUpAsync();
+        (await AmountsAsync()).Should().Be(documents switch
+        {
+            "note" => (null, 45),
+            "meal and carbs" => (5, 45),
+            _ => ((double?)6, (double?)30),
+        });
+
+        if (end == "deleted")
+            _upstream.Remove(newer);
+        else
+            _upstream.Edit(newer, t =>
+            {
+                if (end == "invalid")
+                    t["isValid"] = false;
+                else
+                    Fill(t, null, null, "re-typed");
+            });
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await CatchUpAsync();
+            (await AmountsAsync()).Should().Be((documents == "note" ? null : (double?)5, (double?)30));
+        }
+
+        static void Fill(JsonObject t, double? insulin, double? carbs, string? notes)
+        {
+            foreach (var field in (string[])["insulin", "carbs", "notes"])
+                t.Remove(field);
+            t["eventType"] = (insulin, carbs) switch
+            {
+                (null, null) => "Note",
+                (null, _) => "Carb Correction",
+                (_, null) => "Correction Bolus",
+                _ => "Meal Bolus",
+            };
+            if (insulin is { } units)
+                t["insulin"] = units;
+            if (carbs is { } grams)
+                t["carbs"] = grams;
+            if (notes is not null)
+                t["notes"] = notes;
+        }
+    }
+
+    public static TheoryData<string, string, bool> LeftDocuments()
+    {
+        var data = new TheoryData<string, string, bool>();
+        foreach (var documents in (string[])["note", "meal and carbs", "meal and bolus"])
+            foreach (var end in (string[])["deleted", "invalid", "re-typed"])
+                foreach (var together in (bool[])[true, false])
+                    data.Add(documents, end, together);
+        return data;
+    }
+
+    /// <summary>The insulin and the carbs of the one dose that <see cref="AddVersion"/> adds documents of.</summary>
+    private async Task<(double? Insulin, double? Carbs)> AmountsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var key = $"sync-{_config.Url}";
+        return (
+            await db.Boluses.Where(b => b.SyncIdentifier == key).Select(b => (double?)b.Insulin).SingleOrDefaultAsync(),
+            await db.CarbIntakes.Where(c => c.SyncIdentifier == key).Select(c => (double?)c.Carbs).SingleOrDefaultAsync());
     }
 }

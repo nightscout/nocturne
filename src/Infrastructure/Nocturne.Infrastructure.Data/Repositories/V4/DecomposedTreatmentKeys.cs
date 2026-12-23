@@ -91,6 +91,22 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<Type, IReadOnlySet<string>>> GetHeldSyncIdentifiersAsync(
+        string source, IReadOnlyCollection<string> syncIdentifiers, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        string[] ids = [.. syncIdentifiers];
+        var held = new Dictionary<Type, IReadOnlySet<string>>();
+        foreach (var table in DecomposedTreatmentTables.All)
+        {
+            if (await table.HeldSyncIdentifiersAsync(db, source, ids, ct) is { } ofTable)
+                held[table.Model] = ofTable;
+        }
+
+        return held;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {

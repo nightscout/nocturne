@@ -263,9 +263,11 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// <summary>
     /// Whether the newest document counts when a Nightscout holds more than one with one sync key: the one MongoDB made
     /// last (<see cref="MongoObjectId.IsOlder"/>), since a document says nothing more of when it was written. The row
-    /// takes its legacy id, so a later read of either document is judged the same. In an upload the later write counts.
+    /// takes its legacy id, so a later read of either document is judged the same; one that keeps its own
+    /// (<see cref="TakenLegacyIdsAsync"/>) follows an edit of the older document until the newest is read again. In an
+    /// upload the later write counts.
     /// </summary>
-    private bool NewestDocumentCounts => !KeepsRowsMatchedByLegacyId && NightscoutRead.IsUnderWay;
+    private bool NewestDocumentCounts => !KeepsRowsMatchedByLegacyId && NightscoutDocuments.AreUnderWay;
 
     /// <summary>
     /// The legacy ids of <paramref name="entities"/> that rows they are written onto take. A row keeps its own when
@@ -315,7 +317,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         entities = byKey
             .Select(g =>
             {
-                var kept = g.Aggregate((kept, next) => IsOlder(next, kept) ? kept : next);
+                // Starts at the last, so that one whose age is not known counts only when it is read last.
+                var kept = g.Aggregate(g.Last(), (kept, next) => IsOlder(kept, next) ? next : kept);
                 if (kept is IPatientDeviceLinkedEntity linked)
                     linked.PatientDeviceId ??= g.Select(DeviceLinkOf).LastOrDefault(link => link is not null);
                 heldByAnother.AddRange(g.Where(e => !string.IsNullOrEmpty(e.LegacyId) && e.LegacyId != kept.LegacyId));

@@ -25,6 +25,10 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default)
         => keys.GetPulledCopyLegacyIdAsync(recordId, ct);
 
+    public virtual Task<IReadOnlyDictionary<Type, IReadOnlySet<string>>> GetHeldSyncIdentifiersAsync(
+        string source, IReadOnlyCollection<string> syncIdentifiers, CancellationToken ct = default)
+        => keys.GetHeldSyncIdentifiersAsync(source, syncIdentifiers, ct);
+
     public virtual Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
         => keys.GetHeldLegacyIdsAsync(legacyIds, ct);
 

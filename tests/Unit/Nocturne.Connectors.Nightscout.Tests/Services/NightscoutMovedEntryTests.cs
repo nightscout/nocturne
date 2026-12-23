@@ -31,7 +31,7 @@ public class NightscoutMovedEntryTests
     private static readonly DateTimeOffset StoredAt = Now.AddHours(-2);
 
     /// <summary>The searches of every date, the only finds here that list ids.</summary>
-    private static bool ListsIds(string query) =>
+    private static bool ListsIds(string query) => 
         query.Contains("[$in]", StringComparison.Ordinal) || query.Contains("[$regex]", StringComparison.Ordinal);
 
     [Theory]

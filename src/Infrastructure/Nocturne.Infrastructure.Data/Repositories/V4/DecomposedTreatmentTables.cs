@@ -152,6 +152,10 @@ public abstract class DecomposedTreatmentTable(Type model)
     internal abstract Task<IEnumerable<(string Key, bool Live)>> BlockingAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
 
+    /// <summary><see cref="IDecomposedTreatmentKeys.GetHeldSyncIdentifiersAsync"/> for this table, or null when it keeps no sync identifier.</summary>
+    internal abstract Task<IReadOnlySet<string>?> HeldSyncIdentifiersAsync(
+        NocturneDbContext db, string source, string[] syncIdentifiers, CancellationToken ct);
+
     /// <summary>Stages <paramref name="record"/> as a row already soft-deleted at <paramref name="deletedAt"/>.</summary>
     internal abstract void AddDeleted(NocturneDbContext db, IV4Record record, DateTime deletedAt);
 
@@ -301,6 +305,24 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override async Task<List<HeldClientIds>> HeldClientIdsAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
         => [.. (await db.GetBlockingClientIdsAsync<T>(legacyIds, ct)).Select(row => new HeldClientIds(row.Key, row.Live, row.ClientIds))];
+
+    internal override async Task<IReadOnlySet<string>?> HeldSyncIdentifiersAsync(
+        NocturneDbContext db, string source, string[] syncIdentifiers, CancellationToken ct)
+    {
+        if (!IsSyncKeyed)
+            return null;
+
+        var held = (await BlockingRows(db).AsNoTracking()
+                .Where(e => e.DataSource == source
+                    && syncIdentifiers.Contains(EF.Property<string>(e, nameof(ISyncDedupable.SyncIdentifier))))
+                .Select(e => EF.Property<string>(e, nameof(ISyncDedupable.SyncIdentifier)))
+                .ToListAsync(ct))
+            .ToHashSet(StringComparer.Ordinal);
+        var erased = await db.HeldKeysAsync<T>(
+            RecreationBlockKind.SyncKey, syncIdentifiers.Select(id => SoftDeleteDedupExtensions.SyncKey(source, id)!), ct);
+        held.UnionWith(syncIdentifiers.Where(id => erased.Contains(SoftDeleteDedupExtensions.SyncKey(source, id)!)));
+        return held;
+    }
 
     internal override void AddDeleted(NocturneDbContext db, IV4Record record, DateTime deletedAt)
     {

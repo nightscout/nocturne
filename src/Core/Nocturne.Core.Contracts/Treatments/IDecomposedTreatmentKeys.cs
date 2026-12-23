@@ -33,6 +33,13 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task<IReadOnlyList<StoredGroupRow>?> GetStoredGroupRowsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
+    /// <summary>
+    /// For each decomposed table keyed by a sync identifier, those of <paramref name="syncIdentifiers"/> a row of
+    /// <paramref name="source"/> holds against a new row: a live one, or one the user deleted.
+    /// </summary>
+    Task<IReadOnlyDictionary<Type, IReadOnlySet<string>>> GetHeldSyncIdentifiersAsync(
+        string source, IReadOnlyCollection<string> syncIdentifiers, CancellationToken ct = default);
+
     /// <summary>The ids among <paramref name="legacyIds"/> a deleted row is stored under, whoever deleted it.</summary>
     Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
