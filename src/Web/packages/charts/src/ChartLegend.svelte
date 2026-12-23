@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { LegacyConsumableKind, PumpModeState, type SystemEventType } from "./enums.js";
+  import { LegacyConsumableKind, type SystemEventType } from "./enums.js";
   import TextureSwatch from "./print/TextureSwatch.svelte";
   import BgCheckSwatch from "./legend/BgCheckSwatch.svelte";
   import BasalGapSwatch from "./legend/BasalGapSwatch.svelte";
@@ -86,7 +86,10 @@
     systemEvents: SystemEvent[];
     pumpModeSpans: PumpModeSpan[];
     scheduledTrackerMarkers: ScheduledTrackerMarker[];
+    /** Undefined when there is no mode data: the legend then names no mode. */
     currentPumpMode: string | undefined;
+    /** How long ago the mode was last known to be true; unset while it is current. */
+    currentPumpModeAge?: string;
     uniquePumpModes: (string | undefined)[];
 
     // Pump mode expansion
@@ -139,6 +142,7 @@
     pumpModeSpans,
     scheduledTrackerMarkers,
     currentPumpMode,
+    currentPumpModeAge,
     uniquePumpModes,
     expandedPumpModes,
     onToggleExpandedPumpModes,
@@ -350,7 +354,7 @@
   {@render renewalIndicator(LegacyConsumableKind.PumpBattery, labels.battery)}
 
   <!-- Pump mode toggle with expandable dropdown -->
-  {#if !omitted.includes("pumpModes")}
+  {#if currentPumpMode && !omitted.includes("pumpModes")}
     <div class={cn("relative flex items-center", !showPumpModes && "print:hidden")}>
       <!-- eslint-disable-next-line no-restricted-syntax -- chart legend series toggle -->
       <button
@@ -362,12 +366,14 @@
         onclick={onTogglePumpModes}
       >
         <PumpModeIcon
-          state={currentPumpMode ?? PumpModeState.Automatic}
+          state={currentPumpMode}
           size={14}
           class={showPumpModes ? "opacity-70" : "opacity-40"}
         />
         <span class={cn(!showPumpModes && "line-through")}>
-          {labels.spanState(currentPumpMode ?? PumpModeState.Automatic)}
+          {currentPumpModeAge
+            ? labels.spanStateAge(labels.spanState(currentPumpMode), currentPumpModeAge)
+            : labels.spanState(currentPumpMode)}
         </span>
       </button>
       {#if uniquePumpModes.length > 1 && showPumpModes}
@@ -402,11 +408,7 @@
   {/if}
 
   {#if showPumpModes && uniquePumpModes.length > 1 && !omitted.includes("pumpModes")}
-    {#each
-      uniquePumpModes.filter(
-        (m) => m !== (currentPumpMode ?? PumpModeState.Automatic)
-      ) as state (state)
-    }
+    {#each uniquePumpModes.filter((m) => m !== currentPumpMode) as state (state)}
       {@const span = pumpModeSpans.find((s) => s.state === state)}
       {#if span}
         <div class="hidden items-center gap-1 print:flex">

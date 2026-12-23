@@ -12,6 +12,16 @@ public interface IMetadataPublisher
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Every live basal schedule that <paramref name="source"/> stored for a profile in
+    /// <paramref name="profileNames"/>, each keyed by its document and name (<see cref="LegacyIdCase.DocumentKey"/>).
+    /// A read that fails throws, so a caller never takes the failure for a source with no stored schedules.
+    /// </summary>
+    Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(
+        string source,
+        IReadOnlyCollection<string> profileNames,
+        CancellationToken cancellationToken = default);
+
     Task<bool> PublishFoodAsync(
         IEnumerable<Food> foods,
         string source,

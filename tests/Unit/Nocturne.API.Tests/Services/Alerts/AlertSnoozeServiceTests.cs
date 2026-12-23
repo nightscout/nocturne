@@ -486,6 +486,24 @@ public class AlertSnoozeServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>A stale reading and one with no value give a re-notification neither a value nor their time.</summary>
+    [Theory]
+    [InlineData(30, 61)]
+    [InlineData(2, 0)]
+    public async Task Resume_with_no_current_value_carries_the_time_it_is_sent(double minutesAgo, double mgdl)
+    {
+        var seeded = await SeedAsync(lapsed: true);
+        LatestReading(minutesAgo, mgdl);
+
+        (await CreateService().ResumeAsync(seeded.InstanceId, CancellationToken.None)).Should().BeTrue();
+
+        _delivery.Verify(d => d.RenotifyAsync(
+            seeded.InstanceId,
+            It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.Is<AlertPayload>(p => p.GlucoseValue == null && p.ReadingTimestamp == Now),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task Resume_carries_the_rate_derived_from_the_previous_reading()
     {

@@ -149,7 +149,7 @@ export type ListRead = "loaded" | "failed";
 /**
  * The reads a page can draw an empty state from. `trackers` is the definitions and the running
  * instances, which are read and drawn together. `glucose` is the readings, which the entries array
- * holds; `therapyState` is the reservoir, link battery and chart thresholds.
+ * holds; `therapyState` is the reservoir, link battery, their time, and the chart thresholds.
  */
 export const READ_LISTS = [
   "notifications",
@@ -335,6 +335,7 @@ export class RealtimeStore {
       if (answer === null) return this.markFailed("therapyState");
       this.currentReservoir = answer.state?.reservoir ?? null;
       this.currentLinkBatteryVoltage = answer.state?.linkBatteryVoltage ?? null;
+      this.pumpValuesMills = answer.state?.pumpValuesMills ?? null;
       this.chartThresholds = answer.state?.thresholds ?? null;
       this.markLoaded("therapyState");
     };
@@ -508,6 +509,12 @@ export class RealtimeStore {
 
   /** Latest battery voltage of the uploader's link to the pump, null when none is reported. */
   currentLinkBatteryVoltage = $state<number | null>(null);
+
+  /**
+   * When the reservoir and the link battery were true, null when that is not known. They stay held
+   * while the pump is silent.
+   */
+  pumpValuesMills = $state<number | null>(null);
 
   /** Glucose thresholds in force now, from the current therapy state; null until its first load. */
   chartThresholds = $state.raw<ChartThresholdsDto | null>(null);
@@ -901,7 +908,8 @@ export class RealtimeStore {
     if (!recordType) return;
     if (STATUS_RECORD_TYPES.includes(recordType)) this.statusRevision++;
     // The charts draw what a snapshot reports, and no list holds one.
-    if (recordType === "apsSnapshot") this.treatmentRevision++;
+    if (recordType === "apsSnapshot" || recordType === "pumpSnapshot") this.treatmentRevision++;
+    if (recordType === "pumpSnapshot") this.scheduleDecompositionRefresh();
     const list = RECORD_TYPE_LISTS[recordType];
     if (!list) return;
     if (this.lists[list].apply(action, event)) this.treatmentRevision++;
@@ -1470,9 +1478,10 @@ export class RealtimeStore {
   }
 
   /**
-   * Queue a refetch of the therapy state, whose reservoir the backend derives from a devicestatus
-   * write and decomposes asynchronously. Uploaders post devicestatus in bursts, so an
-   * already-pending refresh absorbs the burst rather than firing once per document.
+   * Queue a refetch of the therapy state, whose reservoir comes from a pump snapshot: one written
+   * natively, or one the backend decomposes from a devicestatus asynchronously. Uploaders post
+   * devicestatus in bursts, so an already-pending refresh absorbs the burst rather than firing once
+   * per document.
    */
   private scheduleDecompositionRefresh(): void {
     if (this.decompositionRefreshTimer) return;

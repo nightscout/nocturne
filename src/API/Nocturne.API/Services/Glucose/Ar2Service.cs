@@ -99,28 +99,9 @@ public class Ar2Service : IAr2Service
         Dictionary<string, object> deltaProperties
     )
     {
-        // Get BGNow mean value
-        if (
-            !bgNowProperties.TryGetValue("mean", out var bgNowMeanObj)
-            || !IsNumeric(bgNowMeanObj, out var bgNowMean)
-        )
-        {
-            return false;
-        }
-
-        // Get Delta mean5MinsAgo value
-        if (
-            !deltaProperties.TryGetValue("mean5MinsAgo", out var mean5MinsAgoObj)
-            || !IsNumeric(mean5MinsAgoObj, out var mean5MinsAgo)
-        )
-        {
-            return false;
-        }
-
         // Exact legacy conditions
-        return bgNowMean >= BG_MIN
-            && !double.IsNaN(mean5MinsAgo)
-            && !double.IsInfinity(mean5MinsAgo);
+        return SourceNumber.Of(bgNowProperties.GetValueOrDefault("mean")) >= BG_MIN
+            && SourceNumber.Of(deltaProperties.GetValueOrDefault("mean5MinsAgo")) is not null;
     }
 
     /// <summary>
@@ -258,14 +239,7 @@ public class Ar2Service : IAr2Service
         Dictionary<string, object> properties,
         string key,
         double defaultValue
-    )
-    {
-        if (properties.TryGetValue(key, out var value) && IsNumeric(value, out var numericValue))
-        {
-            return numericValue;
-        }
-        return defaultValue;
-    }
+    ) => SourceNumber.Of(properties.GetValueOrDefault(key)) ?? defaultValue;
 
     /// <summary>
     /// Helper to safely get boolean values from properties
@@ -284,42 +258,5 @@ public class Ar2Service : IAr2Service
                 return parsedBool;
         }
         return defaultValue;
-    }
-
-    /// <summary>
-    /// Helper to check if a value is numeric and convert it
-    /// </summary>
-    private static bool IsNumeric(object? value, out double result)
-    {
-        result = 0;
-
-        if (value == null)
-            return false;
-
-        if (value is double d)
-        {
-            result = d;
-            return true;
-        }
-
-        if (value is int i)
-        {
-            result = i;
-            return true;
-        }
-
-        if (value is long l)
-        {
-            result = l;
-            return true;
-        }
-
-        if (value is float f)
-        {
-            result = f;
-            return true;
-        }
-
-        return double.TryParse(value.ToString(), out result);
     }
 }

@@ -160,8 +160,8 @@ public class ExcursionTracker : IExcursionTracker
                 "Alert rule {AlertRuleId} has an unknown tracker state {State}; read as {ReadAs}",
                 alertRuleId, state.State, TrackerPostState.Of(state)!.State);
         }
-        var (transition, _) = await ExcursionTransitionWriter.ApplyAsync(
+        var write = await ExcursionTransitionWriter.ApplyAsync(
             _repository, _logger, alertRuleId, state, decision, decidedAgainst, now, ct);
-        return transition;
+        return write.Transition;
     }
 }

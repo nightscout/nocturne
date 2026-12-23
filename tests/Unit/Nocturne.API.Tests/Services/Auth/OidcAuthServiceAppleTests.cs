@@ -158,7 +158,8 @@ public class OidcAuthServiceAppleTests
         query["code"].Should().Be("the-code");
         query["state"].Should().Be(request.State);
         query["provider_user"].Should().NotBeNullOrEmpty();
-        query["provider_user"].Should().NotContain("Ada", "the name travels protected");
+        // The last name: the protected text is random letters, which spell a name as short as the first now and then.
+        query["provider_user"].Should().NotContain("Lovelace", "the name travels protected");
     }
 
     [Fact]

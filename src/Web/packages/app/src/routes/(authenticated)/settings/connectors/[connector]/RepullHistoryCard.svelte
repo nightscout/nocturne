@@ -222,6 +222,7 @@
               refused={result.itemsRefused}
               unreadable={result.itemsUnreadable}
               dosesUnreadable={result.dosesUnreadable}
+              unreadableBasalPrograms={result.unreadableBasalPrograms}
               heldByAnotherSource={result.itemsHeldByAnotherSource}
             />
           </Alert.Description>
