@@ -60,4 +60,10 @@ public sealed record RecordTypeChange(
     /// under another id than its row's (<see cref="Nocturne.Core.Models.StateSpan"/>); empty for every other.
     /// </summary>
     public IReadOnlyList<object> Replaced { get; init; } = [];
+
+    /// <summary>
+    /// The updated records a live write changed without being given them: the state spans another one ended or
+    /// released. The caller of the write knows of the records it gave, and learns of these only here.
+    /// </summary>
+    public IReadOnlyCollection<Guid> Settled { get; init; } = [];
 }

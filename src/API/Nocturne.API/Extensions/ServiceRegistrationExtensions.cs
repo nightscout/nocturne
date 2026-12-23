@@ -901,6 +901,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<Nocturne.Core.Contracts.Uploads.IRejectedUploadRecorder, Nocturne.API.Services.Uploads.RejectedUploadRecorder>();
         services.AddScoped<ITreatmentCache, TreatmentCacheAdapter>();
         services.AddScoped<SignalRTreatmentEventSink>();
+        services.AddScoped<IRecordChangeSubscriber, SettledSpanTreatments>();
         services.AddScoped<IDataEventSink<Treatment>>(sp =>
         {
             var sinks = new List<IDataEventSink<Treatment>>

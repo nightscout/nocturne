@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
@@ -40,7 +41,7 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// that stops partway leaves the statuses that name the rest of them. A release frees its tombstone with the status's.
 /// Each purge and each release announces once, after its tables have committed, which model types it
 /// changed (<see cref="IRecordChangePublisher"/>), so the legacy read caches stop serving them and the
-/// alert rules over them are evaluated.
+/// alert rules over them are evaluated. A purge then announces the spans it opened again (<see cref="ReopenedSpans"/>).
 /// </remarks>
 public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDataPurge
 {
@@ -48,6 +49,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     private readonly IAuditContext _audit;
     private readonly IStatusOverrideKeeper _overrides;
     private readonly IRecordChangePublisher? _changes;
+    private readonly ILogger<SourceOwnedDataRepository>? _logger;
 
     /// <summary>
     /// A module whose calls each open their own context and attribute writes to <paramref name="audit"/>.
@@ -56,8 +58,9 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     /// </summary>
     public SourceOwnedDataRepository(
         INocturneDbContextFactory contexts, IAuditContext audit, IStatusOverrideKeeper overrides,
-        IRecordChangePublisher? changes = null)
+        IRecordChangePublisher? changes = null, ILogger<SourceOwnedDataRepository>? logger = null)
     {
+        _logger = logger;
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
         _overrides = overrides ?? throw new ArgumentNullException(nameof(overrides));
@@ -240,6 +243,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         await using var db = await _contexts.CreateAsync(ct);
         var deleted = new Dictionary<string, long>();
         var written = new HashSet<Type>();
+        var reopened = new HashSet<Guid>();
         try
         {
             var opened = await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct);
@@ -249,7 +253,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
             {
                 written.Add(typeof(StateSpan));
                 Guid[] unheld = [.. await _overrides.KeepHeldAsync(opened.Live, selector, ct)];
-                overrides = await DeleteSpansAsync(db, db.StateSpans.Where(s => unheld.Contains(s.Id)), unheld.Length, selector.Scope, ct);
+                overrides = await DeleteSpansAsync(db, db.StateSpans.Where(s => unheld.Contains(s.Id)), unheld.Length, selector.Scope, reopened, ct);
             }
 
             var held = await db.OverridesHeldByOthersAsync(selector, ct);
@@ -258,8 +262,8 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
                 var count = held.Length > 0 && table.Entity == typeof(StateSpanEntity)
                     ? await DeleteSpansAsync(
                         db, db.StateSpans.Where(StatusOverrideSpans.SpansNamedBy(selector)).Where(s => !held.Contains(s.Id)),
-                        held.Length, selector.Scope, ct)
-                    : await table.SoftDeleteAsync(db, selector, _audit, ct);
+                        held.Length, selector.Scope, reopened, ct)
+                    : await table.SoftDeleteAsync(db, selector, _audit, reopened, ct);
                 if (count <= 0) continue;
 
                 if (V4RecordTables.IsTallied(table))
@@ -280,6 +284,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         finally
         {
             await ReportWrittenAsync(written);
+            await ReopenedSpans.AnnounceAsync(db, reopened, _changes, _logger);
         }
 
         return new SourcePurgeResult(deleted);
@@ -290,14 +295,14 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     /// of such a span is not deleted with it.
     /// </summary>
     private async Task<int> DeleteSpansAsync(
-        NocturneDbContext db, IQueryable<StateSpanEntity> spans, int ids, string scope, CancellationToken ct) =>
+        NocturneDbContext db, IQueryable<StateSpanEntity> spans, int ids, string scope, ISet<Guid> reopened, CancellationToken ct) =>
         ids == 0
             ? 0
             : await db.ExecuteInTransactionJudgedByCommitAsync(
                 async token =>
                 {
                     await db.PlanForEachArrayAsync(ids, token);
-                    return await db.AuditedSoftDeleteAsync(spans, _audit, scope, ct: token);
+                    return await db.AuditedSoftDeleteAsync(spans, _audit, scope, reopened: reopened, ct: token);
                 },
                 standsWithoutCheck: _ => false,
                 ct: ct);

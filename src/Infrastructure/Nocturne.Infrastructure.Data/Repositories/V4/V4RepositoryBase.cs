@@ -1686,7 +1686,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                         token);
                     foreach (var (query, copies) in deletes)
                         deleted += await ctx.AuditedSoftDeleteAsync(
-                            query, rows.AsWriter ? ctx.AuditContext : null, rows.Reason, copies, token);
+                            query, rows.AsWriter ? ctx.AuditContext : null, rows.Reason, copies, ct: token);
                 }
 
                 return deleted;

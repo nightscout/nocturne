@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
@@ -28,7 +29,8 @@ public class DemoDataPurgeRepository(
     TimeProvider time,
     IServiceScopeFactory scopes,
     IStatusOverrideKeeper overrides,
-    IRecordChangePublisher? changes = null) : IDemoDataPurge
+    IRecordChangePublisher? changes = null,
+    ILogger<DemoDataPurgeRepository>? logger = null) : IDemoDataPurge
 {
     private const string AuditEndpoint = "service:demo-purge";
 
@@ -59,16 +61,18 @@ public class DemoDataPurgeRepository(
     {
         await using var db = await contexts.CreateAsync(ct);
         var written = new HashSet<Type>();
+        var reopened = new HashSet<Guid>();
         try
         {
-            var treatments = await RunAsync(written, TreatmentModels, () => DeleteTreatmentsAsync(db, ct));
+            var treatments = await RunAsync(written, TreatmentModels, () => DeleteTreatmentsAsync(db, reopened, ct));
             var glucose = await RunAsync(written, GlucoseModels, () => DeleteGlucoseAsync(db, ct));
-            var deviceStatus = await RunAsync(written, DeviceStatusModels, () => DeleteDeviceStatusAsync(db, overrides.KeepHeldAsync, ct));
+            var deviceStatus = await RunAsync(
+                written, DeviceStatusModels, () => DeleteDeviceStatusAsync(db, overrides.KeepHeldAsync, reopened, ct));
             return new DemoPurgeCounts(glucose, treatments, deviceStatus);
         }
         finally
         {
-            await ReportAsync(written, changes);
+            await ReportAsync(db, written, reopened, changes);
         }
     }
 
@@ -97,7 +101,7 @@ public class DemoDataPurgeRepository(
         }
         finally
         {
-            await ReportInTenantAsync(written, tenant);
+            await ReportInTenantAsync(db, written, reopened: [], tenant);
         }
     }
 
@@ -106,35 +110,36 @@ public class DemoDataPurgeRepository(
     {
         await using var db = await contexts.CreateForTenantAsync(tenant.TenantId, ct);
         var written = new HashSet<Type>();
+        var reopened = new HashSet<Guid>();
         try
         {
-            var treatments = await RunAsync(written, TreatmentModels, () => DeleteTreatmentsAsync(db, ct));
+            var treatments = await RunAsync(written, TreatmentModels, () => DeleteTreatmentsAsync(db, reopened, ct));
             var deviceStatus = await RunAsync(written, DeviceStatusModels, () => DeleteDeviceStatusAsync(
-                db, (opened, leaving, token) => KeepHeldInTenantAsync(opened, leaving, tenant, token), ct));
+                db, (opened, leaving, token) => KeepHeldInTenantAsync(opened, leaving, tenant, token), reopened, ct));
             return treatments + deviceStatus;
         }
         finally
         {
-            await ReportInTenantAsync(written, tenant);
+            await ReportInTenantAsync(db, written, reopened, tenant);
         }
     }
 
     private static async Task<long> DeleteAsync(
-        NocturneDbContext db, IReadOnlyList<V4RecordTable> tables, CancellationToken ct)
+        NocturneDbContext db, IReadOnlyList<V4RecordTable> tables, ISet<Guid> reopened, CancellationToken ct)
     {
         long deleted = 0;
         foreach (var table in tables)
-            deleted += await table.PurgeAsync(db, DataSources.DemoService, ct);
+            deleted += await table.PurgeAsync(db, DataSources.DemoService, reopened, ct);
         return deleted;
     }
 
     private static Task<long> DeleteGlucoseAsync(NocturneDbContext db, CancellationToken ct) =>
-        DeleteAsync(db, GlucoseTables, ct);
+        DeleteAsync(db, GlucoseTables, reopened: new HashSet<Guid>(), ct);
 
-    private async Task<long> DeleteTreatmentsAsync(NocturneDbContext db, CancellationToken ct)
+    private async Task<long> DeleteTreatmentsAsync(NocturneDbContext db, ISet<Guid> reopened, CancellationToken ct)
     {
-        var deleted = await DeleteAsync(db, TreatmentTables, ct);
-        await DeleteAsync(db, PlacementTables, ct);
+        var deleted = await DeleteAsync(db, TreatmentTables, reopened, ct);
+        await DeleteAsync(db, PlacementTables, reopened, ct);
         var demoAcceptedSpanIds = (await db.StateSpans
                 .Where(s => s.Source == "compression-low-detection" && s.MetadataJson != null)
                 .Select(s => new { s.Id, s.MetadataJson })
@@ -143,7 +148,7 @@ public class DemoDataPurgeRepository(
             .Select(span => span.Id)
             .ToArray();
         if (demoAcceptedSpanIds.Length > 0)
-            deleted += await db.StateSpans.PurgeAsync(s => demoAcceptedSpanIds.Contains(s.Id), ct);
+            deleted += await db.StateSpans.PurgeAsync(s => demoAcceptedSpanIds.Contains(s.Id), reopened, ct);
         deleted += await db.CompressionLowSuggestions.PurgeAsync(
             s => s.DataSource == DataSources.DemoService, ct);
         deleted += await db.LabHbA1cResults
@@ -164,22 +169,24 @@ public class DemoDataPurgeRepository(
     private static async Task<long> DeleteDeviceStatusAsync(
         NocturneDbContext db,
         Func<OpenedStatusOverrides, RecordSelector, CancellationToken, Task<IReadOnlyList<Guid>>> keepHeld,
+        ISet<Guid> reopened,
         CancellationToken ct)
     {
         var demo = RecordSelector.ForSource(DataSources.DemoService);
         var opened = await db.OverridesOpenedByAsync(demo, includingDeleted: true, ct);
         IReadOnlyList<Guid> unheld = opened.Live.Spans.Count == 0 ? [] : await keepHeld(opened.Live, demo, ct);
-        long deleted = await PurgeSpansAsync(db, [.. opened.Deleted, .. unheld], ct);
-        return deleted + await DeleteAsync(db, DeviceStatusTables, ct);
+        long deleted = await PurgeSpansAsync(db, [.. opened.Deleted, .. unheld], reopened, ct);
+        return deleted + await DeleteAsync(db, DeviceStatusTables, reopened, ct);
     }
 
-    private static async Task<int> PurgeSpansAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct) =>
+    private static async Task<int> PurgeSpansAsync(
+        NocturneDbContext db, Guid[] ids, ISet<Guid> reopened, CancellationToken ct) =>
         ids.Length == 0
             ? 0
             : await db.ExecuteInTransactionAsync(async token =>
             {
                 await db.PlanForEachArrayAsync(ids.Length, token);
-                return await db.StateSpans.PurgeAsync(s => ids.Contains(s.Id), token);
+                return await db.StateSpans.PurgeAsync(s => ids.Contains(s.Id), reopened, token);
             }, ct: ct);
 
     private async Task<IReadOnlyList<Guid>> KeepHeldInTenantAsync(
@@ -223,17 +230,23 @@ public class DemoDataPurgeRepository(
         }
     }
 
-    private static Task ReportAsync(HashSet<Type> written, IRecordChangePublisher? target) =>
-        written.Count == 0
-            ? Task.CompletedTask
-            : target.PublishWrittenAsync(written);
+    private async Task ReportAsync(
+        NocturneDbContext db, HashSet<Type> written, IReadOnlyCollection<Guid> reopened, IRecordChangePublisher? target)
+    {
+        if (written.Count == 0)
+            return;
 
-    private async Task ReportInTenantAsync(HashSet<Type> written, TenantContext tenant)
+        await target.PublishWrittenAsync(written);
+        await ReopenedSpans.AnnounceAsync(db, reopened, target, logger);
+    }
+
+    private async Task ReportInTenantAsync(
+        NocturneDbContext db, HashSet<Type> written, IReadOnlyCollection<Guid> reopened, TenantContext tenant)
     {
         if (written.Count == 0)
             return;
 
         await using var job = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
-        await ReportAsync(written, job.ServiceProvider.GetRequiredService<IRecordChangePublisher>());
+        await ReportAsync(db, written, reopened, job.ServiceProvider.GetRequiredService<IRecordChangePublisher>());
     }
 }

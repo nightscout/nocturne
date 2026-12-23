@@ -1699,7 +1699,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             removed = await db.ExecuteInTransactionJudgedByCommitAsync(
                 token => DropRowsAsync(db, drop, spanDrops, writer, token), standsWithoutCheck: _ => false, ct: ct);
 
-        await SettleAfterDeleteAsync(removed, announce: true, react: origin == WriteOrigin.Live, ct);
+        await SettleAfterDeleteAsync(db, removed, announce: true, react: origin == WriteOrigin.Live, ct);
         return [.. drop.Tables.Values.SelectMany(ids => ids).Concat(spanDrops)
             .Concat(drop.MealCarbs.Keys).Concat(drop.UnkeyedMealCarbs.Keys)];
     }
@@ -1811,6 +1811,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         List<Guid> deviceEventIds = [];
         List<Guid> promotedDeviceEventIds = [];
         List<Guid> activationIds = [];
+        var reopenedSpans = new HashSet<Guid>();
         foreach (var table in DecomposedTreatmentTables.All)
         {
             // Before the table's own drop, which takes the copies of its rows as the system: the writer's delete of
@@ -1838,13 +1839,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var dropped = 0;
             foreach (var (rows, copies) in await db.SparingAsync(
                 StoredTreatmentSpans(db, [.. byCause]), keptSpans, DuplicatesOf(byCause.Key), ct))
-                dropped += await db.AuditedSoftDeleteAsync(rows, _auditContext, AuditReason(byCause.Key), copies, ct);
+                dropped += await db.AuditedSoftDeleteAsync(rows, _auditContext, AuditReason(byCause.Key), copies, reopenedSpans, ct);
             LogDropped(byCause.Key, dropped, nameof(StateSpan));
         }
 
         if (spanDrops.Length > 0)
             tables.Add(typeof(StateSpan));
-        return new Removals(tables, deviceEventIds, promotedDeviceEventIds, [.. activationIds.Union(drop.Activations)]);
+        return new Removals(tables, deviceEventIds, promotedDeviceEventIds, [.. activationIds.Union(drop.Activations)], reopenedSpans);
 
         async Task<int> SoftDeleteAsync(
             DecomposedTreatmentTable table, string[] ids, IAuditContext audit, string reason, DuplicateDelete copies)
@@ -4145,7 +4146,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var scope = $"notes_served_with_spans,data_source={bySource.Key ?? "null"}";
             deleted += await db.AuditedSoftDeleteAsync(
                 LegacyTreatmentTables.NotesDeletedWithSpans(db, bySource.Key, served),
-                _auditContext, scope, DuplicateDelete.EveryCopy, ct);
+                _auditContext, scope, DuplicateDelete.EveryCopy, ct: ct);
         }
 
         if (deleted > 0)
@@ -4189,10 +4190,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// The tables that lost rows, the device events and profile activations among them, and the device
-    /// events promoted in place of deleted ones, by row id.
+    /// events promoted in place of deleted ones and the state spans opened again, by row id.
     /// </summary>
     private sealed record Removals(
-        List<Type> Tables, List<Guid> DeviceEventIds, IReadOnlyList<Guid> PromotedDeviceEventIds, List<Guid> ActivationIds);
+        List<Type> Tables, List<Guid> DeviceEventIds, IReadOnlyList<Guid> PromotedDeviceEventIds, List<Guid> ActivationIds,
+        IReadOnlyCollection<Guid> ReopenedSpanIds);
 
     /// <summary>
     /// Sweeps the decomposed tables in one transaction, since a failure on a later table must not leave
@@ -4213,7 +4215,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Logger.LogDebug(
                 "Soft-deleted {Count} v4 records for {Treatments} legacy treatment(s)", deleted, delete.LegacyIds.Length);
 
-        await SettleAfterDeleteAsync(removed, announce: deleted > 0 || announceNothingDeleted, react, ct);
+        await SettleAfterDeleteAsync(db, removed, announce: deleted > 0 || announceNothingDeleted, react, ct);
         return deleted;
     }
 
@@ -4241,29 +4243,33 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (delete.CarbIntakes is { Length: > 0 } carbIntakes)
         {
             var carbs = await db.AuditedSoftDeleteAsync(
-                db.CarbIntakes.Where(c => carbIntakes.Contains(c.Id)), _auditContext, delete.Scope, delete.Duplicates, ct);
+                db.CarbIntakes.Where(c => carbIntakes.Contains(c.Id)), _auditContext, delete.Scope, delete.Duplicates, ct: ct);
             count += carbs;
             if (carbs > 0)
                 lostRows.Add(typeof(V4Models.CarbIntake));
         }
 
+        var reopenedSpans = new HashSet<Guid>();
         if (delete.Spans is not null)
         {
-            var spans = await db.AuditedSoftDeleteAsync(delete.Spans, _auditContext, delete.Scope, delete.Duplicates, ct);
+            var spans = await db.AuditedSoftDeleteAsync(
+                delete.Spans, _auditContext, delete.Scope, delete.Duplicates, reopenedSpans, ct);
             count += spans;
             if (spans > 0)
                 lostRows.Add(typeof(StateSpan));
         }
 
-        return (count, new Removals(lostRows, deviceEvents, promotedDeviceEvents, activations));
+        return (count, new Removals(lostRows, deviceEvents, promotedDeviceEvents, activations, reopenedSpans));
     }
 
     /// <summary>
     /// After a delete's commit: announces the tables that lost rows, settles the profile activations
-    /// it removed, and, when <paramref name="react"/>, runs the device-event reaction. Without
-    /// <paramref name="announce"/> the first two are skipped: a delete that took nothing has nothing to announce.
+    /// it removed, and, when <paramref name="react"/>, runs the device-event reaction and announces the spans it opened
+    /// again. Without <paramref name="announce"/> the first two are skipped: a delete that took nothing has nothing to
+    /// announce.
     /// </summary>
-    private async Task SettleAfterDeleteAsync(Removals removed, bool announce, bool react, CancellationToken ct)
+    private async Task SettleAfterDeleteAsync(
+        NocturneDbContext db, Removals removed, bool announce, bool react, CancellationToken ct)
     {
         if (announce)
         {
@@ -4271,8 +4277,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             await _profileActivationWriter.ResettleAfterRemovalAsync(removed.ActivationIds, ct);
         }
 
-        if (react)
-            await _repositories.DeviceEvents.ReactToDeleteAsync(removed.DeviceEventIds, removed.PromotedDeviceEventIds, ct);
+        if (!react)
+            return;
+
+        await ReopenedSpans.AnnounceAsync(db, removed.ReopenedSpanIds, _changes, Logger);
+        await _repositories.DeviceEvents.ReactToDeleteAsync(removed.DeviceEventIds, removed.PromotedDeviceEventIds, ct);
     }
 
     /// <inheritdoc />
@@ -4658,7 +4667,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     public async Task<long> BulkDeleteAsync(string? find, WriteOrigin origin, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        // origin is accepted for interface uniformity; the v4-native delete broadcast is deferred to the glucose-unification follow-up (deletes here bypass the repository chokepoint).
+        // The v4-native delete broadcast is deferred to the glucose-unification follow-up (deletes here bypass the repository chokepoint).
         var findQuery = Core.Models.Queries.FindQuery.Parse(find);
 
         if (findQuery.IsEmpty)
@@ -4694,6 +4703,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         // The served state spans go with the records: a window read serves them, so a window
         // delete that left them would leave them served.
+        var reopenedSpans = new HashSet<Guid>();
         var (total, written) = await db.ExecuteInTransactionAsync(async token =>
         {
             // A Note written beside another record is served as part of it, so it is not counted apart.
@@ -4709,14 +4719,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     lostRows.Add(table.Model);
             }
             var spansDeleted = await db.AuditedSoftDeleteAsync(
-                LegacyTreatmentTables.ServedStateSpansInWindow(db, from, to), _auditContext, scope, ct: token);
+                LegacyTreatmentTables.ServedStateSpansInWindow(db, from, to), _auditContext, scope, reopened: reopenedSpans, ct: token);
             deleted += spansDeleted;
             if (spansDeleted > 0)
                 lostRows.Add(typeof(StateSpan));
             return (deleted, lostRows);
         }, ct: ct);
 
-        await SettleAfterDeleteAsync(new Removals(written, [], [], activationIds), announce: true, react: false, ct);
+        await SettleAfterDeleteAsync(
+            db, new Removals(written, [], [], activationIds, reopenedSpans), announce: true, react: false, ct);
+        if (origin == WriteOrigin.Live)
+            await ReopenedSpans.AnnounceAsync(db, reopenedSpans, _changes, Logger);
         Logger.LogInformation("BulkDelete: removed {Total} v4 treatment records from={From} to={To}", total, from, to);
         return total;
     }

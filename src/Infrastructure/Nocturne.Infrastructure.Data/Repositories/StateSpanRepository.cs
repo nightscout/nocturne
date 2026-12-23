@@ -124,10 +124,13 @@ public class StateSpanRepository : IStateSpanRepository
         created ??= [];
         updated ??= [];
         beside ??= [];
+        IReadOnlyCollection<Guid> settled = [];
         if (origin == WriteOrigin.Live && neighbours is not null)
         {
             var named = created.Concat(updated).Select(written => written.Row).Concat(beside).Select(row => row.Id).ToHashSet();
-            updated = [.. updated, .. AsStored(neighbours.Where(row => !named.Contains(row.Id)))];
+            List<StateSpanEntity> unnamed = [.. neighbours.Where(row => !named.Contains(row.Id))];
+            updated = [.. updated, .. AsStored(unnamed)];
+            settled = [.. unnamed.Select(row => row.Id)];
         }
 
         var copies = created.Concat(updated).Select(written => written.Row).Concat(beside)
@@ -148,10 +151,15 @@ public class StateSpanRepository : IStateSpanRepository
             {
                 Hidden = hidden,
                 Joined = (moves ?? CopyMoves.None).Joined,
+                Settled = settled,
                 Replaced = [.. beside.Where(row => hidden.Contains(row.Id)).Select(StateSpanMapper.ToDomainModel)],
             },
         ]);
     }
+
+    /// <summary>The change that announces <paramref name="reopened"/>, live spans as stored, for a delete that names no record.</summary>
+    internal static RecordsChanged ChangeOfReopened(IReadOnlyList<StateSpanEntity> reopened) =>
+        ChangeOf(WriteOrigin.Live, neighbours: reopened);
 
     /// <summary>The span <paramref name="row"/> is before an edit moves it to <paramref name="category"/>, or none when it stays.</summary>
     private static IReadOnlyList<StateSpan> VacatedBy(StateSpanEntity row, StateSpanCategory category) =>
@@ -1947,19 +1955,21 @@ public class StateSpanRepository : IStateSpanRepository
         var purged = await db.ExecuteInTransactionAsync(async ct =>
         {
             var replaced = await db.StateSpans.AsNoTracking().Where(s => s.Source == source).ToListAsync(ct);
+            var moved = new HashSet<Guid>();
             var count = await db.StateSpans.PurgeAsync(
-                s => s.Source == source, StateSpanSupersessionExtensions.ReleaseCause.Replaced, ct);
+                s => s.Source == source, StateSpanSupersessionExtensions.ReleaseCause.Replaced, moved, ct);
             var written = stateSpans.Select(StateSpanMapper.ToEntity).ToList();
             db.StateSpans.AddRange(written);
             await db.SaveChangesAsync(ct);
-            await db.SupersedeByArrivedAsync([.. written.Select(s => s.Id)], asGiven: true, ct);
+            moved.UnionWith((await db.SupersedeByArrivedAsync([.. written.Select(s => s.Id)], asGiven: true, ct)).Keys);
             return (
                 Purged: count,
                 Vanished: (IReadOnlyList<StateSpan>)[.. replaced.Select(StateSpanMapper.ToDomainModel)],
-                Created: AsStored(written));
+                Created: AsStored(written),
+                Neighbours: await StoredAsync(db, moved, ct));
         }, ct: cancellationToken);
         if (purged.Purged > 0 || stateSpans.Count > 0)
-            await PublishAsync(ChangeOf(origin, created: purged.Created, deleted: purged.Vanished));
+            await PublishAsync(ChangeOf(origin, created: purged.Created, deleted: purged.Vanished, neighbours: purged.Neighbours));
     }
 
     /// <inheritdoc />
