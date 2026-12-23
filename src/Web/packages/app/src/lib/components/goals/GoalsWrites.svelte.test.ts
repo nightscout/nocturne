@@ -69,6 +69,13 @@ vi.mock("#lib/api/goal-trajectory.remote.js", async () => {
   return { getGoalTrajectory: () => remoteQuery(() => trajectory.data) };
 });
 
+// With reduced motion the old goal's panel, and its buttons, leave at once: these tests are of the writes, and
+// GoalsPage.svelte.test.ts has the crossfade.
+vi.mock("svelte/motion", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("svelte/motion")>()),
+  prefersReducedMotion: { current: true },
+}));
+
 import GoalsPage from "./GoalsPage.svelte";
 
 const TIR = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
