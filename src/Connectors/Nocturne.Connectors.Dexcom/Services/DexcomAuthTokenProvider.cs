@@ -147,7 +147,7 @@ public class DexcomAuthTokenProvider(
     private async Task<bool> ShouldRetryFailureAsync(
         HttpResponseMessage response, string operationName, CancellationToken cancellationToken)
     {
-        var code = ReadErrorCode(await response.Content.ReadAsStringAsync(cancellationToken));
+        var code = DexcomErrorCode.Read(await response.Content.ReadAsStringAsync(cancellationToken));
         if (code == null || !DexcomConstants.RejectedCredentialCodes.Contains(code))
             return await HandleErrorResponseAsync(response, operationName, cancellationToken);
 
@@ -156,22 +156,5 @@ public class DexcomAuthTokenProvider(
             ? ConnectorSyncReason.SignInAccountLocked
             : ConnectorSyncReason.SignInCredentialsRefused);
         return false;
-    }
-
-    private static string? ReadErrorCode(string body)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(body);
-            return document.RootElement.ValueKind == JsonValueKind.Object
-                   && document.RootElement.TryGetProperty("Code", out var code)
-                   && code.ValueKind == JsonValueKind.String
-                ? code.GetString()
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
     }
 }

@@ -25,7 +25,7 @@ public class LibreConnectorServiceTests
     [Fact]
     public async Task SyncDataAsync_ReauthenticationFails_ReportsAFailedSyncRatherThanAnEmptyOne()
     {
-        var fixture = new ServiceFixture(tokenToReturn: null);
+        var fixture = new ServiceFixture(signIns: new SignIns { Accepted = 0 });
 
         var result = await fixture.Service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
@@ -43,7 +43,6 @@ public class LibreConnectorServiceTests
     public async Task SyncDataAsync_ReauthenticationSucceedsWithNoNewReadings_ReportsSuccess()
     {
         var fixture = new ServiceFixture(
-            tokenToReturn: "valid-token",
             connectionsJson: "{\"data\":[{\"patientId\":\"p1\",\"firstName\":\"A\",\"lastName\":\"B\"}]}",
             graphJson: "{\"data\":{\"connection\":{\"glucoseMeasurement\":"
                        + "{\"factoryTimestamp\":\"2024-01-01T00:00:00.000Z\",\"valueInMgPerDl\":0,\"trendArrow\":0}},"
@@ -102,6 +101,148 @@ public class LibreConnectorServiceTests
             new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
 
         result.Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
+    }
+
+    private const string OneReading =
+        "{\"data\":{\"connection\":{\"glucoseMeasurement\":"
+        + "{\"factoryTimestamp\":\"1/1/2024 12:10:00 AM\",\"valueInMgPerDl\":110,\"trendArrow\":3}},"
+        + "\"graphData\":[{\"factoryTimestamp\":\"1/1/2024 12:05:00 AM\",\"valueInMgPerDl\":105,\"trendArrow\":3}]}}";
+
+    private static ServiceFixture WithAnswers(
+        SignIns signIns,
+        Func<string, HttpResponseMessage> connections,
+        Func<string, HttpResponseMessage> graph)
+    {
+        static string TokenOf(HttpRequestMessage request) => request.Headers.Authorization!.Parameter!;
+
+        var fixture = new ServiceFixture(
+            signIns: signIns, clock: new FakeTimeProvider(new DateTimeOffset(2024, 1, 1, 1, 0, 0, TimeSpan.Zero)));
+        fixture.Handler.On("/graph", request => graph(TokenOf(request)));
+        fixture.Handler.On(LibreLinkUpConstants.ApiPaths.Connections, request => connections(TokenOf(request)));
+        fixture.Glucose
+            .Setup(g => g.PublishSensorGlucoseAsync(
+                It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        return fixture;
+    }
+
+    private static HttpResponseMessage RefusedUnless(bool accepted, string body) =>
+        accepted ? FakeHttpHandler.Json(body) : FakeHttpHandler.Status(HttpStatusCode.Unauthorized);
+
+    /// <summary>
+    /// LibreLinkUp can end a session hours before the expiry Nocturne caches it under. Whichever of the
+    /// two requests it refuses, the run signs in once more and reads with the new session.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SyncDataAsync_LibreEndedTheSession_SignsInAgainAndReadsWithTheNewSession(bool atConnections)
+    {
+        var signIns = new SignIns();
+        var fixture = WithAnswers(
+            signIns,
+            token => RefusedUnless(!atConnections || token == "token-2", Connections),
+            token => RefusedUnless(token == "token-2", OneReading));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        result.ItemsSynced[SyncDataType.Glucose].Should().Be(2);
+        signIns.Count.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_LibreRefusesTheConnectionsOfTheNewSessionToo_EndsTheRunAfterOneNewSignIn()
+    {
+        var signIns = new SignIns();
+        var fixture = WithAnswers(
+            signIns, _ => RefusedUnless(false, Connections), _ => FakeHttpHandler.Json(OneReading));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.AccessRefused);
+        signIns.Count.Should().Be(2);
+        fixture.Handler.CallsTo("/graph").Should().Be(0);
+    }
+
+    /// <summary>
+    /// The one new sign-in is for the run, not for each request: a graph refused after the connections
+    /// already cost one ends the run.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SyncDataAsync_LibreRefusesTheGraphOfTheNewSessionToo_EndsTheRunAfterOneNewSignIn(bool atConnections)
+    {
+        var signIns = new SignIns();
+        var fixture = WithAnswers(
+            signIns,
+            token => RefusedUnless(!atConnections || token == "token-2", Connections),
+            _ => RefusedUnless(false, OneReading));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.AccessRefused);
+        signIns.Count.Should().Be(2);
+    }
+
+    /// <summary>The next run may sign in again: the limit is one new sign-in for each run.</summary>
+    [Fact]
+    public async Task SyncDataAsync_LibreEndsASessionInEachOfTwoRuns_EachRunSignsInAgain()
+    {
+        var signIns = new SignIns();
+        var ended = "token-1";
+        var fixture = WithAnswers(
+            signIns,
+            token => RefusedUnless(token != ended, Connections),
+            token => RefusedUnless(token != ended, OneReading));
+        var request = new SyncRequest { DataTypes = [SyncDataType.Glucose] };
+
+        var first = await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
+        ended = "token-2";
+        var second = await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
+
+        first.Success.Should().BeTrue(string.Join("; ", first.Errors));
+        second.Success.Should().BeTrue(string.Join("; ", second.Errors));
+        signIns.Count.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_LibreEndedTheSessionAndRefusesTheSignIn_FailsWithTheSignInsReason()
+    {
+        var fixture = WithAnswers(
+            new SignIns { Accepted = 1 },
+            _ => RefusedUnless(false, Connections),
+            _ => FakeHttpHandler.Json(OneReading));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+    }
+
+    /// <summary>Only a 401 says that the session ended; any other failure keeps it.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task SyncDataAsync_TheConnectionsLookupFailsOtherwise_KeepsTheSession(HttpStatusCode status)
+    {
+        var signIns = new SignIns();
+        var fixture = WithAnswers(signIns, _ => FakeHttpHandler.Status(status), _ => FakeHttpHandler.Json(OneReading));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        signIns.Count.Should().Be(1);
     }
 
     /// <summary>
@@ -381,7 +522,15 @@ public class LibreConnectorServiceTests
             It.IsAny<IEnumerable<DeviceEvent>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    private sealed class FakeLibreAuthTokenProvider(string? tokenToReturn) : LibreLinkAuthTokenProvider(
+    /// <summary>The LibreLinkUp logins of one test: the first <see cref="Accepted"/> each issue a new token.</summary>
+    private sealed class SignIns
+    {
+        public int Accepted { get; init; } = int.MaxValue;
+
+        public int Count { get; set; }
+    }
+
+    private sealed class FakeLibreAuthTokenProvider(SignIns signIns) : LibreLinkAuthTokenProvider(
         new HttpClient(),
         new ConnectorTokenCache(TimeProvider.System),
         new ConnectorServerResolver<LibreLinkUpConnectorConfiguration>(null, null, null),
@@ -392,7 +541,9 @@ public class LibreConnectorServiceTests
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
             LibreLinkUpConnectorConfiguration config, CancellationToken cancellationToken) =>
             Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
-                tokenToReturn is null ? (null, DateTime.MinValue, null) : (tokenToReturn, DateTime.UtcNow.AddHours(1), null));
+                ++signIns.Count <= signIns.Accepted
+                    ? ($"token-{signIns.Count}", DateTime.UtcNow.AddHours(1), null)
+                    : (null, DateTime.MinValue, null));
     }
 
     private sealed class ServiceFixture
@@ -401,9 +552,10 @@ public class LibreConnectorServiceTests
         public LibreLinkUpConnectorConfiguration Config { get; }
         public Mock<IConnectorPublisher> Publisher { get; }
         public Mock<IGlucosePublisher> Glucose { get; } = new();
+        public FakeHttpHandler Handler { get; } = new();
 
         public ServiceFixture(
-            string? tokenToReturn = "valid-token",
+            SignIns? signIns = null,
             string? connectionsJson = null,
             string? graphJson = null,
             Exception? connectionsFault = null,
@@ -419,7 +571,7 @@ public class LibreConnectorServiceTests
                 Password = "test-password",
             };
 
-            var handler = new FakeHttpHandler();
+            var handler = Handler;
             if (graphJson != null || onGraph != null)
                 handler.OnAsync("/graph", async (_, cancellationToken) =>
                 {
@@ -445,7 +597,7 @@ public class LibreConnectorServiceTests
             Publisher.Setup(p => p.IsAvailable).Returns(true);
             Publisher.Setup(p => p.Glucose).Returns(Glucose.Object);
 
-            var tokenProvider = new FakeLibreAuthTokenProvider(tokenToReturn);
+            var tokenProvider = new FakeLibreAuthTokenProvider(signIns ?? new SignIns());
 
             Service = new LibreConnectorService(
                 httpClient,
