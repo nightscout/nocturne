@@ -66988,3 +66988,15 @@ msgstr "Extended bolus: {0}"
 #: src/lib/components/status-pills/IOBPill.svelte
 msgid "Extended bolus"
 msgstr "Extended bolus"
+
+#: src/lib/components/alerts/alert-labels.svelte.ts
+msgid "Loop suspension"
+msgstr "Loop suspension"
+
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Loop suspended"
+msgstr "Loop suspended"
+
+#: src/lib/components/alerts/summarizeCondition.svelte.ts
+msgid "Loop not suspended"
+msgstr "Loop not suspended"
