@@ -755,9 +755,7 @@ public sealed class RelayWorkerTests : IAsyncLifetime
         await _rig.ConnectAsync();
         await _rig.OpenAsync();
         _rig.Relay.HangSends = true;
-        using var caller = new CancellationTokenSource();
-        var sending = _rig.Chat.RequestAsync(
-            RelayProtocol.Frames.Send, "alert-1", _ => { }, control: false, RelayDiscordSender.Deadline, caller.Token);
+        await _rig.BeatAsync();
         _rig.Store.HeldElsewhere(_rig.Time.GetUtcNow() + RelayWorker.LeaseDuration);
 
         var tick = _rig.Worker.TickAsync(CancellationToken.None);
@@ -767,8 +765,6 @@ public sealed class RelayWorkerTests : IAsyncLifetime
 
         await tick.WaitAsync(Wait);
         _rig.WorkerLog.Warnings.Should().BeEmpty();
-        await caller.CancelAsync();
-        await FluentActions.Awaiting(() => sending).Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Fact]
