@@ -28,6 +28,7 @@ const reads = vi.hoisted(() => {
       "getRangeAnalytics",
       "getWeekdayAverages"
     ),
+    chart: named("getChartData"),
     actogram: named("getActogramRange"),
     battery: named("getBatteryReportData"),
     loop: named(
@@ -62,6 +63,7 @@ vi.mock("#lib/api/generated/loopAnalysis.generated.remote.js", () => reads.loop)
 vi.mock("#lib/api/generated/profiles.generated.remote.js", () => reads.profiles);
 vi.mock("#lib/api/generated/sensorGlucoses.generated.remote.js", () => reads.glucose);
 vi.mock("#lib/api/actogram.remote.js", () => reads.actogram);
+vi.mock("#lib/api/chart-data.remote.js", () => reads.chart);
 vi.mock("#lib/api/battery.remote.js", () => reads.battery);
 vi.mock("#routes/(authenticated)/reports/treatments/data.remote.js", () => reads.treatments);
 vi.mock("#lib/api/reports.remote.js", () => reads.reports);
@@ -136,7 +138,18 @@ describe("the reads a page opens with", () => {
       },
     ],
     ["comparison", "", { getReportsToday: {} }],
-    ["readings", "", { getReportRange: SEVEN_DAYS }],
+    [
+      "readings",
+      "",
+      {
+        getReportRange: SEVEN_DAYS,
+        getChartData: {
+          startTime: Date.parse("2026-02-01T00:00:00Z"),
+          endTime: Date.parse("2026-02-15T00:00:00Z"),
+          intervalMinutes: 5,
+        },
+      },
+    ],
     ["steps", "", { getActogramRange: FORTNIGHT }],
     ["heart-rate", "", { getActogramRange: FORTNIGHT }],
     ["treatments", "", { getTreatmentsData: { days: 7, ...SEVEN_DAYS } }],

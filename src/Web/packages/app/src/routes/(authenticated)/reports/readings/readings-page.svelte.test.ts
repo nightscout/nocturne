@@ -15,6 +15,10 @@ vi.mock("#lib/api/reports.remote.js", () => ({
   },
 }));
 
+vi.mock("#lib/api/chart-data.remote.js", () => ({
+  getChartData: () => remoteQuery(() => "asked"),
+}));
+
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   requireDateParamsContext: () => ({
     fromDay: "2025-06-01",
@@ -26,6 +30,8 @@ vi.mock("#lib/components/dashboard/glucose-chart/index.js", async () => ({
   GlucoseChartCard: (await import("#lib/test-stubs/GlucoseChartCard.test-stub.svelte")).default,
 }));
 
+import { page as appPage } from "$app/state";
+import { openingKey } from "#lib/reports/opening.js";
 import ReadingsPage from "./+page.svelte";
 
 describe("readings report", () => {
@@ -68,5 +74,44 @@ describe("readings report", () => {
     await expect
       .element(page.getByTestId("glucose-chart"))
       .toHaveAttribute("data-to", "2025-06-14T22:59:59.999Z");
+  });
+
+  describe("whose document brought the first two windows", () => {
+    const hours = (n: number) => ({ startTime: 0, endTime: n * 3_600_000, intervalMinutes: 5 });
+    const read = () => page.getByTestId("chart-read");
+    const next = () => page.getByRole("button", { name: "Next window" });
+
+    beforeEach(() => {
+      appPage.data.opening = {
+        servedAt: Date.now(),
+        answers: {
+          [openingKey("getChartData", hours(1))]: Promise.resolve("sent 1"),
+          [openingKey("getChartData", hours(2))]: Promise.resolve("sent 2"),
+        },
+      };
+      return () => {
+        delete appPage.data.opening;
+      };
+    });
+
+    it("draws the one it opens on, and asks for a window it comes to later", async () => {
+      render(ReadingsPage);
+
+      await next().click();
+      await expect.element(read()).toHaveTextContent("sent 1");
+      await next().click();
+
+      await expect.element(read()).toHaveTextContent("asked");
+    });
+
+    it("asks for the one it opened on when it comes back to it", async () => {
+      render(ReadingsPage);
+
+      await next().click();
+      await next().click();
+      await page.getByRole("button", { name: "Previous window" }).click();
+
+      await expect.element(read()).toHaveTextContent("asked");
+    });
   });
 });

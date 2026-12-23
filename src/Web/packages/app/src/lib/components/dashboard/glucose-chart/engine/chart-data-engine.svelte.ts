@@ -19,6 +19,7 @@ import { resolveChartThresholds } from "@nocturne/charts/core";
 import { replaceWindow } from "#lib/utils/chart-data-merge.js";
 import type { TransformedChartData } from "@nocturne/charts/core";
 import { stableBy } from "#lib/utils/stable-by.js";
+import { chartWindow } from "./chart-window";
 import { mergeRealtimeGlucose } from "./merge-glucose";
 import {
   createChartDataView,
@@ -39,6 +40,8 @@ export interface ChartDataEngineOptions {
   dateRange?: { from: Date | string; to: Date | string };
   focusHours?: number;
   initialChartData?: TransformedChartData | null;
+  /** Reads a window in place of `getChartData`, for a page that may hold its answer already. */
+  readChartData?: (window: ReturnType<typeof chartWindow>) => Promise<TransformedChartData>;
   /** Whether `initialChartData` is still on its way, so the engine waits for it and reads nothing. */
   initialDataPending?: boolean;
   /** Where `initialChartData`'s window starts, in ms; adopting a reload replaces from here. */
@@ -202,10 +205,8 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
   // Primitive deriveds, so the range object below is rebuilt only when a
   // rounded bound moves: `displayDateRange` is a fresh object every minute.
   const fetchRange = $derived(options.dateRange ? fullDataRange : displayDateRange);
-  const fetchStart = $derived(
-    Math.floor(fetchRange.from.getTime() / FIVE_MINUTES_MS) * FIVE_MINUTES_MS
-  );
-  const fetchEnd = $derived(Math.ceil(fetchRange.to.getTime() / FIVE_MINUTES_MS) * FIVE_MINUTES_MS);
+  const fetchStart = $derived(chartWindow(fetchRange).startTime);
+  const fetchEnd = $derived(chartWindow(fetchRange).endTime);
   const stableFetchRange = $derived(
     !isBrowser || isNaN(fetchStart) || isNaN(fetchEnd)
       ? null
@@ -290,7 +291,8 @@ export function createChartDataEngine(options: ChartDataEngineOptions): ChartDat
     // Once it lands, this read holds every change up to now, so only a later one asks for a refresh.
     const readState = untrack(storeState);
 
-    getChartData({
+    const readChartData = untrack(() => options.readChartData) ?? getChartData;
+    readChartData({
       startTime: range.startTime,
       endTime: range.endTime,
       intervalMinutes: 5,

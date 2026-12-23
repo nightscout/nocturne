@@ -115,6 +115,24 @@ describe("chart data engine — realtime merge window", () => {
     expect(sgvs).toEqual([110, 120, 130, 140]);
   });
 
+  it("reads its window through the page where the page gives a read", async () => {
+    vi.mocked(getChartData).mockClear();
+    const readChartData = vi.fn(async () => served);
+
+    await glucoseOf({
+      dateRange: { from: new Date(7 * MINUTE), to: new Date(HOUR + 1) },
+      enablePredictions: false,
+      readChartData,
+    });
+
+    expect(readChartData).toHaveBeenCalledExactlyOnceWith({
+      startTime: 5 * MINUTE,
+      endTime: 65 * MINUTE,
+      intervalMinutes: 5,
+    });
+    expect(getChartData).not.toHaveBeenCalled();
+  });
+
   it("includes a reading sitting exactly on either bound", async () => {
     // The bounds are the caller's own instants here, so both comparisons can be
     // pinned without depending on where the minute happens to have ticked.

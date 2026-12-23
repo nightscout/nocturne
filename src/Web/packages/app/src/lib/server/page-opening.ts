@@ -3,6 +3,7 @@ import type { RouteId } from "$app/types";
 import { isRefusal } from "#lib/forms/submit-error.js";
 import { DiabetesPopulation, SleepSource } from "#lib/api/index.js";
 import { getActogramRange } from "#lib/api/actogram.remote.js";
+import { getChartData } from "#lib/api/chart-data.remote.js";
 import { getBatteryReportData } from "#lib/api/battery.remote.js";
 import {
   getAvailableYears,
@@ -42,6 +43,7 @@ import {
   getSleepTrends,
 } from "#lib/api/reports.remote.js";
 import { getTreatmentsData } from "#routes/(authenticated)/reports/treatments/data.remote.js";
+import { chartWindow } from "#lib/components/dashboard/glucose-chart/engine/chart-window.js";
 import {
   eventResponseQuery,
   readEventResponse,
@@ -77,8 +79,11 @@ interface ReportReads {
     days: DayRangeStrings,
     search: URLSearchParams
   ) => void;
-  /** Whether the page names its default window when it asks for the range. */
-  namesDefault?: boolean;
+  /**
+   * How the page asks for the range: with the name of its default window, or by its two days alone.
+   * Without it, the range is asked for as it was picked.
+   */
+  rangeBy?: "default" | "days";
   /** The reads over the instants the range spans. */
   window?: (send: Send, window: ReportWindow) => void;
 }
@@ -135,7 +140,7 @@ const REPORTS: Partial<Record<RouteId, ReportReads>> = {
   },
   "/(authenticated)/reports/idp": {
     defaultDays: 14,
-    namesDefault: true,
+    rangeBy: "default",
     window: (send, window) => {
       const between = { from: window.startDate, to: window.endDate };
       send("getSensorGlucose", getSensorGlucose, {
@@ -153,7 +158,13 @@ const REPORTS: Partial<Record<RouteId, ReportReads>> = {
   },
   "/(authenticated)/reports/readings": {
     defaultDays: 7,
-    range: (send, _, days) => send("getReportRange", getReportRange, days),
+    rangeBy: "days",
+    window: (send, { startDate, endDate }) =>
+      send(
+        "getChartData",
+        getChartData,
+        chartWindow({ from: new Date(startDate), to: new Date(endDate) })
+      ),
   },
   "/(authenticated)/reports/hourly-stats": {
     defaultDays: 14,
@@ -276,7 +287,12 @@ async function openReport(report: ReportReads, search: URLSearchParams, send: Se
   report.range?.(send, input, days, search);
   if (!report.window) return true;
 
-  const asked = report.namesDefault ? { ...input, defaultDays: report.defaultDays } : input;
+  const asked =
+    report.rangeBy === "days"
+      ? days
+      : report.rangeBy === "default"
+        ? { ...input, defaultDays: report.defaultDays }
+        : input;
   send("getReportRange", getReportRange, asked);
   const range = await orNull(getReportRange(asked));
   if (range) report.window(send, { startDate: range.startDate, endDate: range.endDate });
