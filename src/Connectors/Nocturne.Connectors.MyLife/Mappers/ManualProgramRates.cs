@@ -7,8 +7,8 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.Connectors.MyLife.Mappers;
 
 /// <summary>
-///     Finds the rates that the pump reported without the temporary mark while a temp basal program that a person
-///     set was running.
+///     Finds the rates that the pump reported without the temporary mark, and the amounts, while a temp basal program
+///     that a person set was running.
 /// </summary>
 /// <remarks>
 ///     mylife sends no event when a person stops a program early, but the pump then reports its schedule again. Three
@@ -21,6 +21,8 @@ namespace Nocturne.Connectors.MyLife.Mappers;
 ///     segment than it started in is not seen to stop, so the schedule counts as set by the person until a rate that
 ///     shows the stop, or the program's end. A percentage of a new segment can equal the schedule rate before the
 ///     program, and then counts as a stop.
+///     An amount can hold time from before the program, or of two rates, so one that is not the program's rate does
+///     not show a stop. Only the schedule's amount from before the program does.
 /// </remarks>
 internal static class ManualProgramRates
 {
@@ -36,9 +38,10 @@ internal static class ManualProgramRates
 
         // A program comes before a rate of the same instant, which is the first the pump reported under it.
         var ordered = events
-            .Where(ev => !ev.Deleted && ev.EventTypeId is MyLifeEventType.TempBasal or MyLifeEventType.BasalRate)
+            .Where(ev => !ev.Deleted && ev.EventTypeId
+                is MyLifeEventType.TempBasal or MyLifeEventType.BasalRate or MyLifeEventType.Basal)
             .OrderBy(ev => ev.EventDateTime)
-            .ThenBy(ev => ev.EventTypeId == MyLifeEventType.BasalRate);
+            .ThenBy(ev => ev.EventTypeId != MyLifeEventType.TempBasal);
 
         foreach (var ev in ordered)
         {
@@ -49,13 +52,14 @@ internal static class ManualProgramRates
                 continue;
             }
 
-            if (BasalRateHandler.IsMarkedTemporary(ev))
+            var isAmount = ev.EventTypeId == MyLifeEventType.Basal;
+            if (!isAmount && BasalRateHandler.IsMarkedTemporary(ev))
             {
                 markedSinceStart = true;
                 continue;
             }
 
-            if (BasalRateHandler.RateOf(ev) is not { } rate)
+            if ((isAmount ? BasalAmountHandler.RateOf(ev) : BasalRateHandler.RateOf(ev)) is not { } rate)
                 continue;
 
             var at = MyLifeMapperHelpers.FromInstantTicks(ev.EventDateTime).UtcDateTime;
@@ -67,10 +71,10 @@ internal static class ManualProgramRates
             }
 
             var atStart = at == program.StartTimestamp;
+            var isProgramRate = program.Rate is { } programRate && IsSameRate(rate, programRate);
+            var isNotTheSchedule = atStart || scheduleRate is not { } before || !IsSameRate(rate, before);
             var isOfProgram = (atStart || !markedSinceStart)
-                && (program.Rate is { } programRate
-                    ? IsSameRate(rate, programRate)
-                    : atStart || scheduleRate is not { } before || !IsSameRate(rate, before));
+                && (isProgramRate || ((isAmount || program.Rate is null) && isNotTheSchedule));
 
             if (isOfProgram)
             {
