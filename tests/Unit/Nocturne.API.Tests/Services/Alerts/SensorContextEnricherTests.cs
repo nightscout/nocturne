@@ -558,10 +558,7 @@ public partial class SensorContextEnricherTests
 
         var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
 
-        enriched.Predictions.Should().HaveCount(3);
-        enriched.Predictions[0].OffsetMinutes.Should().Be(5);
-        enriched.Predictions[0].Mgdl.Should().Be(110m);
-        enriched.Predictions[2].OffsetMinutes.Should().Be(15);
+        enriched.Predictions.Select(p => (p.OffsetMinutes, p.Mgdl)).Should().Equal((0, 110m), (5, 120m), (10, 130m));
     }
 
     [Fact]
@@ -2478,10 +2475,10 @@ public partial class SensorContextEnricherTests
 
         var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [ForecastRule], CancellationToken.None);
 
-        Points(enriched.Predictions).Should().Equal((5, 110m), (10, 120m), (15, 130m));
+        Points(enriched.Predictions).Should().Equal((0, 110m), (5, 120m), (10, 130m));
         enriched.PredictionCurves.Keys.Should().BeEquivalentTo([ForecastCurve.Iob, ForecastCurve.Cob]);
-        Points(enriched.PredictionCurves[ForecastCurve.Iob]).Should().Equal((5, 110m), (10, 100m));
-        Points(enriched.PredictionCurves[ForecastCurve.Cob]).Should().Equal((5, 140m));
+        Points(enriched.PredictionCurves[ForecastCurve.Iob]).Should().Equal((0, 110m), (5, 100m));
+        Points(enriched.PredictionCurves[ForecastCurve.Cob]).Should().Equal((0, 140m));
     }
 
     private Task<SensorContext> EnrichFromSnapshot(ApsSnapshot snapshot)
@@ -2517,12 +2514,12 @@ public partial class SensorContextEnricherTests
 
         var enriched = await EnrichFromSnapshot(snapshot);
 
-        Points(enriched.Predictions).Should().Equal((5, 100m), (10, 95m));
+        Points(enriched.Predictions).Should().Equal((0, 100m), (5, 95m));
         enriched.PredictionCurves.Keys.Should().BeEquivalentTo(
             [ForecastCurve.Iob, ForecastCurve.Cob, ForecastCurve.Uam, ForecastCurve.Zt]);
-        Points(enriched.PredictionCurves[ForecastCurve.Cob]).Should().Equal((5, 110m), (10, 120m), (15, 130m));
-        Points(enriched.PredictionCurves[ForecastCurve.Zt]).Should().Equal((5, 90m), (10, 80m), (15, 80m));
-        Points(enriched.PredictionCurves[ForecastCurve.Iob]).Should().Equal((5, 100m), (10, 95m));
+        Points(enriched.PredictionCurves[ForecastCurve.Cob]).Should().Equal((0, 110m), (5, 120m), (10, 130m));
+        Points(enriched.PredictionCurves[ForecastCurve.Zt]).Should().Equal((0, 90m), (5, 80m), (10, 80m));
+        Points(enriched.PredictionCurves[ForecastCurve.Iob]).Should().Equal((0, 100m), (5, 95m));
     }
 
     private static readonly double[] TrimmedIob = Enumerable.Range(0, 24).Select(i => 118.0 - i).ToArray();
@@ -2567,7 +2564,7 @@ public partial class SensorContextEnricherTests
     }
 
     private static IReadOnlyList<(int Offset, decimal Mgdl)> Offsets(double[] curve) =>
-        curve.Select((v, i) => ((i + 1) * 5, v.ToDecimal())).ToList();
+        curve.Select((v, i) => (i * 5, v.ToDecimal())).ToList();
 
     /// <summary>
     /// The default is never extended, and an IOB, COB or UAM curve shorter than a trimmed one can be
@@ -2593,7 +2590,7 @@ public partial class SensorContextEnricherTests
 
         var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [ForecastRule], CancellationToken.None);
 
-        Points(enriched.Predictions).Should().Equal((5, 100m), (10, 95m));
+        Points(enriched.Predictions).Should().Equal((0, 100m), (5, 95m));
         enriched.PredictionCurves[ForecastCurve.Iob].Should().HaveCount(2);
         enriched.PredictionCurves[ForecastCurve.Uam].Should().HaveCount(3);
         enriched.PredictionCurves[ForecastCurve.Zt].Should().HaveCount(24);
@@ -2661,7 +2658,7 @@ public partial class SensorContextEnricherTests
 
         var enriched = await EnrichFromSnapshot(snapshot);
 
-        Points(enriched.Predictions).Should().Equal((5, 100m), (10, 95m));
+        Points(enriched.Predictions).Should().Equal((0, 100m), (5, 95m));
         enriched.PredictionCurves.Keys.Should().BeEquivalentTo([ForecastCurve.Iob, ForecastCurve.Cob]);
     }
 
@@ -2674,7 +2671,7 @@ public partial class SensorContextEnricherTests
 
         var enriched = await EnrichFromSnapshot(snapshot);
 
-        Points(enriched.Predictions).Should().Equal((5, 120m), (10, 118m), (15, 116m));
+        Points(enriched.Predictions).Should().Equal((0, 120m), (5, 118m), (10, 116m));
         enriched.PredictionCurves.Should().BeEmpty();
     }
 
