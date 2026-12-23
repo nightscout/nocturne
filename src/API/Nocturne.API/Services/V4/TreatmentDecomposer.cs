@@ -2380,7 +2380,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             .ToLookup(t => t.SyncIdentifier!, t => t.Id!, StringComparer.Ordinal);
         var unstored = notes
             .Where(n => !string.IsNullOrEmpty(n.SyncIdentifier) && served.Contains(n.SyncIdentifier)
-                && stored.KeyOf<V4Models.Note>(n.LegacyId) is null)
+                && stored.KeyOf<V4Models.Note>(n.LegacyId, n.Timestamp) is null)
             .ToList();
         if (unstored.Count == 0)
             return;
