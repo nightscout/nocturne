@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers.V4;
@@ -141,6 +142,14 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         await using var ctx = await _contextFactory.CreateAsync(ct);
         var entity = await ctx.PatientDevices.FindAsync([id], ct);
         return entity is null ? null : PatientDeviceMapper.ToDomainModel(entity);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> IsDeletedAsync(Guid id, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        return await ctx.PatientDevices.IncludingDeleted().AnyAsync(e => e.Id == id && e.DeletedAt != null, ct)
+            || (await ctx.HeldKeysAsync<PatientDeviceEntity>(RecreationBlockKind.Id, [id.ToString()], ct)).Count > 0;
     }
 
     /// <summary>
