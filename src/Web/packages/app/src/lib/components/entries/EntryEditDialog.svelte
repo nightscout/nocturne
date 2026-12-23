@@ -1,5 +1,6 @@
 <script lang="ts">
   import { isRecord } from "#lib/utils/type-guards.js";
+  import { randomUUID } from "#lib/utils/index.js";
   import { useSubmission, type Submission } from "#lib/forms/index.js";
   import type {
     Bolus,
@@ -133,6 +134,26 @@
     note: null,
     deviceEvent: null,
     basalInjection: null,
+  });
+
+  const freshIds = (): Record<EntryCategoryId, string> => ({
+    bolus: randomUUID(),
+    carbs: randomUUID(),
+    bgCheck: randomUUID(),
+    note: randomUUID(),
+    deviceEvent: randomUUID(),
+    basalInjection: randomUUID(),
+  });
+
+  /**
+   * The id each section gives the record it creates. It stays the same until the dialog opens again: a save whose
+   * answer was lost can have stored the record, and the next save must write that one, not a second one.
+   */
+  let newRecordIds = $state(freshIds());
+  const entryId = $derived(entry?.data.id);
+  $effect.pre(() => {
+    void [open, entryId];
+    newRecordIds = freshIds();
   });
 
   let mills = $state<number>(Date.now());
@@ -577,6 +598,9 @@
     {#if sections.bolus?.unabsorbed != null}
       <input {...bolusPayload.unabsorbed.as("hidden", sections.bolus.unabsorbed)} />
     {/if}
+    {#if activeBolusForm === createBolusForm}
+      <input {...createBolusForm.fields.id.as("hidden", newRecordIds.bolus)} />
+    {/if}
   </form>
 {/if}
 
@@ -621,6 +645,9 @@
     {#if sections.carbs?.absorptionTime != null}
       <input {...carbsPayload.absorptionTime.as("hidden", sections.carbs.absorptionTime)} />
     {/if}
+    {#if activeCarbsForm === createCarbIntakeForm}
+      <input {...createCarbIntakeForm.fields.id.as("hidden", newRecordIds.carbs)} />
+    {/if}
   </form>
 {/if}
 
@@ -651,6 +678,9 @@
       )}
     />
     <input {...bgCheckPayload.units.as("hidden", sections.bgCheck?.units ?? GlucoseUnit.MgDl)} />
+    {#if activeBGCheckForm === createBGCheckForm}
+      <input {...createBGCheckForm.fields.id.as("hidden", newRecordIds.bgCheck)} />
+    {/if}
   </form>
 {/if}
 
@@ -675,6 +705,9 @@
     <input {...notePayload.timestamp.as("hidden", timestampOf("note"))} />
     <input {...notePayload.text.as("hidden", sections.note?.text ?? "")} />
     <input {...notePayload.isAnnouncement.as("hidden", sections.note?.isAnnouncement ?? false)} />
+    {#if activeNoteForm === createNoteForm}
+      <input {...createNoteForm.fields.id.as("hidden", newRecordIds.note)} />
+    {/if}
   </form>
 {/if}
 
@@ -705,6 +738,9 @@
     />
     {#if sections.deviceEvent?.notes}
       <input {...deviceEventPayload.notes.as("hidden", sections.deviceEvent.notes)} />
+    {/if}
+    {#if activeDeviceEventForm === createDeviceEventForm}
+      <input {...createDeviceEventForm.fields.id.as("hidden", newRecordIds.deviceEvent)} />
     {/if}
   </form>
 {/if}
@@ -745,6 +781,9 @@
     <input {...basalInjectionPayload.units.as("hidden", sections.basalInjection?.units ?? 0)} />
     {#if sections.basalInjection?.notes}
       <input {...basalInjectionPayload.notes.as("hidden", sections.basalInjection.notes)} />
+    {/if}
+    {#if activeBasalInjectionForm === createBasalInjectionForm}
+      <input {...createBasalInjectionForm.fields.id.as("hidden", newRecordIds.basalInjection)} />
     {/if}
   </form>
 {/if}

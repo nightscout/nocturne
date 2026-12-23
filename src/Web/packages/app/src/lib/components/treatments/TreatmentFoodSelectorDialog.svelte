@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { randomUUID } from "#lib/utils/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
@@ -173,6 +174,8 @@
   // Loading states
   let isLoading = $state(false);
   let isSubmitting = $state(false);
+  /** The id of the entry being added, kept so that an add after a lost answer makes no second entry. */
+  let entryId = randomUUID();
 
   // Derived: check if any field has been edited
   const hasEdits = $derived.by(() => {
@@ -195,6 +198,7 @@
 
   $effect(() => {
     if (!open) {
+      entryId = randomUUID();
       resetForm();
       return;
     }
@@ -318,6 +322,7 @@
 
   function buildFoodRequest(): CarbIntakeFoodRequest {
     const request: CarbIntakeFoodRequest = {
+      id: entryId,
       timeOffsetMinutes,
       note: note.trim() || undefined,
       inputMode:
@@ -354,6 +359,7 @@
     }
 
     const request: CarbIntakeFoodRequest = {
+      id: entryId,
       foodId: undefined,
       carbs: entryCarbs,
       timeOffsetMinutes,

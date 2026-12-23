@@ -144,6 +144,26 @@ describe("MealBolusDialog", () => {
     expect(body).not.toHaveProperty("mills");
   });
 
+  it("saves again under the same id after a lost answer, and the next bolus under its own", async () => {
+    createBolus.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await mount();
+    const save = page.getByRole("button", { name: "Save" });
+
+    await page.getByRole("button", { name: "Add bolus" }).click();
+    await save.click();
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
+    await expect.element(save).toBeEnabled();
+    await save.click();
+    await page.getByRole("button", { name: "Add bolus" }).click();
+    await save.click();
+
+    await vi.waitFor(() => expect(createBolus).toHaveBeenCalledTimes(3));
+    const [lost, again, next] = createBolus.mock.calls.map(([body]) => body.id);
+    expect(lost).toMatch(/^[0-9a-f-]{36}$/);
+    expect(again).toBe(lost);
+    expect(next).not.toBe(lost);
+  });
+
   it("posts an edited bolus under request, as the update schema takes it", async () => {
     await mount();
 

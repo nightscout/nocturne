@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { randomUUID } from "#lib/utils/index.js";
   import { formatClock, formatInsulinDisplay, formatLocale } from "#lib/utils/formatting.js";
   import type { MealEvent, Bolus, BolusType, PatientInsulin } from "#lib/api/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -31,6 +32,8 @@
 
   let mode = $state<"list" | "edit">("list");
   let editingBolus = $state<Bolus | null>(null);
+  /** The id of the bolus being added, kept so that a save after a lost answer adds no second bolus. */
+  let newBolusId = $state(randomUUID());
   let isSaving = $state(false);
   let deletingBolusId = $state<string | null>(null);
   const deletion = useToastSubmission("Failed to delete bolus");
@@ -108,6 +111,7 @@
         isBasalInsulin: false,
       };
     } else {
+      newBolusId = randomUUID();
       editForm = {
         insulin: null,
         bolusType: undefined,
@@ -199,6 +203,7 @@
         />
       {/if}
     {:else}
+      <input {...createBolusForm.fields.id.as("hidden", newBolusId)} />
       <input
         {...createBolusForm.fields.timestamp.as(
           "hidden",

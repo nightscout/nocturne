@@ -116,6 +116,14 @@ import EntryEditDialog from "./EntryEditDialog.svelte";
 const at = Date.UTC(2026, 9, 27, 7, 30);
 const id = (n: number) => `0192f0e4-0000-7000-8000-00000000000${n}`;
 
+async function removeCarbs() {
+  const amount = page.getByLabelText("Carbs (g)");
+  let section = amount.element().parentElement;
+  while (section && !section.querySelector("button svg.lucide-x")) section = section.parentElement;
+  section!.querySelector("button svg.lucide-x")!.closest("button")!.click();
+  await expect.element(amount).not.toBeInTheDocument();
+}
+
 describe("EntryEditDialog saves", () => {
   beforeEach(() => {
     for (const handler of Object.values(handlers)) handler.mockClear();
@@ -160,6 +168,80 @@ describe("EntryEditDialog saves", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  describe("a save whose answer was lost", () => {
+    const kinds = ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"];
+    const added = ["BG checks", "Notes", "Device events", "Long-acting injection"];
+    const save = () => page.getByRole("button", { name: "Save", exact: true });
+    const sentIds = (kind: string) =>
+      handlers[`${kind}.create`].mock.calls.map(([body]) => (body as { id: string }).id);
+
+    async function fillEverySection() {
+      for (const name of added) {
+        await page.getByRole("button", { name: "Add section" }).click();
+        await page.getByRole("menuitem", { name }).click();
+      }
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await page.getByLabelText("Carbs (g)").fill("30");
+      await page.getByLabelText("Glucose").fill("120");
+      await page.getByLabelText("Units (U)").fill("10");
+    }
+
+    it("is repeated under the same id for each kind of section, and the next entry has new ids", async () => {
+      for (const kind of kinds)
+        handlers[`${kind}.create`].mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      const props = { open: true, entry: null, onClose: () => {} };
+      const { rerender } = await render(EntryEditDialog, props);
+      await fillEverySection();
+
+      await save().click();
+      await vi.waitFor(() => {
+        for (const kind of kinds) expect(sentIds(kind), kind).toHaveLength(1);
+        expect(toastError).toHaveBeenCalled();
+      });
+      await expect.element(save()).toBeEnabled();
+      await save().click();
+      await vi.waitFor(() => {
+        for (const kind of kinds) expect(sentIds(kind), kind).toHaveLength(2);
+      });
+
+      const first = kinds.map((kind) => sentIds(kind)[0]);
+      expect(kinds.map((kind) => sentIds(kind)[1])).toEqual(first);
+      expect(new Set(first).size).toBe(kinds.length);
+      for (const sent of first) expect(sent).toMatch(/^[0-9a-f-]{36}$/);
+
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      await rerender({ open: false });
+      await rerender({ open: true });
+      await page.getByLabelText("Insulin (U)").fill("3");
+      await page.getByLabelText("Carbs (g)").fill("20");
+      await save().click();
+      await vi.waitFor(() => expect(sentIds("carbs")).toHaveLength(3));
+      expect(sentIds("bolus")[2]).not.toBe(first[0]);
+      expect(sentIds("carbs")[2]).not.toBe(first[1]);
+    });
+
+    it("keeps the id of a section that is removed and added again", async () => {
+      handlers["carbs.create"].mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      handlers["bolus.create"].mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+      const amount = page.getByLabelText("Carbs (g)");
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await amount.fill("30");
+      await save().click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
+      await expect.element(save()).toBeEnabled();
+
+      await removeCarbs();
+      await page.getByRole("button", { name: "Add section" }).click();
+      await page.getByRole("menuitem", { name: "Carbs" }).click();
+      await amount.fill("30");
+      await save().click();
+
+      await vi.waitFor(() => expect(sentIds("carbs")).toHaveLength(2));
+      expect(sentIds("carbs")[1]).toBe(sentIds("carbs")[0]);
+    });
+  });
+
   describe("a stored entry whose records have different times", () => {
     const later = at + 15 * 60_000;
     const kinds = ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"];
@@ -202,11 +284,7 @@ describe("EntryEditDialog saves", () => {
       });
 
       const amount = page.getByLabelText("Carbs (g)");
-      let section = amount.element().parentElement;
-      while (section && !section.querySelector("button svg.lucide-x"))
-        section = section.parentElement;
-      section!.querySelector("button svg.lucide-x")!.closest("button")!.click();
-      await expect.element(amount).not.toBeInTheDocument();
+      await removeCarbs();
       await page.getByRole("button", { name: "Add section" }).click();
       await page.getByRole("menuitem", { name: "Carbs" }).click();
       await expect.element(amount).toBeInTheDocument();
