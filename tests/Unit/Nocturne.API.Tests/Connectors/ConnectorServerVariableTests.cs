@@ -58,6 +58,10 @@ public class ConnectorServerVariableTests
 
         Bind(type, connector, (earlier + "BATCH_SIZE", "11")).BatchSize.Should().Be(11);
         Bind(type, connector, (earlier + "BATCH_SIZE", "11"), (documented + "BATCH_SIZE", "22")).BatchSize.Should().Be(22);
+        Bind(type, connector, (earlier + "BATCH_SIZE", "11"), (documented + "BATCH_SIZE", "many")).BatchSize
+            .Should().Be(11, "a value that cannot be read sets nothing");
+        Bind(type, connector, (earlier + "BATCH_SIZE", "11"), (documented + "BATCH_SIZE", "")).BatchSize
+            .Should().Be(11, "an empty value is no setting");
     }
 
     private static Type TypeOf(string connector) =>

@@ -228,7 +228,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
     /// <summary>
     /// What <see cref="DelegatedConfigurationGuard"/> judges a save against, or null for an unknown
-    /// connector. The document is bound over the instance's own settings (<c>CONNECT_{NAME}_*</c>),
+    /// connector. The document is bound over the instance's own settings (<c>CONNECT_{PREFIX}_*</c>),
     /// as every tenant's connector is, so a secret or a record sink the instance turns on counts.
     /// </summary>
     private BaseConnectorConfiguration? GuardBaseline(string connectorName) =>
@@ -597,7 +597,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
     /// <summary>
     /// A new <paramref name="configType"/> bound over the instance's own settings
-    /// (<c>CONNECT_{NAME}_*</c>), which every tenant's connector starts from; null when the type
+    /// (<c>CONNECT_{PREFIX}_*</c>), which every tenant's connector starts from; null when the type
     /// cannot be created.
     /// </summary>
     private BaseConnectorConfiguration? InstanceBaseline(Type configType, string connectorName)
