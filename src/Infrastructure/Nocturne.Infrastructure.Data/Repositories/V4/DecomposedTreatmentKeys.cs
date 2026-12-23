@@ -433,6 +433,32 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     public Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         SentRowsAsync(rowIds, deleted: true, ct);
 
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<Guid>> GetConnectorsOwnRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        var own = new HashSet<Guid>();
+        if (rowIds.Count == 0)
+            return own;
+
+        await using var db = await contexts.CreateAsync(ct);
+        Guid[] ids = [.. rowIds];
+        await AddAsync(db.Boluses);
+        await AddAsync(db.CarbIntakes);
+        return own;
+
+        async Task AddAsync<T>(IQueryable<T> rows) where T : class, IWriteBackSent, IPersonEditedEntity, IWriterStamped
+        {
+            var untouched = await rows.AsNoTracking()
+                .Where(e => ids.Contains(e.Id) && e.WriterGrantId == null && e.EditedFields == null
+                    && (e.WriteBackSentFingerprint == null || e.WriteBackSentFingerprint.StartsWith(WriteBackFingerprint.NoSendAccepted)))
+                .Select(e => new { e.Id, e.DataSource })
+                .ToListAsync(ct);
+            own.UnionWith(untouched
+                .Where(e => DataSources.IsConnector(e.DataSource) && !DataSources.IsNightscoutConnector(e.DataSource))
+                .Select(e => e.Id));
+        }
+    }
+
     private async Task<IReadOnlySet<Guid>> SentRowsAsync(IReadOnlyCollection<Guid> rowIds, bool deleted, CancellationToken ct)
     {
         var sent = new HashSet<Guid>();

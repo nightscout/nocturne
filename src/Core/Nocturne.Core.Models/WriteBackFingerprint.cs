@@ -184,6 +184,12 @@ public static class WriteBackFingerprint
     public static bool SendAccepted(string? stored) =>
         stored is not null && !stored.StartsWith(NoSendAccepted, StringComparison.Ordinal);
 
+    /// <summary>
+    /// Stands among the documents of a send for the half of its record that was not sent, so the send reads as one of
+    /// two halves (<see cref="Sends"/>) and a pull does not take the other half out for want of it.
+    /// </summary>
+    public const string UnsentHalf = "-";
+
     private const char SendSeparator = ';';
     private const char DocumentSeparator = ' ';
     private const char PartSeparator = '|';

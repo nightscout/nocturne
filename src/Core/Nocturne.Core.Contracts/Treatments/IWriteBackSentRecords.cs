@@ -63,6 +63,14 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
+    /// The ids among <paramref name="rowIds"/> of live boluses and carbs that are a connector's as it stored them: no
+    /// credential inserted them, no person changed them, and upstream accepted no send of them. A half that an edit adds
+    /// to a connector's treatment takes that treatment's source, so the source alone does not tell. The Nightscout
+    /// connector's are not among them: upstream holds those itself.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetConnectorsOwnRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>
     /// The legacy id of a live copy the Nightscout connector pulled into the duplicate group of the stored
     /// record <paramref name="recordId"/>, other than the record itself, or null: the id of the document
     /// upstream already holds for the record.

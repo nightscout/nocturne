@@ -139,4 +139,130 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
             await AssertServedWholeAsync(pumpGaveTheBolus ? 6 : value, pumpGaveTheBolus ? value : 40);
         }
     }
+
+    /// <summary>
+    /// The connector's half changes and goes after the other was sent alone, under one id with it (v1, v3) or beside it
+    /// (v4), and what was added is not lost from Nightscout by it.
+    /// </summary>
+    [Theory]
+    [InlineData("v1", "v1")]
+    [InlineData("v1", "v4")]
+    [InlineData("v4", "v1")]
+    [InlineData("v4", "v4")]
+    [InlineData("v3", "v3")]
+    public async Task AnEditAndADelete_OfTheConnectorsHalf_LeaveWhatWasAdded(string added, string edited)
+    {
+        var group = await StoreFromPumpAsync(bolus: true);
+        if (added == "v4")
+            await CreateV4Async(Carbs, CarbsOf(20, group));
+        else
+            await EditServedAsync(added, "carbs", 20);
+        var pump = (string)(await OneV4Async(Boluses))["id"]!;
+
+        if (edited == "v4")
+            await V4Async(HttpMethod.Put, $"{Boluses}/{pump}", BolusOf(5, group));
+        else
+            await EditServedAsync(edited, "insulin", 5);
+        await AssertHeldAsync(5, 20);
+
+        // The changed half was sent, so an edit of the other keeps it.
+        await V4Async(HttpMethod.Put, $"{Carbs}/{(string)(await OneV4Async(Carbs))["id"]!}", CarbsOf(22, group));
+        await AssertHeldAsync(5, 22);
+
+        await DeleteAsync($"/api/v4/{Boluses}/{pump}");
+        await AssertHeldAsync(0, 22);
+        await SyncAsync();
+        DoseOf(await OneServedAsync()).Should().Be((0, 22));
+    }
+
+    private async Task AssertHeldAsync(double insulin, double carbs)
+    {
+        var held = (await TreatmentsUpstreamAsync()).Select(DoseOf).ToList();
+        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
+    }
+
+    [Theory]
+    [InlineData("v1")]
+    [InlineData("v3")]
+    [InlineData("v4")]
+    public async Task ADeleteOfTheConnectorsHalf_LeavesWhatWasAdded(string added)
+    {
+        var group = await StoreFromPumpAsync(bolus: true);
+        if (added == "v4")
+            await CreateV4Async(Carbs, CarbsOf(20, group));
+        else
+            await EditServedAsync(added, "carbs", 20);
+
+        await DeleteAsync($"/api/v4/{Boluses}/{(string)(await OneV4Async(Boluses))["id"]!}");
+
+        await AssertHeldAsync(0, 20);
+    }
+
+    /// <summary>An edit through v1 that leaves out a half takes it out of the meal.</summary>
+    [Theory]
+    [InlineData("v1", true)]
+    [InlineData("v1", false)]
+    [InlineData("v4", true)]
+    [InlineData("v4", false)]
+    public async Task AnEditThatLeavesOutWhatWasAdded_RemovesIt_AndSendsNothingOfTheConnectors(string added, bool pumpGaveTheBolus)
+    {
+        var group = await StoreFromPumpAsync(pumpGaveTheBolus);
+        var field = pumpGaveTheBolus ? "carbs" : "insulin";
+        if (added == "v4")
+            await CreateV4Async(pumpGaveTheBolus ? Carbs : Boluses, pumpGaveTheBolus ? CarbsOf(20, group) : BolusOf(20, group));
+        else
+            await EditServedAsync("v1", field, 20);
+        (await TreatmentsUpstreamAsync()).Should().ContainSingle();
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", Without(await OneServedAsync(), field));
+
+        await AssertHeldAsync(0, 0);
+        DoseOf(await OneServedAsync()).Should().Be(pumpGaveTheBolus ? (6, 0) : (0, 40));
+    }
+
+    /// <summary>A meal an earlier version sent whole, with the connector's half, under the id of its bolus.</summary>
+    [Theory]
+    [InlineData("deleted")]
+    [InlineData("moved")]
+    [InlineData("edited")]
+    public async Task WhatWasAddedToAMealThatWasSentWhole_LeavesNothingBehind(string then)
+    {
+        var group = await StoreFromPumpAsync(bolus: true);
+        _upstream.Refuses = _ => true;
+        var carbs = await CreateV4Async(Carbs, CarbsOf(20, group));
+        _upstream.Refuses = null;
+        await using (var scope = OpenScope())
+        {
+            var whole = await scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.Treatments.ITreatmentService>()
+                .GetTreatmentByIdAsync((string)(await OneServedAsync())["_id"]!);
+            await scope.ServiceProvider.GetRequiredService<Nocturne.Core.Contracts.Events.ITreatmentUpstream>().OnCreatedAsync([whole!]);
+        }
+
+        await AssertHeldAsync(6, 20);
+
+        if (then == "deleted")
+            await DeleteAsync($"/api/v4/{Carbs}/{carbs}");
+        else
+            await V4Async(HttpMethod.Put, $"{Carbs}/{carbs}", then == "moved" ? CarbsOf(20, Guid.CreateVersion7()) : CarbsOf(25, group));
+
+        await AssertHeldAsync(6, then switch { "deleted" => 0, "moved" => 20, _ => 25 });
+    }
+
+    /// <summary>A half under the connector's id came alone, so a change of it in Nightscout does not take out the other.</summary>
+    [Fact]
+    public async Task AChangeInNightscout_OfAHalfUnderTheConnectorsId_LeavesTheConnectorsHalf()
+    {
+        await StoreFromPumpAsync(bolus: true);
+        await EditServedAsync("v1", "carbs", 20);
+        var held = await TreatmentUpstreamAsync();
+        held["carbs"] = 30;
+        if (IsOldest)
+            await WriteUpstreamAsync(Treatments, Without(held, "_id"));
+        else
+            await SendAsync(Nightscout.Client, HttpMethod.Put, "/api/v1/treatments", held);
+
+        await SyncAsync();
+
+        Number(await OneServedAsync(), "insulin").Should().Be(6);
+    }
 }

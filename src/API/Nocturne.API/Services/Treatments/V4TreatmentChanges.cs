@@ -63,32 +63,40 @@ internal sealed class V4TreatmentChanges(
     {
         _collecting = false;
         if (!IsEmpty)
-            await SendInTimeAsync();
+            await Task.WhenAny(SendApartAsync(), Task.Delay(AnswerWithin));
     }
 
     /// <summary>
-    /// Sends the meals whose boluses are <paramref name="boluses"/>, as a V4 action that edited them does: each half to
-    /// the document that holds it.
+    /// Sends the meals <paramref name="served"/>, as a V4 action that edited them does: each half to the document that
+    /// holds it. It is not bounded in time, since a v1 or v3 delete that follows does not wait for it.
     /// </summary>
-    /// <param name="boluses">The boluses of the meals.</param>
+    /// <param name="served">The meals, or what is left of one, each named by its bolus, or by its carbs when they are left.</param>
     /// <param name="written">What the write did.</param>
-    public Task SendMealsAsync(IReadOnlyCollection<Guid> boluses, LinkedCopies written)
+    /// <param name="gone">The halves it took out of them.</param>
+    public Task SendMealsAsync(IReadOnlyCollection<Treatment> served, LinkedCopies written, IReadOnlyCollection<Row> gone)
     {
         var meals = new V4TreatmentChanges(scopes, tenant, logger) { Touched = written.Dosed };
-        foreach (var id in boluses)
-            meals.Written[id] = new Row(typeof(Bolus), id, 0, id.ToString(), null, null, null, id);
+        foreach (var treatment in served)
+        {
+            if (treatment.RecordId is { } id)
+                meals.Written[id] = new Row(
+                    treatment.Insulin is null && treatment.Carbs is not null ? typeof(CarbIntake) : typeof(Bolus),
+                    id, treatment.Mills, id.ToString(), null, null, null, treatment);
+        }
+
         foreach (var id in written.Inserted.SelectMany(ids => ids))
             meals.Created[id] = 0;
-        return meals.SendInTimeAsync();
+        foreach (var half in gone)
+            meals.Deleted[half.Id] = half;
+        return meals.SendApartAsync();
     }
 
-    private async Task SendInTimeAsync()
+    /// <summary>Sends in a scope that no ambient state of the caller's reaches.</summary>
+    private Task SendApartAsync()
     {
         var caller = tenant.Context;
-        Task sending;
         using (ExecutionContext.SuppressFlow())
-            sending = Task.Run(() => SendAsync(caller));
-        await Task.WhenAny(sending, Task.Delay(AnswerWithin));
+            return Task.Run(() => SendAsync(caller));
     }
 
     private async Task SendAsync(TenantContext? caller)

@@ -28,8 +28,9 @@ namespace Nocturne.API.Services.Treatments;
 /// of them joined another meal.
 /// </para>
 /// <para>
-/// The half of a meal a connector stored stays here, whoever gave the other: the meal goes as the half a person or an
-/// app added. A connector's half that a person changed is theirs, and one an app changes goes with that change.
+/// The half of a meal that is a connector's own (<see cref="IWriteBackSentRecords.GetConnectorsOwnRowsAsync"/>) stays
+/// here, whoever gave the other: the meal goes as the half a person or an app added. Once a connector's half went
+/// upstream, because someone changed it or an earlier version sent the meal whole, it stays in its document.
 /// </para>
 /// </remarks>
 internal sealed class V4TreatmentWrites(
@@ -81,9 +82,11 @@ internal sealed class V4TreatmentWrites(
         await ReadAgainAsync(changes, ct);
         var rows = await WithSiblingsAsync(changes, ct);
         KeepTouched(rows, changes);
+        var connectors = (await sentRecords.GetConnectorsOwnRowsAsync([.. rows.Select(r => r.Id)], ct))
+            .Where(id => !changes.Written.ContainsKey(id)).ToHashSet();
         var whole = Parts(rows, await ServedAsync(rows, ct));
-        var (parts, unsure) = await ApartAsync(to, await WithoutConnectorsHalvesAsync(whole, changes, ct), changes, ct);
-        var outgoing = await ToWriteAsync(OnePerKey(parts), changes, ct);
+        var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, connectors), changes, ct);
+        var outgoing = await ToWriteAsync(OnePerKey(parts), changes, connectors, ct);
         var absorbedByNone = await AbsorbDeletedAsync(outgoing, unsure, changes, ct);
 
         var created = outgoing.Where(o => o.Absorbs.Count == 0 && o.Rows.All(r => changes.Created.ContainsKey(r.Id))).ToList();
@@ -130,50 +133,44 @@ internal sealed class V4TreatmentWrites(
     }
 
     /// <summary>
-    /// Takes the rows of its meals whose dose or time a v1 or v3 write gave as written. A meal's bolus is one also when it was left as it
-    /// was, since the edit may be of its note, unless a connector stored it.
+    /// Takes the rows of its meals whose dose or time a v1 or v3 write gave as written. The row that names a meal is
+    /// written too, since the edit may be of its note or its other fields, but not a connector's, nor one another app's
+    /// document holds when the edit was of the other half.
     /// </summary>
     private static void KeepTouched(IReadOnlyList<Row> rows, V4TreatmentChanges changes)
     {
         if (changes.Touched is not { } touched)
             return;
 
+        var groups = rows.Where(row => touched.Contains(row.Id)).Concat(changes.Deleted.Values)
+            .Select(row => row.CorrelationId).OfType<Guid>().ToHashSet();
         foreach (var row in rows)
         {
             if (touched.Contains(row.Id))
                 changes.Written[row.Id] = row;
-            else if (V4TreatmentChanges.IsOfAConnector(row.DataSource))
+            else if (V4TreatmentChanges.IsOfAConnector(row.DataSource)
+                || (DataSources.IsNightscoutConnector(row.DataSource) && row.CorrelationId is { } group && groups.Contains(group)))
                 changes.Written.TryRemove(row.Id, out _);
         }
     }
 
-    /// <summary>
-    /// <paramref name="parts"/> without the bolus and carbs a connector stored and no one changed since. A half that is
-    /// left absorbs the document an earlier version sent with both.
-    /// </summary>
-    private async Task<List<Part>> WithoutConnectorsHalvesAsync(List<Part> parts, V4TreatmentChanges changes, CancellationToken ct)
+    /// <summary><paramref name="parts"/> with each meal of which one half is among <paramref name="connectors"/> as the other alone.</summary>
+    private static List<Part> WithoutConnectorsHalves(List<Part> parts, IReadOnlySet<Guid> connectors)
     {
-        var stay = parts.SelectMany(part => part.Rows)
-            .Where(row => V4TreatmentChanges.IsOfAConnector(row.DataSource) && !changes.Written.ContainsKey(row.Id)
-                && row.Record is Bolus { EditedFields: null } or CarbIntake { EditedFields: null })
-            .ToHashSet();
-        if (stay.Count == 0)
-            return parts;
+        return [.. parts.Select(WithoutConnectorsHalf)];
 
-        var sent = await sentRecords.GetSentRowsAsync([.. stay.Select(row => row.Id)], ct);
-        var left = new List<Part>();
-        foreach (var part in parts)
+        Part WithoutConnectorsHalf(Part part)
         {
-            List<Row> kept = [.. part.Rows.Where(row => !stay.Contains(row))];
-            if (kept.Count == part.Rows.Count)
-                left.Add(part);
-            else if (kept.FirstOrDefault(row => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake)) is { } half)
-                left.Add(new Part(
-                    HalfOf(part, half, parts), kept,
-                    [.. part.Rows.Where(row => stay.Contains(row) && sent.Contains(row.Id) && row.Key != half.Key).Select(row => row.Key)]));
-        }
+            var halves = part.Rows.Where(row => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake)).ToList();
+            if (halves.Select(row => row.Model).Distinct().Count() < 2
+                || halves.Where(row => !connectors.Contains(row.Id)).ToList() is not [var half]
+                || halves.FirstOrDefault(row => row.Model != half.Model) is not { } left)
+                return part;
 
-        return left;
+            var alone = HalfOf(part, half, parts);
+            alone.IsHalfOfItsId = left.Key == half.Key;
+            return new Part(alone, [.. part.Rows.Where(row => !connectors.Contains(row.Id))]);
+        }
     }
 
     /// <summary>One half of the meal <paramref name="whole"/> as it is served alone.</summary>
@@ -311,9 +308,11 @@ internal sealed class V4TreatmentWrites(
     /// <summary>
     /// <paramref name="outgoing"/> without the documents the action has no reason to write: those of rows that were only
     /// read with the ones it wrote. A connector's meal a person added a bolus to is such a one, also once that bolus is
-    /// deleted or moved: only a half left with no other to join is written for it.
+    /// deleted or moved: only a half left with no other to join is written for it, unless it is of
+    /// <paramref name="connectors"/>, which the document of that meal did not carry.
     /// </summary>
-    private async Task<List<Outgoing>> ToWriteAsync(List<Outgoing> outgoing, V4TreatmentChanges changes, CancellationToken ct)
+    private async Task<List<Outgoing>> ToWriteAsync(
+        List<Outgoing> outgoing, V4TreatmentChanges changes, IReadOnlySet<Guid> connectors, CancellationToken ct)
     {
         var sent = await sentRecords.GetSentRowsAsync([.. outgoing.SelectMany(o => o.Rows).Select(r => r.Id).Distinct()], ct);
         var sentDeleted = await sentRecords.GetSentDeletedRowsAsync([.. changes.Deleted.Keys], ct);
@@ -330,7 +329,7 @@ internal sealed class V4TreatmentWrites(
         [
             .. outgoing.Where(o => o.Rows.Any(r =>
                 changes.Written.ContainsKey(r.Id) || sent.Contains(r.Id)
-                || left.Any(l => r.CorrelationId == l.Group && o.Rows.All(half => half.Model != l.Model))
+                || (!connectors.Contains(r.Id) && left.Any(l => r.CorrelationId == l.Group && o.Rows.All(half => half.Model != l.Model)))
                 || (DataSources.IsNightscoutConnector(r.DataSource) && changes.Deleted.Values.Any(d => d.Key == r.Key)))),
         ];
 

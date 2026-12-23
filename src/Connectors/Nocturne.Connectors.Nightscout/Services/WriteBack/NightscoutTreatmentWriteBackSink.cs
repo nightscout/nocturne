@@ -243,7 +243,11 @@ public class NightscoutTreatmentWriteBackSink(
     }
 
     protected override IEnumerable<WriteBackSentRecord> SentRecords(Treatment item) =>
-        [new(item.LegacyId, item.RecordId, [.. PreBolusSplit.ForWriteBack(item).Select(document => Sent(document, IsEdit(item)))])];
+        [
+            item.IsHalfOfItsId
+                ? new(null, item.RecordId, [Sent(item, IsEdit(item)), WriteBackFingerprint.UnsentHalf])
+                : new(item.LegacyId, item.RecordId, [.. PreBolusSplit.ForWriteBack(item).Select(document => Sent(document, IsEdit(item)))]),
+        ];
 
     /// <summary>
     /// The fingerprint a row keeps of <paramref name="document"/>. An edit of a record that keeps no fields takes those

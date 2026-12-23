@@ -25,7 +25,8 @@ public class V4TreatmentWritesTests
     private readonly Mock<IBolusRepository> _boluses = new();
     private readonly Mock<ICarbIntakeRepository> _carbs = new();
     private readonly List<Treatment> _updates = [];
-    private readonly List<string> _absorbed = [];
+    private readonly HashSet<Guid> _connectors = [];
+    private readonly HashSet<Guid> _unsent = [];
 
     private readonly Bolus _bolus = new() { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, CorrelationId = Guid.CreateVersion7() };
 
@@ -47,14 +48,12 @@ public class V4TreatmentWritesTests
         _sent.Setup(s => s.GetSentDeletedRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.ToHashSet());
         _sent.Setup(s => s.GetSentRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.ToHashSet());
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.Except(_unsent).ToHashSet());
+        _sent.Setup(s => s.GetConnectorsOwnRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.Intersect(_connectors).ToHashSet());
         _upstream.Setup(u => u.IsReadyAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _upstream.Setup(u => u.AbsorbAsync(It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .Callback((Treatment sent, IReadOnlyCollection<string> keys, CancellationToken _) =>
-            {
-                _updates.Add(sent);
-                _absorbed.AddRange(keys);
-            });
+            .Callback((Treatment sent, IReadOnlyCollection<string> _, CancellationToken _) => _updates.Add(sent));
 
         await new V4TreatmentWrites(
             _store.Object,
@@ -114,28 +113,31 @@ public class V4TreatmentWritesTests
         });
     }
 
-    /// <summary>The document of a half that stays is one an earlier version sent, and holds both.</summary>
-    [Fact]
-    public async Task AConnectorsHalf_StaysHere_AndADocumentSentWithIt_IsAbsorbed()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AConnectorsHalf_StaysHere_WhileItIsTheConnectorsOwn(bool own)
     {
         var carbs = Carbs("pump-connector");
-
-        await SendAsync(carbs, Edited(4));
-
-        _updates.Select(t => (t.Insulin, t.Carbs)).Should().Equal((4d, (double?)null));
-        _absorbed.Should().Equal(carbs.Id.ToString());
-    }
-
-    [Fact]
-    public async Task AConnectorsHalf_APersonChanged_GoesWithTheMeal()
-    {
-        var carbs = Carbs("pump-connector");
-        carbs.EditedFields = [nameof(CarbIntake.Carbs)];
+        if (own)
+            _connectors.Add(carbs.Id);
         _upstream.Setup(u => u.HoldsAnothersAsync(carbs.Id.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
         await SendAsync(carbs, Edited(4));
 
-        _updates.Select(t => (t.Insulin, t.Carbs)).Should().Equal((4d, 25d));
+        _updates.Select(t => (t.Insulin, t.Carbs, t.IsHalfOfItsId)).Should().Equal((4d, own ? null : 25d, false));
+    }
+
+    [Fact]
+    public async Task AHalfUnderTheConnectorsId_IsStampedApartFromIt()
+    {
+        var carbs = Carbs("pump-connector");
+        _bolus.LegacyId = carbs.LegacyId = "pump-1";
+        _connectors.Add(carbs.Id);
+
+        await SendAsync(carbs, Edited(4));
+
+        _updates.Select(t => (t.Insulin, t.Carbs, t.IsHalfOfItsId)).Should().Equal((4d, (double?)null, true));
     }
 
     [Fact]
@@ -143,6 +145,8 @@ public class V4TreatmentWritesTests
     {
         _bolus.DataSource = "pump-connector";
         var carbs = Carbs("pump-connector");
+        _connectors.UnionWith([_bolus.Id, carbs.Id]);
+        _unsent.UnionWith([_bolus.Id, carbs.Id]);
         var changes = Collecting();
         var deleted = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 6, CorrelationId = _bolus.CorrelationId };
         changes.Deleted[deleted.Id] = V4TreatmentChanges.RowOf(deleted)!;

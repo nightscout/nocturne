@@ -19,12 +19,15 @@ internal sealed record LinkedCopies(
     /// <summary>The boluses and carbs it inserted, or whose dose or time it changed.</summary>
     public IReadOnlySet<Guid> Dosed { get; init; } = new HashSet<Guid>();
 
+    /// <summary>The boluses and carbs it deleted.</summary>
+    public IReadOnlyList<V4TreatmentChanges.Row> DeletedHalves { get; init; } = [];
+
     public static LinkedCopies None { get; } = new HiddenTreatmentCopies().Take();
 }
 
 /// <summary>
-/// Keeps the treatment records the live writes of its scope linked as copies, inserted or deleted, for
-/// <see cref="TreatmentService"/> to announce the write by.
+/// Keeps the treatment records the live writes of its scope linked as copies, inserted, deleted or gave another dose or
+/// time, for <see cref="TreatmentService"/> to announce the write by.
 /// </summary>
 internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
 {
@@ -34,6 +37,8 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _deleted = new();
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _deletedCopies = new();
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _dosed = new();
+
+    private readonly ConcurrentQueue<V4TreatmentChanges.Row> _deletedHalves = new();
 
     public RecordChangeStage Stage => RecordChangeStage.Invalidate;
 
@@ -49,6 +54,8 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
             Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
             Keep(_deletedCopies, change.DeletedCopies);
             Keep(_dosed, DosedBy(change));
+            foreach (var half in change.Deleted.Where(record => record is Bolus or CarbIntake).Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
+                _deletedHalves.Enqueue(half);
 
             void Keep(ConcurrentQueue<(Type Model, Guid Id)> kept, IEnumerable<Guid> ids)
             {
@@ -90,7 +97,16 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
         ByModel(Drain(_hidden)), ByModel(Drain(_joined)), ByModel(Drain(_inserted)), ByModel(Drain(_deleted)), Ids(Drain(_deletedCopies)))
     {
         Dosed = Ids(Drain(_dosed)),
+        DeletedHalves = DrainHalves(),
     };
+
+    private List<V4TreatmentChanges.Row> DrainHalves()
+    {
+        var taken = new List<V4TreatmentChanges.Row>();
+        while (_deletedHalves.TryDequeue(out var half))
+            taken.Add(half);
+        return taken;
+    }
 
     private static Guid? RowOf(object record) => record switch
     {

@@ -551,7 +551,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             namesSplitHalf: PreBolusSplit.NamesWriteBackCarbs);
         foreach (var (treatment, planned) in plans.Where(p => p.Value.ChangedSplitHalf))
             Logger.LogWarning(
-                "Kept treatment {LegacyId} as it is: upstream changed one half of the preBolus meal write-back split, which Nocturne stores as one record",
+                "Kept treatment {LegacyId} as it is: upstream changed one half of a meal write-back sent apart, which Nocturne stores as one record",
                 LogText.Sanitize(planned.Id));
         return plans;
     }

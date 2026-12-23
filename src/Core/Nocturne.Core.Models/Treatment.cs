@@ -962,6 +962,13 @@ public class Treatment : ProcessableDocumentBase
     public bool JoinsRecords { get; set; }
 
     /// <summary>
+    /// Whether it is one half of a meal whose other half has the same legacy id and does not go upstream, so what is
+    /// sent is of its own record (<see cref="RecordId"/>) and not of the legacy id.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsHalfOfItsId { get; set; }
+
+    /// <summary>
     /// Snapshot of insulin pharmacokinetic properties at treatment delivery time.
     /// Captures DIA, peak, curve, and concentration so IOB calculations use the correct values
     /// regardless of future changes to the patient's insulin configuration.

@@ -438,20 +438,30 @@ internal class TreatmentService : ITreatmentService
 
     /// <summary>
     /// Sends upstream the meals of <paramref name="written"/> that are not one document there
-    /// (<see cref="Treatment.JoinsRecords"/>). What a connector stores is sent as it is announced.
+    /// (<see cref="Treatment.JoinsRecords"/>), and what an edit left of one when it took out a half. What a connector
+    /// stores is sent as it is announced.
     /// </summary>
     /// <returns>Those meals, which no sink is to send again.</returns>
-    private async Task<HashSet<Treatment>> SendMealsApartAsync(IReadOnlyList<Treatment> written, LinkedCopies? copies)
+    private async Task<HashSet<Treatment>> SendMealsApartAsync(
+        IReadOnlyList<Treatment> written, LinkedCopies? copies, IReadOnlyList<V4TreatmentChanges.Row>? gone = null)
     {
         var apart = new HashSet<Treatment>(ReferenceEqualityComparer.Instance);
         if (_meals is null || copies is null || NightscoutPull.IsUnderWay || UpstreamFingerprintScope.IsConnectorPublish)
             return apart;
 
-        apart.UnionWith(written.Where(t => t is { JoinsRecords: true, RecordId: not null }));
+        apart.UnionWith(written.Where(t => t.RecordId is not null && (t.JoinsRecords || gone is { Count: > 0 })));
         if (apart.Count > 0)
-            await _meals.SendMealsAsync([.. apart.Select(t => t.RecordId!.Value)], copies);
+            await _meals.SendMealsAsync(apart, copies, gone ?? []);
         return apart;
     }
+
+    /// <summary>The halves an edit took out of the meal it left as <paramref name="written"/>, where they had, or may have had, a document of their own.</summary>
+    private static List<V4TreatmentChanges.Row> TakenOutOf(Treatment written, LinkedCopies? copies) =>
+    [
+        .. (copies?.DeletedHalves ?? []).Where(half => !copies!.DeletedCopies.Contains(half.Id)
+            && (half.Key != (written.LegacyId ?? written.RecordId?.ToString())
+                || V4TreatmentChanges.IsOfAConnector(half.DataSource) || V4TreatmentChanges.IsOfAConnector(written.DataSource))),
+    ];
 
     /// <summary>Forgets what earlier writes of the scope did, so <see cref="WrittenCopies"/> answers for the write that follows.</summary>
     private void BeginAnnouncedWrite() => _hiddenCopies?.Take();
@@ -763,7 +773,7 @@ internal class TreatmentService : ITreatmentService
 
         await AnnounceServedAsync(
             await ServedAfterEditAsync(written, copies), [], copies, copies?.Inserted.SelectMany(ids => ids).ToHashSet());
-        if ((await SendMealsApartAsync([written], copies)).Count == 0)
+        if ((await SendMealsApartAsync([written], copies, TakenOutOf(written, copies))).Count == 0)
             await _events.OnUpdatedAsync(written, ct);
     }
 

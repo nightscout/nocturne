@@ -262,7 +262,11 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         {
             RecordFailure(ex, method);
         }
-        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.BadRequest || ConnectorFaults.IsFinalRefusal(ex))
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.BadRequest)
+        {
+            LogRefusedDocument(method);
+        }
+        catch (HttpRequestException ex) when (ConnectorFaults.IsFinalRefusal(ex))
         {
             LogNotSent(ex, method);
         }
@@ -438,10 +442,13 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     private void RecordRefusal(SendOutcome outcome, HttpMethod method)
     {
         if (outcome.Status == HttpStatusCode.BadRequest)
-            _logger.LogWarning("Nightscout refused the document of {Method} {Endpoint} with 400", method, Endpoint);
+            LogRefusedDocument(method);
         else
             RecordFailure(null, method);
     }
+
+    private void LogRefusedDocument(HttpMethod method) =>
+        _logger.LogWarning("Nightscout refused the document of {Method} {Endpoint} with 400", method, Endpoint);
 
     /// <summary>
     /// A send the upstream did not answer. An unusable configured address is a fault of the
