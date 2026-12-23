@@ -70,7 +70,7 @@ internal sealed partial class LoopAnalysisService(
 
     /// <summary>
     /// The <see cref="MaskCategories"/> the caller may see: a loop suspension was uploaded as a treatment, so it needs
-    /// a wider scope than the pump modes it is masked with.
+    /// another scope than the pump modes it is masked with.
     /// </summary>
     private static IEnumerable<StateSpanCategory> ReadableMaskCategories(LoopAnalysisFilter filter) =>
         MaskCategories.Where(c => c != StateSpanCategory.LoopSuspension || filter.ReadLoopSuspensions);
