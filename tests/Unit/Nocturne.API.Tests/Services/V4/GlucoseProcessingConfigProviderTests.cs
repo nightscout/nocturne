@@ -313,6 +313,8 @@ public class GlucoseProcessingConfigProviderTests
     [InlineData("\"Smoothed\"", GlucoseProcessing.Smoothed, 0)]
     [InlineData("null", null, 0)]
     [InlineData("\"Other\"", null, 1)]
+    [InlineData("\"5\"", null, 1)]
+    [InlineData("5", null, 1)]
     [InlineData("{}", null, 1)]
     [InlineData("\"\\ud800\"", null, 1)]
     public async Task GetPreferredProcessing_ReadsTheStoredFormAndCountsAnyOtherAsUnsetWithOneWarning(
@@ -324,6 +326,19 @@ public class GlucoseProcessingConfigProviderTests
         (await _sut.GetPreferredProcessingAsync()).Should().Be(expected);
 
         VerifyWarnings(Times.Exactly(warnings));
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("5")]
+    [InlineData("\"5\"")]
+    public async Task GetSourceDefaults_DropsARuleWhoseProcessingIsAnUndefinedNumberAndKeepsTheRest(string processing)
+    {
+        StoreSourceDefaults($$"""
+            [null,{"match":"Juggluco","field":"app","processing":{{processing}}},{"match":"xDrip","field":"app","processing":"Smoothed"}]
+            """);
+
+        (await _sut.GetSourceDefaultsAsync()).OfType<GlucoseProcessingSourceDefault>().Select(rule => rule.Match).Should().Equal("xDrip");
     }
 
     private void StoreSourceDefaults(string stored) => Store("glucoseProcessingSourceDefaults", stored);

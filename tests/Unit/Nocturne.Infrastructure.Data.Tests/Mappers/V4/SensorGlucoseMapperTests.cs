@@ -333,4 +333,14 @@ public class SensorGlucoseMapperTests
         roundTripped.CorrelationId.Should().Be(original.CorrelationId);
         roundTripped.LegacyId.Should().Be(original.LegacyId);
     }
+
+    [Theory]
+    [InlineData("Unsmoothed", GlucoseProcessing.Unsmoothed)]
+    [InlineData("5", null)]
+    [InlineData(null, null)]
+    public void ToDomainModel_ReadsAStoredProcessingThatNamesNoneAsUnknown(string? stored, GlucoseProcessing? expected)
+    {
+        SensorGlucoseMapper.ToDomainModel(new SensorGlucoseEntity { GlucoseProcessing = stored })
+            .GlucoseProcessing.Should().Be(expected);
+    }
 }

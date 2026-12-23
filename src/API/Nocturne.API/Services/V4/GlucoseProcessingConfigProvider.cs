@@ -40,7 +40,7 @@ public class GlucoseProcessingConfigProvider(
 
         var value = await ReadAsync<GlucoseProcessing?>(
             PreferenceKey,
-            text => Enum.TryParse<GlucoseProcessing>(text.Trim('"'), ignoreCase: true, out var gp)
+            text => EnumNames.TryParseDefined<GlucoseProcessing>(text.Trim('"'), out var gp)
                 ? gp
                 : throw new JsonException("The value names no glucose processing."),
             ct);
@@ -57,6 +57,8 @@ public class GlucoseProcessingConfigProvider(
             SourceDefaultsKey,
             text => JsonSerializer.Deserialize<List<GlucoseProcessingSourceDefault>>(text, JsonOptions),
             ct) ?? [];
+        // The converter reads any integer, so a stored rule can hold a processing that does not exist.
+        defaults.RemoveAll(rule => rule is not null && !Enum.IsDefined(rule.Processing));
         _sourceDefaults[tenantAccessor.TenantId] = defaults;
         return [.. defaults];
     }
