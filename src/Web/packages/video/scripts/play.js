@@ -26,13 +26,23 @@ async function play(name) {
     if (message.type() === "error" || /^\[(replay|tour)\]/.test(message.text())) problems.add(message.text());
   });
   try {
-    // HyperFrames' runtime sets this up before the composition's own script.
-    await page.addInitScript(() => (window.__timelines = {}));
+    // What a render has in place before the composition's own script: the timelines, and a `Date` that
+    // returns its own instances to a class that extends it.
+    await page.addInitScript(() => {
+      window.__timelines = {};
+      const Native = Date;
+      window.Date = function (...args) {
+        return new Native(...args);
+      };
+      Object.setPrototypeOf(window.Date, Native);
+      window.Date.prototype = Native.prototype;
+    });
     await page.goto(`${composition.url}/index.html`);
     const ready = page.waitForFunction(() => Boolean(window.__timelines.main), null, { timeout: LIMIT });
     ready.catch(() => {});
     await Promise.race([ready, broken]);
     if (!(await page.evaluate(() => Boolean(window.__timelines.main)))) return [...problems];
+    if (!(await page.evaluate(() => new Date() instanceof Date))) problems.add("a date is not a Date, so charts draw it as a number");
     for (const at of sampleTimes(film).flat()) {
       for (const note of await page.evaluate((t) => window.__timelines.main.data.lostAt(t), at)) {
         problems.add(`nothing to point at for "${note}"`);
