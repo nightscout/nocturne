@@ -122,6 +122,19 @@ export function ddataDocuments(key: DeltaKey, docs: readonly unknown[]): Payload
   return docs.filter(isRecord).map((doc) => ddataDocument(key, doc)).sort(byMills);
 }
 
+/** The collections upstream keeps oldest first in its full data; `profiles` it keeps newest first. */
+const OLDEST_FIRST: readonly DeltaKey[] = ['sgvs', 'mbgs', 'cals', 'treatments', 'devicestatus'];
+
+/** The API's full data with its records ordered as upstream's: a client takes the last reading as the newest. */
+export function oldestFirst(data: Payload): Payload {
+  const ordered = { ...data };
+  for (const key of OLDEST_FIRST) {
+    const records = data[key];
+    if (Array.isArray(records)) ordered[key] = records.filter(isRecord).sort(byMills);
+  }
+  return ordered;
+}
+
 interface DeltaEntry {
   family: LegacyFamily;
   key: DeltaKey;
