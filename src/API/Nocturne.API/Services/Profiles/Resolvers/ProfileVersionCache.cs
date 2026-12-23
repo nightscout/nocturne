@@ -39,8 +39,9 @@ internal sealed class ProfileVersionCache
     /// <summary>
     /// Makes every later read of this scope load from the repository, once per profile and record type
     /// for the life of the scope (the patient's timezone once), and leaves the cache alone. For a scope
-    /// that persists what it computes from the versions and so cannot take a value a racing read filled
-    /// before a write; the scope opens after the write, so what it loads cannot predate it.
+    /// that persists what it computes from the versions and so cannot take a value cached before a write
+    /// that another API process made, which clears only its own cache; the scope opens after the write, so
+    /// what it loads cannot predate it.
     /// </summary>
     public void ReadUncached() => _scopeLoads ??= [];
 
