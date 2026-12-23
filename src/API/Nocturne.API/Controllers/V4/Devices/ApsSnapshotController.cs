@@ -7,6 +7,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Controllers.V4.Devices;
 
@@ -57,6 +58,7 @@ public class ApsSnapshotController(IApsSnapshotRepository repo, ILoopClosedLoopS
     [RequireScope(Scope.DevicesReadWrite)]
     [ProducesResponseType(typeof(ApsSnapshot[]), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ApsSnapshot[]>> CreateApsSnapshots(
         [FromBody] UpsertApsSnapshotRequest[] requests,
         CancellationToken ct = default)
@@ -66,7 +68,8 @@ public class ApsSnapshotController(IApsSnapshotRepository repo, ILoopClosedLoopS
 
         var models = requests.Select(MapToModel).ToList();
         models.ForEach(ApsSnapshotCurves.Normalize);
-        var persisted = (await Repository.BulkCreateAsync(models, WriteOrigin.Live, ct)).ToArray();
+        var persisted = (await StoreRefusal.LeaveOutClampRefusalsAsync(
+            models, async batch => await Repository.BulkCreateAsync(batch, WriteOrigin.Live, ct))).ToArray();
         await closedLoop.AfterSnapshotsWrittenAsync(persisted, ct);
         return StatusCode(201, persisted);
     }

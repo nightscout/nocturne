@@ -279,9 +279,18 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     private static List<Timed> Ranges(List<TargetRangeEntry>? entries) =>
         Ordered(entries?.Select(e => new Timed(ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time), e.Low, e.High)));
 
-    /// <summary>One entry per time of day, the last listed winning as <see cref="ScheduleEntryTime.TryEntryAt"/> reads them, in order.</summary>
-    private static List<Timed> Ordered(IEnumerable<Timed>? entries) =>
-        entries is null ? [] : [.. entries.GroupBy(e => e.Seconds).Select(g => g.Last()).OrderBy(e => e.Seconds)];
+    /// <summary>One entry per time of day in order, from midnight, as <see cref="ScheduleEntryTime.TryEntryAt"/> reads them.</summary>
+    private static List<Timed> Ordered(IEnumerable<Timed>? entries)
+    {
+        var listed = entries?.ToList() ?? [];
+        return ScheduleEntryTime.TryEntryAt(listed, 0, e => e.Seconds, out var midnight)
+            ?
+            [
+                midnight with { Seconds = 0 },
+                .. listed.Where(e => e.Seconds != 0).GroupBy(e => e.Seconds).Select(g => g.Last()).OrderBy(e => e.Seconds),
+            ]
+            : [];
+    }
 
     private static ProfileVersion ToVersion(Piece piece)
     {
@@ -305,7 +314,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     /// <paramref name="entries"/> as a day reads them once scaled and shifted: starting at midnight, each
     /// entry at the local time it takes effect.
     /// </summary>
-    /// <param name="entries">The schedule's entries as written, in time order.</param>
+    /// <param name="entries">The schedule's entries as <see cref="Ordered"/> gives them.</param>
     /// <param name="factor">The multiplier each entry's value takes.</param>
     /// <param name="adjustment">The adjustment whose timeshift moves them.</param>
     private static List<ProfileHistoryEntry> AsInForce(List<Timed> entries, double factor, CircadianAdjustment? adjustment)
@@ -313,9 +322,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
         if (entries.Count == 0)
             return [];
 
-        // A time before the first entry reads the first, which is the value midnight holds.
-        List<Timed> fromMidnight = entries[0].Seconds == 0 ? entries : [entries[0] with { Seconds = 0 }, .. entries];
-        var shifted = ActiveSchedule.Shifted(fromMidnight, adjustment, e => e.Seconds, (e, start) => e with { Seconds = start });
+        var shifted = ActiveSchedule.Shifted(entries, adjustment, e => e.Seconds, (e, start) => e with { Seconds = start });
 
         return
         [

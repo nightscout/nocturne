@@ -353,6 +353,25 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         lanes.Sensitivity.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// Before the first entry a schedule reads its earliest, the first listed of two at one time, while the
+    /// last listed is in force from then on.
+    /// </summary>
+    [Fact]
+    public async Task HoursBeforeTheFirstEntry_ReadTheEarliestOne_InTheLaneAndTheVersion()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        BasalVersions("Default", Basal("Default", From - 24 * Hour, (6, 1.0), (6, 1.2), (22, 0.5)));
+
+        var history = await Service().GetHistoryAsync(From, To);
+        var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: true);
+
+        lanes.Basal.Select(s => ((s.StartMills - From) / Hour, (s.EndMills - From) / Hour, s.Value))
+            .Should().Equal((0, 6, 1.0), (6, 22, 1.2), (22, 24, 0.5));
+        history.Versions.Single().Basal.Select(e => (e.TimeAsSeconds / 3600, e.Value))
+            .Should().Equal((0, 1.0), (6, 1.2), (22, 0.5));
+    }
+
     [Fact]
     public async Task Lanes_DivideTheScheduledSensitivityByTheLoopRatio()
     {
