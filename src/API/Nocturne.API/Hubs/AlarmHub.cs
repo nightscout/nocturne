@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.SignalR;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
@@ -95,6 +96,10 @@ public class AlarmHub : TenantAwareHub
                 Context.ConnectionId,
                 TenantGroup("alarm-subscribers")
             );
+            if (authorization.MayReceiveCategory(RealtimeCategories.Treatments))
+            {
+                await Groups.AddToGroupAsync(Context.ConnectionId, TenantGroup(RealtimeGroups.TreatmentAnnouncements));
+            }
 
             _logger.LogInformation(
                 "Client {ConnectionId} subscribed to alarms successfully",
