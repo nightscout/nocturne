@@ -105,7 +105,6 @@ const pageData: HarnessProps["data"] = {
   streamedChartData: null,
   servedAt: null,
   PeoplePage: null,
-  initialWindowStart: Date.now() - 6 * 60 * 60 * 1000,
 };
 
 const chartTip = () => page.getByRole("dialog", { name: "Interactive chart" });

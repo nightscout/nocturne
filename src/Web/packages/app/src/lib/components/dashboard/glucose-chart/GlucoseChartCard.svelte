@@ -29,11 +29,11 @@
     createLegendState,
     forecastFor,
     plotPadding,
-    type TransformedChartData,
   } from "@nocturne/charts";
   import PredictionSettings from "../PredictionSettings.svelte";
   import MiniOverviewChart from "../MiniOverviewChart.svelte";
   import ZoomIndicator from "./ZoomIndicator.svelte";
+  import type { ChartRead } from "#lib/utils/chart-read.js";
   import { createChartDataEngine } from "./engine/chart-data-engine.svelte";
   import { createPointInspection, syncInspectionDialogs } from "./engine/point-inspection.svelte";
   import { getPredictionStatus, type PredictionData } from "#lib/api/predictions.remote.js";
@@ -50,10 +50,9 @@
 
   interface Props {
     dateRange?: { from: Date | string; to: Date | string };
-    initialChartData?: TransformedChartData | null;
+    initialChartData?: ChartRead | null;
     /** Whether `initialChartData` is still on its way behind the page. */
     initialDataPending?: boolean;
-    initialWindowStart?: number;
     externalPredictionData?: PredictionData | null;
     showPredictions?: boolean;
     /** Whether forecasts can be made, as the server found when it rendered the page. */
@@ -82,7 +81,6 @@
     dateRange,
     initialChartData,
     initialDataPending = false,
-    initialWindowStart,
     externalPredictionData,
     showPredictions = true,
     initialPredictionsAvailable,
@@ -170,9 +168,6 @@
     },
     get initialDataPending() {
       return initialDataPending;
-    },
-    get initialWindowStart() {
-      return initialWindowStart;
     },
     get externalPredictionData() {
       return externalPredictionData;

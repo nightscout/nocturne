@@ -60,7 +60,6 @@ function runLoad(
     plotSnapshot: string | null;
     initialUiSettings: unknown;
     initialPredictionsAvailable: boolean | null;
-    initialWindowStart: number;
     firstReading: { sgv: number } | null;
     firstSummary: { current: unknown } | null;
     servedAt: number | null;
@@ -369,7 +368,6 @@ describe("dashboard page load", () => {
     expect(getDashboardChartData).toHaveBeenCalledOnce();
     const [start, end, , healthSeries] = getDashboardChartData.mock.calls[0];
     expect(end - start).toBe(48 * 60 * 60 * 1000);
-    expect(data.initialWindowStart).toBe(start);
     expect(healthSeries).toBe(false);
   });
 
