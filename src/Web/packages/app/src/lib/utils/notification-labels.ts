@@ -1,4 +1,5 @@
 import { NotificationLabel } from "@nocturne/api-client";
+import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
 
 // Some notifications are created by the backend with i18n keys for their title,
@@ -95,7 +96,7 @@ const RULE_INSTRUCTIONS: Readonly<Record<string, string>> = {
 };
 
 function ruleInstruction(label: string, granted: readonly string[]): string | undefined {
-  if (!satisfiesScope(granted, "alerts.readwrite")) return undefined;
+  if (!canChangeAlertRules(granted)) return undefined;
   if (
     label === NotificationLabel.AlertForecastOffSubtitle &&
     !satisfiesScope(granted, "therapy.readwrite")
