@@ -816,6 +816,8 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     [InlineData("Temp Basal")]
     [InlineData("Temporary Target")]
     [InlineData("Profile Switch")]
+    [InlineData("Pump Suspend")]
+    [InlineData("Pump Resume")]
     public async Task A_treatment_the_source_marks_valid_again_comes_back(string eventType)
     {
         var at = DateTimeOffset.UtcNow.AddHours(-3);

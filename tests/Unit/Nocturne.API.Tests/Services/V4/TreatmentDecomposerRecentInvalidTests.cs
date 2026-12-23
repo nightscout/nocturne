@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
@@ -28,10 +29,12 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
     private const string Other = "pump-connector";
     private const long At = 1_780_000_000_000;
     private const string Key = "65a1b2c3d4e5f60718293a4d";
+    private const string CarbsKey = "65a1b2c3d4e5f60718293a4e";
 
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly TestNocturneDbContextFactory _factory;
+    private readonly SkippedTreatmentMemo _memo = new();
 
     public TreatmentDecomposerRecentInvalidTests()
     {
@@ -42,6 +45,7 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
 
     public void Dispose()
     {
+        _memo.Dispose();
         _context.Dispose();
         _db.Dispose();
         GC.SuppressFinalize(this);
@@ -53,7 +57,7 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
         var audit = new AuditContext();
         var spans = new StateSpanRepository(_factory, dedup, audit, NullLogger<StateSpanRepository>.Instance);
         return TreatmentDecomposerDoubles.Stored(
-            _factory, dedup, audit, stateSpans: new StateSpanService(spans, NullLogger<StateSpanService>.Instance));
+            _factory, dedup, audit, stateSpans: new StateSpanService(spans, NullLogger<StateSpanService>.Instance), skipped: _memo);
     }
 
     private static Treatment Document(string eventType, bool? isValid = null)
@@ -97,16 +101,14 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
         return document;
     }
 
-    /// <summary>Writes a document as the pull's publish does, its rows stamped with its fingerprint.</summary>
-    private async Task PullAsync(Treatment document)
+    /// <summary>Writes documents as the pull's publish does, their rows stamped with their fingerprints.</summary>
+    private async Task PullAsync(params Treatment[] documents)
     {
         _context.ChangeTracker.Clear();
         using (NightscoutPull.Begin())
-        using (UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>
-        {
-            [(Source, Key)] = TreatmentDecomposer.UpstreamFingerprint(document),
-        }))
-            await Decomposer().DecomposeBatchAsync([document], WriteOrigin.Live);
+        using (UpstreamFingerprintScope.Open(documents.ToDictionary(
+            d => ((string?)Source, d.Id!), d => (string?)TreatmentDecomposer.UpstreamFingerprint(d))))
+            await Decomposer().DecomposeBatchAsync(documents, WriteOrigin.Live);
         _context.ChangeTracker.Clear();
     }
 
@@ -295,26 +297,166 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
         (await SelectAsync(Unread())).Count.Should().Be(0);
     }
 
+    /// <summary>
+    /// A stored temp basal refuses a dose under its id (an AAPS that read it with insulin holds it as a bolus), so
+    /// the mark on such a dose does not delete it.
+    /// </summary>
     [Fact]
-    public async Task An_invalid_meal_takes_its_carbs_stored_under_another_key()
+    public async Task An_invalid_dose_under_a_stored_temp_basal_is_refused_once_and_then_left_alone()
+    {
+        await PullAsync(Document("Temp Basal"));
+
+        (await SelectAsync(Document("Correction Bolus", isValid: false))).Decompose.Should().ContainSingle();
+        await PullAsync(Document("Correction Bolus", isValid: false));
+
+        (await _context.TempBasals.CountAsync()).Should().Be(1);
+        (await SelectAsync(Document("Correction Bolus", isValid: false))).Count.Should().Be(0);
+        (await SelectAsync(Document("Temp Basal", isValid: false))).Decompose.Should().ContainSingle();
+    }
+
+    /// <summary>The copy of a sent record that Nightscout gave an <c>_id</c> of its own names it by its identifier.</summary>
+    [Fact]
+    public async Task A_rekeyed_copy_of_a_sent_record_marked_invalid_leaves_one_deleted_row()
+    {
+        const string sentAs = "0198c0de-0000-7000-8000-0000000000e8";
+        Treatment Copy(bool? isValid = null)
+        {
+            var document = Document("Correction Bolus", isValid);
+            document.UpstreamIdentifier = sentAs;
+            return document;
+        }
+
+        var bolus = await SeedBolusAsync(Other, sentAs, sent: WriteBackFingerprint.Accepted(
+            null, [WriteBackFingerprint.Of(Copy())], DateTimeOffset.UtcNow));
+        (await SelectAsync(Copy())).Count.Should().Be(0);
+
+        var selected = new List<int>();
+        for (var pull = 0; pull < 3; pull++)
+        {
+            var republish = await SelectAsync(Copy(isValid: false));
+            selected.Add(republish.Count);
+            if (republish.Count > 0)
+                await PullAsync(Copy(isValid: false));
+        }
+
+        selected.Should().Equal(1, 0, 0);
+        var row = (await _context.Boluses.IgnoreQueryFilters().AsNoTracking().ToListAsync()).Should().ContainSingle().Subject;
+        row.Id.Should().Be(bolus);
+        row.DeletedAt.Should().NotBeNull();
+    }
+
+    /// <summary>A bolus of this source and carbs of its group stored apart from it; answers the id of the carbs.</summary>
+    private async Task<Guid> SeedMealAsync(string? carbsSource = Source, string? carbsKey = CarbsKey)
     {
         var correlation = Guid.CreateVersion7();
         await SeedBolusAsync(Source, correlation: correlation);
-        _context.CarbIntakes.Add(new CarbIntakeEntity
+        var carbs = new CarbIntakeEntity
         {
             Id = Guid.CreateVersion7(),
             TenantId = TenantId,
-            LegacyId = "65a1b2c3d4e5f60718293a4e",
+            LegacyId = carbsKey,
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime,
             Carbs = 30,
-            DataSource = Source,
+            DataSource = carbsSource,
             CorrelationId = correlation,
-        });
+        };
+        _context.CarbIntakes.Add(carbs);
         await _context.SaveChangesAsync();
+        return carbs.Id;
+    }
 
-        await PullAsync(Document("Meal Bolus", isValid: false));
+    private async Task ShouldHoldOnlyAsync(Guid carbs)
+    {
+        (await _context.Boluses.CountAsync()).Should().Be(0);
+        (await _context.CarbIntakes.AsNoTracking().Select(c => c.Id).ToListAsync()).Should().Equal(carbs);
+    }
 
+    private static IDisposable AsksNothing() =>
+        ServedMealCarbs.Open((_, _) => throw new InvalidOperationException("The source has nothing to say of these carbs."));
+
+    [Fact]
+    public async Task An_invalid_meal_takes_its_carbs_stored_under_another_key()
+    {
+        var carbs = await SeedMealAsync();
+        var asked = new List<StoredMealCarbs>();
+
+        using (ServedMealCarbs.Open((question, _) =>
+        {
+            asked.Add(question);
+            return Task.FromResult(false);
+        }))
+            await PullAsync(Document("Meal Bolus", isValid: false));
+
+        var about = asked.Should().ContainSingle("only carbs the source no longer serves go with the meal").Subject;
+        (about.LegacyId, about.RecordId, about.Meal.Id).Should().Be((CarbsKey, carbs, Key));
         (await LiveRowsAsync()).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(null, CarbsKey)]
+    [InlineData(Source, null)]
+    [InlineData(Other, CarbsKey)]
+    public async Task An_invalid_bolus_leaves_carbs_of_its_group_that_its_source_did_not_send(string? carbsSource, string? carbsKey)
+    {
+        var carbs = await SeedMealAsync(carbsSource, carbsKey);
+
+        using (AsksNothing())
+            await PullAsync(Document("Correction Bolus", isValid: false));
+
+        await ShouldHoldOnlyAsync(carbs);
+    }
+
+    [Fact]
+    public async Task An_invalid_bolus_leaves_carbs_whose_own_document_is_in_the_batch()
+    {
+        var carbs = await SeedMealAsync();
+        var own = Document("Carb Correction");
+        own.Id = own.UpstreamIdentifier = CarbsKey;
+
+        using (AsksNothing())
+            await PullAsync(Document("Correction Bolus", isValid: false), own);
+
+        await ShouldHoldOnlyAsync(carbs);
+    }
+
+    [Fact]
+    public async Task An_invalid_bolus_leaves_carbs_whose_echo_the_pull_left_out()
+    {
+        var carbs = await SeedMealAsync();
+
+        using (AsksNothing())
+        using (EchoedTreatments.Open([CarbsKey]))
+            await PullAsync(Document("Correction Bolus", isValid: false));
+
+        await ShouldHoldOnlyAsync(carbs);
+    }
+
+    [Fact]
+    public async Task An_invalid_bolus_leaves_carbs_that_the_source_still_serves_outside_the_batch()
+    {
+        var carbs = await SeedMealAsync();
+
+        using (ServedMealCarbs.Open((_, _) => Task.FromResult(true)))
+            await PullAsync(Document("Correction Bolus", isValid: false));
+
+        await ShouldHoldOnlyAsync(carbs);
+    }
+
+    [Fact]
+    public async Task An_invalid_bolus_whose_source_does_not_answer_for_its_carbs_deletes_nothing()
+    {
+        await SeedMealAsync();
+
+        using (ServedMealCarbs.Open((_, _) =>
+            throw new MealCarbsUnansweredException(new HttpRequestException("bad gateway"), sourceResponded: false)))
+        {
+            var pull = () => PullAsync(Document("Correction Bolus", isValid: false));
+            await pull.Should().ThrowAsync<MealCarbsUnansweredException>();
+        }
+
+        _context.ChangeTracker.Clear();
+        (await LiveRowsAsync()).Should().Be(2);
     }
 
     [Fact]
