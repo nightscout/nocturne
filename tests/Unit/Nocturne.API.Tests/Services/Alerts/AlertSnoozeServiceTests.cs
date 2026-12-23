@@ -661,7 +661,9 @@ public class AlertSnoozeServiceTests
             .Setup(r => r.GetSupersessionAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AlertSupersession(
                 new Dictionary<Guid, IReadOnlyList<Guid>> { [higher] = [seeded.RuleId] },
-                new HashSet<Guid> { higher, seeded.RuleId }));
+                new Dictionary<Guid, AlertRuleSeverity>(),
+                new HashSet<Guid> { higher, seeded.RuleId },
+                new HashSet<Guid>()));
 
         (await CreateService().ResumeAsync(seeded.InstanceId, CancellationToken.None)).Should().BeFalse();
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { unnamedLabel } from "./alert-labels.svelte";
-  import type { AlertRuleResponse } from "@nocturne/api-client";
+  import type { AlertRuleResponse, AlertRuleSeverity } from "@nocturne/api-client";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import * as Alert from "#lib/components/ui/alert/index.js";
@@ -16,21 +16,26 @@
     rules: AlertRuleResponse[];
     /** This rule's channels, as edited. */
     channels: ChannelDef[];
+    /** This rule's severity, as edited. */
+    severity: AlertRuleSeverity;
     /** The rules this rule cannot replace, as the server gives them: each replaces this rule. */
     blocked?: string[];
   }
 
-  let { supersedes = $bindable(), rules, channels, blocked = [] }: Props = $props();
+  let { supersedes = $bindable(), rules, channels, severity, blocked = [] }: Props = $props();
 
   const key = (c: { channelType?: string; destination?: string | null }) =>
     `${c.channelType ?? ""}:${c.destination ?? ""}`;
+
+  const isMoreSevere = (rule: AlertRuleResponse) =>
+    !(rule.supersededBySeverities ?? []).includes(severity);
 
   const own = $derived(new Set(channels.map(key)));
 
   // A silenced rule sends to none of its channels, so a channel this rule lacks gets nothing while it is open.
   const uncovered = $derived(
     rules
-      .filter((r) => r.id && supersedes.includes(r.id))
+      .filter((r) => r.id && supersedes.includes(r.id) && !isMoreSevere(r))
       .map((r) => ({
         name: r.name ?? unnamedLabel(),
         channels: [
@@ -60,12 +65,14 @@
       {#each rules as rule (rule.id)}
         {@const id = rule.id ?? ""}
         {@const isBlocked = blocked.includes(id)}
+        {@const moreSevere = !isBlocked && isMoreSevere(rule)}
+        {@const isChecked = supersedes.includes(id)}
         <li class="flex items-start gap-2">
           <Checkbox
             id="supersedes-{id}"
-            checked={supersedes.includes(id)}
-            disabled={isBlocked}
-            aria-describedby={isBlocked ? `supersedes-${id}-blocked` : undefined}
+            checked={isChecked}
+            disabled={isBlocked || (moreSevere && !isChecked)}
+            aria-describedby={isBlocked || moreSevere ? `supersedes-${id}-blocked` : undefined}
             onCheckedChange={(c) => toggle(id, c === true)}
           />
           <div class="grid gap-0.5">
@@ -73,6 +80,10 @@
             {#if isBlocked}
               <p id="supersedes-{id}-blocked" class="text-xs text-muted-foreground">
                 That alert already replaces this alert, directly or through other alerts.
+              </p>
+            {:else if moreSevere}
+              <p id="supersedes-{id}-blocked" class="text-xs text-muted-foreground">
+                That alert is more severe than this alert. It always sends.
               </p>
             {/if}
           </div>

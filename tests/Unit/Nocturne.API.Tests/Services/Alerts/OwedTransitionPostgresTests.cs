@@ -266,9 +266,11 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         /// <summary>
         /// A second rule that supersedes <see cref="Rule"/>, with an excursion open while
-        /// <paramref name="open"/>; returns that excursion.
+        /// <paramref name="open"/>; returns that excursion. Do Not Disturb kept its alert from being sent
+        /// when <paramref name="muted"/>.
         /// </summary>
-        public async Task<Guid> HigherRuleAsync(bool open = true)
+        public async Task<Guid> HigherRuleAsync(
+            bool open = true, AlertRuleSeverity severity = AlertRuleSeverity.Critical, bool muted = false)
         {
             await using var db = Context();
             var higher = Guid.CreateVersion7();
@@ -279,7 +281,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
                 Name = "Urgent Low Now",
                 ConditionType = AlertConditionType.Threshold,
                 ConditionParams = """{"schema_version":2,"operator":"<","value":45}""",
-                Severity = AlertRuleSeverity.Critical,
+                Severity = severity,
                 ScopeClass = RuleScopeClass.Low,
                 IsEnabled = true,
                 Supersedes = [Rule.Id],
@@ -295,6 +297,16 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
                 EndedAt = open ? null : Opened,
             };
             db.AlertExcursions.Add(excursion);
+            if (muted)
+                db.AlertInstances.Add(new AlertInstanceEntity
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = Id,
+                    AlertExcursionId = excursion.Id,
+                    TriggeredAt = Opened,
+                    Status = "triggered",
+                    SuppressionReason = DndSuppressionGate.SuppressionReason(DndScope.All),
+                });
             await db.SaveChangesAsync();
             return excursion.Id;
         }
@@ -1634,6 +1646,26 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         tenant.Sends.Should().Be(4, "each channel has the release once");
         await ShouldHaveSentEachChannelAsync(tenant, excursion, times: 2);
         (await tenant.OwedAsync(excursion)).Should().Be((null, null));
+    }
+
+    [Theory]
+    [InlineData(AlertRuleSeverity.Info, false)]
+    [InlineData(AlertRuleSeverity.Critical, true)]
+    public async Task A_less_severe_or_a_muted_higher_alert_does_not_silence_and_releases_what_it_had_silenced(
+        AlertRuleSeverity severity, bool muted)
+    {
+        var tenant = await SeedAsync();
+        await tenant.HigherRuleAsync(severity: severity, muted: muted);
+        var excursion = await tenant.OpenAsync(silent: true);
+        var process = tenant.Process();
+        await tenant.HandleOpenedAsync(process, excursion);
+        tenant.Sends.Should().Be(0);
+
+        await tenant.CheckSupersessionAsync(process);
+        await tenant.CheckSupersessionAsync(process);
+
+        tenant.Sends.Should().Be(1);
+        (await tenant.SilencedAtAsync(excursion)).Should().BeNull();
     }
 
     [Fact]

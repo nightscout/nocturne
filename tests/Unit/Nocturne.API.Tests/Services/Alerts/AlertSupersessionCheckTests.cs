@@ -79,9 +79,20 @@ public class AlertSupersessionCheckTests
         NullLogger<AlertSupersessionCheck>.Instance);
 
     private void Relation(IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> supersedes, params Guid[] open) =>
+        Relation(supersedes, higher: AlertRuleSeverity.Critical, muted: [], open);
+
+    private void Relation(
+        IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> supersedes, AlertRuleSeverity higher, Guid[] muted, Guid[] open) =>
         _repository
             .Setup(r => r.GetSupersessionAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new AlertSupersession(supersedes, open.ToHashSet()));
+            .ReturnsAsync(new AlertSupersession(
+                supersedes,
+                new Dictionary<Guid, AlertRuleSeverity>
+                {
+                    [Higher] = higher, [Middle] = AlertRuleSeverity.Warning, [Lower] = AlertRuleSeverity.Warning,
+                },
+                open.ToHashSet(),
+                muted.ToHashSet()));
 
     private SupersessionCandidate Candidate(
         DateTime? silencedAt = null,
@@ -193,6 +204,23 @@ public class AlertSupersessionCheckTests
         _repository.Verify(r => r.SettleTransitionAsync(
             alert.ExcursionId, ExcursionTransitionType.ExcursionOpened, Now, It.IsAny<CancellationToken>()), Times.Once);
         _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_released", It.IsAny<object>()), Times.Once);
+    }
+
+    [NativeTheory]
+    [InlineData(AlertRuleSeverity.Info, false)]
+    [InlineData(AlertRuleSeverity.Warning, true)]
+    public async Task A_stored_silence_the_severity_or_Do_Not_Disturb_no_longer_allows_is_released(
+        AlertRuleSeverity higher, bool muted)
+    {
+        Relation(
+            new Dictionary<Guid, IReadOnlyList<Guid>> { [Higher] = [Lower] }, higher, muted ? [Higher] : [], [Higher, Lower]);
+        var alert = Candidate(silencedAt: SilencedSince);
+        StoredRule();
+
+        await Check().CheckAsync(CancellationToken.None);
+
+        _delivery.Verify(d => d.RenotifyAsync(alert.InstanceId!.Value, It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [NativeFact]

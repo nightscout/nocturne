@@ -464,24 +464,31 @@ public class AlertRepository : IAlertRepository
     {
         await using var context = await _contexts.CreateAsync(ct);
 
-        var relation = await context.AlertRules
+        var rules = await context.AlertRules
             .AsNoTracking()
-            .Where(r => r.Supersedes != null && r.Supersedes.Count > 0)
-            .Select(r => new { r.Id, Supersedes = r.Supersedes! })
+            .Select(r => new { r.Id, r.Supersedes, r.Severity })
             .ToListAsync(ct);
+        var relation = rules
+            .Where(r => r.Supersedes is { Count: > 0 })
+            .ToDictionary(r => r.Id, r => (IReadOnlyList<Guid>)r.Supersedes!);
         if (relation.Count == 0)
             return AlertSupersession.None;
         var open = await context.AlertExcursions
             .AsNoTracking()
             .OfCondition()
             .Where(e => e.EndedAt == null)
-            .Select(e => e.AlertRuleId)
-            .Distinct()
+            .Select(e => new
+            {
+                e.AlertRuleId,
+                Muted = e.Instances.Any(i => i.ResolvedAt == null && !i.IsTest && i.SuppressionReason != null),
+            })
             .ToListAsync(ct);
 
         return new AlertSupersession(
-            relation.ToDictionary(r => r.Id, r => (IReadOnlyList<Guid>)r.Supersedes),
-            open.ToHashSet());
+            relation,
+            rules.ToDictionary(r => r.Id, r => AlertRuleMapper.Readable(r.Severity)),
+            open.Select(e => e.AlertRuleId).ToHashSet(),
+            open.Where(e => e.Muted).Select(e => e.AlertRuleId).ToHashSet());
     }
 
     /// <inheritdoc/>
