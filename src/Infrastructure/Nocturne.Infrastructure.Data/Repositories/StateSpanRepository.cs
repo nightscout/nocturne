@@ -1868,6 +1868,56 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetDeletedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await UserDeletedKeysAsync(db, keys, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> IsPumpSuspensionCorrectedAsync(
+        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
+        CancellationToken cancellationToken = default)
+    {
+        const string category = nameof(StateSpanCategory.PumpMode);
+        string[] keys = [.. statusKeys];
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        if ((await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, keys, cancellationToken)).Count > 0)
+            return true;
+
+        var name = MutationAuditInterceptor.EntityName(typeof(StateSpanEntity));
+        var edits = db.MutationAuditLog.Where(a => a.EntityType == name && a.CreatedAt >= since).Where(IsEditByAPerson);
+        return await db.WriteWithHistoryClampLiftedAsync(
+            lifted => db.ReadPlannedForAsync(keys.Length, token => db.StateSpans.IncludingDeleted().AsNoTracking()
+                .Where(s => s.Category == category)
+                .Where(s => keys.Contains(s.LegacyId!)
+                    || (s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix) && s.StartTimestamp <= through
+                        && (s.EndTimestamp == null ? s.StartTimestamp >= openSince : s.EndTimestamp > from)))
+                .WhereBlocksSpanRecreation()
+                .AnyAsync(s => s.DeletedAt >= since
+                    || (s.DeletedAt == null && s.EndTimestamp != null && edits.Any(a => a.EntityId == s.Id)), token), lifted),
+            cancellationToken);
+    }
+
+    /// <summary>Those of <paramref name="keys"/> a person's delete holds, of a row or of one since erased.</summary>
+    private static async Task<IReadOnlySet<string>> UserDeletedKeysAsync(
+        NocturneDbContext db, IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        var keyOf = KeysByForm(keys);
+        string[] forms = [.. keyOf.Keys];
+        var deleted = await db.WriteWithHistoryClampLiftedAsync(
+            lifted => db.ReadPlannedForAsync(forms.Length, token => db.UserTombstones<StateSpanEntity>()
+                .WhereCategoryIsCurrent()
+                .Where(s => forms.Contains(s.LegacyId!))
+                .Select(s => s.LegacyId!)
+                .ToListAsync(token), lifted),
+            ct);
+        var erased = await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, forms, ct);
+        return deleted.Concat(erased).Select(form => keyOf[form]).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlySet<string>> GetTakenKeysAsync(
         IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default)
