@@ -696,8 +696,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         /// </summary>
         public Dictionary<string, DateTime> Served { get; } = [];
 
-        /// <summary>The ObjectId-shaped <c>_id</c> of each record the read returned, as the source served it, with the record's time.</summary>
-        public Dictionary<string, DateTime> ServedObjectIds { get; } = new(StringComparer.Ordinal);
+        /// <summary>The <c>_id</c> of each record the read returned, as the source served it.</summary>
+        public HashSet<string> ServedIds { get; } = new(StringComparer.Ordinal);
 
         /// <summary>
         ///     The <see cref="IdentifierCopies"/> of the whole read, which are served but not published again. A
@@ -735,14 +735,14 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             foreach (var record in page.Where(r => TimeOf(r) is not { } at || at >= ReadFrom))
             {
                 Records.Add(record);
+                if (record.Id is { Length: > 0 } servedId)
+                    ServedIds.Add(servedId);
                 if (TimeOf(record) is not { } at)
                     continue;
 
                 _newest = TimeBounds.Later(_newest, at);
                 if (record is Treatment { Id: { Length: > 0 } id, UnreadDoses: not UnreadDoses.None } unread)
                     WithUnreadDose.Add((unread, id, at));
-                if (KeysOf is not null && MongoObjectId.IsObjectIdAnyCase(record.Id))
-                    ServedObjectIds.TryAdd(record.Id!, at);
                 foreach (var key in KeysOf?.Invoke(record) ?? [])
                 {
                     if (key is { Length: > 0 })
@@ -814,7 +814,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     private static List<Treatment> OtherDocuments(RecentRecords<Treatment> recent) =>
     [
         .. recent.Records.Where(t => !string.IsNullOrEmpty(t.SyncIdentifier) && t.Id is { } id
-            && recent.ServedObjectIds.ContainsKey(id) && recent.Copies?.Shadows(t) != true),
+            && recent.ServedIds.Contains(id) && recent.Copies?.Shadows(t) != true),
     ];
 
     /// <summary>The partial window's start, <see cref="RecentReconcileWindow"/> below the crawl's resume point.</summary>
@@ -1130,7 +1130,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         var source = goneUpstream(publisher);
         var stillHeld = new HashSet<string>(StringComparer.Ordinal);
         var gone = await DeleteGoneUpstreamAsync(
-            source, recent.WindowStart, recent.Served, recent.ServedObjectIds, recent.Unreadable, kept, stillHeld, cancellationToken);
+            source, recent.WindowStart, recent.Served, recent.Unreadable, kept, stillHeld, cancellationToken);
 
         string[] named = [.. stillHeld, .. kept.Where(k => stillHeld.Contains(k.Id)).Select(k => k.SourceId)];
         var found = FoundUpstream(source, named, recent);
@@ -1174,10 +1174,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     Adds to the set each of the ids the source may still hold at another time, by the keys
     ///     <paramref name="ExistsAsync"/> does not search every date for.
     /// </param>
-    /// <param name="HidesAnyAsync">
-    ///     Whether the source holds one of the ids it served in a form no find by <c>_id</c> reaches
-    ///     (<see cref="HidesAnyOfAsync{T}"/>).
-    /// </param>
     private sealed record GoneUpstream(
         string Collection,
         Func<DateTime, DateTime, CancellationToken, Task<IReadOnlyDictionary<string, DateTime>>> StoredAsync,
@@ -1185,8 +1181,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         Func<string, DateTime, CancellationToken, Task<bool>> ExistsAsync,
         Func<IReadOnlySet<string>, CancellationToken, Task<int>> DeleteAsync,
         Func<string, DateTime, CancellationToken, Task<bool>> FoundAroundAsync,
-        Func<IReadOnlyCollection<string>, ISet<string>, CancellationToken, Task> FindAtAnyDateAsync,
-        Func<IReadOnlyCollection<string>, string[], CancellationToken, Task<bool>> HidesAnyAsync)
+        Func<IReadOnlyCollection<string>, ISet<string>, CancellationToken, Task> FindAtAnyDateAsync)
     {
         /// <summary>
         ///     The documents the lookups served, those of a canary and of a source that ignored the find among them
@@ -1219,8 +1214,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 found.AddRange(copies);
                 return copies.Count > 0 || mayHold;
             },
-            (ids, held, ct) => FindTreatmentsAtAnyDateAsync(ids, found, held, ct),
-            (missing, served, ct) => HidesAnyOfAsync<Treatment>("treatments", [.. missing.Select(CutOff)], served, ct))
+            (ids, held, ct) => FindTreatmentsAtAnyDateAsync(ids, found, held, ct))
         {
             Found = found,
         };
@@ -1240,8 +1234,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             (id, at, ct) => EntryExistsUpstreamAsync(id, at, found, ct),
             (ids, ct) => publisher.Glucose.DeleteEntriesAsync(ConnectorSource, ids, ct),
             (id, at, ct) => EntryFoundAroundAsync(id, at, found, ct),
-            (ids, held, ct) => FindEntriesAtAnyDateAsync(ids, found, held, ct),
-            (missing, served, ct) => HidesAnyOfAsync<Entry>("entries", [.. missing.Select(CutOff)], served, ct))
+            (ids, held, ct) => FindEntriesAtAnyDateAsync(ids, found, held, ct))
         {
             Found = found,
         };
@@ -1258,8 +1251,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             (id, _, ct) => ActivityExistsUpstreamAsync(id, found, ct),
             (ids, ct) => publisher.Metadata.DeleteActivityAsync(ConnectorSource, ids, ct),
             (id, at, ct) => ActivityFoundAroundAsync(id, at, found, ct),
-            (ids, held, ct) => FindActivitiesAtAnyDateAsync(ids, found, held, ct),
-            (missing, served, ct) => HidesAnyOfAsync<Activity>("activity", [.. missing.Select(CutOff)], served, ct))
+            (ids, held, ct) => FindActivitiesAtAnyDateAsync(ids, found, held, ct))
         {
             Found = found,
         };
@@ -1294,8 +1286,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <remarks>
     ///     An activity sent to 15.0.3 to 15.0.8 with a 24-hex string <c>_id</c> and its own
     ///     <c>created_at</c> more than <see cref="ReconcileReadMargin"/> before its <c>timestamp</c> is
-    ///     outside the read. Up to 15.0.6 the search of every date finds it
-    ///     (<see cref="FindByStringIdAsync{T}"/>); on 15.0.7 and 15.0.8 only <see cref="HidesAnyOfAsync{T}"/> can keep it.
+    ///     outside the read. The search of every date finds it (<see cref="FindByStringIdAsync{T}"/>).
     /// </remarks>
     private async Task<bool> ActivityFoundAroundAsync(
         string id, DateTime at, List<ProcessableDocumentBase> found, CancellationToken cancellationToken)
@@ -1319,8 +1310,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     Deletes this connector's stored rows from <paramref name="windowStart"/> on that
     ///     <paramref name="read"/> lacks, once a lookup by id, the read around its time
     ///     (<see cref="GoneUpstream.FoundAroundAsync"/>) and the search of every date
-    ///     (<see cref="GoneUpstream.FindAtAnyDateAsync"/>) find each one gone, and no document near it in time is of
-    ///     the kind those cannot reach (<see cref="GoneUpstream.HidesAnyAsync"/>). The read alone
+    ///     (<see cref="GoneUpstream.FindAtAnyDateAsync"/>) find each one gone. The read alone
     ///     proves nothing: the crawl can step past a crowded millisecond, and a stored time
     ///     can differ from its created_at. The lookup is trusted only once it finds a record the
     ///     read did return, so a source that cannot answer it deletes nothing. A failed lookup also
@@ -1332,7 +1322,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// <param name="read">
     ///     The keys the read returned, each with its time, as <see cref="RecentRecords{T}.Served"/> holds them.
     /// </param>
-    /// <param name="servedObjectIds">The <c>_id</c>s to compare a missing ObjectId with (<see cref="RecentRecords{T}.ServedObjectIds"/>).</param>
     /// <param name="unreadable">The keys the read returned on documents it could not read (<see cref="RecentRecords{T}.Unreadable"/>).</param>
     /// <param name="kept">
     ///     The rows that keep an unread dose, whose document can be far from them in time. Each is gone only once
@@ -1346,7 +1335,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         GoneUpstream gone,
         DateTime windowStart,
         IReadOnlyDictionary<string, DateTime> read,
-        IReadOnlyDictionary<string, DateTime> servedObjectIds,
         IReadOnlySet<string> unreadable,
         IReadOnlyList<KeptDose> kept,
         ISet<string> held,
@@ -1423,16 +1411,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 string[] asked = [.. ids.Where(id => !missingKept.ContainsKey(id))];
                 if (asked.Length > 0)
                     await gone.FindAtAnyDateAsync(asked, held, ct);
-
-                var missing = candidates.Where(c => ids.Contains(c.Id) && !held.Contains(c.Id) && MongoObjectId.IsObjectIdAnyCase(c.Id)).ToList();
-                if (missing.Count > 0 && await gone.HidesAnyAsync(
-                        [.. missing.Select(c => c.Id)], Nearest(servedObjectIds, missing.Select(c => c.At)), ct))
-                {
-                    held.UnionWith(missing.Select(c => c.Id));
-                    _logger.LogWarning(
-                        "[{ConnectorSource}] The source holds {Collection} that no find by id reaches; keeping {Missing} it may still hold",
-                        ConnectorSource, gone.Collection, missing.Count);
-                }
 
                 return held;
             });
@@ -1554,8 +1532,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// </summary>
     private static string CutOff(string id) => "cut off:" + id;
 
-    /// <summary>As <see cref="CutOff"/>, for an open span whose <see cref="HidesAnyOfAsync{T}"/> was cut off in the recheck.</summary>
-    private static string NotCompared(string id) => "not compared:" + id;
+    /// <summary>As <see cref="CutOff"/>, for an open span whose find at any date was cut off in the recheck.</summary>
+    private static string RecheckCutOff(string id) => "recheck cut off:" + id;
 
     private bool LookedUpRecently(string id, DateTime now) => _lookups.LookedUpRecently(LookupSource, id, now);
 

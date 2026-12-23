@@ -40,6 +40,8 @@ namespace Nocturne.Connectors.Nightscout.Tests.TestSupport;
 /// <item><c>find[_id][$in][n]=v</c>: up to 15.0.6 an object is never cast, so every value matches a
 /// string <c>_id</c> only. From 15.0.7 each 24-hex value is cast to an ObjectId and any other is
 /// compared as a string.</item>
+/// <item><c>find[_id][$regex]=p</c>: a pattern is not 24-hex, so no version casts it, and MongoDB matches it with a
+/// string <c>_id</c> only.</item>
 /// </list>
 /// A find on <c>id</c> (equal to, or <c>[$in]</c>) matches that field. Reads serve an ObjectId as
 /// lowercase hex, as a string <c>_id</c> is served, newest <c>created_at</c> first, and honour
@@ -53,8 +55,8 @@ namespace Nocturne.Connectors.Nightscout.Tests.TestSupport;
 /// </para>
 /// <para>
 /// A document seeded with <c>asObjectId: false</c> keeps a string <c>_id</c>, as 15.0.6 stored the one
-/// a client sent. Under 15.0.8 a 24-hex one is then found by no find by <c>_id</c>, as at 15.0.7 and
-/// 15.0.8, which have no <c>matchEitherForm</c>.
+/// a client sent. Under 15.0.8 a 24-hex one is then found by <c>find[_id][$regex]</c> alone, as at 15.0.7
+/// and 15.0.8, which have no <c>matchEitherForm</c>.
 /// </para>
 /// </remarks>
 internal sealed class FakeNightscoutTreatments(string version, string collection = "treatments") : HttpMessageHandler
@@ -203,7 +205,9 @@ internal sealed class FakeNightscoutTreatments(string version, string collection
         if (id is not null && version != "15.0.8" && !ObjectIdShape.IsMatch(id) && id.Length != 12)
             return null;
         var idIn = find.Where(p => p.Key.StartsWith("find[_id][$in]", StringComparison.Ordinal)).Select(p => p.Value).ToList();
+        var idPattern = find.Where(p => p.Key == "find[_id][$regex]").Select(p => p.Value).FirstOrDefault();
         return Documents
+            .Where(d => idPattern is null || (!d.IsObjectId && Regex.IsMatch(d.Id, idPattern)))
             .Where(d => (id is null || IdMatches(d, id)) && (idIn.Count == 0 || idIn.Any(v => IdInMatches(d, v))))
             .Select(d => d.Document)
             .Where(d =>
