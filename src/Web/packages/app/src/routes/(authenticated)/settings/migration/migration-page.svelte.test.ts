@@ -554,7 +554,7 @@ describe("settings/migration status", () => {
     polled = null;
     transition.status = {
       migration: { isComplete: true, recordCounts: { entries: 1200 } },
-      writeBack: { circuitBreakerOpen: false },
+      writeBack: { enabled: true, circuitBreakerOpen: false },
       recommendation: { status: "almost-ready", stabilityDaysRemaining: 2, blockers: [] },
     };
   });
@@ -646,6 +646,16 @@ describe("settings/migration status", () => {
 
     await expect.element(page.getByText("Failing", { exact: true })).toBeVisible();
     await expect.element(page.getByText("Paused", { exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByText("Healthy", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it("labels write-back that sends nothing as off, also when its breaker is still open", async () => {
+    await showBlockers([DisconnectBlocker.ConnectorNotConfigured], {
+      writeBack: { enabled: false, circuitBreakerOpen: true },
+    });
+
+    await expect.element(page.getByText("Off", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Failing", { exact: true })).not.toBeInTheDocument();
     await expect.element(page.getByText("Healthy", { exact: true })).not.toBeInTheDocument();
   });
 
