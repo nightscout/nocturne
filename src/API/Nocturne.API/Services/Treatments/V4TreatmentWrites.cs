@@ -22,7 +22,7 @@ namespace Nocturne.API.Services.Treatments;
 /// Nocturne inferred stays here, as does a profile switch recorded through V4, which v1 and v3 do not serve either.
 /// <para>
 /// A meal is one document, under its bolus's key. Carbs sent before their bolus was hold a document of their own,
-/// which the meal's absorbs, as what is left of a meal absorbs the document of a half that was deleted. Carbs whose
+/// which the meal's absorbs, as a dose's absorbs that of a calculation sent while it was served apart, and as what is left of a meal absorbs the document of a half that was deleted. Carbs whose
 /// document another client created keep it, and the bolus goes without them. Records under one legacy id share the
 /// document of that id, so it carries the dose of each, also when they are served as treatments of their own or one
 /// of them joined another meal.
@@ -253,6 +253,12 @@ internal sealed class V4TreatmentWrites(
         var sent = await sentRecords.GetSentRowsAsync([.. outgoing.SelectMany(o => o.Rows).Select(r => r.Id).Distinct()], ct);
         var sentDeleted = await sentRecords.GetSentDeletedRowsAsync([.. changes.Deleted.Keys], ct);
 
+        foreach (var dose in outgoing.Where(o => o.Rows.Any(r => r.Model == typeof(Bolus) || r.Model == typeof(CarbIntake))))
+        {
+            dose.Absorbs.UnionWith(dose.Rows
+                .Where(r => r.Model == typeof(BolusCalculation) && r.Key != dose.Key && sent.Contains(r.Id)).Select(r => r.Key));
+        }
+
         // The groups a row left whose document carried the other half of their meal.
         var stored = outgoing.SelectMany(o => o.Rows).DistinctBy(r => r.Id).ToDictionary(r => r.Id);
         var left = changes.Deleted.Values.Where(r => sentDeleted.Contains(r.Id) && r.CorrelationId is not null)
@@ -306,8 +312,8 @@ internal sealed class V4TreatmentWrites(
     }
 
     /// <summary>
-    /// The rows written, and the live rows that share a treatment or a document with one written or deleted: the bolus
-    /// and carbs of its group, a calculation's too, what is stored under its legacy id, and in turn those of each row found.
+    /// The rows written, and the live rows that share a treatment or a document with one written or deleted: the bolus,
+    /// carbs and calculations of its group, what is stored under its legacy id, and in turn those of each row found.
     /// </summary>
     private async Task<IReadOnlyList<Row>> WithSiblingsAsync(V4TreatmentChanges changes, CancellationToken ct)
     {
@@ -330,6 +336,7 @@ internal sealed class V4TreatmentWrites(
             {
                 Add(await repositories.Boluses.GetByCorrelationIdsAsync(groups, ct));
                 Add(await repositories.CarbIntakes.GetByCorrelationIdsAsync(groups, ct));
+                Add(await repositories.BolusCalculations.GetByCorrelationIdsAsync(groups, ct));
             }
 
             if (legacyIds.Count > 0)

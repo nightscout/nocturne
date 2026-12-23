@@ -42,6 +42,19 @@ public class UploadedTreatmentFieldsTests
         treatment.DurationOnWire.Should().Be(served);
     }
 
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void An_edit_keeps_the_boluscalc_of_the_document_it_replaces_when_its_record_never_held_one(
+        bool keepsFields, bool holdsOwn, bool kept)
+    {
+        var edit = new Treatment { Insulin = 1, KeepsUploadedRest = keepsFields, BolusCalc = holdsOwn ? new() { ["cob"] = 1 } : null };
+        var replaced = new Treatment { Insulin = 1, BolusCalc = new() { ["cob"] = 4 } };
+
+        UploadedRest.LostBy(edit, replaced).Any(field => field.Key == "boluscalc").Should().Be(kept);
+    }
+
     [Fact]
     public void A_bolus_that_disowns_its_duration_serves_it_whole()
     {

@@ -1685,7 +1685,8 @@ internal static class LegacyTreatmentTables
 
     /// <summary>
     /// Serves on <paramref name="treatment"/>, projected from <paramref name="dose"/>, the calculation made for it. One
-    /// uploaded as a treatment gives it the event type it was uploaded with; a pump connector's has none.
+    /// uploaded as a treatment gives it the event type it was uploaded with; a pump connector's has none. One stored
+    /// before the type was kept is known by its bolus, which only an upload links to it under the same id.
     /// </summary>
     private static void WithCalculation(
         Treatment treatment, IV4Record dose, IReadOnlyDictionary<Guid, BolusCalculation> calculated)
@@ -1693,7 +1694,10 @@ internal static class LegacyTreatmentTables
         if (!calculated.TryGetValue(dose.Id, out var calculation))
             return;
 
-        treatment.EventType = TreatmentUploadedEventType.Of(calculation.AdditionalProperties) ?? treatment.EventType;
+        if (TreatmentUploadedEventType.Of(calculation.AdditionalProperties) is { } uploaded)
+            treatment.EventType = uploaded;
+        else if (dose is Bolus bolus && bolus.BolusCalculationId == calculation.Id && IsSameUpload(calculation, dose))
+            treatment.EventType = TreatmentTypes.BolusWizard;
         treatment.BolusCalc = UploadedBolusCalc.Of(calculation.AdditionalProperties) ?? treatment.BolusCalc;
         ServeCalculation(treatment, calculation);
     }

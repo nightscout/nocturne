@@ -281,6 +281,31 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
         (await ReadAsync("/api/v1/treatments")).Should().BeEmpty();
     }
 
+    /// <summary>A wizard uploaded before its type was kept holds only the link from its bolus.</summary>
+    [Fact]
+    public async Task A_wizard_stored_without_its_type_is_a_wizard_and_an_edit_keeps_its_calculation()
+    {
+        var correlation = Guid.CreateVersion7();
+        var at = At.UtcDateTime;
+        await WithTenantScopeAsync(async services =>
+        {
+            var calculation = await services.GetRequiredService<IBolusCalculationRepository>().CreateAsync(
+                new BolusCalculation { Timestamp = at, CarbInput = 20, CarbRatio = 11, CorrelationId = correlation, LegacyId = Id }, WriteOrigin.Backfill);
+            await services.GetRequiredService<ICarbIntakeRepository>().CreateAsync(
+                new CarbIntake { Timestamp = at, Carbs = 20, CorrelationId = correlation, LegacyId = Id }, WriteOrigin.Backfill);
+            return await services.GetRequiredService<IBolusRepository>().CreateAsync(
+                new Bolus { Timestamp = at, Insulin = 2, CorrelationId = correlation, LegacyId = Id, BolusCalculationId = calculation.Id }, WriteOrigin.Backfill);
+        });
+        var served = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
+        served["eventType"]!.GetValue<string>().Should().Be("Bolus Wizard");
+
+        (await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{served["_id"]}", new { carbs = 22 })).IsSuccessStatusCode.Should().BeTrue();
+
+        var edited = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
+        edited["carbs"]!.GetValue<double>().Should().Be(22);
+        edited["CR"]!.GetValue<double>().Should().Be(11);
+    }
+
     [Theory]
     [InlineData("Meal Bolus", 2.0, 20)]
     [InlineData("Carb Correction", 0.0, 20)]
