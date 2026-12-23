@@ -63,6 +63,8 @@ public interface IBulkUpsertRepository<TRecord>
 /// The live rows stored under <paramref name="LegacyIds"/> that a write takes the place of
 /// (<see cref="IBulkUpsertRepository{TRecord}.BulkUpsertReplacingAsync"/>), deleted for <paramref name="Reason"/>.
 /// </summary>
+/// <param name="LegacyIds">The legacy ids of the rows the write replaces.</param>
+/// <param name="Reason">The reason the audit log records for the delete.</param>
 /// <param name="WithCopies">Whether the copies deduplication linked the rows to go with them, or one is promoted.</param>
 /// <param name="AsWriter">Whether the delete is attributed to the scope's writer, so a user's stops a re-sync of the rows.</param>
 /// <param name="Kept">The ids of rows the delete leaves, even as copies of the rows it takes.</param>
@@ -117,6 +119,7 @@ public sealed record UnkeyedOwnId(
 /// A legacy id held by a record Nightscout write-back may have sent upstream, from
 /// <see cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync"/>.
 /// </summary>
+/// <param name="LegacyId">The legacy id the record is stored under.</param>
 /// <param name="DataSource">The record's <see cref="IV4Record.DataSource"/>, which an upstream edit applied to it keeps.</param>
 /// <param name="SentFingerprint">
 /// The documents of the record a pull may bring back as an echo, in the list
@@ -154,11 +157,9 @@ public interface ILegacyKeyedRepository<TRecord>
     /// and throw <see cref="NotSupportedException"/>; their batch path is
     /// <see cref="IBulkUpsertRepository{TRecord}.BulkUpsertAsync"/>, which matches the legacy id
     /// first and the sync key after.
+    /// <paramref name="preserveStoredCorrelationId"/> lets a stored, non-empty correlation id outlive the record's
+    /// own. Only an anchor record whose group is then stamped from what it reads back may ask for this.
     /// </remarks>
-    /// <param name="preserveStoredCorrelationId">
-    /// Whether a stored, non-empty correlation id outlives the record's own. Only an anchor record
-    /// whose group is then stamped from what it reads back may ask for this.
-    /// </param>
     /// <returns>The outcomes keyed by legacy id, and the count withheld.</returns>
     Task<LegacyUpsertBatch<TRecord>> BulkUpsertByLegacyIdAsync(
         IReadOnlyList<TRecord> records,
@@ -268,8 +269,9 @@ public interface ILegacyKeyedRepository<TRecord>
     /// deleted, by <see cref="MongoObjectId.TryGetOwnIdRange"/>: the read-only half of
     /// <see cref="AdoptOwnIdsAsync"/>, which may then give each record that id. An id a live record
     /// already carries as its legacy id is left out, as <see cref="AdoptOwnIdsAsync"/> leaves it.
+    /// <paramref name="skippedSource"/> is the source whose rows that keep nothing were never sent, as in
+    /// <see cref="GetLegacyIdsWriteBackMaySendAsync"/>.
     /// </summary>
-    /// <param name="skippedSource">The source whose rows that keep nothing were never sent, as in <see cref="GetLegacyIdsWriteBackMaySendAsync"/>.</param>
     Task<IEnumerable<UnkeyedOwnId>> FindUnkeyedOwnIdsAsync(
         IReadOnlyCollection<string> ids, string skippedSource, CancellationToken ct = default);
 

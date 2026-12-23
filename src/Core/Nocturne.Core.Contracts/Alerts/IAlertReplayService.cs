@@ -54,11 +54,13 @@ public interface IAlertReplayService
     /// first, so the author of a rule sees the last occasion it applies to before saving it. Only
     /// that rule is evaluated, with the saved rules beside it when its condition reads their state.
     /// </summary>
+    /// <param name="ruleOverride">The rule as the editor holds it, saved or not.</param>
     /// <param name="lastDayOnly">
     /// Search the last day only, for a reader limited to the last 24 hours: no earlier reading is
     /// shown to them, so an earlier day would be searched empty and reported as a day the alert
     /// did not start in.
     /// </param>
+    /// <param name="ct">Stops the search.</param>
     Task<AlertFiringSearchResult> FindFiringsAsync(ReplayRuleOverride ruleOverride, bool lastDayOnly, CancellationToken ct);
 }
 
@@ -179,7 +181,7 @@ public enum AlertReplayEventKind
 /// A single point on a rule's replay timeline. <see cref="Kind"/> distinguishes an excursion
 /// opening, an auto-resolve close, and an opening that the live engine would have suppressed
 /// under DND or while a rule that supersedes it is open. One excursion produces one
-/// <see cref="Kind.Fired"/> (or <see cref="Kind.SuppressedByDnd"/>, or <see cref="Kind.Superseded"/>) when it opens, however often its condition goes false
+/// <see cref="AlertReplayEventKind.Fired"/> (or <see cref="AlertReplayEventKind.SuppressedByDnd"/>, or <see cref="AlertReplayEventKind.Superseded"/>) when it opens, however often its condition goes false
 /// and true again inside its hysteresis window; a new excursion after it closes, or after an
 /// auto-resolve, produces a second.
 /// </summary>
@@ -210,8 +212,8 @@ public record AlertReplayResult(
         = ImmutableDictionary<Guid, IReadOnlyList<LeafTransitionLog>>.Empty;
 
     /// <summary>
-    /// Per-tick numeric fact snapshots captured from <see cref="SensorContext"/> alongside
-    /// rule evaluation. Keyed by snake_case fact name (see <see cref="ReplayFactKeys"/>);
+    /// Per-tick numeric fact snapshots captured from <see cref="Nocturne.Core.Models.SensorContext"/> alongside
+    /// rule evaluation. Keyed by snake_case fact name;
     /// values are in the fact's natural unit so the FE can render them directly next to the
     /// matching condition leaf at the playhead (e.g. "Site age &lt; 3d · 1.2d"). Compressed
     /// the same way as the leaf log: only points where the rounded display value changed

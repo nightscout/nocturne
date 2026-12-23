@@ -41,9 +41,9 @@ public interface IOidcProviderService
     Task<bool> DisableProviderAsync(Guid providerId);
 
     /// <summary>
-    /// Fetch and cache the OIDC discovery document for a provider
+    /// Fetch and cache the OIDC discovery document for a provider. <paramref name="forceRefresh"/> fetches
+    /// it even when it is cached.
     /// </summary>
-    /// <param name="forceRefresh">Force refresh even if cached</param>
     /// <returns>Discovery document if successful, null otherwise</returns>
     Task<OidcDiscoveryDocument?> GetDiscoveryDocumentAsync(Guid providerId, bool forceRefresh = false);
 

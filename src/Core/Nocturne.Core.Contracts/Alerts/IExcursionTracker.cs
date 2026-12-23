@@ -80,6 +80,7 @@ public interface IExcursionTracker
     /// only while the rule is idle awaiting re-arm (docs/alerts/engine-semantics.md §6.3);
     /// <see langword="null"/> for a rule without one, which reads as false.
     /// </param>
+    /// <param name="ct">Stops the evaluation.</param>
     /// <returns>An <see cref="ExcursionTransition"/> describing the state change.</returns>
     Task<ExcursionTransition> ProcessEvaluationAsync(
         Nocturne.Core.Models.AlertRuleSnapshot rule,
@@ -88,12 +89,10 @@ public interface IExcursionTracker
         CancellationToken ct);
 
     /// <summary>
-    /// Closes any active excursion for the rule out-of-band from the per-reading
-    /// state machine. Used by auto-resolve, manual close actions, and
-    /// rule-disable cleanup. Resets tracker state to <c>idle</c>.
+    /// Closes any active excursion for the rule out-of-band from the per-reading state machine. Used by
+    /// auto-resolve, manual close actions, and rule-disable cleanup. Resets tracker state to <c>idle</c>.
+    /// <paramref name="reason"/> is stamped on the resolved instances.
     /// </summary>
-    /// <param name="alertRuleId">The rule whose active excursion should be closed.</param>
-    /// <param name="reason">Why the excursion is being closed. Stamped on resolved instances.</param>
     /// <returns>
     /// An <see cref="ExcursionTransition"/> of type <see cref="ExcursionTransitionType.ExcursionClosed"/>
     /// with the closed excursion id and <paramref name="reason"/>, or
@@ -108,7 +107,6 @@ public interface IExcursionTracker
     /// <see cref="ProcessEvaluationAsync"/> makes on a false evaluation, so a window still
     /// expires when no evaluation arrives.
     /// </summary>
-    /// <param name="alertRuleId">The rule whose hysteresis window to check.</param>
     /// <returns>
     /// <see cref="ExcursionTransitionType.ExcursionClosed"/> when the window had elapsed; otherwise
     /// <see cref="ExcursionTransitionType.None"/>.
@@ -121,6 +119,5 @@ public interface IExcursionTracker
     /// states count as having an open excursion (the underlying record has
     /// <c>EndedAt IS NULL</c>).
     /// </summary>
-    /// <param name="alertRuleId">The rule to query.</param>
     Task<Guid?> GetActiveExcursionIdAsync(Guid alertRuleId, CancellationToken ct);
 }

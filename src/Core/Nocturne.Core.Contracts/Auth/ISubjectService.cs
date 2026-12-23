@@ -22,6 +22,7 @@ public interface ISubjectService
     /// <param name="issuer">OIDC issuer URL</param>
     Task<Subject?> FindFromOidcAsync(string oidcSubjectId, string issuer);
 
+    /// <param name="providerId">The configured provider the identity signed in through.</param>
     /// <param name="oidcSubjectId">OIDC subject identifier (sub claim)</param>
     /// <param name="issuer">OIDC issuer URL</param>
     /// <param name="email">
@@ -55,6 +56,8 @@ public interface ISubjectService
     /// <summary>
     /// Attaches an OIDC identity to an existing subject. Returns the outcome and the identity ID on success.
     /// </summary>
+    /// <param name="subjectId">The subject the identity is linked to.</param>
+    /// <param name="providerId">The configured provider the identity is at.</param>
     /// <param name="oidcSubjectId">The subject identifier from the OIDC provider (sub claim).</param>
     /// <param name="issuer">The OIDC issuer URL.</param>
     /// <param name="email">The email from OIDC claims, if any.</param>
@@ -205,7 +208,6 @@ public interface ISubjectService
     /// </summary>
     Task<List<string>> GetSubjectPermissionsAsync(Guid subjectId);
 
-    /// <param name="assignedBy">Who assigned the role (subject ID)</param>
     /// <returns>True if assigned, false if already assigned or not found</returns>
     Task<bool> AssignRoleAsync(Guid subjectId, string roleName, Guid? assignedBy = null);
 
@@ -213,9 +215,8 @@ public interface ISubjectService
     Task<bool> RemoveRoleAsync(Guid subjectId, string roleName);
 
     /// <summary>
-    /// Check if a subject has a specific permission
+    /// Check if a subject has a specific permission, written Shiro-style
     /// </summary>
-    /// <param name="permission">Permission to check (Shiro-style)</param>
     /// <returns>True if subject has the permission</returns>
     Task<bool> HasPermissionAsync(Guid subjectId, string permission);
 

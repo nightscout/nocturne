@@ -18,16 +18,10 @@ public interface IBolusRepository
     : ILegacyKeyedRepository<Bolus>, IDeviceAttributedRepository<Bolus>, ISyncKeyedRepository<Bolus>
 {
     /// <summary>
-    /// Retrieve a page of <see cref="Bolus"/> records filtered by time range, device, source, origin, and kind.
+    /// The page <see cref="IV4Repository{T}.GetAsync"/> describes, of boluses of <paramref name="kind"/> only when
+    /// it is given. <paramref name="afterTimestamp"/> and <paramref name="afterId"/>, given together, are those of
+    /// the last row of the page before, and the page starts after that row instead of at <paramref name="offset"/>.
     /// </summary>
-    /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>
-    /// <param name="to">Inclusive end of the time window, or <c>null</c> for no upper bound.</param>
-    /// <param name="device">Optional device identifier filter.</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <param name="limit">Maximum number of records to return (default 100).</param>
-    /// <param name="offset">Number of records to skip for pagination (default 0).</param>
-    /// <param name="descending">When <c>true</c>, results are ordered newest-first (default).</param>
-    /// <param name="kind">Optional <see cref="BolusKind"/> filter (e.g., Manual, SMB, Extended).</param>
     Task<IEnumerable<Bolus>> GetAsync(
         DateTime? from,
         DateTime? to,
@@ -50,7 +44,7 @@ public interface IBolusRepository
         DateTime from, DateTime to, IReadOnlyCollection<string>? dataSources, CancellationToken ct = default);
 
     /// <summary>
-    /// Each <see cref="BolusType.Square"/> or <see cref="BolusType.Dual"/> bolus that started before
+    /// Each <see cref="Nocturne.Core.Models.V4.BolusType.Square"/> or <see cref="Nocturne.Core.Models.V4.BolusType.Dual"/> bolus that started before
     /// <paramref name="at"/> and still ran then, oldest first.
     /// </summary>
     Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default);
@@ -61,9 +55,10 @@ public interface IBolusRepository
         int limit, int offset, bool descending, CancellationToken ct)
         => GetAsync(from, to, device, source, limit, offset, descending, null, null, null, ct);
 
-    /// <summary>Delete <see cref="Bolus"/> records matching the given data source and sync identifier.</summary>
-    /// <param name="dataSource">The external data source name.</param>
-    /// <param name="syncIdentifier">The external sync identifier (e.g., UUID from the uploading system).</param>
+    /// <summary>
+    /// Delete <see cref="Bolus"/> records matching the given data source and sync identifier (the uploading
+    /// system's own, such as a UUID).
+    /// </summary>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
@@ -82,8 +77,10 @@ public interface IBolusRepository
         CancellationToken ct = default
     );
 
-    /// <summary>Retrieve all <see cref="Bolus"/> records sharing the same correlation identifier.</summary>
-    /// <param name="correlationId">Correlation ID linking a bolus to its wizard calculation or meal.</param>
+    /// <summary>
+    /// Retrieve all <see cref="Bolus"/> records sharing the same correlation identifier, which links a bolus to its
+    /// wizard calculation or meal.
+    /// </summary>
     Task<IEnumerable<Bolus>> GetByCorrelationIdAsync(
         Guid correlationId,
         CancellationToken ct = default

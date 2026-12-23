@@ -61,6 +61,9 @@ public record TenantReviewThresholds(double VeryLow, double Low, double High, do
 }
 
 /// <summary>One person's entry in a <see cref="TenantReviewResponse"/>.</summary>
+/// <param name="TenantId">The site the figures are read from.</param>
+/// <param name="Slug">The slug of that site.</param>
+/// <param name="DisplayName">The name of that site.</param>
 /// <param name="Unavailable">Why the caller has no figures for the person. Null when
 /// <paramref name="Statistics"/> is set.</param>
 /// <param name="Statistics">Null whenever <paramref name="Unavailable"/> is set.</param>
@@ -117,6 +120,11 @@ public record TenantReviewStatistics(
 /// with midnight first. An hour holds null in every list when it has too few readings for the hourly patterns
 /// report to rank it.
 /// </summary>
+/// <param name="P5">The 5th percentile of each hour.</param>
+/// <param name="P25">The 25th percentile of each hour.</param>
+/// <param name="P50">The median of each hour.</param>
+/// <param name="P75">The 75th percentile of each hour.</param>
+/// <param name="P95">The 95th percentile of each hour.</param>
 /// <param name="LowestMedianHour">The hour whose median is lowest, the earliest of a tie; null when no hour has one.</param>
 /// <param name="HighestP95Hour">The hour whose 95th percentile is highest, the earliest of a tie; null when no hour has one.</param>
 /// <param name="LowP5Hours">The hours whose 5th percentile, as stated, is below <see cref="TenantReviewThresholds.Low"/>.</param>

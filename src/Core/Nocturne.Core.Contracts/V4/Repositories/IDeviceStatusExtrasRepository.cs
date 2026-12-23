@@ -31,7 +31,6 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
     Task<IReadOnlyList<Models.StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default);
 
     /// <summary>Retrieve <see cref="DeviceStatusExtras"/> records matching any of the given correlation IDs.</summary>
-    /// <param name="correlationIds">Correlation IDs to match.</param>
     Task<IEnumerable<DeviceStatusExtras>> GetByCorrelationIdsAsync(IEnumerable<Guid> correlationIds, CancellationToken ct = default);
 
     /// <summary>
@@ -44,7 +43,6 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
         IReadOnlyList<DeviceStatusExtras> candidates, CancellationToken ct = default);
 
     /// <summary>Delete the <see cref="DeviceStatusExtras"/> record(s) with the given correlation ID.</summary>
-    /// <param name="correlationId">Correlation ID to match.</param>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteByCorrelationIdAsync(Guid correlationId, CancellationToken ct = default);
 }

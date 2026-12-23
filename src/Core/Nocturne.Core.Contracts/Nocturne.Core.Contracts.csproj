@@ -4,6 +4,10 @@
         <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
+        <!-- As in Nocturne.Infrastructure.Data: the XML doc file is generated so the compiler checks the docs. -->
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <NoWarn>$(NoWarn);1591</NoWarn>
+        <WarningsAsErrors>$(WarningsAsErrors);CS1573</WarningsAsErrors>
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="..\Nocturne.Core.Models\Nocturne.Core.Models.csproj"/>

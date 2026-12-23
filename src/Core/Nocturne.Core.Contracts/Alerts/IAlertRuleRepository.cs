@@ -33,12 +33,11 @@ public interface IAlertRuleRepository
     Task<bool> SetManagedFieldsAsync(Guid ruleId, AlertRuleManagedFields fields, CancellationToken ct);
 
     /// <summary>
-    /// Replaces the rule's channels with <paramref name="channels"/>, stored in the order given,
-    /// after which the stored channels <paramref name="kept"/> selects follow in their stored order.
-    /// A channel that <see cref="AlertRuleChannelWrite.KeepsStoredSecret"/> takes the secret of the
-    /// stored channel with its type and destination, replaced or kept.
+    /// Replaces the rule's channels with <paramref name="channels"/>, stored in the order given, after
+    /// which the stored channels <paramref name="kept"/> selects (none when it is null) follow in their
+    /// stored order. A channel that <see cref="AlertRuleChannelWrite.KeepsStoredSecret"/> takes the secret
+    /// of the stored channel with its type and destination, replaced or kept.
     /// </summary>
-    /// <param name="kept">The stored channels to keep; null keeps none.</param>
     Task<bool> ReplaceChannelsAsync(
         Guid ruleId,
         IReadOnlyList<AlertRuleChannelWrite> channels,

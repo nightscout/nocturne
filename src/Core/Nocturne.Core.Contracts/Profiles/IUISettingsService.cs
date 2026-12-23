@@ -24,10 +24,10 @@ public interface IUISettingsService
     );
 
     /// <summary>
-    /// Gets a specific section of the UI settings, reading only its own column. A read that fails throws.
+    /// Gets the section <paramref name="sectionName"/> of the UI settings, such as "notifications" or "devices",
+    /// reading only its own column. A read that fails throws.
     /// </summary>
     /// <returns>The section, or null when <paramref name="sectionName"/> names none or <typeparamref name="T"/> is not its type</returns>
-    /// <param name="sectionName">The section name (e.g., "notifications", "devices")</param>
     Task<T?> GetSectionAsync<T>(string sectionName, CancellationToken cancellationToken = default)
         where T : class;
 
@@ -38,6 +38,7 @@ public interface IUISettingsService
     /// </summary>
     /// <param name="sectionName">A <see cref="UISettingsSections"/> name.</param>
     /// <param name="patch">A JSON object.</param>
+    /// <param name="cancellationToken">Stops the patch.</param>
     /// <returns>The section as stored after the patch</returns>
     /// <exception cref="ArgumentException">
     /// <paramref name="sectionName"/> names no section, <typeparamref name="T"/> is not its type,
@@ -53,10 +54,9 @@ public interface IUISettingsService
         where T : class;
 
     /// <summary>
-    /// The section as <see cref="PatchSectionAsync{T}"/> would return it with <paramref name="patch"/>
-    /// merged over <paramref name="current"/>. Nothing is read or stored.
+    /// The section as <see cref="PatchSectionAsync{T}"/> would return it with <paramref name="patch"/> merged over
+    /// <paramref name="current"/>, or over the defaults of the section when it is null. Nothing is read or stored.
     /// </summary>
-    /// <param name="current">The section to patch, or null for the section's defaults.</param>
     /// <exception cref="ArgumentException">As <see cref="PatchSectionAsync{T}"/>.</exception>
     T PreviewPatch<T>(string sectionName, T? current, JsonElement patch)
         where T : class;

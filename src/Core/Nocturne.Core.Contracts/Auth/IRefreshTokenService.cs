@@ -6,13 +6,10 @@ namespace Nocturne.Core.Contracts.Auth;
 public interface IRefreshTokenService
 {
     /// <summary>
-    /// Create and store a new refresh token for a subject
+    /// Create and store a new refresh token for a subject. <paramref name="oidcSessionId"/> is kept for
+    /// logout. <paramref name="loginCodeId"/> is the login code the session was redeemed from, which its
+    /// rotation chain carries; null for a session the subject signed in for.
     /// </summary>
-    /// <param name="oidcSessionId">OIDC session ID (for logout)</param>
-    /// <param name="deviceDescription">Device description for session management</param>
-    /// <param name="ipAddress">Client IP address</param>
-    /// <param name="loginCodeId">The login code the session was redeemed from, which its rotation
-    /// chain carries; null for a session the subject signed in for.</param>
     /// <returns>Plain refresh token string (only returned once)</returns>
     Task<string> CreateRefreshTokenAsync(
         Guid subjectId,
@@ -41,7 +38,6 @@ public interface IRefreshTokenService
     /// Rotate a refresh token - invalidate old one and create new one
     /// Used for refresh token rotation security pattern
     /// </summary>
-    /// <param name="ipAddress">Client IP address</param>
     /// <returns>New refresh token if rotation succeeded, null if old token invalid</returns>
     Task<string?> RotateRefreshTokenAsync(
         string oldRefreshToken,
@@ -84,15 +80,13 @@ public interface IRefreshTokenService
     Task<int> RevokeSessionForSubjectAsync(Guid subjectId, string sessionId, string reason);
 
     /// <summary>
-    /// Revoke every session of a subject except the given one (log out everywhere else).
+    /// Revoke every session of a subject except the one whose session key is
+    /// <paramref name="currentSessionId"/> (log out everywhere else).
     /// </summary>
-    /// <param name="currentSessionId">Session key to keep</param>
-    /// <param name="reason">Reason for revocation</param>
     /// <returns>Number of tokens revoked</returns>
     Task<int> RevokeOtherSessionsForSubjectAsync(Guid subjectId, string currentSessionId, string reason);
 
     /// <summary>Revoke every session of a subject.</summary>
-    /// <param name="reason">Reason for revocation</param>
     /// <returns>Number of tokens revoked</returns>
     Task<int> RevokeAllSessionsForSubjectAsync(Guid subjectId, string reason, CancellationToken ct = default);
 
@@ -103,6 +97,7 @@ public interface IRefreshTokenService
 /// <summary>
 /// The subject a refresh token was issued to and the session its rotation chain belongs to.
 /// </summary>
+/// <param name="SubjectId">The subject the token was issued to.</param>
 /// <param name="SessionId">The OIDC session id the chain shares, or for a legacy chain issued
 /// before sessions were tagged, the id of its first token, which rotation carries forward.</param>
 /// <param name="HandedOff">Whether the chain began with a redeemed login code.</param>

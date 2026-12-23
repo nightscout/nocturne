@@ -186,11 +186,9 @@ public interface ITrackerRepository
     /// must be a compare-and-set write: it re-checks under the lock what it read, so a replay of an
     /// attempt that committed finds that changed and writes nothing. A commit that reported failure is
     /// judged by whether the attempt's own transaction committed, which no later writer can change.
+    /// <paramref name="standsWithoutCheck"/> tells whether the result is one a replay would return again, such as an
+    /// attempt that found nothing to change, so it stands without asking whether the commit landed.
     /// </remarks>
-    /// <param name="standsWithoutCheck">
-    /// Whether the result is one a replay would return again, such as an attempt that found nothing to
-    /// change, so it stands without asking whether the commit landed.
-    /// </param>
     Task<T> ExecuteUnderDefinitionLockAsync<T>(
         Guid definitionId,
         Func<ITrackerRepository, CancellationToken, Task<T>> work,

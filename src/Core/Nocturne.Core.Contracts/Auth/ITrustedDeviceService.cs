@@ -31,6 +31,7 @@ public interface ITrustedDeviceService
     /// <param name="replacedToken">The token the device already presents, if any. A row it names
     /// for the same subject is removed, so a device is listed once.</param>
     /// <param name="userAgent">The device's user agent, for the label the subject sees.</param>
+    /// <param name="ct">Stops the write.</param>
     Task<TrustedDeviceGrant?> TrustAsync(
         Guid subjectId, string? replacedToken, string? userAgent, CancellationToken ct = default);
 
@@ -41,9 +42,9 @@ public interface ITrustedDeviceService
     Task<bool> IsTrustedAsync(Guid subjectId, string? token, CancellationToken ct = default);
 
     /// <summary>
-    /// The subject's live trusted devices, most recently trusted first.
+    /// The subject's live trusted devices, most recently trusted first. <paramref name="currentToken"/> is
+    /// the token the calling device presents, to mark its own row.
     /// </summary>
-    /// <param name="currentToken">The token the calling device presents, to mark its own row.</param>
     Task<IReadOnlyList<TrustedDeviceInfo>> ListAsync(
         Guid subjectId, string? currentToken, CancellationToken ct = default);
 
@@ -64,8 +65,10 @@ public interface ITrustedDeviceService
 /// <summary>A newly trusted device: the token for its cookie and when the trust ends.</summary>
 public record TrustedDeviceGrant(Guid DeviceId, string Token, DateTime ExpiresAt);
 
-/// <summary>A trusted device as listed to its holder.</summary>
-/// <param name="IsCurrent">Whether the caller's own device presented this row's token.</param>
+/// <summary>
+/// A trusted device as listed to its holder. <paramref name="IsCurrent"/> when the caller's own device
+/// presented this row's token.
+/// </summary>
 public record TrustedDeviceInfo(
     Guid Id,
     string? DeviceDescription,

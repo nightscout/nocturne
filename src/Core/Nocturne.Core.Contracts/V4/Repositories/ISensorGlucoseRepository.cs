@@ -23,20 +23,13 @@ public interface ISensorGlucoseRepository
       ISyncKeyedRepository<SensorGlucose>
 {
     /// <summary>
-    /// Retrieve a page of <see cref="SensorGlucose"/> records filtered by time range, device, source, and origin.
+    /// The page <see cref="IV4Repository{T}.GetAsync"/> describes, of readings attributed to the registered
+    /// <see cref="PatientDevice"/> <paramref name="patientDeviceId"/> only when it is given, and of the concurrent
+    /// streams <paramref name="streams"/> names. Read one device with <see cref="GlucoseStreams.All"/>, so its own
+    /// series is whole. <paramref name="afterTimestamp"/> and <paramref name="afterId"/>, given together, are those
+    /// of the last row of the page before, and the page starts after that row instead of at
+    /// <paramref name="offset"/>.
     /// </summary>
-    /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>
-    /// <param name="to">Inclusive end of the time window, or <c>null</c> for no upper bound.</param>
-    /// <param name="device">Optional device identifier filter.</param>
-    /// <param name="source">Optional data source filter (e.g., connector name).</param>
-    /// <param name="limit">Maximum number of records to return (default 100).</param>
-    /// <param name="offset">Number of records to skip for pagination (default 0).</param>
-    /// <param name="descending">When <c>true</c>, results are ordered newest-first (default).</param>
-    /// <param name="patientDeviceId">Optional filter restricting results to a single registered <see cref="PatientDevice"/>'s
-    /// attributed readings, read with <see cref="GlucoseStreams.All"/> so the device's own series is whole.
-    /// Placed after <paramref name="ct"/> so it is additive: existing positional callers (which end at the token) are
-    /// unaffected.</param>
-    /// <param name="streams">Which concurrent streams to return.</param>
     Task<IEnumerable<SensorGlucose>> GetAsync(
         DateTime? from,
         DateTime? to,
@@ -196,7 +189,6 @@ public interface ISensorGlucoseRepository
     const string RecomputeStreamsRepairJob = "glucose-stream-recompute-repair";
 
     /// <summary>Retrieve all <see cref="SensorGlucose"/> records sharing the same correlation identifier.</summary>
-    /// <param name="correlationId">Correlation ID linking related records.</param>
     Task<IEnumerable<SensorGlucose>> GetByCorrelationIdAsync(
         Guid correlationId,
         CancellationToken ct = default
@@ -204,18 +196,16 @@ public interface ISensorGlucoseRepository
 
     /// <summary>
     /// Raw-storage duplicate probe for upload idempotency: returns the newest stored reading from
-    /// the device in <paramref name="from"/>..<paramref name="to"/>, or <c>null</c>.
+    /// <paramref name="device"/>, or from any device when it is null, in [<paramref name="from"/>,
+    /// <paramref name="to"/>), or <c>null</c>.
     /// </summary>
     /// <remarks>
-    /// Unlike <see cref="GetAsync(DateTime?, DateTime?, string?, string?, int, int, bool, DateTime?, Guid?, CancellationToken, Guid?)"/>,
+    /// Unlike <see cref="GetAsync(DateTime?, DateTime?, string?, string?, int, int, bool, DateTime?, Guid?, CancellationToken, Guid?, GlucoseStreams)"/>,
     /// this deliberately includes rows hidden from reads as non-primary cross-connector duplicates.
     /// A hidden copy still means "already stored" — when a second source re-uploads readings whose
     /// copies have all been linked non-primary, a visibility-filtered check finds nothing and the
     /// same readings are re-inserted on every upload cycle.
     /// </remarks>
-    /// <param name="device">Optional device identifier filter.</param>
-    /// <param name="from">Inclusive start of the time range.</param>
-    /// <param name="to">Exclusive end of the time range.</param>
     Task<SensorGlucose?> FindStoredDuplicateAsync(
         string? device, DateTime from, DateTime to, CancellationToken ct = default);
 
@@ -237,6 +227,7 @@ public interface ISensorGlucoseRepository
     /// <param name="to">Exclusive end of the time range.</param>
     /// <param name="limit">Maximum rows to return. A caller that needs to know whether the range
     /// held more than it can use should ask for one row more than that.</param>
+    /// <param name="ct">Stops the read.</param>
     Task<IReadOnlyList<SensorGlucose>> FindStoredDuplicateCandidatesAsync(
         IReadOnlyCollection<string>? devices, DateTime from, DateTime to, int limit,
         CancellationToken ct = default);
@@ -252,9 +243,9 @@ public interface ISensorGlucoseRepository
     Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>
-    /// Retrieve the timestamp of the oldest stored <see cref="SensorGlucose"/> reading, optionally scoped to a data source.
+    /// The timestamp of the oldest stored <see cref="SensorGlucose"/> of the data source <paramref name="source"/>,
+    /// or of all sources when it is null.
     /// </summary>
-    /// <param name="source">Optional data source filter. Pass <c>null</c> to search across all sources.</param>
     /// <returns>The oldest reading timestamp, or <c>null</c> if no records exist.</returns>
     Task<DateTime?> GetOldestTimestampAsync(string? source = null, CancellationToken ct = default);
 
@@ -272,8 +263,10 @@ public interface ISensorGlucoseRepository
     /// </summary>
     Task<IReadOnlyList<DiscoveredSource>> GetDiscoveredSourcesAsync(DateTime since, CancellationToken ct = default);
 
-    /// <param name="from">Inclusive start, or <c>null</c> for no lower bound.</param>
-    /// <param name="to">Inclusive end, or <c>null</c> for no upper bound.</param>
+    /// <summary>
+    /// Soft-deletes every <see cref="SensorGlucose"/> in [<paramref name="from"/>, <paramref name="to"/>], where a
+    /// null bound is open.
+    /// </summary>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteByTimeRangeAsync(DateTime? from, DateTime? to, WriteOrigin origin, CancellationToken ct = default);
 

@@ -31,9 +31,6 @@ public interface IAlexaService
     /// <summary>
     /// Handle intent request with specific user intent and slots
     /// </summary>
-    /// <param name="intent">The intent to process</param>
-    /// <param name="locale">User's locale for localized responses</param>
-    /// <returns>Response based on the intent</returns>
     Task<AlexaResponse> HandleIntentRequestAsync(
         AlexaIntent intent,
         string locale,

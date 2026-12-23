@@ -22,6 +22,7 @@ public interface IActivityService
     /// <param name="skip">Number of records to skip for pagination.</param>
     /// <param name="from">Earliest start to include, inclusive. Narrows the find's own lower bound.</param>
     /// <param name="to">Latest start to include, inclusive. Narrows the find's own upper bound.</param>
+    /// <param name="cancellationToken">Stops the reads.</param>
     /// <returns>Collection of <see cref="Activity"/> records matching the filter criteria.</returns>
     Task<IEnumerable<Activity>> GetActivitiesAsync(
         string? find = null,
@@ -33,17 +34,16 @@ public interface IActivityService
     );
 
     /// <summary>
-    /// Returns the latest activity timestamp written by <paramref name="source"/> across the
-    /// decomposed destinations (StateSpans, HeartRate, StepCount) — a connector's resume
-    /// watermark — or <c>null</c> when that source has written no activity record.
+    /// Returns the latest activity timestamp written by <paramref name="source"/> across the decomposed
+    /// destinations (StateSpans, HeartRate, StepCount) — a connector's resume watermark — or <c>null</c>
+    /// when that source has written no activity record at or before <paramref name="notAfter"/>
+    /// (<see cref="DeviceClockSkew.LatestCredible"/>).
     /// </summary>
     /// <remarks>
     /// Sleep sessions are excluded: their <c>Source</c> is a device vendor (Apple, Oura, …), not a
     /// connector, so they cannot be scoped. That can only under-report the watermark, costing an
     /// idempotent re-fetch; over-reporting would skip a window outright.
     /// </remarks>
-    /// <param name="source">The data source to scope to.</param>
-    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestTimestampAsync(
         string source,
         DateTime notAfter,
@@ -67,8 +67,6 @@ public interface IActivityService
     /// Broadcasts a storage-create event via SignalR and raises the created data event after
     /// persistence, except for <see cref="WriteOrigin.Backfill"/>, which stores and stays silent.
     /// </remarks>
-    /// <param name="activities"><see cref="Activity"/> records to create.</param>
-    /// <param name="origin">Whether the write is a live event or a historical import.</param>
     /// <returns>Created <see cref="Activity"/> records with assigned IDs.</returns>
     Task<IEnumerable<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
@@ -80,8 +78,6 @@ public interface IActivityService
     /// Update an existing <see cref="Activity"/> record with WebSocket broadcasting.
     /// </summary>
     /// <remarks>Broadcasts a storage-update event via SignalR after persistence.</remarks>
-    /// <param name="activity">Updated <see cref="Activity"/> data.</param>
-    /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <returns>The updated <see cref="Activity"/> if successful; <c>null</c> if not found.</returns>
     Task<Activity?> UpdateActivityAsync(
         string id,
@@ -106,10 +102,9 @@ public interface IActivityService
     Task AnnounceDeletedAsync(IEnumerable<string> ids);
 
     /// <summary>
-    /// Count <see cref="Activity"/> records across all decomposed sources (StateSpans, HeartRate, StepCount).
+    /// Count <see cref="Activity"/> records across all decomposed sources (StateSpans, HeartRate,
+    /// StepCount). <paramref name="find"/> is an optional MongoDB-style query filter.
     /// </summary>
-    /// <param name="find">Optional MongoDB-style query filter string.</param>
-    /// <returns>Total number of activity records matching the filter.</returns>
     Task<long> CountActivitiesAsync(
         string? find = null,
         CancellationToken cancellationToken = default
@@ -126,6 +121,7 @@ public interface IActivityService
     /// <param name="find">Optional MongoDB-style query filter string.</param>
     /// <param name="from">Earliest start to count, inclusive.</param>
     /// <param name="to">Latest start to count, inclusive.</param>
+    /// <param name="cancellationToken">Stops the count.</param>
     Task<IReadOnlyDictionary<string, long>> CountActivitiesByCategoryAsync(
         IReadOnlySet<string> categories,
         string? find = null,

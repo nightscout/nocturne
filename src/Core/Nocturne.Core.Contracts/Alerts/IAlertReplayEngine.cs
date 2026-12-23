@@ -63,12 +63,14 @@ public enum AlertReplayTransition
 
 public sealed record AlertReplayRunEvent(DateTime At, Guid RuleId, AlertReplayTransition Kind);
 
-/// <summary>A rule's state after one evaluation.</summary>
-/// <param name="Skipped">The body cannot be evaluated; <see cref="Met"/> and <see cref="Firing"/> are false.</param>
-/// <param name="Unknown">The root was unknown; <see cref="Met"/> is then false.</param>
+/// <summary>
+/// A rule's state after one evaluation. <paramref name="Skipped"/> when the body cannot be evaluated:
+/// <paramref name="Met"/> and <paramref name="Firing"/> are then false. <paramref name="Unknown"/> when
+/// the root was unknown: <paramref name="Met"/> is then false.
+/// </summary>
 public sealed record AlertReplayRuleTick(Guid RuleId, bool Skipped, bool Met, bool Firing, bool Unknown = false);
 
-/// <param name="Rules">In evaluation order.</param>
+/// <summary>One tick of a replay, with <paramref name="Rules"/> in evaluation order.</summary>
 public sealed record AlertReplayTickOutcome(DateTime At, IReadOnlyList<AlertReplayRuleTick> Rules);
 
 /// <param name="Order">Rule ids in evaluation order.</param>

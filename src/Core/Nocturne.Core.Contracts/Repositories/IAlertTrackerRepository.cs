@@ -21,7 +21,6 @@ public interface IAlertTrackerRepository
     /// </summary>
     IConditionTimerStore Timers { get; }
 
-    /// <param name="alertRuleId">The unique identifier of the <see cref="AlertRule"/>.</param>
     /// <returns>The <see cref="AlertTrackerState"/> for the rule, or <c>null</c> if no state has been recorded yet.</returns>
     Task<AlertTrackerState?> GetTrackerStateAsync(
         Guid alertRuleId,
@@ -30,12 +29,10 @@ public interface IAlertTrackerRepository
     /// <summary>
     /// Insert or update the tracker state for a rule.
     /// </summary>
-    /// <param name="state">The <see cref="AlertTrackerState"/> to persist.</param>
     Task UpsertTrackerStateAsync(
         AlertTrackerState state,
         CancellationToken ct = default);
 
-    /// <param name="alertRuleId">The unique identifier of the <see cref="AlertRule"/>.</param>
     /// <returns>
     /// The <see cref="AlertRule"/>, or <c>null</c> if not found or its condition type, severity or
     /// scope class names no member, which is not evaluated.
@@ -59,6 +56,7 @@ public interface IAlertTrackerRepository
     /// The repeat clock the engine started at the opening, as it returned it; null for a rule
     /// without repeats or a silent opening.
     /// </param>
+    /// <param name="ct">Stops the write.</param>
     /// <returns>The newly created <see cref="AlertExcursion"/>.</returns>
     Task<AlertExcursion> CreateExcursionAsync(
         Guid alertRuleId,
@@ -68,51 +66,42 @@ public interface IAlertTrackerRepository
         CancellationToken ct = default);
 
     /// <summary>The excursion with <paramref name="excursionId"/>, or <c>null</c> if there is none.</summary>
-    /// <param name="excursionId">The unique identifier of the <see cref="AlertExcursion"/>.</param>
     Task<AlertExcursion?> GetExcursionAsync(
         Guid excursionId,
         CancellationToken ct = default);
 
     /// <summary>
-    /// Close an excursion by setting its <c>EndedAt</c> timestamp, recording that the host owes the
-    /// work its close calls for, as <see cref="CreateExcursionAsync"/> does for its opening.
+    /// Close an excursion by setting its <c>EndedAt</c> to <paramref name="endedAt"/> (UTC), recording that the host
+    /// owes the work its close calls for, as <see cref="CreateExcursionAsync"/> does for its opening.
     /// </summary>
-    /// <param name="excursionId">The unique identifier of the <see cref="AlertExcursion"/> to close.</param>
-    /// <param name="endedAt">UTC time when the excursion ended.</param>
     Task CloseExcursionAsync(
         Guid excursionId,
         DateTime endedAt,
         CancellationToken ct = default);
 
     /// <summary>
-    /// Record the start of hysteresis on an excursion.
+    /// Record <paramref name="hysteresisStartedAt"/> (UTC) as the start of hysteresis on an excursion.
     /// </summary>
-    /// <param name="excursionId">The unique identifier of the <see cref="AlertExcursion"/>.</param>
-    /// <param name="hysteresisStartedAt">UTC time when hysteresis began.</param>
     Task SetHysteresisStartedAsync(
         Guid excursionId,
         DateTime hysteresisStartedAt,
         CancellationToken ct = default);
 
     /// <summary>
-    /// Clears the hysteresis timestamp on an excursion that resumed from hysteresis, and stores the
-    /// repeat clock the engine returned for the resume (docs/alerts/engine-semantics.md §6.5.7).
+    /// Clears the hysteresis timestamp on an excursion that resumed from hysteresis, and stores
+    /// <paramref name="renotifyFrom"/>, the repeat clock the engine returned for the resume, null without one
+    /// (docs/alerts/engine-semantics.md §6.5.7).
     /// </summary>
-    /// <param name="excursionId">The unique identifier of the <see cref="AlertExcursion"/>.</param>
-    /// <param name="renotifyFrom">The engine's repeat clock after the resume; null without one.</param>
     Task ClearHysteresisAsync(
         Guid excursionId,
         DateTime? renotifyFrom,
         CancellationToken ct = default);
 
     /// <summary>
-    /// Stores where a gap under the excursion's acknowledgement runs from, as the engine returned it
-    /// (docs/alerts/engine-semantics.md §6.5.8), while the excursion still holds the answer the
-    /// evaluation read.
+    /// Stores <paramref name="watchedUntil"/>, where a gap under the open excursion's acknowledgement runs from, as
+    /// the engine returned it, null for none (docs/alerts/engine-semantics.md §6.5.8), while the excursion still
+    /// holds <paramref name="read"/>, the answer the evaluation read.
     /// </summary>
-    /// <param name="excursionId">The open excursion.</param>
-    /// <param name="read">Its answer as the evaluation read it.</param>
-    /// <param name="watchedUntil">The engine's value; null for none.</param>
     Task WatchExcursionAsync(
         Guid excursionId,
         ExcursionAnswer read,
@@ -135,6 +124,7 @@ public interface IAlertTrackerRepository
     /// the excursion's opening owed, so the sweep finishes a run that dies.
     /// </param>
     /// <param name="renotifyFrom">The engine's repeat clock after it; null without one.</param>
+    /// <param name="ct">Stops the write.</param>
     /// <returns>
     /// The instance to send, or null: nothing is sent, the answer changed, or the opening has raised no
     /// instance yet and sends the alert itself.
@@ -158,7 +148,6 @@ public interface IAlertTrackerRepository
     /// it on the repository the transaction hands its work. The default, for a store no other
     /// process shares, takes nothing.
     /// </summary>
-    /// <param name="alertRuleId">The rule whose transition is about to be written.</param>
     Task LockRuleAsync(Guid alertRuleId, CancellationToken ct = default) => Task.CompletedTask;
 
     /// <summary>

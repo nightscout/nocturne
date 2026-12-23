@@ -273,8 +273,10 @@ public interface ISubjectRepository
     /// <summary>The subject's global roles.</summary>
     Task<IReadOnlyList<Role>> GetRolesAsync(Guid subjectId, CancellationToken ct);
 
-    /// <summary>Assigns the global role named <paramref name="roleName"/> to the subject at <paramref name="now"/>.</summary>
-    /// <param name="assignedBy">The subject who assigned it; null for a system assignment.</param>
+    /// <summary>
+    /// Assigns the global role named <paramref name="roleName"/> to the subject at <paramref name="now"/>.
+    /// <paramref name="assignedBy"/> is the subject who assigned it, null for a system assignment.
+    /// </summary>
     Task<RoleAssignment> AssignRoleAsync(Guid subjectId, string roleName, Guid? assignedBy, DateTime now, CancellationToken ct);
 
     /// <summary>Removes the global role named <paramref name="roleName"/> from the subject; false when it was not assigned.</summary>
