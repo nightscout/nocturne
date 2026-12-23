@@ -53,7 +53,7 @@ public sealed class ScopeForbiddenResult : ObjectResult
     /// <summary>
     /// The refusal a scope attribute answers for the request's action. A Nightscout action keeps the
     /// bare 403 it answered before the scope was named, which the clients that call it already
-    /// handle: one on a V1, V2 or V3 path, or one marked <see cref="NightscoutEndpointAttribute"/>
+    /// handle: one on a V1 or V2 path, or one marked <see cref="NightscoutEndpointAttribute"/>
     /// outside those paths (<c>/pebble</c>). On a V3 path it names the permission as Nightscout does
     /// (<see cref="NightscoutV3Errors.MissingPermission"/>).
     /// </summary>
