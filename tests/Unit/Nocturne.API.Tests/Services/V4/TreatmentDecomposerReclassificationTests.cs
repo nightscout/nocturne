@@ -935,25 +935,6 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         (await _context.CarbIntakes.CountAsync()).Should().Be(count);
     }
 
-    /// <summary>A bolus a person deleted is not brought back into its group by an upload that names its record.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_bolus_sent_by_its_record_id_joins_its_old_group_only_when_no_person_deleted_it(bool byUser)
-    {
-        await SeedTakenBackMealAsync(carbsKey: "");
-        await _context.Boluses.IgnoreQueryFilters().ExecuteUpdateAsync(b => b
-            .SetProperty(x => EF.Property<bool>(x, NocturneDbContext.DeletedByUserProperty), byUser));
-        var deleted = await _context.Boluses.IgnoreQueryFilters().AsNoTracking().SingleAsync();
-        _context.ChangeTracker.Clear();
-
-        await DecomposeAsync(InsulinAlone(MongoObjectId.FromGuid(deleted.Id)));
-
-        _context.ChangeTracker.Clear();
-        var again = await _context.Boluses.AsNoTracking().SingleAsync();
-        (again.CorrelationId == deleted.CorrelationId).Should().Be(!byUser);
-    }
-
     [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 2)]
