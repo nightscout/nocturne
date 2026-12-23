@@ -381,13 +381,25 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
-    public async Task<StateSpan> UpsertStateSpanAsync(
+    public Task<StateSpan> UpsertStateSpanAsync(
         StateSpan stateSpan,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
-    )
+    ) => UpsertKeyedAsync(stateSpan, writable: null, origin, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<StateSpan> UpsertStateSpanAsync(
+        StateSpan stateSpan,
+        IReadOnlySet<StateSpanCategory> writable,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default
+    ) => UpsertKeyedAsync(stateSpan, writable, origin, cancellationToken);
+
+    private async Task<StateSpan> UpsertKeyedAsync(
+        StateSpan stateSpan, IReadOnlySet<StateSpanCategory>? writable, WriteOrigin origin, CancellationToken cancellationToken)
     {
-        var upsert = (await UpsertBatchAsync([stateSpan], origin, keyed: true, activities: false, cancellationToken))[0];
+        var upsert = (await UpsertBatchAsync(
+            [stateSpan], origin, keyed: true, activities: false, cancellationToken, writable))[0];
         return upsert.HeldByAnotherSource
             ? throw new RecreationBlockedException(
                 nameof(StateSpan), RecreationBlockedException.LegacyIdIdentity(stateSpan.OriginalId!))
@@ -762,13 +774,15 @@ public class StateSpanRepository : IStateSpanRepository
     /// </param>
     /// <param name="activities">Whether the spans are mapped from activities (<see cref="KeepExerciseOpen"/>).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
+    /// <param name="writable">The categories the writer may write a stored span of; null for every one.</param>
     /// <returns>Per input span, what the upsert did with it.</returns>
     private async Task<List<StateSpanUpsert>> UpsertBatchAsync(
         IReadOnlyList<StateSpan> stateSpans,
         WriteOrigin origin,
         bool keyed,
         bool activities,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlySet<StateSpanCategory>? writable = null)
     {
         var guarded = (keyed || UpstreamFingerprintScope.IsConnectorPublish) && !NightscoutPull.IsUnderWay;
         if (stateSpans.Count == 0)
@@ -812,6 +826,9 @@ public class StateSpanRepository : IStateSpanRepository
             var hasOriginalId = !string.IsNullOrEmpty(stateSpan.OriginalId);
             if (hasOriginalId && governingByOriginalId.TryGetValue(stateSpan.OriginalId!, out var governing))
             {
+                if (writable is not null && CategoryOf(governing) is var stored && !writable.Contains(stored))
+                    throw new StateSpanCategoryRefusedException(stored);
+
                 if (governing.DeletedAt != null)
                 {
                     written.Add((governing, stateSpan, null, false));
@@ -1012,6 +1029,13 @@ public class StateSpanRepository : IStateSpanRepository
 
         return governing;
     }
+
+    /// <summary>
+    /// The category of <paramref name="row"/>, or <see cref="StateSpanCategory.Profile"/>, which no writer is granted
+    /// by a scope, for one this build does not define.
+    /// </summary>
+    private static StateSpanCategory CategoryOf(StateSpanEntity row) =>
+        EnumNames.TryParseDefined<StateSpanCategory>(row.Category, out var category) ? category : StateSpanCategory.Profile;
 
     /// <summary>What a keyed write of a span may write onto the live row its original id names.</summary>
     private enum KeyedWrite

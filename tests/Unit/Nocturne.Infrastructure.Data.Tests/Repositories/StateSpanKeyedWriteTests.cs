@@ -361,6 +361,65 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         _held.Count.Should().Be(0);
     }
 
+    private static readonly IReadOnlySet<StateSpanCategory> Activities =
+        new HashSet<StateSpanCategory> { StateSpanCategory.Exercise, StateSpanCategory.Illness };
+
+    /// <summary>A null source is one the write would claim, and so write whole, category included.</summary>
+    [Theory]
+    [InlineData(Tandem, false)]
+    [InlineData(null, false)]
+    [InlineData(Glooko, false)]
+    [InlineData(Tandem, true)]
+    public async Task A_keyed_write_over_a_span_of_a_category_its_writer_may_not_write_is_refused(string? stored, bool deleted)
+    {
+        await SeedAsync(stored);
+        await StoredAsync(row => row.Category = nameof(StateSpanCategory.DataExclusion));
+        if (deleted)
+            await _repository.DeleteStateSpanAsync(Key, WriteOrigin.Live);
+        _changes.Announced.Clear();
+
+        var write = () => _repository.UpsertStateSpanAsync(
+            Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), End.AddMinutes(30)), Activities, WriteOrigin.Live);
+
+        (await write.Should().ThrowAsync<StateSpanCategoryRefusedException>())
+            .Which.Category.Should().Be(StateSpanCategory.DataExclusion);
+        _changes.Announced.Should().BeEmpty();
+        if (!deleted)
+            await TheExclusionIsUntouchedAsync();
+    }
+
+    [Fact]
+    public async Task A_keyed_write_over_a_span_of_another_category_its_writer_may_write_is_written()
+    {
+        await SeedAsync(Tandem);
+        await StoredAsync(row => row.Category = nameof(StateSpanCategory.Illness));
+
+        await _repository.UpsertStateSpanAsync(Span(Tandem, "Exercise (Timed)", Start, End), Activities, WriteOrigin.Live);
+
+        var row = await RowAsync();
+        (row.Category, row.State).Should().Be((nameof(StateSpanCategory.Illness), "Exercise (Timed)"));
+    }
+
+    [Fact]
+    public async Task A_keyed_write_over_a_span_of_a_category_this_build_lacks_needs_full_access()
+    {
+        await SeedAsync(Tandem);
+        await StoredAsync(row => row.Category = "Retired");
+
+        var write = () => _repository.UpsertStateSpanAsync(Span(Tandem, "Exercise", Start, End), Activities, WriteOrigin.Live);
+
+        (await write.Should().ThrowAsync<StateSpanCategoryRefusedException>())
+            .Which.Category.Should().Be(StateSpanCategory.Profile);
+    }
+
+    [Fact]
+    public async Task A_new_span_is_written_whatever_its_writer_may_not_write()
+    {
+        await _repository.UpsertStateSpanAsync(Span(Tandem, "Exercise", Start, End), Activities, WriteOrigin.Live);
+
+        (await RowAsync()).Category.Should().Be(nameof(StateSpanCategory.Exercise));
+    }
+
     private async Task SeedAsync(string? source) =>
         await _repository.BulkUpsertAsync([Span(source, "Exercise", Start, End)], WriteOrigin.Live);
 
