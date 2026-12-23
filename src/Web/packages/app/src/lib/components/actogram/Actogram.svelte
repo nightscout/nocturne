@@ -80,11 +80,12 @@
   const visibleBgRows = $derived(bgRows.slice(...shownRange));
 
   // Each row is a chart of its own with hundreds of dots. All at once they hold back every figure
-  // of the page, so the rows are drawn a few a frame.
+  // of the page.
   const ROWS_PER_FRAME = 2;
   let drawnRows = $state(ROWS_PER_FRAME);
+  const rowCount = $derived(visibleDataRows.length);
   $effect(() => {
-    if (drawnRows >= visibleDataRows.length) return;
+    if (drawnRows >= rowCount) return;
     return afterNextPaint(() => (drawnRows += ROWS_PER_FRAME));
   });
 

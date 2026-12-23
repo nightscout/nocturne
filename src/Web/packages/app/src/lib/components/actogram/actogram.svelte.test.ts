@@ -89,6 +89,11 @@ describe("the rows", () => {
     expect(page.getByTestId("actogram-row").elements()).toHaveLength(7);
     expect(boundaries()).toBe(2);
 
+    vi.advanceTimersToNextFrame();
+    vi.advanceTimersByTime(1);
+    flushSync();
+    expect(boundaries()).toBe(4);
+
     await vi.runAllTimersAsync();
     expect(boundaries()).toBe(7);
   });
