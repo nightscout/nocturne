@@ -148,6 +148,28 @@ public class MongoMigrationResumeTests : ApiIntegrationTestBase, IClassFixture<M
     }
 
     /// <summary>
+    /// The slice that reads the copy did not read the record it names by its <c>identifier</c>, so it has to ask
+    /// the source for it.
+    /// </summary>
+    [Fact]
+    public async Task ACopyWhoseRecordAnEarlierSliceRead_IsLeftOut()
+    {
+        var copy = Status(ObjectIdOf(MigrationJob.DeviceStatusPageSize + 1), 1);
+        copy["identifier"] = ObjectIdOf(1).ToString();
+        copy["uploaderBattery"] = 42;
+        await SeedStatusesAsync(Enumerable.Range(1, MigrationJob.DeviceStatusPageSize).Select(ObjectIdOf));
+        await Source.GetCollection<BsonDocument>("devicestatus").InsertOneAsync(copy);
+        var job = await StartAsync("devicestatus");
+
+        (await RunToEndAsync()).Should().Be(2);
+
+        await CompletedAsync(job, "devicestatus");
+        await using var db = Database();
+        (await db.UploaderSnapshots.CountAsync()).Should().Be(MigrationJob.DeviceStatusPageSize);
+        (await db.UploaderSnapshots.CountAsync(s => s.Battery == 42)).Should().Be(0);
+    }
+
+    /// <summary>
     /// A process that dies after it stored a batch and before it stored the checkpoint leaves the record as it was,
     /// so the batch is read again.
     /// </summary>

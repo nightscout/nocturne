@@ -2183,7 +2183,8 @@ internal class MigrationJob
     /// What a paged or MongoDB collection has done so far, carried from one <see cref="ImportPass"/> to the
     /// next and, in <see cref="Checkpoint"/>, from one slice to the next.
     /// </summary>
-    /// <remarks><c>KnownTotal</c> is the source's count over the whole of <see cref="_window"/>, or 0 with none.</remarks>
+    /// <remarks><c>KnownTotal</c> is the source's count over the whole of <see cref="_window"/>, or 0 with none; of a MongoDB
+    /// collection, the count of all it holds.</remarks>
     internal sealed class PagedPull
     {
         public long KnownTotal { get; init; }
