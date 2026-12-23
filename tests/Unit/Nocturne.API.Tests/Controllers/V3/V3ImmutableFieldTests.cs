@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.V4.Repositories;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -97,6 +98,10 @@ public class V3ImmutableFieldTests
             .ReturnsAsync(stored);
         _treatments.Setup(s => s.UpdateTreatmentAsync(Id, It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
+        _treatments.Setup(s => s.ReplaceTreatmentAsync(Id, It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
+        _treatments.Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Treatment> created, WriteOrigin _, CancellationToken _) => new BulkWrite<Treatment>([.. created], 0));
         var documents = new Mock<IDocumentProcessingService>();
         documents.Setup(d => d.ProcessTreatment(It.IsAny<Treatment>())).Returns((Treatment t) => t);
         return WithRequest(
@@ -752,7 +757,7 @@ public class V3ImmutableFieldTests
     [Fact]
     public async Task A_settings_create_cannot_set_isValid_false()
     {
-        var result = await Settings().CreateSettings(Json("""{"key":"units","value":"mmol","isValid":false}"""));
+        var result = await Settings().CreateSettings(Json("""{"key":"units","value":"mmol","isValid":false,"app":"it","date":1792481008798}"""));
 
         ShouldRefuse(result, "isValid");
     }
@@ -852,6 +857,9 @@ public class V3ImmutableFieldTests
         ShouldRefuseReadOnly(result);
     }
 
+    private void TreatmentRewritten(Times times) =>
+        _treatments.Verify(s => s.ReplaceTreatmentAsync(Id, It.IsAny<Treatment>(), It.IsAny<CancellationToken>()), times);
+
     private void TreatmentCreated(Times times) =>
         _treatments.Verify(
             s => s.CreateTreatmentsAsync(
@@ -873,11 +881,12 @@ public class V3ImmutableFieldTests
         Treatments(stored, body).CreateTreatment(new Treatment { Id = Id, EventType = eventType, Insulin = 1 });
 
     [Fact]
-    public async Task A_treatment_post_resending_the_stored_document_is_a_deduplication_that_writes_nothing()
+    public async Task A_treatment_post_resending_the_stored_document_replaces_it()
     {
         var result = await PostTreatment(TheStoredTreatment(app: "AAPS"), TreatmentPost());
 
         ShouldDeduplicate(result);
+        TreatmentRewritten(Times.Once());
         TreatmentCreated(Times.Never());
     }
 
@@ -893,6 +902,7 @@ public class V3ImmutableFieldTests
         var result = await PostTreatment(TheStoredTreatment(app: "AAPS"), TreatmentPost(field, value));
 
         ShouldRefuse(result, field);
+        TreatmentRewritten(Times.Never());
         TreatmentCreated(Times.Never());
     }
 
@@ -906,11 +916,12 @@ public class V3ImmutableFieldTests
     }
 
     [Fact]
-    public async Task A_treatment_post_naming_another_identifier_is_read_as_the_stored_documents_own_and_deduplicated()
+    public async Task A_treatment_post_is_of_the_document_its_identifier_names_before_its_id()
     {
         var result = await PostTreatment(TheStoredTreatment(app: "AAPS"), TreatmentPost("identifier", "5f0c00000000000000000002"));
 
-        ShouldDeduplicate(result);
+        result.Should().BeOfType<CreatedAtActionResult>().Which.RouteValues!["id"].Should().Be("5f0c00000000000000000002");
+        TreatmentRewritten(Times.Never());
     }
 
     [Fact]
@@ -920,6 +931,7 @@ public class V3ImmutableFieldTests
             TheStoredTreatment(app: "AAPS", eventType: "Temp Basal"), TreatmentPost("eventType", "Meal Bolus"), "Meal Bolus");
 
         ShouldDeduplicate(result);
+        TreatmentRewritten(Times.Never());
         TreatmentCreated(Times.Never());
     }
 
@@ -1002,14 +1014,15 @@ public class V3ImmutableFieldTests
     #region A PUT of an id nothing is stored under
 
     [Fact]
-    public async Task A_treatment_put_of_a_missing_id_is_written_as_before()
+    public async Task A_treatment_put_of_a_missing_id_stores_it_under_that_id()
     {
         var body = $$"""{"eventType":"Correction Bolus","date":{{At}}}""";
 
         var result = await Treatments(null, body).UpdateTreatment(Id, new Treatment { EventType = "Correction Bolus" });
 
-        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(404);
+        result.Should().BeOfType<CreatedAtActionResult>().Which.RouteValues!["id"].Should().Be(Id);
         TreatmentReplaced(Times.Once());
+        TreatmentCreated(Times.Once());
     }
 
     [Fact]
@@ -1113,7 +1126,7 @@ public class V3ImmutableFieldTests
         if (invalid)
             ShouldRefuse(result, "isValid");
         else
-            result.Should().BeOfType<OkObjectResult>();
+            result.Should().BeOfType<CreatedAtActionResult>();
         _profileWrites.Verify(
             w => w.UpdateProfileAsync(Id, It.IsAny<Profile>(), It.IsAny<CancellationToken>()),
             invalid ? Times.Never() : Times.Once());

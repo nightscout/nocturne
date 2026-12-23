@@ -1,0 +1,218 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>
+/// A v3 POST replaces the document it is of, and a v3 PUT of a document that is not there stores it, as in Nightscout
+/// 15.0.9 (<c>lib/api3/generic/create/operation.js</c>, <c>lib/api3/generic/update/operation.js</c>).
+/// </summary>
+[Collection(ApiIntegrationShards.Three)]
+[Trait("Category", "Integration")]
+public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private readonly long _at = DateTimeOffset.UtcNow.AddMinutes(-Random.Shared.Next(60, 50_000)).ToUnixTimeMilliseconds();
+    private readonly string _device = $"it-{Guid.NewGuid():N}";
+
+    private JsonObject Document(string collection, double amount = 1)
+    {
+        JsonObject document = collection switch
+        {
+            "entries" => new() { ["type"] = "sgv", ["sgv"] = 100 + amount },
+            "treatments" => new() { ["eventType"] = "Correction Bolus", ["insulin"] = amount },
+            "devicestatus" => new() { ["pump"] = new JsonObject { ["reservoir"] = amount } },
+            "food" => new() { ["name"] = _device, ["carbs"] = amount },
+            "profile" => new()
+            {
+                ["defaultProfile"] = "Day",
+                ["store"] = new JsonObject
+                {
+                    ["Day"] = new JsonObject
+                    {
+                        ["dia"] = amount, ["units"] = "mg/dl",
+                        ["basal"] = new JsonArray(new JsonObject { ["time"] = "00:00", ["value"] = 0.8 }),
+                    },
+                },
+            },
+            _ => throw new ArgumentOutOfRangeException(nameof(collection)),
+        };
+        (document["date"], document["utcOffset"], document["app"], document["device"]) = (_at, 0, "it", _device);
+        return document;
+    }
+
+    private static double AmountOf(string collection, JsonNode served) => collection switch
+    {
+        "entries" => served["sgv"]!.GetValue<double>() - 100,
+        "treatments" => served["insulin"]!.GetValue<double>(),
+        "devicestatus" => served["pump"]!["reservoir"]!.GetValue<double>(),
+        "food" => served["carbs"]!.GetValue<double>(),
+        _ => served["store"]!["Day"]!["dia"]!.GetValue<double>(),
+    };
+
+    private async Task<(HttpStatusCode Status, JsonObject Body, string? Location)> SendAsync(HttpMethod method, string path, JsonObject document)
+    {
+        var response = await AuthenticatedClient.SendAsync(
+            new HttpRequestMessage(method, $"/api/v3/{path}") { Content = JsonContent.Create(document) });
+        var body = await response.Content.ReadAsStringAsync();
+        return (response.StatusCode, JsonNode.Parse(body)!.AsObject(), response.Headers.Location?.OriginalString);
+    }
+
+    private async Task<string> CreateAsync(string collection, JsonObject document)
+    {
+        var (status, body, _) = await SendAsync(HttpMethod.Post, collection, document);
+        status.Should().Be(HttpStatusCode.Created, body.ToJsonString());
+        return body["identifier"]!.GetValue<string>();
+    }
+
+    private async Task<JsonNode> ReadAsync(string path) =>
+        (await AuthenticatedClient.GetFromJsonAsync<JsonObject>($"/api/v3/{path}"))!["result"]!;
+
+    private async Task<JsonArray> OfThisDeviceAsync(string collection) => (await ReadAsync($"{collection}?device={_device}")).AsArray();
+
+    private static void ShouldHaveReplaced((HttpStatusCode Status, JsonObject Body, string? Location) answer, string collection, string id)
+    {
+        answer.Status.Should().Be(HttpStatusCode.OK, answer.Body.ToJsonString());
+        answer.Body["isDeduplication"]!.GetValue<bool>().Should().BeTrue();
+        answer.Body["identifier"]!.GetValue<string>().Should().Be(id);
+        answer.Body["lastModified"]!.GetValue<long>().Should().BeCloseTo(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), 60_000);
+        answer.Location.Should().Be($"/api/v3/{collection}/{id}");
+    }
+
+    [Theory]
+    [InlineData("entries")]
+    [InlineData("treatments")]
+    [InlineData("devicestatus")]
+    public async Task A_post_of_the_same_device_and_time_replaces_the_document(string collection)
+    {
+        var id = await CreateAsync(collection, Document(collection));
+
+        ShouldHaveReplaced(await SendAsync(HttpMethod.Post, collection, Document(collection, amount: 1.5)), collection, id);
+
+        AmountOf(collection, (await OfThisDeviceAsync(collection)).Should().ContainSingle().Subject!).Should().Be(1.5);
+    }
+
+    [Theory]
+    [InlineData("entries")]
+    [InlineData("treatments")]
+    [InlineData("devicestatus")]
+    [InlineData("food")]
+    [InlineData("profile")]
+    public async Task A_post_with_the_identifier_of_a_stored_document_replaces_it(string collection)
+    {
+        var id = await CreateAsync(collection, Document(collection));
+        var document = Document(collection, amount: 2);
+        document["identifier"] = id;
+
+        ShouldHaveReplaced(await SendAsync(HttpMethod.Post, collection, document), collection, id);
+
+        AmountOf(collection, await ReadAsync($"{collection}/{id}")).Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("entries")]
+    [InlineData("treatments")]
+    [InlineData("devicestatus")]
+    [InlineData("food")]
+    [InlineData("profile")]
+    public async Task A_put_of_a_document_that_is_not_there_stores_it_under_the_id_of_its_path(string collection)
+    {
+        var id = Guid.NewGuid().ToString("N")[..24];
+
+        var (status, body, location) = await SendAsync(HttpMethod.Put, $"{collection}/{id}", Document(collection));
+
+        status.Should().Be(HttpStatusCode.Created, body.ToJsonString());
+        body.Select(field => field.Key).Should().BeEquivalentTo("status", "identifier", "lastModified");
+        body["identifier"]!.GetValue<string>().Should().Be(id);
+        location.Should().Be($"/api/v3/{collection}/{id}");
+        var stored = await ReadAsync($"{collection}/{id}");
+        (stored["identifier"]!.GetValue<string>(), AmountOf(collection, stored)).Should().Be((id, 1));
+
+        (await SendAsync(HttpMethod.Put, $"{collection}/{id}", Document(collection, amount: 3))).Status.Should().Be(HttpStatusCode.OK);
+        AmountOf(collection, await ReadAsync($"{collection}/{id}")).Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData("entries")]
+    [InlineData("treatments")]
+    [InlineData("devicestatus")]
+    [InlineData("food")]
+    [InlineData("profile")]
+    public async Task A_put_does_not_bring_back_a_deleted_document(string collection)
+    {
+        var id = await CreateAsync(collection, Document(collection));
+        (await AuthenticatedClient.DeleteAsync($"/api/v3/{collection}/{id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await SendAsync(HttpMethod.Put, $"{collection}/{id}", Document(collection))).Status.Should().Be(HttpStatusCode.Gone);
+    }
+
+    [Theory]
+    [InlineData("entries")]
+    [InlineData("treatments")]
+    [InlineData("devicestatus")]
+    public async Task A_put_of_a_document_that_is_not_there_needs_a_date(string collection)
+    {
+        var id = Guid.NewGuid().ToString("N")[..24];
+        var document = Document(collection);
+        document.Remove("date");
+
+        var (status, body, _) = await SendAsync(HttpMethod.Put, $"{collection}/{id}", document);
+
+        (status, body["message"]!.GetValue<string>()).Should().Be((HttpStatusCode.BadRequest, "Bad or missing date field"));
+        (await AuthenticatedClient.GetAsync($"/api/v3/{collection}/{id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    /// <summary>One of these taken for a repeat of the other would lose a dose.</summary>
+    [Theory]
+    [InlineData("eventType", "Snack Bolus")]
+    [InlineData("device", "another")]
+    [InlineData("app", "another")]
+    [InlineData("syncIdentifier", "another")]
+    [InlineData("date", null)]
+    public async Task A_treatment_that_differs_in_what_names_it_is_stored_beside_the_first(string field, string? value)
+    {
+        var first = await CreateAsync("treatments", Document("treatments"));
+        var other = Document("treatments", amount: 2);
+        other[field] = value is null ? _at + 1 : value;
+
+        var second = await CreateAsync("treatments", other);
+
+        second.Should().NotBe(first);
+        AmountOf("treatments", await ReadAsync($"treatments/{first}")).Should().Be(1);
+        AmountOf("treatments", await ReadAsync($"treatments/{second}")).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_post_with_isValid_false_deletes_the_treatment_its_identifier_names()
+    {
+        var id = await CreateAsync("treatments", Document("treatments"));
+        var document = Document("treatments", amount: 9);
+        (document["identifier"], document["isValid"]) = (id, false);
+
+        (await SendAsync(HttpMethod.Post, "treatments", document)).Status.Should().Be(HttpStatusCode.OK);
+
+        (await AuthenticatedClient.GetAsync($"/api/v3/treatments/{id}")).StatusCode.Should().Be(HttpStatusCode.Gone);
+        (await OfThisDeviceAsync("treatments")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_post_with_an_identifier_that_is_not_stored_is_read_and_replaced_by_it()
+    {
+        var id = $"client-{Guid.NewGuid():N}";
+        var document = Document("treatments");
+        document["identifier"] = id;
+        await CreateAsync("treatments", document.DeepClone().AsObject());
+        AmountOf("treatments", await ReadAsync($"treatments/{id}")).Should().Be(1);
+
+        document["insulin"] = 4;
+        (await SendAsync(HttpMethod.Post, "treatments", document)).Status.Should().Be(HttpStatusCode.OK);
+
+        AmountOf("treatments", (await OfThisDeviceAsync("treatments")).Should().ContainSingle().Subject!).Should().Be(4);
+    }
+}

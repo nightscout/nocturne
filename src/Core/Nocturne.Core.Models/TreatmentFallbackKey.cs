@@ -36,5 +36,21 @@ public static class TreatmentFallbackKey
                 || (Amount(write.Carbs) == Amount(stored.Carbs) && Amount(write.Insulin) == Amount(stored.Insulin)));
     }
 
+    /// <summary>
+    /// Whether a v3 create that names no document is of the one <paramref name="stored"/> is, as Nightscout 15.0.9's
+    /// v3 API derives an identifier from the device, the time and the event type
+    /// (<c>lib/api3/shared/operationTools.js</c>), so an upload repeated with another dose replaces the first.
+    /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout refuses the second of two apps that send the same time and event type with no
+    /// device. Here each keeps its treatment, since a refusal would lose a dose.
+    /// </remarks>
+    public static bool IsSameV3Document(Treatment write, Treatment stored) =>
+        Matches(write, stored, withAmounts: false)
+        && Agree(UploadedAppFields.DeviceOf(write), UploadedAppFields.DeviceOf(stored))
+        && Agree(UploadedAppFields.AppOf(write), UploadedAppFields.AppOf(stored));
+
+    private static bool Agree(string? sent, string? stored) => sent is null || stored is null || sent == stored;
+
     private static double? Amount(double? value) => value is 0 ? null : value;
 }

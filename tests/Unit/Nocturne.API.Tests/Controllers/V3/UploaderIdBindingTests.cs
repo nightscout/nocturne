@@ -68,13 +68,14 @@ public class UploaderIdBindingTests
         repository
             .Setup(r => r.CreateSettingsAsync(It.IsAny<IEnumerable<Settings>>(), It.IsAny<CancellationToken>()))
             .Callback<IEnumerable<Settings>, CancellationToken>((s, _) => created.AddRange(s))
-            .ReturnsAsync([]);
+            .ReturnsAsync((IEnumerable<Settings> s, CancellationToken _) => s);
+        repository.Setup(r => r.GetSettingsTombstonesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var controller = WithContext(new SettingsController(
             repository.Object,
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<SettingsController>.Instance));
 
-        await controller.CreateSettings(Body(ids, """ "key":"units" """));
+        await controller.CreateSettings(Body(ids, """ "key":"units","app":"it","date":1792481008798 """));
 
         created.Should().ContainSingle().Which.Id.Should().Be(ObjectId);
     }

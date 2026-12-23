@@ -283,6 +283,16 @@ public interface ITreatmentService
     );
 
     /// <summary>
+    /// <see cref="UpdateTreatmentAsync"/> for a v3 POST that replaces a stored treatment: an upload, so it claims as
+    /// <see cref="ReplaceV1TreatmentAsync"/> does.
+    /// </summary>
+    Task<Treatment?> ReplaceTreatmentAsync(
+        string id,
+        Treatment treatment,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// <see cref="UpdateV1TreatmentAsync"/> for a POST that replaces the stored treatment its document matches
     /// by its time and event type. A POST is an upload, so the replace claims a stored treatment that names no
     /// source or an import label, as any upload does; a PUT is an edit and never claims.

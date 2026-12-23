@@ -156,6 +156,6 @@ public class V3SearchLimitTests
         var result = await controller.GetFood();
 
         var body = result.Should().BeAssignableTo<ObjectResult>().Subject.Value;
-        JsonSerializer.SerializeToNode(body)!["result"]!.AsArray().Should().HaveCount(expected);
+        JsonSerializer.SerializeToNode(body, JsonSerializerOptions.Web)!["result"]!.AsArray().Should().HaveCount(expected);
     }
 }

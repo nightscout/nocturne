@@ -369,7 +369,7 @@ public class ProfileController : BaseV3Controller<Profile>
 
         _logger.LogDebug("Successfully updated profile with ID {Id}", id);
 
-        return V3Replaced();
+        return stored is null ? V3Created(nameof(GetProfileById), id) : V3Replaced();
     }
 
     private ActionResult NothingToWrite() =>

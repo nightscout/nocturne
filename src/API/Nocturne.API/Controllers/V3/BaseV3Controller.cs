@@ -727,6 +727,17 @@ public abstract class BaseV3Controller<T> : ControllerBase
     protected Task<JsonElement> SentBodyAsync(CancellationToken cancellationToken) =>
         Request.ReadBufferedJsonAsync(cancellationToken);
 
+    /// <summary>
+    /// The <c>identifier</c> of a sent document, which names it before its <c>_id</c> does, or null when it has none.
+    /// </summary>
+    protected static string? IdentifierOf(JsonElement document) =>
+        document.ValueKind == JsonValueKind.Object
+        && document.TryGetProperty("identifier", out var identifier)
+        && identifier.ValueKind == JsonValueKind.String
+        && !string.IsNullOrWhiteSpace(identifier.GetString())
+            ? identifier.GetString()
+            : null;
+
     private static readonly string[] ReadOnlyFlags = ["isReadOnly", "readOnly", "readonly"];
 
     private static readonly string[] ImmutableFields =
@@ -841,7 +852,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// <param name="stored">The stored document as a v3 read serves it.</param>
     /// <param name="id">The id the request named.</param>
     /// <param name="replace">True for a PUT, false for a PATCH.</param>
-    /// <param name="deduplication">True for the update of a create that matched <paramref name="stored"/>, read as a PUT: it writes nothing, so a <see cref="LeavesTempBasal"/> update is left to the caller's <see cref="V3Deduplicated"/>.</param>
+    /// <param name="deduplication">True for the update of a create that matched <paramref name="stored"/>, read as a PUT and answered as a <see cref="V3Deduplicated"/>.</param>
     protected ActionResult? UnwrittenUpdateAnswer(
         V3Collection collection, JsonElement body, JsonObject stored, string id, bool replace, bool deduplication = false)
     {
@@ -876,8 +887,12 @@ public abstract class BaseV3Controller<T> : ControllerBase
                 return ImmutableFieldRefusal(field);
         }
 
-        if (!deduplication && collection == V3Collection.Treatments && LeavesTempBasal(sent, kept))
-            return replace ? V3Replaced() : V3Patched();
+        if (collection == V3Collection.Treatments && LeavesTempBasal(sent, kept))
+        {
+            return deduplication ? V3Deduplicated(id, (long?)NumberOf(stored["srvModified"]))
+                : replace ? V3Replaced()
+                : V3Patched();
+        }
 
         return null;
     }
@@ -1003,7 +1018,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// <summary>
     /// The V3 answer to a create that matched a document already stored: 200 with
     /// <c>isDeduplication</c>, the stored document's identifier, which a v3 read by id resolves, and
-    /// its <c>lastModified</c>. The stored document is left as it was.
+    /// its <c>lastModified</c>.
     /// </summary>
     /// <param name="storedId">Stored id of the existing document.</param>
     /// <param name="srvModified">The existing document's <c>srvModified</c>, in Unix milliseconds.</param>

@@ -647,6 +647,11 @@ internal class TreatmentService : ITreatmentService
         string id, Treatment treatment, CancellationToken cancellationToken = default) =>
         UpdateAsync(id, treatment, TreatmentWriteMode.Edit, cancellationToken);
 
+    /// <inheritdoc />
+    public Task<Treatment?> ReplaceTreatmentAsync(
+        string id, Treatment treatment, CancellationToken cancellationToken = default) =>
+        UpdateAsync(id, treatment, TreatmentWriteMode.Upload, cancellationToken);
+
     private async Task<Treatment?> UpdateAsync(
         string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken cancellationToken)
     {

@@ -1,9 +1,9 @@
-using System.Buffers.Text;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Net.Http.Headers;
 
 namespace Nocturne.API.Helpers;
@@ -111,7 +111,8 @@ internal static partial class V3Rendering
                     WriteElement(xml, name == Singular(name) ? Singular(ArrayRoot) : Singular(name), item);
                 break;
             case not null when value.GetValueKind() == JsonValueKind.String:
-                xml.WriteString(NotXml().Replace(value.GetValue<string>(), ""));
+                if (NotXml().Replace(value.GetValue<string>(), "") is { Length: > 0 } text)
+                    xml.WriteString(text);
                 break;
             case not null:
                 xml.WriteString(value.ToJsonString());
@@ -122,7 +123,7 @@ internal static partial class V3Rendering
     }
 
     private static string SafeName(string field) =>
-        ElementName().IsMatch(field) ? field : "_encoded_" + Base64Url.EncodeToString(Encoding.UTF8.GetBytes(field));
+        ElementName().IsMatch(field) ? field : "_encoded_" + WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(field));
 
     private static string Singular(string name) =>
         name.EndsWith("ies", StringComparison.Ordinal) ? name[..^3] + "y"

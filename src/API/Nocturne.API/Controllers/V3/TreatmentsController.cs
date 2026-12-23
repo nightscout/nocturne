@@ -142,20 +142,20 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     }
 
     /// <summary>
-    /// Create a new treatment via V3 API.
-    /// A treatment whose ID already exists is not duplicated: the response is 200 with <c>isDeduplication: true</c>.
+    /// Create a new treatment via V3 API, or replace the stored one it is of: the one its <c>identifier</c> names, or,
+    /// when it has none, the one of the same device, time and event type. The response to a replace is 200 with <c>isDeduplication: true</c>.
     /// </summary>
     /// <param name="treatment">The <see cref="Treatment"/> to create.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The <see cref="V3CreateResponse"/> for the created or already stored treatment.</returns>
     /// <remarks>
-    /// Supports AAPS deduplication: if a treatment with the same ID already exists,
-    /// returns 200 with <c>isDeduplication: true</c>. One sent with <c>isValid: false</c> deletes it first.
+    /// AAPS sends a treatment again when it got no answer, with what was changed since. One sent with
+    /// <c>isValid: false</c> deletes the treatment its <c>identifier</c> names.
     /// Treatments are routed through <see cref="ITreatmentService"/> which handles
     /// StateSpan creation for temp basals and other event-type-specific processing.
     /// </remarks>
     /// <response code="201">Treatment created successfully.</response>
-    /// <response code="200">Duplicate treatment detected (deduplication response for AAPS).</response>
+    /// <response code="200">Treatment replaced the stored one.</response>
     /// <response code="400">Invalid treatment data, or a value the store can never keep; the refusal is kept in the rejected uploads.</response>
     /// <response code="500">Internal server error.</response>
     [HttpPost]
@@ -181,27 +181,32 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             return CreateV3ErrorResponse(400, "Treatment data is required");
         }
 
-        // Check for duplicate treatment (AAPS expects isDeduplication response)
-        // Route through TreatmentService to check both treatments table and StateSpans
-        Treatment? existingTreatment = null;
-        if (!string.IsNullOrEmpty(treatment.Id))
-        {
-            existingTreatment = await _treatmentService.GetTreatmentByIdAsync(
-                treatment.Id,
-                cancellationToken
-            );
-            // A create with isValid: false is not a duplicate of the treatment its id names: it
-            // deletes it (InvalidUploads in Services/V4).
-            if (existingTreatment is { Id: { } existingId } && treatment.IsValid != false)
-            {
-                if (UnwrittenUpdateAnswer(
-                        V3Collection.Treatments, await SentBodyAsync(cancellationToken),
-                        ToV3Document(existingTreatment, existingId), existingId,
-                        replace: true, deduplication: true) is { } refused)
-                    return refused;
+        var sent = await SentBodyAsync(cancellationToken);
+        treatment.Id = IdentifierOf(sent) ?? treatment.Id;
+        var existingTreatment = await FindStoredAsync(treatment, cancellationToken);
 
-                return V3Deduplicated(existingId, existingTreatment.SrvModified);
+        // A create with isValid: false is not a duplicate of the treatment its id names: it deletes it
+        // (InvalidUploads in Services/V4).
+        if (existingTreatment is { Id: { } existingId } && treatment.IsValid != false)
+        {
+            if (UnwrittenUpdateAnswer(
+                    V3Collection.Treatments, sent, ToV3Document(existingTreatment, existingId), existingId,
+                    replace: true, deduplication: true) is { } refused)
+                return refused;
+
+            Treatment? replaced;
+            try
+            {
+                replaced = await _treatmentService.ReplaceTreatmentAsync(
+                    existingId, _documentProcessingService.ProcessTreatment(treatment), cancellationToken);
             }
+            catch (TreatmentRefusedException ex)
+            {
+                return TreatmentRefused(ex.Message);
+            }
+
+            if (replaced is not null)
+                return V3Deduplicated(existingId, replaced.SrvModified);
         }
 
         // Process the treatment
@@ -297,8 +302,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
     /// <response code="200">Treatment replaced.</response>
+    /// <response code="201">No treatment was stored under the ID, and this one now is.</response>
     /// <response code="400">The treatment changes a field the client may not modify, is invalid, or holds a value the store can never keep; the refusal is kept in the rejected uploads.</response>
-    /// <response code="404">Treatment not found.</response>
     /// <response code="410">The treatment was deleted.</response>
     /// <response code="500">Internal server error.</response>
     [HttpPut("{id}")]
@@ -309,7 +314,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [NightscoutEndpoint("/api/v3/treatments/:id")]
     [ProducesResponseType(200)]
     [ProducesResponseType(412)]
-    [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(typeof(V3CreateResponse), 201)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
@@ -357,7 +362,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             );
 
             if (updatedTreatment == null)
-                return await TreatmentMissingAsync(id, cancellationToken);
+                return await CreateMissingAsync(id, processedTreatment, sent, cancellationToken);
 
             _logger.LogDebug("Successfully updated V3 treatment {Id}", id);
 
@@ -499,6 +504,36 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     }
 
     #region Helper Methods
+
+    /// <summary>The stored treatment a create is of: the one its id names, else the one it is a repeat of.</summary>
+    private async Task<Treatment?> FindStoredAsync(Treatment treatment, CancellationToken ct)
+    {
+        if (!string.IsNullOrEmpty(treatment.Id))
+            return await _treatmentService.GetTreatmentByIdAsync(treatment.Id, ct);
+
+        // A time and an event type name no treatment to delete (V1 TreatmentsController.ReplaceSameEventAsync).
+        if (treatment.IsValid == false || treatment.Mills <= 0)
+            return null;
+
+        return (await _treatmentService.GetTreatmentsByRangeAsync(treatment.Mills, treatment.Mills, ct))
+            .FirstOrDefault(stored => TreatmentFallbackKey.IsSameV3Document(treatment, stored));
+    }
+
+    /// <summary>Stores a replace of a document that is not there under the id its path names, as Nightscout does.</summary>
+    private async Task<ActionResult> CreateMissingAsync(string id, Treatment treatment, JsonElement sent, CancellationToken ct)
+    {
+        if ((await _treatmentService.GetTreatmentTombstonesAsync(id, ct)).Count > 0)
+            return V3Gone();
+
+        if (UndatedReplaceRefusal(sent) is { } undated)
+            return undated;
+
+        treatment.Id = id;
+        var created = await _treatmentService.CreateTreatmentsAsync([treatment], cancellationToken: ct);
+        return created.Rejected is [{ Reason: var reason }]
+            ? TreatmentRefused(reason)
+            : V3Created(nameof(GetTreatment), created[0].Id);
+    }
 
     private Task<ActionResult> TreatmentMissingAsync(string id, CancellationToken ct) =>
         V3MissingAsync(

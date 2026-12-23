@@ -457,7 +457,7 @@ public class FoodController : BaseV3Controller<Food>
     [NightscoutEndpoint("/api/v3/food/{id}")]
     [ProducesResponseType(200)]
     [ProducesResponseType(412)]
-    [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(typeof(V3CreateResponse), 201)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
@@ -519,7 +519,15 @@ public class FoodController : BaseV3Controller<Food>
         var updatedFood = await _foodService.UpdateFoodAsync(id, food, FoodWriteMode.Legacy, cancellationToken);
 
         if (updatedFood == null)
-            return await FoodMissingAsync(id, cancellationToken);
+        {
+            if ((await _foods.GetFoodTombstonesAsync(id, cancellationToken)).Count > 0)
+                return V3Gone();
+
+            // Stored under the id its path names, as Nightscout does.
+            food.Id = id;
+            var created = await _foodService.CreateFoodAsync([food], FoodWriteMode.Legacy, cancellationToken);
+            return V3Created(nameof(GetFoodById), created.First().Id);
+        }
 
         _logger.LogDebug("Successfully updated food with ID {Id}", id);
 
