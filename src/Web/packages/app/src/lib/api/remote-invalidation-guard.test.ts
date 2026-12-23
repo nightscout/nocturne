@@ -25,9 +25,10 @@ import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
  * `[RemoteCommand(Invalidates = ...)]`; this reads the refreshes the generator wrote from those
  * names and asks whether the app calls each query it refreshes.
  *
- * A generated query is also an endpoint of the web server, so one the app never calls is surface
- * that nobody uses. Its controller action drops `[RemoteQuery]`, which leaves the API endpoint and
- * its client method in place, or `UNCALLED` names it with the reason it stays.
+ * A generated query, command or form is also an endpoint of the web server, so one the app never calls
+ * is surface that nobody uses. Its controller action drops `[RemoteQuery]`, `[RemoteCommand]` or
+ * `[RemoteForm]`, which leaves the API endpoint and its client method in place, or `UNCALLED` names it
+ * with the reason it stays.
  *
  * - A call is a named or renamed import of the query from its generated module or from the generated
  *   barrel (`#lib/api/generated/index.js`, resolved by the barrel's own exports), a namespace
@@ -51,32 +52,50 @@ interface Source {
   source: string;
 }
 
-/** A query, by the generated module that defines it. */
-interface Query {
+/** A remote function, by the generated module that defines it. */
+interface RemoteFunction {
   module: string;
   name: string;
 }
 
-/** The queries the app does not call and that stay generated, by the reason they stay. */
-const UNCALLED: { reason: string; queries: string[] }[] = [
+/** The functions the app does not call and that stay generated, by the reason they stay. */
+const UNCALLED: { reason: string; functions: string[] }[] = [
   {
     reason: "the controller governs access, so its attribute edit waits for an access review",
-    queries: [
+    functions: [
+      "alertInvites.generated.remote#createInvite",
+      "alertInvites.generated.remote#redeemInvite",
+      "alertInvites.generated.remote#revokeInvite",
       "alertInvites.generated.remote#validateInvite",
       "clientDevices.generated.remote#getActiveIntents",
+      "clockFaceAlerts.generated.remote#acknowledgeClockAlert",
       "clockFaceAlerts.generated.remote#getClockAlerts",
+      "clockFaceAlerts.generated.remote#markClockAlertSeen",
+      "clockFaceAlerts.generated.remote#snoozeClockAlert",
       "clockFaceDatas.generated.remote#getClockFaceChart",
       "clockFaces.generated.remote#getGlucose",
+      "configurations.generated.remote#verifyCredentials",
       "connectedApps.generated.remote#list",
       "directGrants.generated.remote#list",
+      "googleHealths.generated.remote#completeGoogleHealth",
       "memberInvites.generated.remote#getEffectivePermissions",
+      "membershipRequests.generated.remote#createRequest",
       "membershipRequests.generated.remote#getMyRequest",
       "oidcProviderAdmins.generated.remote#getById",
+      "oidcProviderAdmins.generated.remote#testExisting",
+      "peerAdmins.generated.remote#blockKey",
       "peerAdmins.generated.remote#getAddressRules",
       "peerAdmins.generated.remote#getKeyBlocks",
       "peerAdmins.generated.remote#getPeers",
+      "peerAdmins.generated.remote#refresh",
+      "peerAdmins.generated.remote#reinstate",
+      "peerAdmins.generated.remote#removeAddressRule",
       "peerAdmins.generated.remote#reviewIdentity",
+      "peerAdmins.generated.remote#setAddressRule",
+      "peerAdmins.generated.remote#suspend",
+      "peerAdmins.generated.remote#unblockKey",
       "platformSettings.generated.remote#get",
+      "platforms.generated.remote#createTenant",
       "platforms.generated.remote#getTenants",
       "relayDiscords.generated.remote#getRelayDiscordStatus",
       "services.generated.remote#getApiInfo",
@@ -84,14 +103,24 @@ const UNCALLED: { reason: string; queries: string[] }[] = [
       "services.generated.remote#getConnectorSyncStatus",
       "services.generated.remote#getDataSource",
       "tenantAppearances.generated.remote#getTenantAppearance",
+      "tenantDirectGrants.generated.remote#create",
       "tenantDirectGrants.generated.remote#list",
+      "tenantDirectGrants.generated.remote#revoke",
+      "tenants.generated.remote#addMember",
+      "tenants.generated.remote#attachOidcIdentity",
+      "tenants.generated.remote#create",
       "tenants.generated.remote#getMemberCredentials",
+      "tenants.generated.remote#provision",
+      "tenants.generated.remote#remove",
+      "tenants.generated.remote#removeMember",
+      "tenants.generated.remote#removeOidcIdentity",
+      "tenants.generated.remote#removePasskeyCredential",
     ],
   },
   {
     reason:
       "the attribute is on `V4ReadOnlyControllerBase.GetAll`, which also serves controllers the app calls",
-    queries: [
+    functions: [
       "basalInjections.generated.remote#getAll",
       "bgChecks.generated.remote#getAll",
       "bolus.generated.remote#getAll",
@@ -104,9 +133,30 @@ const UNCALLED: { reason: string; queries: string[] }[] = [
       "uploaderSnapshots.generated.remote#getAll",
     ],
   },
+  {
+    reason:
+      "the attribute is on `V4CrudControllerBase`, which also serves controllers the app calls",
+    functions: [
+      "bolusCalculations.generated.remote#create",
+      "bolusCalculations.generated.remote#remove",
+      "bolusCalculations.generated.remote#update",
+      "calibrations.generated.remote#create",
+      "calibrations.generated.remote#remove",
+      "calibrations.generated.remote#update",
+      "meterGlucoses.generated.remote#create",
+      "meterGlucoses.generated.remote#remove",
+      "meterGlucoses.generated.remote#update",
+      "sensorGlucoses.generated.remote#create",
+      "sensorGlucoses.generated.remote#remove",
+      "sensorGlucoses.generated.remote#update",
+      "tempBasals.generated.remote#create",
+      "tempBasals.generated.remote#remove",
+      "tempBasals.generated.remote#update",
+    ],
+  },
 ];
 
-const key = (query: Query) => `${query.module}#${query.name}`;
+const key = (fn: RemoteFunction) => `${fn.module}#${fn.name}`;
 
 function readSources(): { generated: Source[]; app: Source[] } {
   const files = sourceFiles(SRC, { extensions: [".svelte", ".ts"] })
@@ -127,13 +177,13 @@ let cached: ReturnType<typeof readSources> | undefined;
 const sources = () => (cached ??= readSources());
 
 /** Each query a generated module refreshes after a write, with the commands that refresh it. */
-function refreshedQueries(generated: Source[]): Map<string, { query: Query; by: string[] }> {
-  const refreshed = new Map<string, { query: Query; by: string[] }>();
+function refreshedQueries(generated: Source[]): Map<string, { query: RemoteFunction; by: string[] }> {
+  const refreshed = new Map<string, { query: RemoteFunction; by: string[] }>();
 
   for (const { file, source } of generated) {
     const module = remoteModuleOf(file);
     const sourceFile = parseTypeScript(file, source);
-    const imported = new Map<string, Query>();
+    const imported = new Map<string, RemoteFunction>();
 
     for (const statement of sourceFile.statements) {
       if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
@@ -156,7 +206,7 @@ function refreshedQueries(generated: Source[]): Map<string, { query: Query; by: 
       }
     }
 
-    const resolve = (local: string): Query => imported.get(local) ?? { module, name: local };
+    const resolve = (local: string): RemoteFunction => imported.get(local) ?? { module, name: local };
 
     const visit = (node: ts.Node, command: string | undefined): void => {
       let current = command;
@@ -203,8 +253,8 @@ function refreshedQueries(generated: Source[]): Map<string, { query: Query; by: 
   return refreshed;
 }
 
-/** The queries the app calls, as `module#name`. */
-function calledQueries(app: Source[], barrel: RemoteBarrel = readGeneratedBarrel()): Set<string> {
+/** The functions the app calls, as `module#name`. */
+function calledFunctions(app: Source[], barrel: RemoteBarrel = readGeneratedBarrel()): Set<string> {
   const called = new Set<string>();
 
   for (const { file, source } of app) {
@@ -227,11 +277,13 @@ function calledQueries(app: Source[], barrel: RemoteBarrel = readGeneratedBarrel
   return called;
 }
 
-const isCalled = (called: Set<string>, query: Query) =>
-  called.has(key(query)) || called.has(key({ ...query, name: ANY_NAME }));
+const isCalled = (called: Set<string>, fn: RemoteFunction) =>
+  called.has(key(fn)) || called.has(key({ ...fn, name: ANY_NAME }));
 
-/** Every `query(...)` or `query.batch(...)` a generated module exports. */
-function generatedQueries(generated: Source[]): Query[] {
+const BUILDERS = ["query", "command", "form"];
+
+/** Every `query(...)`, `query.batch(...)`, `command(...)` or `form(...)` a generated module exports. */
+function generatedFunctions(generated: Source[]): RemoteFunction[] {
   return generated.flatMap(({ file, source }) =>
     parseTypeScript(file, source).statements.flatMap((statement) => {
       if (!ts.isVariableStatement(statement)) return [];
@@ -239,7 +291,7 @@ function generatedQueries(generated: Source[]): Query[] {
         if (!ts.isIdentifier(name) || !initializer || !ts.isCallExpression(initializer)) return [];
         const callee = initializer.expression;
         const builder = ts.isPropertyAccessExpression(callee) ? callee.expression : callee;
-        return ts.isIdentifier(builder) && builder.text === "query"
+        return ts.isIdentifier(builder) && BUILDERS.includes(builder.text)
           ? [{ module: remoteModuleOf(file), name: name.text }]
           : [];
       });
@@ -248,27 +300,27 @@ function generatedQueries(generated: Source[]): Query[] {
 }
 
 /**
- * The uncalled queries that `allowed` does not name, and the names in `allowed` that are stale: the
- * app calls the query, or no module generates it.
+ * The uncalled functions that `allowed` does not name, and the names in `allowed` that are stale: the
+ * app calls the function, or no module generates it.
  */
-function uncalledQueries(
+function uncalledFunctions(
   input: { generated: Source[]; app: Source[] },
   allowed: string[],
   barrel?: RemoteBarrel
 ): { unlisted: string[]; stale: string[] } {
-  const called = calledQueries(input.app, barrel);
-  const uncalled = generatedQueries(input.generated)
-    .filter((query) => !isCalled(called, query))
+  const called = calledFunctions(input.app, barrel);
+  const uncalled = generatedFunctions(input.generated)
+    .filter((fn) => !isCalled(called, fn))
     .map(key);
   return {
-    unlisted: uncalled.filter((query) => !allowed.includes(query)),
-    stale: allowed.filter((query) => !uncalled.includes(query)),
+    unlisted: uncalled.filter((name) => !allowed.includes(name)),
+    stale: allowed.filter((name) => !uncalled.includes(name)),
   };
 }
 
 /** The refreshed queries the app never calls. */
 function unreadRefreshes(input: { generated: Source[]; app: Source[] }, barrel?: RemoteBarrel) {
-  const called = calledQueries(input.app, barrel);
+  const called = calledFunctions(input.app, barrel);
   return [...refreshedQueries(input.generated).values()]
     .filter(({ query }) => !isCalled(called, query))
     .map(({ query, by }) => ({ query: key(query), by }));
@@ -439,9 +491,10 @@ describe("queries a command or form refreshes", () => {
   });
 });
 
-describe("queries the generator writes", () => {
+describe("functions the generator writes", () => {
   const LIST = "grants.generated.remote#list";
   const calling = (source: string) => ({ generated, app: caller(source) });
+  const CREATE = "grants.generated.remote#create";
   const callsList = `import { list } from "#lib/api/generated/grants.generated.remote.js";`;
 
   it(
@@ -449,39 +502,47 @@ describe("queries the generator writes", () => {
     () => {
       const input = sources();
 
-      expect(generatedQueries(input.generated).length).toBeGreaterThan(200);
+      expect(generatedFunctions(input.generated).length).toBeGreaterThan(500);
       expect(
-        uncalledQueries(
+        uncalledFunctions(
           input,
-          UNCALLED.flatMap(({ queries }) => queries)
+          UNCALLED.flatMap(({ functions }) => functions)
         )
       ).toEqual({ unlisted: [], stale: [] });
     },
     TREE_SCAN_TIMEOUT_MS
   );
 
-  it("are read from the modules, batched ones too, and commands are not", () => {
+  it("are the queries, batched ones too, the commands and the forms", () => {
     const batched = {
       file: `${GENERATED_DIR}notes.generated.remote.ts`,
-      source: `export const byId = query.batch(z.string(), async () => () => 1);\nexport const total = count();`,
+      source: `export const byId = query.batch(z.string(), async () => () => 1);\nexport const save = form(z.string(), async () => 1);\nexport const total = count();`,
     };
 
-    expect(generatedQueries([...generated, batched]).map(key)).toEqual([
+    expect(generatedFunctions([...generated, batched]).map(key)).toEqual([
       LIST,
+      CREATE,
       "notes.generated.remote#byId",
+      "notes.generated.remote#save",
     ]);
   });
 
   it("fail when nothing calls them and no entry names them", () => {
-    expect(uncalledQueries({ generated, app: [] }, [])).toEqual({ unlisted: [LIST], stale: [] });
+    expect(uncalledFunctions({ generated, app: [] }, [])).toEqual({
+      unlisted: [LIST, CREATE],
+      stale: [],
+    });
   });
 
   it("pass when the app calls them, by name or through a dynamic import", () => {
     const dynamic = `const m = await import("#lib/api/generated/grants.generated.remote.js");`;
 
-    for (const source of [callsList, dynamic]) {
-      expect(uncalledQueries(calling(source), []), source).toEqual({ unlisted: [], stale: [] });
+    const both = `${callsList}\nimport { create } from "$lib/api/generated/grants.generated.remote";`;
+
+    for (const source of [both, dynamic]) {
+      expect(uncalledFunctions(calling(source), []), source).toEqual({ unlisted: [], stale: [] });
     }
+    expect(uncalledFunctions(calling(callsList), []).unlisted).toEqual([CREATE]);
   });
 
   it("pass when a destructured dynamic import takes them, and fail when it takes another name", () => {
@@ -497,21 +558,21 @@ describe("queries the generator writes", () => {
     for (const specifier of [module, index]) {
       for (const pattern of ["{ list }", "{ revoke, list: grants }", "{ revoke, ...rest }"]) {
         const source = from(specifier, pattern);
-        expect(uncalledQueries(calling(source), [], barrel).unlisted, source).toEqual([]);
+        expect(uncalledFunctions(calling(source), [CREATE], barrel).unlisted, source).toEqual([]);
       }
       const other = from(specifier, "{ revoke }");
-      expect(uncalledQueries(calling(other), [], barrel).unlisted, other).toEqual([LIST]);
+      expect(uncalledFunctions(calling(other), [CREATE], barrel).unlisted, other).toEqual([LIST]);
     }
   });
 
   it("pass uncalled when an entry names them", () => {
-    expect(uncalledQueries({ generated, app: [] }, [LIST])).toEqual({ unlisted: [], stale: [] });
+    expect(uncalledFunctions({ generated, app: [] }, [LIST, CREATE])).toEqual({ unlisted: [], stale: [] });
   });
 
-  it("fail on an entry whose query gained a caller or is no longer generated", () => {
+  it("fail on an entry whose function gained a caller or is no longer generated", () => {
     const gone = "grants.generated.remote#gone";
 
-    expect(uncalledQueries(calling(callsList), [LIST, gone])).toEqual({
+    expect(uncalledFunctions(calling(callsList), [LIST, CREATE, gone])).toEqual({
       unlisted: [],
       stale: [LIST, gone],
     });
