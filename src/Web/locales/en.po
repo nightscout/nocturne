@@ -134,37 +134,32 @@ msgstr "Failed to deny the request."
 #~ msgid "Quick Connect"
 #~ msgstr "Quick Connect"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Automatically configure xDrip+ with your Nocturne instance."
 msgstr "Automatically configure xDrip+ with your Nocturne instance."
 
-#: src/lib/components/XdripQuickConnect.svelte
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "<0/> Open in xDrip+"
-msgstr "<0/> Open in xDrip+"
+#~ msgid "<0/> Open in xDrip+"
+#~ msgstr "<0/> Open in xDrip+"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Or scan from another device"
 msgstr "Or scan from another device"
 
-#: src/lib/components/XdripQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "QR code to connect xDrip+"
-msgstr "QR code to connect xDrip+"
+#~ msgid "QR code to connect xDrip+"
+#~ msgstr "QR code to connect xDrip+"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Scan this QR code with your phone's camera"
 msgstr "Scan this QR code with your phone's camera"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Or open this link on your phone"
 msgstr "Or open this link on your phone"
 
 #~ msgid "Enter Authorization Code"
 #~ msgstr "Enter Authorization Code"
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "If xDrip+ shows an authorization code, enter it here."
 msgstr "If xDrip+ shows an authorization code, enter it here."
 
@@ -205,9 +200,8 @@ msgstr "<0/> Approve"
 msgid "<0/> Continue"
 msgstr "<0/> Continue"
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "<0/> Waiting for data from xDrip+..."
-msgstr "<0/> Waiting for data from xDrip+..."
+#~ msgid "<0/> Waiting for data from xDrip+..."
+#~ msgstr "<0/> Waiting for data from xDrip+..."
 
 #~ msgid "<0/> Connected! Data is flowing from xDrip+."
 #~ msgstr "<0/> Connected! Data is flowing from xDrip+."
@@ -215,7 +209,7 @@ msgstr "<0/> Waiting for data from xDrip+..."
 #~ msgid "No data from xDrip+ yet. This is normal if xDrip+ hasn't had a new reading."
 #~ msgstr "No data from xDrip+ yet. This is normal if xDrip+ hasn't had a new reading."
 
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/WaitForData.svelte
 msgid "Check now"
 msgstr "Check now"
 
@@ -522,7 +516,6 @@ msgstr "Verification code"
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/connectors/ConnectorSelectionGrid.svelte
 #: src/lib/components/connectors/DataSourceManageDialog.svelte
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 #: src/lib/components/food/AddFoodDialog.svelte
@@ -579,7 +572,6 @@ msgstr "Verification code"
 #: src/lib/components/treatments/TreatmentFoodEntryEditDialog.svelte
 #: src/lib/components/treatments/TreatmentFoodSelectorDialog.svelte
 #: src/lib/components/ui/confirm-dialog/confirm-dialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 #: src/lib/forms/FormActions.svelte
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
@@ -2277,12 +2269,9 @@ msgid "BG checks"
 msgstr "BG checks"
 
 #: src/lib/components/connectors/ConnectorDangerZone.svelte
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 msgid "Failed to delete configuration"
 msgstr "Failed to delete configuration"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
@@ -2315,40 +2304,32 @@ msgstr "Permanently delete all data synced by this connector."
 #~ msgid "Delete {0} Configuration"
 #~ msgstr "Delete {0} Configuration"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "You are about to permanently delete all configuration and credentials for this connector. The connector will stop syncing data."
-msgstr "You are about to permanently delete all configuration and credentials for this connector. The connector will stop syncing data."
+#~ msgid "You are about to permanently delete all configuration and credentials for this connector. The connector will stop syncing data."
+#~ msgstr "You are about to permanently delete all configuration and credentials for this connector. The connector will stop syncing data."
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Configuration deleted successfully"
-msgstr "Configuration deleted successfully"
+#~ msgid "Configuration deleted successfully"
+#~ msgstr "Configuration deleted successfully"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Redirecting..."
-msgstr "Redirecting..."
+#~ msgid "Redirecting..."
+#~ msgstr "Redirecting..."
 
 #~ msgid "Delete {0} Data"
 #~ msgstr "Delete {0} Data"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "You are about to permanently delete all data synchronized by this connector."
-msgstr "You are about to permanently delete all data synchronized by this connector."
+#~ msgid "You are about to permanently delete all data synchronized by this connector."
+#~ msgstr "You are about to permanently delete all data synchronized by this connector."
 
 #~ msgid "Delete All Data"
 #~ msgstr "Delete All Data"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Data to be deleted:"
-msgstr "Data to be deleted:"
+#~ msgid "Data to be deleted:"
+#~ msgstr "Data to be deleted:"
 
-#. 0: formatNumber(dataSummary.total)
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Total: {0} records"
-msgstr "Total: {0} records"
+#~ msgid "Total: {0} records"
+#~ msgstr "Total: {0} records"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Data deleted successfully"
-msgstr "Data deleted successfully"
+#~ msgid "Data deleted successfully"
+#~ msgstr "Data deleted successfully"
 
 #~ msgid "Connected Devices"
 #~ msgstr "Connected Devices"
@@ -2578,7 +2559,6 @@ msgstr "<0/> Downloading..."
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
 #: src/lib/components/wrapped/engine/StoryPlayer.svelte
 msgid "Close"
 msgstr "Close"
@@ -2652,9 +2632,8 @@ msgstr "Inactive"
 #~ msgid "<0/> Permanently Delete Data"
 #~ msgstr "<0/> Permanently Delete Data"
 
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
-msgid "THIS ACTION CANNOT BE UNDONE"
-msgstr "THIS ACTION CANNOT BE UNDONE"
+#~ msgid "THIS ACTION CANNOT BE UNDONE"
+#~ msgstr "THIS ACTION CANNOT BE UNDONE"
 
 #~ msgid "You are about to permanently delete <0>all data</0> from <1/> . This includes:"
 #~ msgstr "You are about to permanently delete <0>all data</0> from <1/> . This includes:"
@@ -2679,8 +2658,6 @@ msgstr "Deleted {0} records"
 #~ msgid "Type DELETE"
 #~ msgstr "Type DELETE"
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-#: src/lib/components/connectors/DemoDataSection.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 msgid "<0/> Deleting..."
 msgstr "<0/> Deleting..."
@@ -2883,9 +2860,8 @@ msgstr "Failed to delete demo data"
 msgid "Manage the simulated demo data in your Nocturne instance"
 msgstr "Manage the simulated demo data in your Nocturne instance"
 
-#: src/lib/components/connectors/DemoDataSection.svelte
-msgid "Demo data cleared successfully"
-msgstr "Demo data cleared successfully"
+#~ msgid "Demo data cleared successfully"
+#~ msgstr "Demo data cleared successfully"
 
 #~ msgid "<0>This is demo data</0> — synthetic glucose readings generated for testing and demonstration purposes."
 #~ msgstr "<0>This is demo data</0> — synthetic glucose readings generated for testing and demonstration purposes."
@@ -3230,7 +3206,9 @@ msgid "Scan this QR code with your phone's camera to open {0} and start the conn
 msgstr "Scan this QR code with your phone's camera to open {0} and start the connection."
 
 #. 0: app ? app.name \\: ''
+#. 0: app.name
 #: src/lib/components/connectors/UploaderSetupView.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "QR code to connect {0}"
 msgstr "QR code to connect {0}"
 
@@ -4093,6 +4071,7 @@ msgstr "Snack"
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 #: src/lib/components/reports/loop-analysis/SettingsEvidenceBody.svelte
+#: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/reports/year-overview/YearHeatmap.svelte
@@ -9461,6 +9440,7 @@ msgstr "Error:"
 #~ msgstr "Duration: {0}"
 
 #: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
+#: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
 #: src/routes/(authenticated)/alerts/new/+page.svelte
 msgid "Delivery"
 msgstr "Delivery"
@@ -10002,23 +9982,18 @@ msgid "Note text..."
 msgstr "Note text..."
 
 #: src/lib/components/ui/confirm-dialog/confirm-dialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
 msgid "Confirm"
 msgstr "Confirm"
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
+#: src/lib/components/ui/confirm-dialog/confirm-dialog.svelte
 msgid "Type <0/> to confirm:"
 msgstr "Type <0/> to confirm:"
 
-#. 0: confirmationPhrase
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
-msgid "Type {0}"
-msgstr "Type {0}"
+#~ msgid "Type {0}"
+#~ msgstr "Type {0}"
 
-#: src/lib/components/ui/danger-zone-dialog/danger-zone-dialog.svelte
-msgid "<0/> Processing..."
-msgstr "<0/> Processing..."
+#~ msgid "<0/> Processing..."
+#~ msgstr "<0/> Processing..."
 
 #: src/lib/components/ui/duration-input/duration-input.svelte
 msgid "Show supported formats"
@@ -11534,11 +11509,19 @@ msgstr "Search"
 msgid "Report generated from {0} records between {1} and {2}"
 msgstr "Report generated from {0} records between {1} and {2}"
 
+#. 0: deviceName(device)
+#. 0: deviceName(device)
+#. 0: insulinLabel(insulin)
+#. 0: insulinLabel(insulin)
 #. 0: view.name
 #. 0: sound.name
 #. 0: def.name
 #. 0: preset.name
 #. 0: report.name
+#: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/PatientInsulinManager.svelte
+#: src/lib/components/patient/PatientInsulinManager.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/trackers/TrackerDefinitionsTab.svelte
@@ -13001,27 +12984,23 @@ msgstr "These notes will be pre-filled when applying this preset."
 #~ msgid "Delete Preset"
 #~ msgstr "Delete Preset"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Opening xDrip+"
-msgstr "Opening xDrip+"
+#~ msgid "Opening xDrip+"
+#~ msgstr "Opening xDrip+"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Redirecting to xDrip+ to start the connection..."
-msgstr "Redirecting to xDrip+ to start the connection..."
+#~ msgid "Redirecting to xDrip+ to start the connection..."
+#~ msgstr "Redirecting to xDrip+ to start the connection..."
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "Connect xDrip+"
-msgstr "Connect xDrip+"
+#~ msgid "Connect xDrip+"
+#~ msgstr "Connect xDrip+"
 
 #~ msgid "xDrip+ didn't open automatically. You can try these options:"
 #~ msgstr "xDrip+ didn't open automatically. You can try these options:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/ConnectPage.svelte
 msgid "Manual setup"
 msgstr "Manual setup"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In xDrip+, go to Settings > Cloud Upload > Nocturne, enter this URL:"
 msgstr "In xDrip+, go to Settings > Cloud Upload > Nocturne, enter this URL:"
 
@@ -13031,9 +13010,8 @@ msgstr "In xDrip+, go to Settings > Cloud Upload > Nocturne, enter this URL:"
 #~ msgid "Don't have xDrip+ installed?"
 #~ msgstr "Don't have xDrip+ installed?"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "<0/> Download xDrip+"
-msgstr "<0/> Download xDrip+"
+#~ msgid "<0/> Download xDrip+"
+#~ msgstr "<0/> Download xDrip+"
 
 #~ msgid "Connect a Data Source - Setup - Nocturne"
 #~ msgstr "Connect a Data Source - Setup - Nocturne"
@@ -14967,10 +14945,8 @@ msgstr "Unhealthy"
 #~ msgid "Remove this connector's configuration. The connector will need to be set up again to resume syncing."
 #~ msgstr "Remove this connector's configuration. The connector will need to be set up again to resume syncing."
 
-#. 0: formatNumber(deleteDataResult.totalDeleted)
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Total: {0} records deleted"
-msgstr "Total: {0} records deleted"
+#~ msgid "Total: {0} records deleted"
+#~ msgstr "Total: {0} records deleted"
 
 #. 0: value.toFixed(2)
 #. 0: m
@@ -15329,24 +15305,20 @@ msgstr "An unexpected error occurred"
 msgid "Go home"
 msgstr "Go home"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Scan the QR with Prelude, then approve the code it shows you here."
 msgstr "Scan the QR with Prelude, then approve the code it shows you here."
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/PreludeQuickConnect.svelte
-msgid "QR code to connect Prelude"
-msgstr "QR code to connect Prelude"
+#~ msgid "QR code to connect Prelude"
+#~ msgstr "QR code to connect Prelude"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "<0/> Open in Prelude"
-msgstr "<0/> Open in Prelude"
+#~ msgid "<0/> Open in Prelude"
+#~ msgstr "<0/> Open in Prelude"
 
 #~ msgid "In Prelude, tap Settings → Account → Connect with QR and scan this code"
 #~ msgstr "In Prelude, tap Settings → Account → Connect with QR and scan this code"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Prelude displays a short code after it scans. Enter it here to approve."
 msgstr "Prelude displays a short code after it scans. Enter it here to approve."
 
@@ -15973,9 +15945,8 @@ msgstr "<0/> Mark all read"
 #~ msgid "Recorded to your weight history when you save — only if it's changed."
 #~ msgstr "Recorded to your weight history when you save — only if it's changed."
 
-#: src/lib/components/patient/PatientInsulinManager.svelte
-msgid "Are you sure you want to delete this insulin? This action cannot be undone."
-msgstr "Are you sure you want to delete this insulin? This action cannot be undone."
+#~ msgid "Are you sure you want to delete this insulin? This action cannot be undone."
+#~ msgstr "Are you sure you want to delete this insulin? This action cannot be undone."
 
 #~ msgid "Diabetes type is required"
 #~ msgstr "Diabetes type is required"
@@ -16013,9 +15984,8 @@ msgstr "Last seen {0}"
 msgid "Register as device"
 msgstr "Register as device"
 
-#: src/lib/components/patient/PatientDeviceManager.svelte
-msgid "Are you sure you want to delete this device? This action cannot be undone."
-msgstr "Are you sure you want to delete this device? This action cannot be undone."
+#~ msgid "Are you sure you want to delete this device? This action cannot be undone."
+#~ msgstr "Are you sure you want to delete this device? This action cannot be undone."
 
 #: src/lib/components/patient/TimezoneCombobox.svelte
 msgid "Select timezone..."
@@ -17433,35 +17403,31 @@ msgstr "Choose a slug and display name for your Nocturne instance. The slug is a
 #~ msgid "We're streaming entries, treatments, and profiles from your Nightscout into Nocturne's store. You can navigate away — this continues in the background."
 #~ msgstr "We're streaming entries, treatments, and profiles from your Nightscout into Nocturne's store. You can navigate away — this continues in the background."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Opening Prelude"
-msgstr "Opening Prelude"
+#~ msgid "Opening Prelude"
+#~ msgstr "Opening Prelude"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Redirecting to Prelude to start the connection..."
-msgstr "Redirecting to Prelude to start the connection..."
+#~ msgid "Redirecting to Prelude to start the connection..."
+#~ msgstr "Redirecting to Prelude to start the connection..."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Connect Prelude"
-msgstr "Connect Prelude"
+#~ msgid "Connect Prelude"
+#~ msgstr "Connect Prelude"
 
 #~ msgid "Prelude didn't open automatically. You can try these options:"
 #~ msgstr "Prelude didn't open automatically. You can try these options:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In Prelude, open Settings > Account > Connect with QR (or use Manual setup), and enter this URL:"
 msgstr "In Prelude, open Settings > Account > Connect with QR (or use Manual setup), and enter this URL:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Then approve the code Prelude shows you back on this site."
 msgstr "Then approve the code Prelude shows you back on this site."
 
 #~ msgid "Don't have Prelude installed?"
 #~ msgstr "Don't have Prelude installed?"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "<0/> Download Prelude"
-msgstr "<0/> Download Prelude"
+#~ msgid "<0/> Download Prelude"
+#~ msgstr "<0/> Download Prelude"
 
 #~ msgid "GlucoseChartContext"
 #~ msgstr "GlucoseChartContext"
@@ -24299,9 +24265,8 @@ msgstr "Delete imported data"
 #~ msgid "Measurements imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
 #~ msgstr "Measurements imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
-msgid "Delete imported Google Health data"
-msgstr "Delete imported Google Health data"
+#~ msgid "Delete imported Google Health data"
+#~ msgstr "Delete imported Google Health data"
 
 #~ msgid "<0/>Connectors & Apps"
 #~ msgstr "<0/>Connectors & Apps"
@@ -25246,7 +25211,6 @@ msgstr "Fills only between the glucose line and the target range when it is out 
 
 #: src/lib/components/audit/AuditMutationsTable.svelte
 #: src/lib/components/audit/AuditMutationsTable.svelte
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Allow re-import"
 msgstr "Allow re-import"
@@ -28881,13 +28845,11 @@ msgstr "Each row is one hour of the day. Each column is one horizon. The color o
 #~ msgid "The link expires in {0}. They must sign in or create an account to accept."
 #~ msgstr "The link expires in {0}. They must sign in or create an account to accept."
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "<0/> Connected. Data is flowing from xDrip+."
-msgstr "<0/> Connected. Data is flowing from xDrip+."
+#~ msgid "<0/> Connected. Data is flowing from xDrip+."
+#~ msgstr "<0/> Connected. Data is flowing from xDrip+."
 
-#: src/lib/components/XdripQuickConnect.svelte
-msgid "No data from xDrip+ yet. This is normal when xDrip+ has no new reading."
-msgstr "No data from xDrip+ yet. This is normal when xDrip+ has no new reading."
+#~ msgid "No data from xDrip+ yet. This is normal when xDrip+ has no new reading."
+#~ msgstr "No data from xDrip+ yet. This is normal when xDrip+ has no new reading."
 
 #: src/lib/connectors/google-health-error.svelte.ts
 msgid "A page or connection error occurred. Reload the page. If this continues, report the technical code."
@@ -29601,21 +29563,17 @@ msgstr "Where you were"
 msgid "Are you sure you want to delete this tracker definition? This action cannot be undone. Any active instances using this definition will remain, but you will not be able to start new ones."
 msgstr "Are you sure you want to delete this tracker definition? This action cannot be undone. Any active instances using this definition will remain, but you will not be able to start new ones."
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Prelude did not open automatically. You can try these options:"
-msgstr "Prelude did not open automatically. You can try these options:"
+#~ msgid "Prelude did not open automatically. You can try these options:"
+#~ msgstr "Prelude did not open automatically. You can try these options:"
 
-#: src/routes/(fullscreen)/connect/prelude/+page.svelte
-msgid "Prelude not installed?"
-msgstr "Prelude not installed?"
+#~ msgid "Prelude not installed?"
+#~ msgstr "Prelude not installed?"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "xDrip+ did not open automatically. You can try these options:"
-msgstr "xDrip+ did not open automatically. You can try these options:"
+#~ msgid "xDrip+ did not open automatically. You can try these options:"
+#~ msgstr "xDrip+ did not open automatically. You can try these options:"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
-msgid "xDrip+ not installed?"
-msgstr "xDrip+ not installed?"
+#~ msgid "xDrip+ not installed?"
+#~ msgstr "xDrip+ not installed?"
 
 #: src/routes/(unauthenticated)/auth/handoff/+page.svelte
 msgid "This sign-in link did not work"
@@ -32254,18 +32212,16 @@ msgstr "Invalid or expired device code. Check the code and try again."
 msgid "Could not approve the device. The code possibly expired."
 msgstr "Could not approve the device. The code possibly expired."
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Quick connect"
 msgstr "Quick connect"
 
-#: src/lib/components/PreludeQuickConnect.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "In Prelude, select Settings → Account → Connect with QR and scan this code"
 msgstr "In Prelude, select Settings → Account → Connect with QR and scan this code"
 
-#: src/lib/components/PreludeQuickConnect.svelte
-#: src/lib/components/XdripQuickConnect.svelte
 #: src/lib/components/connectors/UploaderSetupView.svelte
+#: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "Enter authorization code"
 msgstr "Enter authorization code"
 
@@ -33042,17 +32998,13 @@ msgstr "<0/> Delete data"
 msgid "Delete {0} configuration"
 msgstr "Delete {0} configuration"
 
-#. 0: displayName
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "Delete {0} data"
-msgstr "Delete {0} data"
+#~ msgid "Delete {0} data"
+#~ msgstr "Delete {0} data"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Delete and allow re-import"
 msgstr "Delete and allow re-import"
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Delete all data"
 msgstr "Delete all data"
@@ -33101,9 +33053,8 @@ msgstr "Sync capabilities"
 msgid "<0/> Delete data..."
 msgstr "<0/> Delete data..."
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-msgid "<0/> Permanently delete data"
-msgstr "<0/> Permanently delete data"
+#~ msgid "<0/> Permanently delete data"
+#~ msgstr "<0/> Permanently delete data"
 
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 msgid "CGM apps"
@@ -33149,9 +33100,8 @@ msgstr "<0/> Start deduplication"
 msgid "<0/> Demo data"
 msgstr "<0/> Demo data"
 
-#: src/lib/components/connectors/DemoDataSection.svelte
-msgid "<0/> Clear demo data"
-msgstr "<0/> Clear demo data"
+#~ msgid "<0/> Clear demo data"
+#~ msgstr "<0/> Clear demo data"
 
 #~ msgid "<0/> Manual sync results"
 #~ msgstr "<0/> Manual sync results"
@@ -33473,6 +33423,7 @@ msgstr "Serial number"
 msgid "Delete device"
 msgstr "Delete device"
 
+#: src/lib/components/patient/PatientInsulinManager.svelte
 #: src/lib/components/patient/PatientInsulinManager.svelte
 msgid "Unknown insulin"
 msgstr "Unknown insulin"
@@ -33907,9 +33858,8 @@ msgstr "<0/> Run deduplication"
 msgid "Deduplicate records"
 msgstr "Deduplicate records"
 
-#: src/lib/components/settings/DataMaintenanceCard.svelte
-msgid "Remove demo data"
-msgstr "Remove demo data"
+#~ msgid "Remove demo data"
+#~ msgstr "Remove demo data"
 
 #~ msgid "<0/> Remove demo data"
 #~ msgstr "<0/> Remove demo data"
@@ -34288,7 +34238,7 @@ msgstr "<0>Storage.</0> The container images account for about 2.5 GB before any
 msgid "Full installation guide <0/>"
 msgstr "Full installation guide <0/>"
 
-#: src/routes/(fullscreen)/connect/xdrip/+page.svelte
+#: src/lib/components/quick-connect/quick-connect-apps.svelte.ts
 msgid "Then select \"Connect to Nocturne\" to authorize."
 msgstr "Then select \"Connect to Nocturne\" to authorize."
 
@@ -37644,7 +37594,9 @@ msgstr "<0/> Copy the file"
 #~ msgstr "Download the file first. Then you can copy it."
 
 #. 0: guide.fileName
+#. 0: app.name
 #: ../portal/src/lib/components/docs/EnvFileGenerator.svelte
+#: src/lib/components/quick-connect/ConnectPage.svelte
 msgid "<0/> Download {0}"
 msgstr "<0/> Download {0}"
 
@@ -37739,9 +37691,8 @@ msgstr "Make your keys and passwords"
 msgid "For more details, see our <0>privacy policy</0> ."
 msgstr "For more details, see our <0>privacy policy</0> ."
 
-#: src/lib/components/settings/DataMaintenanceCard.svelte
-msgid "<0/>Remove demo data"
-msgstr "<0/>Remove demo data"
+#~ msgid "<0/>Remove demo data"
+#~ msgstr "<0/>Remove demo data"
 
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
 msgid "Scheduled windows are interpreted in your timezone, set on your <0>patient record</0> ."
@@ -40333,13 +40284,11 @@ msgstr "Records in the last 24 hours"
 msgid "Records in the last {0} days:"
 msgstr "Records in the last {0} days:"
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-msgid "You cannot undo this action."
-msgstr "You cannot undo this action."
+#~ msgid "You cannot undo this action."
+#~ msgstr "You cannot undo this action."
 
-#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
-msgid "Nocturne deletes all records from <0/>."
-msgstr "Nocturne deletes all records from <0/>."
+#~ msgid "Nocturne deletes all records from <0/>."
+#~ msgstr "Nocturne deletes all records from <0/>."
 
 #: src/lib/components/connectors/ManualSyncDialog.svelte
 msgid "Syncing connectors"
@@ -57905,7 +57854,7 @@ msgid_plural "# records"
 msgstr[0] "# record"
 msgstr[1] "# records"
 
-#. 0: plural(result.totalDeleted ?? 0, ["# record", "# records"]); 1: name
+#. 0: plural(result.totalDeleted ?? 0, ["# record", "# records"]); 1: deletedName
 #: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
 msgid "Deleted {0} from {1}"
 msgstr "Deleted {0} from {1}"
@@ -62606,9 +62555,8 @@ msgstr "When this is on, Nocturne records each meal from Google Health as a carb
 msgid "A date requests a one-time import of older data shared with Google Health, back to that day. Choose an earlier date and save to request more history. The field clears once the requested history is complete. {0} Automatic sync does not import that period again each time, and an empty field does not remove older records. Each automatic sync reads your meals and drinks from today and yesterday again. Thus, Nocturne gets the changes that you make to them in Google Health. Empty results are not errors. To pause imports, clear all selections and save. Data that was already imported is kept."
 msgstr "A date requests a one-time import of older data shared with Google Health, back to that day. Choose an earlier date and save to request more history. The field clears once the requested history is complete. {0} Automatic sync does not import that period again each time, and an empty field does not remove older records. Each automatic sync reads your meals and drinks from today and yesterday again. Thus, Nocturne gets the changes that you make to them in Google Health. Empty results are not errors. To pause imports, clear all selections and save. Data that was already imported is kept."
 
-#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
-msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
-msgstr "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
+#~ msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
+#~ msgstr "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged."
 
 #: src/lib/api/predictions-messages.svelte.ts
 msgid "Predictions are unavailable right now."
@@ -66831,6 +66779,7 @@ msgid "There was no data for more than 30 minutes, and the alert was still activ
 msgstr "There was no data for more than 30 minutes, and the alert was still active. The acknowledgement ended."
 
 #. 0: app.name
+#. 0: app.name
 #: src/lib/components/quick-connect/ConnectPage.svelte
 #: src/lib/components/quick-connect/QuickConnect.svelte
 msgid "<0/> Open in {0}"
@@ -66871,8 +66820,7 @@ msgstr "<0/> Waiting for data from {0}..."
 msgid "<0/> Connected. Data is flowing from {0}."
 msgstr "<0/> Connected. Data is flowing from {0}."
 
-#. 0: name
-#. 1: name
+#. 0: name; 1: name
 #: src/lib/components/quick-connect/WaitForData.svelte
 msgid "No data from {0} yet. This is normal when {1} has no new reading."
 msgstr "No data from {0} yet. This is normal when {1} has no new reading."
@@ -66884,3 +66832,137 @@ msgstr "Next window"
 #: src/lib/test-stubs/GlucoseChartCard.test-stub.svelte
 msgid "glucose chart <0/>"
 msgstr "glucose chart <0/>"
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service refused to give the data. Nocturne will try again at the next sync. If this message stays, make sure that this account can see the data."
+msgstr "The service refused to give the data. Nocturne will try again at the next sync. If this message stays, make sure that this account can see the data."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service got too many requests and refused this one. Nocturne will try again at the next sync."
+msgstr "The service got too many requests and refused this one. Nocturne will try again at the next sync."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not answer. Nocturne will try again at the next sync."
+msgstr "The service did not answer. Nocturne will try again at the next sync."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service has a problem and did not give the data. Nocturne will try again at the next sync."
+msgstr "The service has a problem and did not give the data. Nocturne will try again at the next sync."
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service sent an answer that Nocturne cannot read. Nocturne will try again at the next sync."
+msgstr "The service sent an answer that Nocturne cannot read. Nocturne will try again at the next sync."
+
+#. 0: formatNumber(hours)
+#: src/lib/components/reports/BasalScheduleNote.svelte
+msgid "Basal schedule missing for {0} h"
+msgstr "Basal schedule missing for {0} h"
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Nocturne could not read # record. If Nocturne already has a copy of it, the time of that copy did not change."
+msgid_plural "Nocturne could not read # records. If Nocturne already has a copy of a record, the time of that copy did not change."
+msgstr[0] "Nocturne could not read # record. If Nocturne already has a copy of it, the time of that copy did not change."
+msgstr[1] "Nocturne could not read # records. If Nocturne already has a copy of a record, the time of that copy did not change."
+
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+msgid "Basal not known"
+msgstr "Basal not known"
+
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+msgid "No basal schedule"
+msgstr "No basal schedule"
+
+#: src/lib/components/alerts/SupersedesSection.svelte
+msgid "That alert is more severe than this alert. This alert cannot replace it."
+msgstr "That alert is more severe than this alert. This alert cannot replace it."
+
+#. 0: entry.supersededBy
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "Silenced because \"{0}\" was active"
+msgstr "Silenced because \"{0}\" was active"
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "Silenced because an alert that replaces this one was active"
+msgstr "Silenced because an alert that replaces this one was active"
+
+#: src/lib/components/alerts/receipts.svelte.ts
+msgid "The silence ended. The alert was still active."
+msgstr "The silence ended. The alert was still active."
+
+#. 0: displayName
+#: src/lib/components/connectors/ConnectorDangerZone.svelte
+msgid "Deleted the configuration of {0}"
+msgstr "Deleted the configuration of {0}"
+
+#: src/lib/components/connectors/ConnectorDangerZone.svelte
+msgid "Nocturne permanently deletes all configuration and credentials for this connector. The connector stops syncing data. You cannot undo this action."
+msgstr "Nocturne permanently deletes all configuration and credentials for this connector. The connector stops syncing data. You cannot undo this action."
+
+#: src/lib/components/connectors/ConnectorDangerZone.svelte
+msgid "Nocturne deletes all the records that this connector imported from <0/>. You cannot undo this action."
+msgstr "Nocturne deletes all the records that this connector imported from <0/>. You cannot undo this action."
+
+#. 0: name
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+msgid "Permanently delete {0} data"
+msgstr "Permanently delete {0} data"
+
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+msgid "Nocturne deletes all records from <0/>. You cannot undo this action."
+msgstr "Nocturne deletes all records from <0/>. You cannot undo this action."
+
+#: src/lib/components/connectors/DeleteRecordsConfirmDialog.svelte
+msgid "Records to delete:"
+msgstr "Records to delete:"
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "Demo data deleted"
+msgstr "Demo data deleted"
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "<0/> Delete demo data"
+msgstr "<0/> Delete demo data"
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "Permanently delete demo data"
+msgstr "Permanently delete demo data"
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+#: src/lib/components/settings/DataMaintenanceCard.svelte
+msgid "Delete demo data"
+msgstr "Delete demo data"
+
+#: src/lib/components/connectors/DemoDataSection.svelte
+msgid "Nocturne deletes all demo data. Your real health data is not affected. You cannot undo this action."
+msgstr "Nocturne deletes all demo data. Your real health data is not affected. You cannot undo this action."
+
+#: src/lib/components/patient/PatientInsulinManager.svelte
+msgid "Failed to delete the insulin."
+msgstr "Failed to delete the insulin."
+
+#. 0: deviceName(deleted)
+#. 0: insulinLabel(deleted)
+#: src/lib/components/patient/PatientDeviceManager.svelte
+#: src/lib/components/patient/PatientInsulinManager.svelte
+msgid "Failed to delete {0}"
+msgstr "Failed to delete {0}"
+
+#: src/lib/components/patient/PatientInsulinManager.svelte
+msgid "Nocturne deletes <0/> from your insulin list. You cannot undo this action."
+msgstr "Nocturne deletes <0/> from your insulin list. You cannot undo this action."
+
+#: src/lib/components/patient/PatientDeviceManager.svelte
+msgid "Failed to delete the device."
+msgstr "Failed to delete the device."
+
+#: src/lib/components/patient/PatientDeviceManager.svelte
+msgid "Nocturne deletes <0/> from your device list. You cannot undo this action."
+msgstr "Nocturne deletes <0/> from your device list. You cannot undo this action."
+
+#: src/lib/components/settings/DataMaintenanceCard.svelte
+msgid "<0/>Delete demo data"
+msgstr "<0/>Delete demo data"
+
+#: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
+msgid "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged. You cannot undo this action."
+msgstr "Measurements, meals and fluid intake imported through Google Health will be deleted from Nocturne. Data stored by Google is unchanged. You cannot undo this action."

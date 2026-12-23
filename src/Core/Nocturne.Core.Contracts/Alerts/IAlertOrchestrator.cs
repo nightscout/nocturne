@@ -63,6 +63,9 @@ public enum AlertPassOutcome
     /// <summary>No rule failed, and a newer context had decided at least one.</summary>
     Superseded,
 
-    /// <summary>At least one rule threw, so it is undecided.</summary>
+    /// <summary>
+    /// At least one rule threw, so it is undecided, or a fact could not be read
+    /// (<see cref="SensorContext.HasUnreadFacts"/>), so a rule may have been decided without it.
+    /// </summary>
     Failed,
 }

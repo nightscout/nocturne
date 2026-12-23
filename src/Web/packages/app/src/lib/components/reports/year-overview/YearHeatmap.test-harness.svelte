@@ -29,6 +29,7 @@
         averageGlucoseMgdl: day.averageGlucoseMgdl ?? null,
         totalBolusUnits: day.totalBolusUnits ?? null,
         totalBasalUnits: day.totalBasalUnits ?? null,
+        basalScheduleMissingHours: day.basalScheduleMissingHours ?? 0,
         totalDailyDose: day.totalDailyDose ?? null,
         totalCarbs: day.totalCarbs ?? null,
         timeInRangePercent: day.timeInRangePercent ?? null,
