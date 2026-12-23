@@ -9,6 +9,22 @@ name: Films
 on:
   push:
     branches: [main]
+    # The files of the `video` filter below. Here rather than in the job, so that only another change
+    # to a film can replace a run that waits, and that newer run then builds both.
+    paths:
+      - '.github/workflows/video.yml'
+      - '.github/actions/**'
+      - 'Directory.Packages.props'
+      - 'global.json'
+      - 'src/Web/packages/video/**'
+      - 'src/Web/packages/charts/**'
+      - 'src/Web/packages/app/**'
+      - 'src/Web/packages/ui/**'
+      - 'src/Web/packages/coach/**'
+      - 'src/Web/packages/cms/**'
+      - 'src/Web/packages/locales/**'
+      - 'src/Web/vendor/water-ui/**'
+      - 'src/Web/pnpm-lock.yaml'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
@@ -38,7 +54,7 @@ jobs:
         id: filter
         with:
           # The films bundle the app's pages and every package they import, so a change to any can
-          # break a build.
+          # break a build. The push trigger above has the same list.
           filters: |
             video:
               - '.github/workflows/video.yml'
