@@ -9,8 +9,9 @@ namespace Nocturne.API.Services.Alerts;
 
 /// <summary>
 /// Cross-rule integrity checks for the <see cref="AlertConditionType.AlertState"/> reference
-/// graph and the <c>supersedes</c> relation: prevents deleting a rule that other rules cite, and
-/// prevents saving a rule whose references or relation cycle back to itself.
+/// graph and the <c>supersedes</c> relation: prevents deleting a rule that other rules cite,
+/// prevents saving a rule whose references or relation cycle back to itself, and prevents turning on
+/// a rule that cites one that is gone.
 /// </summary>
 /// <remarks>
 /// Disable-cascade (skipping evaluation of a rule whose chained parent is disabled) is
@@ -36,6 +37,14 @@ public interface IAlertReferenceService
     /// server-generated new id.
     /// </remarks>
     Task<bool> DetectCycleAsync(Guid? ruleId, IReadOnlyCollection<Guid> proposedReferences, CancellationToken ct);
+
+    /// <summary>
+    /// The <c>alert_state</c> leaves of the body stored as <paramref name="conditionParams"/> that name
+    /// no rule of the tenant (<see cref="RuleReferenceResolver.MissingTargets"/>).
+    /// <paramref name="ruleId"/> is the body's own rule, null on create.
+    /// </summary>
+    Task<IReadOnlyList<RustValidationIssue>> FindMissingTargetsAsync(
+        Guid? ruleId, AlertConditionType type, string conditionParams, CancellationToken ct);
 
     /// <summary>
     /// Why <paramref name="supersedes"/> cannot be the <c>supersedes</c> of rule
@@ -76,6 +85,17 @@ internal sealed class AlertReferenceService(
         var rules = await LoadTenantRulesAsync(ct);
         var byId = rules.ToDictionary(r => r.Id, r => r.References);
         return RuleGraph.Reaches(proposedReferences, ruleId.Value, id => byId.GetValueOrDefault(id) ?? []);
+    }
+
+    public async Task<IReadOnlyList<RustValidationIssue>> FindMissingTargetsAsync(
+        Guid? ruleId, AlertConditionType type, string conditionParams, CancellationToken ct)
+    {
+        if (!RuleTrees.AlertStateTargets(RuleTrees.Leaves(type, conditionParams)).Any())
+            return [];
+
+        RequireTenant();
+        var rules = await alerts.GetRuleSnapshotsAsync(tenantAccessor.TenantId, ct);
+        return RuleReferenceResolver.MissingTargets(ruleId, type, conditionParams, rules.Select(r => r.Id).ToHashSet());
     }
 
     public async Task<string?> CheckSupersedesAsync(

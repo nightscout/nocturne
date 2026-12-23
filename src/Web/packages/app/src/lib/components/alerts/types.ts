@@ -358,14 +358,6 @@ export function toAlertConditionType(kind: ConditionKind): AlertConditionType | 
   return enumValue(AlertConditionType, kind);
 }
 
-/**
- * Staleness is conceptually directional ("more than N minutes since…"), so the loop-staleness kinds
- * only accept `>` and `>=`. The wider {@link StalenessCondition} (BG staleness) was shipped
- * accepting all four operators and predates this narrowing; widening would break stored rules using
- * `<` for auto-resolve.
- */
-export type StalenessOperator = ">" | ">=";
-
 export type TrendBucket = "falling_fast" | "falling" | "flat" | "rising" | "rising_fast";
 
 export const TREND_BUCKETS: readonly TrendBucket[] = [
@@ -892,29 +884,8 @@ export function nodeFromApi(kind: string | undefined, params: unknown): Conditio
   if (!kind) return null;
   if (params === null || params === undefined) return null;
   const node = adoptWireNode({ type: kind, _uid: newUid(), [kind]: withoutSchemaVersion(params) });
-  // Defensive: a malformed loop-staleness rule with a `<`/`<=` operator would
-  // render an unselectable value in the editor (the dropdown only offers `>`
-  // and `>=`). Coerce on inbound and warn so we notice if it ever happens.
-  coerceStalenessOperator(node);
   adoptTree(node);
   return node;
-}
-
-function coerceStalenessOperator(node: ConditionNode): void {
-  const payload =
-    node.type === "loop_stale"
-      ? node.loop_stale
-      : node.type === "loop_enaction_stale"
-        ? node.loop_enaction_stale
-        : null;
-  if (!payload) return;
-  const op = payload.operator;
-  if (op === "<" || op === "<=") {
-    console.warn(
-      `[alerts] coercing ${node.type} operator '${op}' → '>' (staleness only supports '>' / '>=')`
-    );
-    payload.operator = ">";
-  }
 }
 
 /**

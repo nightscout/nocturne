@@ -129,6 +129,10 @@ const ISSUE_MESSAGES: Record<string, string | IssueText> = {
     wrong: "A condition is missing a setting it needs.",
     fix: "Fill it in and save again.",
   },
+  "not_found:alert_id": {
+    wrong: "An alert-state condition uses a rule that does not exist, so this rule cannot alert.",
+    fix: "Choose another rule, or remove the condition.",
+  },
   "field_missing:alert_id": "An alert-state condition needs a rule chosen.",
   "field_missing:tracker_definition_id": "A tracker condition needs a tracker chosen.",
   "field_missing:from": "A time-of-day condition needs both a start and an end time.",

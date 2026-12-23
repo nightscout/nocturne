@@ -35,7 +35,7 @@ public interface IAlertDeliveryService
     /// no longer among the rule's channels is settled <c>failed</c> too, with the reason that the
     /// channel was removed from the rule. A rule save replaces every channel with a new id, so a
     /// channel is known across saves by its type and destination
-    /// (<see cref="ChannelDestinations.Key"/>): a row of a replaced channel is a row of every channel
+    /// (<see cref="ChannelDestinations.Key"/>): a row of a deleted channel is a row of every channel
     /// of the rule now holding its type and destination. It counts for each of them: a <c>delivered</c>
     /// or <c>failed</c> one means none is owed, and a <c>pending</c> one is reused by the first of
     /// them in sort order while the others are not owed, since channels of one type and destination

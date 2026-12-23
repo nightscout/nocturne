@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 
@@ -19,6 +20,9 @@ namespace Nocturne.API.Services.Alerts;
 /// Cycle detection (<c>alertId</c> equals the rule's own id) is enforced at write time by
 /// <c>AlertReferenceService</c>; here a self-reference counts as evaluable, and the engine's
 /// <c>alert_state</c> leaf reads it from the active-alert snapshot.
+///
+/// A rule turned off can be turned on again, so a rule that reads one is dropped silently. A rule
+/// that is gone never comes back, so one that reads it is reported (<see cref="MissingTargets"/>).
 /// </remarks>
 public static class RuleReferenceResolver
 {
@@ -53,6 +57,22 @@ public static class RuleReferenceResolver
         }
         return keep;
     }
+
+    /// <summary>
+    /// The <c>alert_state</c> leaves of a rule's body that name no rule in <paramref name="tenantRules"/>,
+    /// every rule of the tenant, enabled or not, as issues of the body
+    /// (docs/alerts/engine-semantics.md §1.4). The engine reads one tree at a time and cannot find them.
+    /// </summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static IReadOnlyList<RustValidationIssue> MissingTargets(
+        Guid? ruleId, AlertConditionType type, string conditionParams, IReadOnlySet<Guid> tenantRules) =>
+        [.. RuleTrees.Leaves(type, conditionParams)
+            .Where(leaf => RuleTrees.AlertStateTargets([leaf]).Any(target => target != ruleId && !tenantRules.Contains(target)))
+            .Select(leaf => new RustValidationIssue(
+                AlertRuleConditionValidator.ConditionScope, leaf.Path, MissingTargetReason, "alert_id"))];
+
+    /// <summary>The reason code of a <see cref="MissingTargets"/> issue.</summary>
+    internal const string MissingTargetReason = "not_found";
 
     private static bool AllReferencesResolve(AlertRuleSnapshot rule, IReadOnlySet<Guid> enabledIds) =>
         RuleTrees.AlertStateTargets(RuleTrees.Leaves(rule, includeAutoResolve: false))

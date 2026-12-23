@@ -90,7 +90,7 @@
     try {
       await toggleRule(ruleId);
     } catch (err) {
-      toast.error(mutationError(err));
+      toast.error(conditionIssuesMessage(err) ?? mutationError(err));
     } finally {
       togglingRuleId = null;
     }
@@ -244,7 +244,7 @@
     {@const firedThisWeekIsFloor =
       firedThisWeek === fetchedHistory.length && (history?.totalCount ?? 0) > fetchedHistory.length}
     {@const needsReview = rules.filter(
-      (r) => !!r.reviewReason || (r.conditionIssues?.length ?? 0) > 0
+      (r) => (r.reviewReasons?.length ?? 0) > 0 || (r.conditionIssues?.length ?? 0) > 0
     ).length}
 
     {#if needsReview > 0 && canManageAlerts}

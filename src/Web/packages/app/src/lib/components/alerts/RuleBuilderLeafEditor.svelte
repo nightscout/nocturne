@@ -44,7 +44,6 @@
     type ConditionNode,
     type ComparisonOperator,
     type RulePurpose,
-    type StalenessOperator,
     marginedPayload,
     marginPayload,
     TREND_BUCKETS,
@@ -194,7 +193,6 @@
 
   // Stored on the wire as the symbol; shown in words.
   const OPERATORS: readonly ComparisonOperator[] = [">=", ">", "<=", "<"];
-  const STALENESS_OPERATORS: readonly StalenessOperator[] = [">=", ">"];
 
   /** Built per call so wuchale reads it in the current locale. */
   function operatorLabel(operator: string): string {
@@ -730,22 +728,7 @@
     <span class="text-xs text-muted-foreground">{suffix}</span>
   {:else if (node.type === "loop_stale" || node.type === "loop_enaction_stale") && node[node.type]}
     {@const payload = node[node.type]!}
-    <Select.Root
-      type="single"
-      value={payload.operator ?? ">"}
-      onValueChange={(v) => {
-        payload.operator = v;
-      }}
-    >
-      <Select.Trigger size="sm" class="w-28" aria-label="Comparison">
-        {operatorLabel(payload.operator ?? ">")}
-      </Select.Trigger>
-      <Select.Content>
-        {#each STALENESS_OPERATORS as op (op)}
-          <Select.Item value={op} label={operatorLabel(op)} />
-        {/each}
-      </Select.Content>
-    </Select.Root>
+    {@render comparison(payload, "Comparison")}
     <Input
       type="number"
       aria-label="Minutes"

@@ -82,19 +82,27 @@ public sealed record AlertRuleRecord(
     AlertRuleUnreadableValues Unreadable = AlertRuleUnreadableValues.None)
 {
     /// <summary>
-    /// The review reason the rule's owner is shown: the reason for the stand-in <see cref="Rule"/>
-    /// shows (<see cref="StandInReviewReason"/>), else the stored one.
+    /// Every review reason the rule's owner is shown: one for each stand-in <see cref="Rule"/> shows,
+    /// then the stored one. The owner's save clears them all, so none may be left out.
     /// </summary>
-    public string? ShownReviewReason => StandInReviewReason(Unreadable) ?? ReviewReason;
+    public IReadOnlyList<string> ShownReviewReasons =>
+        [.. StandInReviewReasons(Unreadable).Concat(ReviewReason is { } stored ? [stored] : []).Distinct()];
 
     /// <summary>
     /// The reason a data repair gives a rule it stores a stand-in for: the condition type's, else
-    /// the severity's. No reason names a scope class.
+    /// the severity's, as the column holds one.
     /// </summary>
     internal static string? StandInReviewReason(AlertRuleUnreadableValues standIns) =>
-        standIns.HasFlag(AlertRuleUnreadableValues.ConditionType) ? AlertRuleReviewReasons.ConditionTypeUnrecognized
-        : standIns.HasFlag(AlertRuleUnreadableValues.Severity) ? AlertRuleReviewReasons.SeverityUnrecognized
-        : null;
+        StandInReviewReasons(standIns).FirstOrDefault();
+
+    /// <summary>The reason for each of <paramref name="standIns"/>. No reason names a scope class.</summary>
+    private static IEnumerable<string> StandInReviewReasons(AlertRuleUnreadableValues standIns)
+    {
+        if (standIns.HasFlag(AlertRuleUnreadableValues.ConditionType))
+            yield return AlertRuleReviewReasons.ConditionTypeUnrecognized;
+        if (standIns.HasFlag(AlertRuleUnreadableValues.Severity))
+            yield return AlertRuleReviewReasons.SeverityUnrecognized;
+    }
 }
 
 /// <summary>
