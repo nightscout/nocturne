@@ -323,6 +323,22 @@ describe("PublicAccessCard", () => {
     await expect.element(browser.getByTestId("public-access-url")).toHaveTextContent(NEW_URL);
   });
 
+  it("copies the new link without putting it on screen after the replaced one left it", async () => {
+    const copied = stubClipboard();
+    render(PublicAccessCard);
+    await browser.getByRole("button", { name: "Show the link" }).click();
+    await expect.element(browser.getByTestId("public-access-url")).toHaveTextContent(PLAIN_URL);
+    replaceElsewhere();
+    await browser.getByRole("radio", { name: "All history" }).click();
+    await expect.element(browser.getByTestId("public-access-url-redacted")).toBeVisible();
+
+    await browser.getByRole("button", { name: "Copy" }).click();
+
+    await vi.waitFor(() => expect(copied).toEqual([NEW_URL]));
+    await expect.element(browser.getByTestId("public-access-url-redacted")).toBeVisible();
+    expect(document.body.textContent).not.toContain(NEW_URL);
+  });
+
   it("copies nothing when the link cannot be read, and says so", async () => {
     const copied = stubClipboard();
     render(PublicAccessCard);

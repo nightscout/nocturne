@@ -302,6 +302,8 @@
 
   // The copy starts in the click with the link still to come (see `copyDeferredToClipboard`).
   async function copyLink() {
+    // A replaced link has left the screen, and the copy must not put the new one there.
+    plainVisible = plainShown;
     const loaded = loadUrl("Could not copy the link. Try again.");
     const copied = await copy.copyDeferred(
       loaded.then((url) => url ?? Promise.reject(new Error("There is no link to copy.")))
