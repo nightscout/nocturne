@@ -27,7 +27,7 @@
   let leaving = false;
 
   beforeNavigate((navigation) => {
-    if (!dirty || leaving) return;
+    if (!dirty || leaving || navigation.shallow) return;
     if (navigation.type === "leave") {
       navigation.cancel();
       return;
