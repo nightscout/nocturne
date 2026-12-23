@@ -40,8 +40,22 @@ public sealed class ConnectorSyncBudget
     /// Resolves the budget a host runs on: <see cref="SlotsKey"/> from the shared connector settings,
     /// else <see cref="DefaultSlots"/>.
     /// </summary>
-    public static ConnectorSyncBudget FromConfiguration(IConfiguration configuration) =>
-        new(configuration.GlobalConnectorSettings.GetValue<int?>(SlotsKey) ?? DefaultSlots);
+    /// <param name="configuration">The application's configuration.</param>
+    /// <param name="refused">The setting's key when its text is no whole number of at least 1, for
+    /// <see cref="ConnectorServiceCollectionExtensions.AddRefusedConnectorSettings"/>.</param>
+    public static ConnectorSyncBudget FromConfiguration(IConfiguration configuration, out IReadOnlyCollection<string> refused)
+    {
+        var setting = configuration.GlobalConnectorSettings.GetSection(SlotsKey);
+        refused = [];
+        if (string.IsNullOrEmpty(setting.Value))
+            return new();
+
+        if (ConnectorSettingText.TryRead(typeof(int), setting.Value, out var value) && value is int slots and >= 1)
+            return new(slots);
+
+        refused = [setting.Path];
+        return new();
+    }
 
     public int Slots { get; }
 

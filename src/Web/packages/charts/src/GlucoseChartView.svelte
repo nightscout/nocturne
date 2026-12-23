@@ -69,7 +69,7 @@
     plotHeight?: number;
     inspection?: ChartInspector;
     onMarkerClick?: (treatmentId: string) => void;
-    onTimeClick?: (time: Date | undefined) => void;
+    timeHref?: (time: Date | undefined) => string;
     /** Shown in the plot's box until it is drawn. */
     placeholder?: Snippet;
     /** Between the plot and the legend, e.g. an overview strip. */
@@ -107,7 +107,7 @@
     plotHeight = $bindable(0),
     inspection,
     onMarkerClick,
-    onTimeClick,
+    timeHref,
     placeholder,
     belowPlot,
     tooltipExtras,
@@ -241,7 +241,7 @@
           {/if}
         {/snippet}
         {#snippet overlays()}
-          <ChartTooltip {onTimeClick} {tooltipExtras} />
+          <ChartTooltip {timeHref} {tooltipExtras} />
         {/snippet}
       </GlucoseChartShell>
     </div>

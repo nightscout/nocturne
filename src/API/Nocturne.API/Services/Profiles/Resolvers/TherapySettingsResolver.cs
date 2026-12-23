@@ -73,9 +73,7 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
     private async Task<(InsulinActionTimeSource Source, double? Hours, PatientInsulin? PrimaryBolus)> ResolveDiaAsync(
         long timeMills, string? specProfile, CancellationToken ct)
     {
-        var (profileName, active) = specProfile is null
-            ? (await _activeProfileResolver.GetActiveAtAsync([timeMills], ct))[0]
-            : new ActiveProfileAt(specProfile, null);
+        var (profileName, active) = await ActiveOrNamedAsync(timeMills, specProfile, ct);
         var snapshotDia = active?.Schedules is { } snapshot ? SnapshotDia(snapshot) : null;
         var recorded = active is not null && ProfileActivationSource.IsNative(active.Activation);
         if (snapshotDia is not null && !recorded)
@@ -112,11 +110,9 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
 
     public async Task<double?> GetCarbAbsorptionRateAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
     {
-        if (specProfile is null
-            && await _activeProfileResolver.GetActiveSchedulesAsync(timeMills, ct) is { CarbsHr: > 0 } snapshot)
+        var (profileName, active) = await ActiveOrNamedAsync(timeMills, specProfile, ct);
+        if (active?.Schedules is { CarbsHr: > 0 } snapshot)
             return snapshot.CarbsHr!.Value;
-
-        var profileName = specProfile ?? await _activeProfileResolver.GetProfileNameAsync(timeMills, ct);
 
         var timestamp = timeMills.ToUtcDateTime();
         var settings = await GetCachedSettingsAsync(profileName, timestamp, ct);
@@ -126,21 +122,18 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
             : await _patientRecordRepo.GetCarbAbsorptionRateAsync(ct) is > 0 and var ownRate ? ownRate : null;
     }
 
-    public Task<string?> GetTimezoneAsync(string? specProfile = null, CancellationToken ct = default) =>
-        GetTimezoneAtAsync(_time.GetUtcNow().ToUnixTimeMilliseconds(), specProfile, ct);
-
     /// <remarks>The order is <see cref="ScheduleTimeHelper.TimezoneOf"/>'s.</remarks>
-    public async Task<string?> GetTimezoneAtAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
+    public async Task<string?> GetTimezoneAsync(string? specProfile = null, CancellationToken ct = default)
     {
         var patientTimezone = await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct);
         if (!string.IsNullOrEmpty(patientTimezone))
             return patientTimezone;
 
-        var snapshot = specProfile is null ? await _activeProfileResolver.GetActiveSchedulesAsync(timeMills, ct) : null;
-        var profileName = specProfile ?? await _activeProfileResolver.GetProfileNameAsync(timeMills, ct);
+        var timeMills = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        var (profileName, active) = await ActiveOrNamedAsync(timeMills, specProfile, ct);
         var settings = await GetCachedSettingsAsync(
             profileName, timeMills.ToUtcDateTime(), ct);
-        return ScheduleTimeHelper.TimezoneOf(null, snapshot?.Timezone, settings?.Timezone);
+        return ScheduleTimeHelper.TimezoneOf(null, active?.Schedules?.Timezone, settings?.Timezone);
     }
 
     public async Task<string?> GetUnitsAsync(string? specProfile = null, CancellationToken ct = default)
@@ -156,6 +149,12 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
         // Scoped resolver: the memo lives for one request and never crosses tenants.
         return _hasData ??= await _repo.CountAsync(null, null, null, null, ct) > 0;
     }
+
+    /// <summary>What is in force at the time; a named profile is read from the store, without the activation.</summary>
+    private async Task<ActiveProfileAt> ActiveOrNamedAsync(long timeMills, string? specProfile, CancellationToken ct) =>
+        specProfile is null
+            ? (await _activeProfileResolver.GetActiveAtAsync([timeMills], ct))[0]
+            : new ActiveProfileAt(specProfile, null);
 
     private Task<Core.Models.V4.TherapySettings?> GetCachedSettingsAsync(
         string profileName, DateTime timestamp, CancellationToken ct) =>
