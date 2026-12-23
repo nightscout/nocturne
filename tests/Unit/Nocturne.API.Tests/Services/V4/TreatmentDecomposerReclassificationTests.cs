@@ -827,6 +827,41 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         (await _context.CarbIntakes.CountAsync()).Should().Be(stay ? 1 : 0);
     }
 
+    /// <summary>The re-type of a linked copy deletes every copy of it, but for the carbs that stay with their writer.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("meal-keyed-carbs")]
+    public async Task Meal_carbs_of_another_writer_stay_beside_a_retyped_copy_of_them(string carbsKey)
+    {
+        SendWith(Grant);
+        var stays = await SeedKeyedApartMealAsync("meal-keyed", carbsKey);
+        await DecomposeAsync(Carbs("retyped", "aaps"));
+        var copy = await _context.CarbIntakes.AsNoTracking().Where(c => c.LegacyId == "retyped").Select(c => c.Id).SingleAsync();
+        await CarbsWrittenByAsync(Guid.Parse("00000000-0000-0000-0000-0000000000cc"));
+        await LinkAsync(RecordType.CarbIntake, primary: copy, stays);
+
+        await Decomposer().DecomposeBatchAsync([InsulinAlone("meal-keyed"), RetypedNote("retyped")], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).Id.Should().Be(stays);
+    }
+
+    /// <summary>Carbs that stay are not deleted for the record that is written onto their row by its sync key.</summary>
+    [Fact]
+    public async Task Meal_carbs_of_another_writer_stay_as_the_record_the_same_batch_writes_onto_their_row()
+    {
+        SendWith(Grant);
+        var row = await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs", carbsSync: "sync-1");
+        await CarbsWrittenByAsync(Guid.Parse("00000000-0000-0000-0000-0000000000cc"));
+
+        await Decomposer().DecomposeBatchAsync(
+            [InsulinAlone("meal-keyed"), Carbs("new-carbs", "loop", "sync-1", grams: 45)], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        var kept = await _context.CarbIntakes.AsNoTracking().SingleAsync();
+        (kept.Id, kept.Carbs).Should().Be((row, 45.0));
+    }
+
     [Fact]
     public async Task Unkeyed_meal_carbs_beside_others_of_the_group_stay_however_often_the_meal_is_sent_without_them()
     {
