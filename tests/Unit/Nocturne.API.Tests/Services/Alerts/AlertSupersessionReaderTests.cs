@@ -34,7 +34,10 @@ public class AlertSupersessionReaderTests
     private readonly Mock<IAlertRuleRepository> _rules = new();
     private readonly Mock<ITenantMembershipRepository> _members = new();
     private readonly TestRelayGate _relay = TestRelayGate.Carrying(ChannelType.SlackChannel);
-    private readonly BotHealthService _bot = new(new FakeTimeProvider(Now));
+    private readonly FakeTimeProvider _botTime = new(Now);
+    private readonly BotHealthService _bot;
+
+    public AlertSupersessionReaderTests() => _bot = new BotHealthService(_botTime);
 
     private async Task<AlertSupersession> ReadAsync(
         IReadOnlyList<AlertRuleChannelSnapshot> channels, bool open = true, params Guid[] opening)
@@ -47,11 +50,13 @@ public class AlertSupersessionReaderTests
                 new HashSet<Guid>()));
         _rules.Setup(r => r.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<AlertRuleChannelSnapshot>> { [Higher] = channels });
-        return await new AlertSupersessionReader(
+        var reader = new AlertSupersessionReader(
                 _repository.Object, _rules.Object, SettableTenantAccessor.Resolved(Tenant), _members.Object,
                 Mock.Of<INocturneDbContextFactory>(), _relay, _bot, new FakeTimeProvider(Now),
-                NullLogger<AlertSupersessionReader>.Instance)
-            .ReadAsync(opening, CancellationToken.None);
+                NullLogger<AlertSupersessionReader>.Instance);
+        return opening.Length == 0
+            ? await reader.ReadAsync(CancellationToken.None)
+            : await reader.ReadForPassAsync(opening, CancellationToken.None);
     }
 
     private static AlertRuleChannelSnapshot Channel(ChannelType type, string destination = "place", DateTime? stopsAt = null, int fromLevel = 0) =>
@@ -71,7 +76,7 @@ public class AlertSupersessionReaderTests
         { "a kind with no delivery path", [Channel(ChannelType.WebPush)], false },
         { "a platform the bot reaches", [Channel(ChannelType.DiscordChannel)], true },
         { "a platform the bot lacks", [Channel(ChannelType.TelegramGroup)], false },
-        { "a platform on the relay while it is down", [Channel(ChannelType.SlackChannel)], false },
+        { "a platform on the relay while it is down, whose fallback carries the alert", [Channel(ChannelType.SlackChannel)], true },
     };
 
     [Theory]
@@ -98,17 +103,30 @@ public class AlertSupersessionReaderTests
         RustEnvelopeMapper.BuildSupersession(read)!.Muted.Should().Equal(reaches ? [] : [Higher]);
     }
 
-    [Fact]
-    public async Task A_platform_counts_as_reached_until_the_bot_has_said_which_it_reaches() =>
-        (await ReadAsync([Channel(ChannelType.TelegramGroup)])).Unheard.Should().BeEmpty();
+    [Theory]
+    [InlineData(false, 2, true)]
+    [InlineData(false, 3, false)]
+    [InlineData(true, 2, true)]
+    [InlineData(true, 3, false)]
+    public async Task A_bot_not_heard_from_for_two_minutes_sends_nothing_and_a_restart_gives_it_that_long(
+        bool heard, int minutes, bool reaches)
+    {
+        if (heard)
+            _bot.Record(["telegram"]);
+        _botTime.Advance(TimeSpan.FromMinutes(minutes));
+
+        (await ReadAsync([Channel(ChannelType.TelegramGroup)])).Unheard.Contains(Higher).Should().Be(!reaches);
+    }
 
     [Fact]
-    public async Task A_member_channel_is_not_taken_to_work_while_the_members_cannot_be_read()
+    public async Task Members_who_cannot_be_read_decide_nothing_on_open_alerts_and_silence_no_alert_that_opens()
     {
         _members.Setup(m => m.ListLivePeopleAsync(Tenant, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new NpgsqlException("the store is away"));
+        var inApp = Channel(ChannelType.InApp, Member.ToString());
 
-        (await ReadAsync([Channel(ChannelType.InApp, Member.ToString())])).Unheard.Should().Equal(Higher);
+        await FluentActions.Awaiting(() => ReadAsync([inApp])).Should().ThrowAsync<NpgsqlException>();
+        (await ReadAsync([inApp], opening: [Lower])).Unheard.Should().Equal(Higher);
     }
 
     [Fact]

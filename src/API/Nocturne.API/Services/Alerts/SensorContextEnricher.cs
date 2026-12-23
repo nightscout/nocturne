@@ -189,7 +189,11 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                 var deleted = await ReadAsync(
                     "rules an alert-state condition names",
                     () => _deps.Alerts.GetDeletedRuleIdsAsync(needs.ReferencedAlertRules, ct), ct);
-                enriched = enriched with { DeletedAlertRules = deleted ?? needs.ReferencedAlertRules };
+                enriched = enriched with
+                {
+                    DeletedAlertRules = deleted ?? needs.ReferencedAlertRules,
+                    DeletedAlertRulesUnread = deleted is null,
+                };
             }
         }
 

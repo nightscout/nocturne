@@ -139,6 +139,9 @@ public record SensorContext
     /// </summary>
     public IReadOnlySet<Guid> DeletedAlertRules { get; init; } = new HashSet<Guid>();
 
+    /// <summary>Whether <see cref="DeletedAlertRules"/> could not be read, and so holds every rule named.</summary>
+    public bool DeletedAlertRulesUnread { get; init; }
+
     // ----- Looping facts -----
 
     /// <summary>Timestamp of the latest APS cycle (suggested or enacted), or null when none observed.</summary>

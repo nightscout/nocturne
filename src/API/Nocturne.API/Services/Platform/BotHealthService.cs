@@ -21,6 +21,7 @@ public sealed class BotHealthService(TimeProvider time)
 
     private string[] _lastPlatforms = [];
     private DateTime _lastHeartbeat = DateTime.MinValue;
+    private readonly DateTime _startedAt = time.GetUtcNow().UtcDateTime;
     private readonly object _lock = new();
 
     /// <summary>Records a bot heartbeat with the set of currently active platforms.</summary>
@@ -35,15 +36,20 @@ public sealed class BotHealthService(TimeProvider time)
     }
 
     /// <summary>
-    /// Whether the bot has said which platforms it reaches and the one <paramref name="channelType"/> goes
-    /// through is not among them. False before its first heartbeat, when it is not known.
+    /// Whether nothing sends a message on the platform of <paramref name="channelType"/>: the bot does not
+    /// reach it, or has not been heard from for <c>StalenessThreshold</c>. That runs from the start of this
+    /// process until the first heartbeat, so a restart of the API alone does not count as a stopped bot.
     /// </summary>
-    public bool LacksAdapter(ChannelType channelType)
+    public bool CannotSend(ChannelType channelType)
     {
         if (ChannelDestinations.PlatformOf(channelType) is not { } platform)
             return false;
         lock (_lock)
-            return _lastHeartbeat != DateTime.MinValue && !_lastPlatforms.Contains(platform);
+        {
+            var heard = _lastHeartbeat != DateTime.MinValue;
+            return time.GetUtcNow().UtcDateTime - (heard ? _lastHeartbeat : _startedAt) > StalenessThreshold
+                || (heard && !_lastPlatforms.Contains(platform));
+        }
     }
 
     /// <summary>

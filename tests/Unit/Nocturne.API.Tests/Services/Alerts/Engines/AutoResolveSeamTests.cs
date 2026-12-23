@@ -157,4 +157,19 @@ public class AutoResolveSeamTests
 
         holds.Should().Be(!deleted);
     }
+
+    [NativeFact]
+    public async Task A_rule_that_waits_for_its_re_arm_opens_nothing_when_the_deleted_rules_cannot_be_read()
+    {
+        var rule = ReadingOther();
+        var (engine, repository) = Build(rule);
+        (await engine.EvaluateRuleAsync(Snapshot(rule), Glucose(60), AlertEngineOptions.Default, CancellationToken.None))
+            .AutoResolved.Should().BeTrue();
+        var unread = Glucose(60) with { DeletedAlertRules = new HashSet<Guid> { Other }, DeletedAlertRulesUnread = true };
+
+        var evaluated = await engine.EvaluateRuleAsync(Snapshot(rule), unread, AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluated.Transition.Type.Should().Be(ExcursionTransitionType.None);
+        (await repository.GetTrackerStateAsync(RuleId))!.AwaitingRearm.Should().BeTrue();
+    }
 }

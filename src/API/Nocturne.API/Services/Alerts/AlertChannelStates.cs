@@ -245,6 +245,12 @@ public sealed record AlertChannelVerdict(AlertChannelState State, Guid? MemberSu
     public bool IsActive => State == AlertChannelState.Active;
 
     /// <summary>
+    /// Whether an alert sent to the channel now is delivered: by the channel, or, while Nocturne Relay does
+    /// not deliver on it (<see cref="AlertChannelState.RelayUnavailable"/>), by the fallback channels.
+    /// </summary>
+    public bool CarriesAlert => IsActive || State == AlertChannelState.RelayUnavailable;
+
+    /// <summary>
     /// Whether the channel was judged as typed in, by who added it and when that stops. A typed
     /// WhatsApp number that a member has since linked is judged by the link, and this is false.
     /// </summary>

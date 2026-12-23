@@ -10,12 +10,14 @@ internal sealed class StoredSupersession(IAlertRepository repository) : IAlertSu
     /// <summary>A reader of one fixed supersession.</summary>
     public static IAlertSupersessionReader Of(AlertSupersession supersession) => new Fixed(supersession);
 
-    public Task<AlertSupersession> ReadAsync(IEnumerable<Guid> opening, CancellationToken ct) =>
-        repository.GetSupersessionAsync(ct);
+    public Task<AlertSupersession> ReadAsync(CancellationToken ct) => repository.GetSupersessionAsync(ct);
+
+    public Task<AlertSupersession> ReadForPassAsync(IEnumerable<Guid> opening, CancellationToken ct) => ReadAsync(ct);
 
     private sealed class Fixed(AlertSupersession supersession) : IAlertSupersessionReader
     {
-        public Task<AlertSupersession> ReadAsync(IEnumerable<Guid> opening, CancellationToken ct) =>
-            Task.FromResult(supersession);
+        public Task<AlertSupersession> ReadAsync(CancellationToken ct) => Task.FromResult(supersession);
+
+        public Task<AlertSupersession> ReadForPassAsync(IEnumerable<Guid> opening, CancellationToken ct) => ReadAsync(ct);
     }
 }

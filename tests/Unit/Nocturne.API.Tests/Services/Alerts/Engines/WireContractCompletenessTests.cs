@@ -47,6 +47,7 @@ public class WireContractCompletenessTests
             nameof(SensorContext.HasUnreadFacts),
             // The host leaves out a tree that reads a deleted rule; the engine is not told why.
             nameof(SensorContext.DeletedAlertRules),
+            nameof(SensorContext.DeletedAlertRulesUnread),
         ]),
         new(typeof(PredictedGlucosePoint), "WirePrediction", typeof(ScenarioPrediction), []),
         // AlertId travels as the wire record's extra field (it is the dictionary key on

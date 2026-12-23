@@ -159,7 +159,7 @@ While Do not disturb is on:
 
 When Do not disturb ends, Nocturne sends an alert that it held back if the alert
 is still active, its condition is still true and nobody acknowledged it. The alert
-is sent one time. If the rule uses glucose, Nocturne waits for a recent reading that
+is sent one time, and history then does not show it as silenced. If the rule uses glucose, Nocturne waits for a recent reading that
 shows that the condition is true.
 
 Some apps that connect to Nocturne can also hold back only low alerts, or only

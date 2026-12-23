@@ -47,17 +47,22 @@ internal sealed class AlertSupersessionCheck(
     {
         try
         {
-            var supersession = await reader.ReadAsync([], ct);
+            var supersession = await reader.ReadAsync(ct);
             var candidates = await repository.GetSupersessionCandidatesAsync(supersession.Superseded, ct);
             var wire = RustEnvelopeMapper.BuildSupersession(supersession)!;
             var wereAllReached = supersession.Unreachable.Overlaps(supersession.Open)
                 ? RustEnvelopeMapper.BuildSupersession(supersession with { Unreachable = new HashSet<Guid>() })
                 : null;
+            var notSilent = new List<SupersessionCandidate>();
             foreach (var candidate in candidates)
             {
-                if (await ActAsync(candidate, wire, ct) is null && wereAllReached is not null)
-                    await RecordUnheardAsync(candidate, wereAllReached, ct);
+                if (await ActAsync(candidate, wire, ct) is null)
+                    notSilent.Add(candidate);
             }
+            if (wereAllReached is null)
+                return;
+            foreach (var candidate in notSilent)
+                await RecordUnheardAsync(candidate, wereAllReached, ct);
         }
         catch (Exception ex) when (StoreFailure.Is(ex) || ex is RustAlertEngineException)
         {

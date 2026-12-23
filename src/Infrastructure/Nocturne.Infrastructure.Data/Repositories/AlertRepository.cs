@@ -709,6 +709,8 @@ public class AlertRepository : IAlertRepository
         Guid excursionId, Guid higherRuleId, DateTime at, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
+        if (await AlertExcursionEventLog.SaysSupersederUnheardAsync(context, excursionId, higherRuleId, ct))
+            return;
 
         await context.ExecuteInTransactionJudgedByCommitAsync(
             async token =>

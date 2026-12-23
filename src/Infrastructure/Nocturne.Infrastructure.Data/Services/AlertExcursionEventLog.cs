@@ -124,22 +124,33 @@ public static class AlertExcursionEventLog
     }
 
     /// <summary>
+    /// Whether the last thing the timeline says of what silences the alarm is that the open rule
+    /// <paramref name="higherRuleId"/>, by its name now, reaches nobody.
+    /// </summary>
+    public static async Task<bool> SaysSupersederUnheardAsync(
+        NocturneDbContext db, Guid excursionId, Guid higherRuleId, CancellationToken ct)
+    {
+        var name = await NameOfAsync(db, higherRuleId, ct);
+        var events = db.AlertExcursionEvents.AsNoTracking().Where(e => e.AlertExcursionId == excursionId);
+        return await events.AnyAsync(
+            e => e.Kind == AlertExcursionEventKind.SupersederUnheard && e.SupersededBy == name
+                 && !events.Any(later => later.OccurredAt > e.OccurredAt
+                                         && (later.Kind == AlertExcursionEventKind.Superseded
+                                             || later.Kind == AlertExcursionEventKind.SupersessionEnded
+                                             || later.Kind == AlertExcursionEventKind.SupersederUnheard)), ct);
+    }
+
+    /// <summary>
     /// Adds the event that the open rule <paramref name="higherRuleId"/> reaches nobody and so did not silence
-    /// the alarm, unless it is the last thing the timeline says of what silences the alarm. Whether it was added.
+    /// the alarm, unless the timeline says it (<see cref="SaysSupersederUnheardAsync"/>). Whether it was added.
     /// </summary>
     public static async Task<bool> AddSupersederUnheardAsync(
         NocturneDbContext db, Guid excursionId, DateTime at, Guid higherRuleId, CancellationToken ct)
     {
-        var name = await NameOfAsync(db, higherRuleId, ct);
-        var events = db.AlertExcursionEvents.AsNoTracking().Where(e => e.AlertExcursionId == excursionId);
-        if (await events.AnyAsync(
-                e => e.Kind == AlertExcursionEventKind.SupersederUnheard && e.SupersededBy == name
-                     && !events.Any(later => later.OccurredAt > e.OccurredAt
-                                             && (later.Kind == AlertExcursionEventKind.Superseded
-                                                 || later.Kind == AlertExcursionEventKind.SupersessionEnded
-                                                 || later.Kind == AlertExcursionEventKind.SupersederUnheard)), ct))
+        if (await SaysSupersederUnheardAsync(db, excursionId, higherRuleId, ct))
             return false;
-        AddBySystem(db, excursionId, AlertExcursionEventKind.SupersederUnheard, at).SupersededBy = name;
+        AddBySystem(db, excursionId, AlertExcursionEventKind.SupersederUnheard, at).SupersededBy =
+            await NameOfAsync(db, higherRuleId, ct);
         return true;
     }
 

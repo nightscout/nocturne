@@ -94,11 +94,17 @@ internal sealed class RustBackedAlertEngine(
         var trackerState = await trackerRepository.GetTrackerStateAsync(rule.Id, ct);
         var arrivals = await ReadArrivalsAsync(trackerState?.Answer, context, ct);
 
+        // Auto-resolve off re-arms a rule, so a rule that waits for its re-arm keeps its tree when the read of
+        // the deleted rules failed.
+        var deletedRules = context.DeletedAlertRulesUnread && trackerState?.AwaitingRearm == true
+            ? null
+            : context.DeletedAlertRules;
+
         var (response, result) = errors.Track("evaluate", () =>
         {
             var response = RustAlertEngine.Evaluate(
                 RustEnvelopeMapper.BuildRule(
-                    ruleRow, opening: trackerState?.ActiveExcursionId is null, deletedRules: context.DeletedAlertRules),
+                    ruleRow, opening: trackerState?.ActiveExcursionId is null, deletedRules: deletedRules),
                 RustEnvelopeMapper.BuildContext(context),
                 now,
                 RustEnvelopeMapper.BuildTimers(timers.FirstTrue),

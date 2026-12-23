@@ -184,7 +184,8 @@ evaluate the snooze conditions, which clears the snooze, and reports the leaf as
 with the reason `not_found` on `alert_id`. The rule's recipients get the `partly_unevaluable` notice, and
 a save that leaves the rule on is refused with a 400. A delete is refused while a tree a rule uses, the
 body or one of these, names the rule. When the backend cannot read which rules exist, it takes each rule
-such a tree names as deleted for that pass. Replay leaves out the same auto-resolve trees, by the rules
+such a tree names as deleted for that pass, except that a rule awaiting its re-arm (§6.3) keeps its
+auto-resolve tree, since turning it off would re-arm the rule and open an alert. Replay leaves out the same auto-resolve trees, by the rules
 that exist now. A rule that is turned off still exists: a tree that names one is evaluated, with that
 rule not firing.
 
@@ -2026,7 +2027,10 @@ excursion open (active or in hysteresis); and `muted`, the rules of `open` whose
 kept from being sent, until it is sent, and those with no channel that reaches anybody. The backend
 reads the second from the channels as they are at each decision and stores nothing: a channel counts,
 at whatever level it starts, while it is active in the state the alert pages show
-(`AlertChannelStates`) and the bot has not said that it lacks its platform. In-app counts as any other
+(`AlertChannelStates`) and the bot reaches its platform and was heard from in the last 2 minutes. A
+channel on Nocturne Relay counts whatever the relay does, since the fallback channels carry its alert.
+When the members a channel goes to cannot be read, no silence begins or ends, and a rule that has
+only such channels silences no alert that opens meanwhile. In-app counts as any other
 channel does, so only for a rule that has such a channel. A rule without an entry in `severities` is
 compared with none. The engine reads a rule that no open rule reaches as not silent. It names the open
 rule that silences: of several, the one the fewest steps away, then the most severe, then the lowest
@@ -2509,7 +2513,7 @@ The alert is sent when all of this holds, and otherwise the next sweep asks agai
 - the rule is enabled and evaluated (§7, first paragraph), and an evaluation now finds its root true
   and does not close it. The glucose in that evaluation is the newest reading while it is at most
   12 minutes old, and is otherwise absent, so a glucose rule waits for a reading that shows the
-  condition;
+  condition. A root that is unknown does not count as true, whatever `on_unknown` says;
 - the time zone of a scheduled Do Not Disturb could be read, since without it the end is a guess.
 
 It is the opening's own dispatch, at level 0, and not a re-notification: one write clears the mark

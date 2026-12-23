@@ -144,7 +144,7 @@ internal sealed class AlertSnoozeService(
             {
                 Type = RustLifecycleActionType.SnoozeLapsed,
                 ConditionType = AlertConditionTypeNames.ToWireString(AlertRuleMapper.Readable(ruleEntity.ConditionType)),
-                Supersession = RustEnvelopeMapper.BuildSupersession(await supersession.ReadAsync([], ct)),
+                Supersession = RustEnvelopeMapper.BuildSupersession(await supersession.ReadAsync(ct)),
             },
             now,
             ruleEntity.Id,

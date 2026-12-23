@@ -738,6 +738,7 @@ public partial class SensorContextEnricherTests
         var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [Reading(deleted), Reading(stored)], CancellationToken.None);
 
         enriched.DeletedAlertRules.Should().BeEquivalentTo(readFails ? new[] { deleted, stored } : [deleted]);
+        enriched.DeletedAlertRulesUnread.Should().Be(readFails);
     }
 
     [Fact]
