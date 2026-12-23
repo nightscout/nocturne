@@ -49,6 +49,10 @@ public class GlookoPumpEventMapperTests
     [InlineData("pod_change", DeviceEventType.PodChange)]
     [InlineData("rewind", DeviceEventType.Rewind)]
     [InlineData("pump_suspend", DeviceEventType.PumpSuspend)]
+    [InlineData("pump_resume", DeviceEventType.PumpResume)]
+    [InlineData("pod_activated", DeviceEventType.PodActivated)]
+    [InlineData("pod_deactivated", DeviceEventType.PodDeactivated)]
+    [InlineData("insulin_change", DeviceEventType.InsulinChange)]
     [InlineData("time_changed", DeviceEventType.TimeChanged)]
     public void MapsVariousKnownTypes(string type, DeviceEventType expected)
     {

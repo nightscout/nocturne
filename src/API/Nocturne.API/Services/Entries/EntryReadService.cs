@@ -81,7 +81,7 @@ internal class EntryReadService : IEntryStore
         var descending = !query.ReverseResults;
         var sort = query.SortField;
         var (source, excludeDemo) = ResolveDemoFilter();
-        var parsed = FindQuery.Parse(query.Find);
+        var parsed = FindQuery.Parse(query.Find).WithStoredDevice();
         var find = query.IncludesDeletedWhenNamed ? parsed : parsed.OnlyValid();
 
         if (ModifiedSearch.CursorFor(find, sort, descending) is { } after)
@@ -391,7 +391,7 @@ internal class EntryReadService : IEntryStore
     /// <inheritdoc />
     public async Task<long> CountAsync(string? find = null, string? type = null, CancellationToken ct = default)
     {
-        var findQuery = FindQuery.Parse(find);
+        var findQuery = FindQuery.Parse(find).WithStoredDevice();
         if (ResolveTimeRange(new EntryQuery { Find = find }, findQuery) is not var (from, to))
             return 0;
         var effectiveType = !string.IsNullOrEmpty(type) ? type : findQuery.GetEqualityValue("type");
@@ -865,6 +865,7 @@ internal class EntryReadService : IEntryStore
         IReadOnlyList<SensorGlucose> candidates, EntryDuplicateProbe probe)
     {
         var (from, to) = MillisecondOf(probe.Mills);
+        var device = ColumnText.DeviceOrApp(probe.Device);
 
         for (var i = NewestBefore(candidates, to); i < candidates.Count; i++)
         {
@@ -875,8 +876,8 @@ internal class EntryReadService : IEntryStore
             // reading at another time as a duplicate and drop a real one.
             if (candidate.Timestamp >= to)
                 continue;
-            if (probe.Device is not null
-                && !string.Equals(candidate.Device, probe.Device, StringComparison.Ordinal))
+            if (device is not null
+                && !string.Equals(candidate.Device, device, StringComparison.Ordinal))
                 continue;
             return candidate;
         }

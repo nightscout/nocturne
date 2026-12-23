@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
@@ -29,6 +30,18 @@ public class AlertExcursionMuteEntity : ITenantScoped, IEntityCreated
 
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <inheritdoc cref="AlertExcursionEntity.AcknowledgedApp"/>
+    [Column("app")]
+    [MaxLength(ColumnLengths.AlertExcursionMute.App)]
+    public string? App { get; set; }
+
+    /// <summary>
+    /// When the member gave the mute, under the rule of <see cref="AlertExcursionEntity.AcknowledgementGivenAt"/>.
+    /// <see cref="CreatedAt"/> is when it arrived.
+    /// </summary>
+    [Column("given_at")]
+    public DateTime? GivenAt { get; set; }
 
     public AlertExcursionEntity? AlertExcursion { get; set; }
 
