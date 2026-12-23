@@ -94,7 +94,13 @@ When an alert card appears in the app, it offers:
   An acknowledgement does not last through a gap in the data. If the data stops
   for more than 30 minutes and the condition is still true when it comes back,
   the acknowledgement ends and the alert is sent again. Nobody could see what
-  happened in the gap.
+  happened in the gap. There are exceptions:
+  - If the missing readings arrive later, a gap of up to about an hour may not
+    count.
+  - If your readings always arrive more than 30 minutes late, a gap does not end
+    an acknowledgement.
+  - A snooze still runs to its end, and Do not disturb still holds back the
+    alerts it covers.
 - **Mute for me** appears instead of Acknowledge for someone who does not have
   permission to manage alerts, such as a family member with view access. It stops
   the alert notifying **them**, and changes nothing for anyone else.
