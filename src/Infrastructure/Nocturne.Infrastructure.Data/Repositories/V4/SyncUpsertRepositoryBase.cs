@@ -112,11 +112,11 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 else
                     await SaveWriteAsync(ctx, existing, before.Timestamp, promoted, ct);
                 var upserted = hidden ? AsSent(entity, existing) : ToDomain(existing);
+                if (regrouped.Count > 0)
+                    await ReportWrittenAsync(regrouped);
                 // A single explicit upsert always broadcasts (no material-change gate on the single path).
                 await RaiseBroadcastAsync([], [upserted], [], origin, ct, vacated: [before], hidden: HiddenCopies([existing]));
                 await AnnouncePromotedAsync(promoted, [existing.Id], origin, ct);
-                if (regrouped.Count > 0)
-                    await ReportWrittenAsync(regrouped);
                 return new SyncUpsert<TModel>(upserted, Created: false);
             }
         }
