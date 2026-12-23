@@ -1467,6 +1467,16 @@ internal static class LegacyTreatmentTables
                 .Where(c => c.CorrelationId != null).Select(c => c.CorrelationId));
 
     /// <summary>
+    /// The correlation ids of the boluses and carb intakes a person or an app deleted. A calculation left without its
+    /// dose is served without the carbs it was given, which the delete took away. One the system replaced, as when an
+    /// upload turns a wizard with insulin into one without, leaves them: that upload sent them.
+    /// </summary>
+    internal static IQueryable<Guid?> CorrelationsOfDosesTakenAway(NocturneDbContext context) =>
+        context.Boluses.UserTombstones().Where(b => b.CorrelationId != null).Select(b => b.CorrelationId)
+            .Concat(context.CarbIntakes.UserTombstones().Where(CarbIntakeRepository.ServedToLoops)
+                .Where(c => c.CorrelationId != null).Select(c => c.CorrelationId));
+
+    /// <summary>
     /// The times of the newest <paramref name="count"/> boluses and temp basals reads show in the window, bounds
     /// inclusive, newest first.
     /// </summary>
@@ -1649,7 +1659,8 @@ internal static class LegacyTreatmentTables
     /// <c>sites</c> holds the live <see cref="SitePlacement"/> of a device event, by event id, served
     /// as its <c>location</c> and <c>arrow</c>; an event with none is served neither.
     /// <c>calculations</c> holds the bolus calculations served as part of a dose
-    /// (<see cref="CalculationsServedWithDose"/>), each on the treatment of the dose <see cref="DoseOf"/> names.
+    /// (<see cref="CalculationsServedWithDose"/>), each on the treatment of the dose <see cref="DoseOf"/> names, and
+    /// <c>dosesTakenAway</c> the <see cref="CorrelationsOfDosesTakenAway"/>.
     /// </remarks>
     internal static List<Treatment> Assemble(
         IReadOnlyList<FetchedRecord> rows,
@@ -1657,7 +1668,8 @@ internal static class LegacyTreatmentTables
         IReadOnlyDictionary<string, string>? notes = null,
         IReadOnlyDictionary<string, string>? deletedNotes = null,
         IReadOnlyDictionary<Guid, SiteState>? sites = null,
-        IReadOnlyCollection<FetchedRecord>? calculations = null)
+        IReadOnlyCollection<FetchedRecord>? calculations = null,
+        IReadOnlySet<Guid>? dosesTakenAway = null)
     {
         var treatments = new List<Treatment>();
         var calculated = ByDose(rows, calculations ?? []);
@@ -1671,6 +1683,8 @@ internal static class LegacyTreatmentTables
             var treatment = row.Table.Project(row.Record, foods);
             if (row.Record is IV4Record record)
                 UploadedBolusCalc.Restore(treatment, record.AdditionalProperties);
+            if (row.Record is BolusCalculation { CorrelationId: { } correlationId } && dosesTakenAway?.Contains(correlationId) == true)
+                treatment.Carbs = null;
             if (row.Record is Bolus or CarbIntake)
                 WithCalculation(treatment, (IV4Record)row.Record, calculated);
             if (row.Record is not DeviceEvent)

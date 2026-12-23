@@ -211,6 +211,50 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
         (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Which["_id"]!.GetValue<string>().Should().Be(MongoObjectId.FromGuid(calculation));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_wizard_whose_doses_a_person_deleted_is_served_without_carbs_until_one_is_restored(bool bolusFirst)
+    {
+        await UploadAsync(Wizard);
+        var bolus = await V4IdAsync("insulin/boluses");
+        var carbs = await V4IdAsync("nutrition/carbs");
+        string[] doses = ["insulin/boluses", "nutrition/carbs"];
+        foreach (var route in bolusFirst ? doses : doses.Reverse())
+            await DeleteV4Async(route);
+
+        foreach (var path in new[] { "/api/v1/treatments", "/api/v3/treatments" })
+        {
+            var left = (await ReadAsync(path)).Should().ContainSingle().Subject;
+            left["eventType"]!.GetValue<string>().Should().Be("Bolus Wizard");
+            (left["carbs"], left["insulin"]).Should().Be((null, null));
+            left["CR"]!.GetValue<double>().Should().Be(9);
+        }
+
+        var calculation = (await AuthenticatedClient.GetFromJsonAsync<JsonElement>("/api/v4/insulin/calculations")).GetProperty("data")[0];
+        calculation.GetProperty("carbInput").GetDouble().Should().Be(10, "the calculation keeps what it was given");
+
+        await RestoreAsync($"nutrition/carbs/{carbs}");
+        (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Which["carbs"]!.GetValue<double>().Should().Be(10);
+        await RestoreAsync($"insulin/boluses/{bolus}");
+        BeTheUpload((await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject);
+
+        async Task RestoreAsync(string record) =>
+            (await AuthenticatedClient.PostAsync($"/api/v4/{record}/restore", null)).IsSuccessStatusCode.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_wizard_an_app_changes_to_one_without_insulin_keeps_the_carbs_it_sends()
+    {
+        await UploadAsync(Wizard);
+
+        await UploadAsync(new { _id = Id, eventType = "Bolus Wizard", carbs = 15, created_at = Iso(At) });
+
+        var served = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
+        served["insulin"].Should().BeNull();
+        served["carbs"]!.GetValue<double>().Should().Be(15);
+    }
+
     [Fact]
     public async Task A_client_that_follows_history_holds_the_carbs_once_after_the_doses_are_deleted_and_restored()
     {
@@ -224,6 +268,7 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
         await DeleteV4Async("insulin/boluses");
         await DeleteV4Async("nutrition/carbs");
         await SyncAsync();
+        held.Values.Should().Equal(0);
         (await AuthenticatedClient.PostAsync($"/api/v4/insulin/boluses/{bolus}/restore", null)).IsSuccessStatusCode.Should().BeTrue();
         (await AuthenticatedClient.PostAsync($"/api/v4/nutrition/carbs/{carbs}/restore", null)).IsSuccessStatusCode.Should().BeTrue();
         await SyncAsync();
