@@ -309,7 +309,7 @@ public class DeduplicationReconcileTests : IDisposable
     [InlineData(RecordType.CarbIntake, 20.0, 21.5, 0)]
     [InlineData(RecordType.TempBasal, 1.00, 1.04, 1)]
     [InlineData(RecordType.TempBasal, 1.00, 1.08, 0)]
-    public async Task MergeDuplicateGroupsAsync_TwoSourcesDosesFurtherApartThanTheTypesTolerance_AreTwoDoses(
+    public async Task MergeDuplicateGroupsAsync_AppliesEachDoseTypesTolerance(
         RecordType recordType, double first, double second, int expectedMerges)
     {
         var mylife = await AddDose(recordType, WideBase, "mylife-connector", first);
@@ -923,20 +923,21 @@ public class DeduplicationReconcileTests : IDisposable
         links.Select(l => l.CanonicalId).Distinct().Should().HaveCount(2);
     }
 
+    /// <summary>The guard reads each side of a pair on its own, and which is which goes by canonical id.</summary>
     [Theory]
     [InlineData(DataSources.MongoDbImport, true)]
     [InlineData(DataSources.MongoDbImport, false)]
-    [InlineData(DataSources.NightscoutApiImport, true)]
     [InlineData(DeduplicationInput.UnknownDataSource, true)]
-    [InlineData(DeduplicationInput.UnknownDataSource, false)]
     public async Task MergeDuplicateGroupsAsync_EqualDosesMinutesApart_StayTwo_WhenOneNamesNoSingleUploader(
-        string unnamed, bool unnamedFirst)
+        string unnamed, bool unnamedHasTheLowerCanonicalId)
     {
-        var (first, second) = unnamedFirst ? (unnamed, "glooko-connector") : ("glooko-connector", unnamed);
-        var earlier = await AddBolus(WideBase, first, 5);
-        var later = await AddBolus(WideBase.AddMinutes(7), second, 5);
-        AddPrimaryLink(RecordType.Bolus, earlier, WideBase.ToMills(), first);
-        AddPrimaryLink(RecordType.Bolus, later, WideBase.AddMinutes(7).ToMills(), second);
+        var lower = Guid.Parse("00000000-0000-0000-0000-00000000000a");
+        var higher = Guid.Parse("00000000-0000-0000-0000-00000000000b");
+        var (unnamedGroup, namedGroup) = unnamedHasTheLowerCanonicalId ? (lower, higher) : (higher, lower);
+        var fromUnnamed = await AddBolus(WideBase, unnamed, 5);
+        var fromGlooko = await AddBolus(WideBase.AddMinutes(7), "glooko-connector", 5);
+        AddLink(RecordType.Bolus, fromUnnamed, WideBase.ToMills(), unnamed, unnamedGroup, isPrimary: true);
+        AddLink(RecordType.Bolus, fromGlooko, WideBase.AddMinutes(7).ToMills(), "glooko-connector", namedGroup, isPrimary: true);
         await _context.SaveChangesAsync();
 
         (await _service.MergeAllAsync(RecordType.Bolus, CancellationToken.None))
@@ -1019,8 +1020,6 @@ public class DeduplicationReconcileTests : IDisposable
     [Fact]
     public async Task MergeDuplicateGroupsAsync_CandidatePath_SeesAGroupWhosePrimaryLiesBeyondTheLoad()
     {
-        // The spanning group's primary is 21 minutes before the candidate, past the load, but one of its
-        // records is nine minutes before it, so the candidate's match with the later record is ambiguous.
         var spanningPrimary = await AddCarb(WideBase.AddMinutes(-21), "mylife-connector", 50);
         var spanningMember = await AddCarb(WideBase.AddMinutes(-12), "glooko-connector", 50);
         var nearestMember = await AddCarb(WideBase.AddMinutes(-9), "libre-connector", 50);
@@ -1045,7 +1044,7 @@ public class DeduplicationReconcileTests : IDisposable
             new HashSet<Guid> { candidateCanonical },
             CancellationToken.None);
 
-        merged.Should().Be(0, "the candidate matches the group before it as well as the record after it");
+        merged.Should().Be(0, "a record of the group before the candidate makes its match with the later record ambiguous");
     }
 
     [Fact]

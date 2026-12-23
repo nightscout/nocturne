@@ -160,9 +160,9 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
     /// More groups than one batch holds, walked in slices that each stop after a batch, and in one slice.
     /// </summary>
     [Theory]
-    [InlineData(0)]
-    [InlineData(5)]
-    public async Task The_repick_moves_and_records_every_group_of_a_type_however_often_it_stops(int sliceMinutes)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_repick_moves_and_records_every_group_of_a_type_however_often_it_stops(bool stopsAfterEachBatch)
     {
         const int groups = RelayPrimaryRepick.BatchSize + 1;
         var tenant = await SeedTenantAsync();
@@ -183,7 +183,7 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
             await DuplicateGroups.FlagAsync(seed, RecordType.Bolus, copies);
         }
 
-        await RepickToEndAsync(tenant, Mock.Of<IRecordChangePublisher>(), TimeSpan.FromMinutes(sliceMinutes));
+        await RepickToEndAsync(tenant, Mock.Of<IRecordChangePublisher>(), stopsAfterEachBatch ? TimeSpan.Zero : null);
 
         await using var check = Context(tenant);
         (await check.LinkedRecords.AsNoTracking().CountAsync(l => l.IsPrimary && l.DataSource == Device))
@@ -341,10 +341,9 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
     private async Task<IReadOnlyList<Type>> RepickToEndAsync(Guid tenant, IRecordChangePublisher changes, TimeSpan? sliceLength = null)
     {
         await using var ctx = Context(tenant);
-        var reconciler = new DuplicateReconciler(ctx.AsFactory(), NullLogger<DuplicateReconciler>.Instance, changes)
-        {
-            RepickSliceLength = sliceLength ?? TimeSpan.FromMinutes(5),
-        };
+        var reconciler = sliceLength is { } length
+            ? new DuplicateReconciler(ctx.AsFactory(), NullLogger<DuplicateReconciler>.Instance, changes) { RepickSliceLength = length }
+            : DeduplicationModules.Reconciler(ctx.AsFactory(), changes: changes);
         var slice = await reconciler.RepickRelayPrimariesAsync(null);
         List<Type> moved = [.. slice.MovedModels];
         while (slice.Next is { } next)

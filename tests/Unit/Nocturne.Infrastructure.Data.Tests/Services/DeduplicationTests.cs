@@ -1634,10 +1634,14 @@ public class DeduplicationTests : IDisposable
         [RecordType.BolusCalculation] = (at, source) => CreateBolusCalculation(at, 45, source),
     };
 
-    public static TheoryData<RecordType> WideMatchableTypes => [.. DuplicateMatching.WideMatchableTypes];
+    public static TheoryData<RecordType> TypesSplitByDrift => [.. SplitByDrift.Keys];
+
+    [Fact]
+    public void EveryWideMatchableType_IsOneAFullRunIsShownToHeal() =>
+        DuplicateMatching.WideMatchableTypes.Should().BeEquivalentTo(SplitByDrift.Keys);
 
     [Theory]
-    [MemberData(nameof(WideMatchableTypes))]
+    [MemberData(nameof(TypesSplitByDrift))]
     public async Task AFullRun_HealsPreExistingCrossSourceGroups(RecordType recordType)
     {
         await using var context = NewContext();
