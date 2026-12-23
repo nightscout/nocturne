@@ -378,7 +378,7 @@ public record CreateOidcProviderRequest(
 /// <param name="ClientId">The ID the provider gave this app. For Apple, the Services ID.</param>
 /// <param name="ClientSecret">The secret the provider gave this app; for Apple, the <c>.p8</c> private key. Null keeps the stored one.</param>
 /// <param name="Scopes">The OAuth2 scopes a sign-in asks the provider for. Null keeps the stored ones.</param>
-/// <param name="ClaimMappings">The Nocturne claim name for each claim name of the provider. Null keeps the stored ones.</param>
+/// <param name="ClaimMappings">Kept with the provider and returned with it; a sign-in does not read them. Null keeps the stored ones.</param>
 /// <param name="DefaultRoles">The roles a new user from this provider gets. Null keeps the stored ones.</param>
 /// <param name="IsEnabled">Whether people can sign in through the provider; true when left out.</param>
 /// <param name="DisplayOrder">The provider's place on the sign-in page, lowest first; 0 when left out.</param>

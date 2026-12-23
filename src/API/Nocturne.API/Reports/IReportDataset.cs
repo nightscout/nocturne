@@ -428,7 +428,7 @@ internal interface IReportDataset
 /// <param name="RunCache">The reads the run shares between its panels; null outside a run.</param>
 /// <param name="Now">The instant the runner resolved <see cref="From"/> and <see cref="To"/> against; null outside a run.</param>
 /// <param name="X">The field a chart layer lays along, for a dataset whose rows take the shape they are drawn in.</param>
-/// <param name="Zone">The tenant's time zone, for times written in words; those are in UTC when it is null.</param>
+/// <param name="Zone">The time zone days are cut in and times are written in. When it is null, words use UTC and a dataset that cuts days resolves the tenant's own zone.</param>
 /// <param name="Fields">The fields the read is for, so a dataset can skip work no one draws; null when none are named.</param>
 /// <param name="Whole">Whether to read every row, for a derived source, rather than thin the rows to a point budget.</param>
 /// <param name="Hour12">Whether the tenant reads a 12-hour clock, for times written in words; null when it chose none.</param>

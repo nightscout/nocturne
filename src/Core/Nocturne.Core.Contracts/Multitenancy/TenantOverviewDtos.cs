@@ -68,7 +68,7 @@ public enum OverviewRuleSet
 /// <param name="LastReadingAt">
 /// When the latest reading was taken; null when there is none the caller may read.
 /// </param>
-/// <param name="Latest">The latest reading, or null when there is none the caller may read.</param>
+/// <param name="Latest">The latest reading, or null when there is none the caller may read or the read of the person failed.</param>
 /// <param name="Status">
 /// How the latest reading stands against <paramref name="Thresholds"/>, or that it is stale.
 /// </param>
