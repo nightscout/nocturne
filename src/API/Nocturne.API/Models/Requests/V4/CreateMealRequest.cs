@@ -41,6 +41,12 @@ public class CreateMealRequest : IV4RecordHeader
     public double? Duration { get; set; }
 
     /// <summary>
+    /// For a dual bolus, the units of <see cref="Insulin"/> given at once; the rest is given evenly over
+    /// <see cref="Duration"/>. Without it, insulin on board counts the whole bolus as given at its start.
+    /// </summary>
+    public double? ImmediateInsulin { get; set; }
+
+    /// <summary>
     /// Expected carb absorption duration in minutes.
     /// </summary>
     public int? AbsorptionTime { get; set; }

@@ -84,6 +84,8 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
                 + (isExtended ? Amount(bolex, "InsulinRequested") : 0);
             var isAutomatic = options is "Automatic Bolus" or "Eating Soon Automatic Bolus";
 
+            var bolusType = isExtended ? (standardPercent > 0 ? BolusType.Dual : BolusType.Square) : BolusType.Normal;
+
             if (delivered is { } insulin)
                 result.Boluses.Add(new Bolus
                 {
@@ -96,10 +98,11 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
                     Insulin = TandemMapHelpers.Round2(insulin),
                     Programmed = Rounded(requested),
                     Delivered = TandemMapHelpers.Round2(insulin),
-                    BolusType = isExtended ? (standardPercent > 0 ? BolusType.Dual : BolusType.Square) : BolusType.Normal,
+                    BolusType = bolusType,
                     Automatic = isAutomatic,
                     Kind = isAutomatic ? BolusKind.Algorithm : BolusKind.Manual,
                     Duration = duration > 0 ? duration : null,
+                    ImmediateInsulin = bolusType is BolusType.Dual ? Rounded(Amount(completed, "InsulinDelivered")) : null,
                     PumpRecordId = seqNums,
                     AdditionalProperties = BuildNotes(options, msg2),
                 });

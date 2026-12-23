@@ -1,0 +1,242 @@
+using Nocturne.Core.Clinical.Treatments;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Basal;
+using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Mocks;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
+
+namespace Nocturne.Core.Clinical.Tests.Treatments;
+
+/// <summary>
+/// Insulin on board of an extended bolus, at a DIA of 3 hours on the iob.js curve. The expected values are
+/// <c>sum(units of a 5 minute part * curve(age of the part))</c>, worked out apart from the calculator.
+/// </summary>
+public class ExtendedBolusIobTests
+{
+    private const long Minute = 60_000;
+    private const long Start = 1_750_000_200_000;
+
+    private readonly IobCalculator _calculator;
+
+    public ExtendedBolusIobTests()
+    {
+        var therapySettings = new Mock<ITherapySettingsResolver>();
+        therapySettings
+            .Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(3.0);
+        var sensitivity = new Mock<ISensitivityResolver>();
+        sensitivity
+            .Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(95.0);
+        _calculator = new IobCalculator(
+            therapySettings.Object,
+            sensitivity.Object,
+            MockBasalSegments.Flat(1.0).Object,
+            new Mock<IApsSnapshotRepository>().Object,
+            new Mock<IPumpSnapshotRepository>().Object,
+            MockStateSpans.Empty().Object);
+    }
+
+    private static Bolus Bolus(
+        double insulin, BolusType? type, double? minutes, double? immediate = null, double? programmed = null) => new()
+    {
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start).UtcDateTime,
+        Insulin = insulin,
+        BolusType = type,
+        Duration = minutes,
+        ImmediateInsulin = immediate,
+        Programmed = programmed,
+    };
+
+    private static TherapySnapshot Snapshot(double? dia = 3.0) => new(
+        dia: dia, carbsPerHour: 30.0, timezone: null, ccpPercentage: null, ccpTimeshiftMs: 0,
+        sensitivityEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }],
+        carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 10.0 }]);
+
+    private double? IobAt(Bolus bolus, double minutes) => _calculator.FromBoluses([bolus], Start + (long)(minutes * Minute)).Iob;
+
+    /// <summary>The worked example: 6 U over four hours. Counted whole at its start it read 5.533, 1.048, 0 and 0 U.</summary>
+    [Theory]
+    [InlineData(30, 0.724)]
+    [InlineData(120, 1.927)]
+    [InlineData(240, 2.0)]
+    [InlineData(300, 0.669)]
+    [InlineData(420, 0.0)]
+    public void A_square_bolus_counts_in_parts_over_its_duration(double minutes, double expected)
+    {
+        IobAt(Bolus(6, BolusType.Square, 240), minutes).Should().BeApproximately(expected, 0.0005);
+    }
+
+    [Theory]
+    [InlineData(30, 5.533)]
+    [InlineData(120, 1.048)]
+    [InlineData(240, 0.0)]
+    public void A_normal_bolus_counts_from_its_start(double minutes, double expected)
+    {
+        IobAt(Bolus(6, BolusType.Normal, null), minutes).Should().BeApproximately(expected, 0.0005);
+        IobAt(Bolus(6, null, null), minutes).Should().BeApproximately(expected, 0.0005);
+    }
+
+    /// <summary>Nightscout's Combo Bolus sends the part given at once as its insulin, beside the duration of the rest.</summary>
+    [Fact]
+    public void A_duration_with_no_type_does_not_spread_the_insulin()
+    {
+        var result = _calculator.FromBoluses([Bolus(6, null, 240)], Start + 30 * Minute);
+
+        result.Iob.Should().BeApproximately(5.533, 0.0005);
+        result.ExtendedBolusCountedWhole.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(30, 2.327)]
+    [InlineData(120, 1.634)]
+    [InlineData(240, 1.333)]
+    public void A_dual_bolus_counts_its_immediate_part_at_once_and_the_rest_in_parts(double minutes, double expected)
+    {
+        var result = _calculator.FromBoluses([Bolus(6, BolusType.Dual, 240, immediate: 2)], Start + (long)minutes * Minute);
+
+        result.Iob.Should().BeApproximately(expected, 0.0005);
+        result.ExtendedBolusCountedWhole.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(BolusType.Dual, 240d, null)]
+    [InlineData(BolusType.Dual, null, 2d)]
+    [InlineData(BolusType.Square, null, null)]
+    [InlineData(BolusType.Square, 0d, null)]
+    [InlineData(BolusType.Square, 721d, null)]
+    public void An_extended_bolus_of_unknown_shape_counts_from_its_start_and_says_so(
+        BolusType type, double? minutes, double? immediate)
+    {
+        var bolus = Bolus(6, type, minutes, immediate);
+
+        var acting = _calculator.FromBoluses([bolus], Start + 30 * Minute);
+        acting.Iob.Should().BeApproximately(5.533, 0.0005);
+        acting.ExtendedBolusCountedWhole.Should().BeTrue();
+        _calculator.FromBoluses([bolus], Start + 240 * Minute).ExtendedBolusCountedWhole
+            .Should().BeFalse("none of it is left in the sum");
+    }
+
+    [Fact]
+    public async Task The_total_says_that_it_counts_an_extended_bolus_whole()
+    {
+        var total = await _calculator.CalculateTotalAsync(
+            [Bolus(6, BolusType.Dual, 240), Bolus(1, null, null)], null, PumpSuspensions.None, Start + 30 * Minute);
+
+        total.ExtendedBolusCountedWhole.Should().BeTrue();
+    }
+
+    /// <summary>Stopped at half its dose after half its time, at the rate it was programmed with.</summary>
+    [Theory]
+    [InlineData(120, 1.927)]
+    [InlineData(180, 0.669)]
+    public void One_stopped_early_ran_only_for_its_share_of_the_duration(double minutes, double expected)
+    {
+        IobAt(Bolus(3, BolusType.Square, 240, programmed: 6), minutes).Should().BeApproximately(expected, 0.0005);
+    }
+
+    [Fact]
+    public void Half_of_it_is_given_at_half_its_duration_in_equal_parts()
+    {
+        var steps = BolusDelivery.Of(Bolus(6, BolusType.Square, 240)).Steps(Start + 120 * Minute).ToList();
+
+        steps.Should().HaveCount(24);
+        steps.Should().OnlyContain(s => Math.Abs(s.Units - 0.125) < 1e-9);
+        steps.Sum(s => s.Units).Should().BeApproximately(3.0, 1e-9);
+        steps.Select(s => s.Mills).Should().Equal(Enumerable.Range(0, 24).Select(i => Start + i * 5 * Minute));
+    }
+
+    [Theory]
+    [InlineData(2, 0.05)]
+    [InlineData(32, 0.8)]
+    [InlineData(240, 6.0)]
+    [InlineData(600, 6.0)]
+    public void Only_what_was_given_by_the_time_asked_about_counts(double minutes, double given)
+    {
+        var bolus = Bolus(6, BolusType.Square, 240);
+        var until = Start + (long)(minutes * Minute);
+
+        BolusDelivery.Of(bolus).Steps(until).Sum(s => s.Units).Should().BeApproximately(given, 1e-9);
+        IobAt(bolus, minutes).Should().BeLessThanOrEqualTo(given);
+    }
+
+    /// <summary>The carb delay reads the activity at a later time; what the bolus is still to give is not in it.</summary>
+    [Fact]
+    public void Nothing_given_after_the_cutoff_counts_at_a_later_time()
+    {
+        var given = Bolus(3, BolusType.Square, 120);
+        var running = Bolus(6, BolusType.Square, 240);
+        var (cutoff, later) = (Start + 120 * Minute, Start + 180 * Minute);
+
+        var expected = _calculator.FromBoluses([given], Snapshot(), later, later);
+        var actual = _calculator.FromBoluses([running], Snapshot(), later, cutoff);
+
+        actual.Iob.Should().Be(expected.Iob).And.BeApproximately(0.669, 0.0005);
+        actual.Activity.Should().BeApproximately(expected.Activity!.Value, 1e-9);
+    }
+
+    [Fact]
+    public async Task The_total_at_a_later_time_leaves_out_what_was_not_given_yet()
+    {
+        var total = await _calculator.CalculateTotalAsync(
+            [Bolus(6, BolusType.Square, 240)], null, PumpSuspensions.None, Start + 180 * Minute, deliveredUntil: Start + 120 * Minute);
+
+        total.BolusIob.Should().BeApproximately(0.669, 0.0005);
+    }
+
+    [Fact]
+    public void With_no_insulin_action_time_it_is_unknown()
+    {
+        _calculator.FromBoluses([Bolus(6, BolusType.Square, 240)], Snapshot(dia: null), Start + 30 * Minute, Start + 30 * Minute)
+            .Iob.Should().BeNull();
+    }
+
+    private List<IobCobTick> Series(IEnumerable<Bolus> boluses, long from, long to, long now, double? dia = 3.0, ICobCalculator? cob = null) =>
+        IobCobSeries.Build(
+            _calculator, cob ?? new Mock<ICobCalculator>(MockBehavior.Strict).Object, boluses, [], null, PumpSuspensions.None,
+            new TherapyTimeline([new TherapySegment(Start - 1440 * Minute, Start + 2880 * Minute, Snapshot(dia))]),
+            new ScheduledBasal([], []), null, from, to, now, 5 * Minute);
+
+    /// <summary>A normal bolus after it keeps its own window: neither hides the other.</summary>
+    [Fact]
+    public void Every_tick_of_a_series_agrees_with_the_total_at_that_time()
+    {
+        var later = Bolus(2, null, null);
+        later.Timestamp = later.Timestamp.AddMinutes(60);
+        List<Bolus> boluses = [later, Bolus(6, BolusType.Square, 480)];
+        var end = Start + 780 * Minute;
+
+        var ticks = Series(boluses, Start - 10 * Minute, end, end);
+
+        ticks.Should().OnlyContain(t => t.Iob == _calculator.FromBoluses(boluses, t.Mills).Iob);
+        ticks.Single(t => t.Mills == Start + 480 * Minute).Iob.Should().BeGreaterThan(0.9, "it ended just now, 8 hours after its start");
+        ticks[^1].Iob.Should().Be(0);
+    }
+
+    [Fact]
+    public void A_series_past_the_present_counts_no_insulin_that_is_still_to_be_given()
+    {
+        var now = Start + 120 * Minute;
+
+        var ticks = Series([Bolus(6, BolusType.Square, 240)], now, now + 60 * Minute, now);
+
+        ticks[0].Iob.Should().BeApproximately(1.927, 0.0005);
+        ticks[^1].Iob.Should().BeApproximately(0.669, 0.0005);
+    }
+
+    [Fact]
+    public void An_extended_bolus_does_not_keep_an_earlier_normal_one_in_the_window()
+    {
+        // With no action time a bolus makes every tick it can reach, 8 hours, unknown.
+        var own = Bolus(6, BolusType.Square, 720);
+        own.InsulinContext = new TreatmentInsulinContext { PatientInsulinId = Guid.Empty, InsulinName = "x", Dia = 5, Peak = 75 };
+        var end = Start + 600 * Minute;
+
+        var ticks = Series([own, Bolus(1, null, null)], end, end, end, dia: null);
+
+        ticks.Single().Iob.Should().BeGreaterThan(0);
+    }
+}

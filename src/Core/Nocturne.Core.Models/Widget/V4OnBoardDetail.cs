@@ -38,6 +38,13 @@ public class V4OnBoardDetail
     public double? BasalIob { get; set; }
 
     /// <summary>
+    /// Whether a calculated insulin on board counts an extended bolus as given at its start, because its parts or
+    /// its length are not known. The figure is then too high early in that bolus and too low later. False for carbs.
+    /// </summary>
+    [JsonPropertyName("extendedBolusCountedWhole")]
+    public bool ExtendedBolusCountedWhole { get; set; }
+
+    /// <summary>
     /// The last instant the figure holds when nothing newer arrives, in milliseconds since Unix epoch by the
     /// server's clock. After it the figure is unknown.
     /// </summary>

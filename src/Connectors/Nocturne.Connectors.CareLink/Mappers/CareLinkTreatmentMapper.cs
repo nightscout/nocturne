@@ -85,6 +85,7 @@ public static class CareLinkTreatmentMapper
                 Duration = bolusType is BolusType.Square or BolusType.Dual
                     ? marker.ProgrammedDuration
                     : null,
+                ImmediateInsulin = bolusType is BolusType.Dual ? marker.DeliveredFastAmount : null,
                 SyncIdentifier = $"carelink:insulin:{idPart}:{mills}",
             });
         }

@@ -47,17 +47,18 @@ public readonly record struct BolusDelivery(
         if (insulin <= 0 || bolus.BolusType is not (BolusType.Square or BolusType.Dual))
             return whole;
 
-        var atStart = bolus.BolusType is BolusType.Square ? 0 : bolus.ImmediateInsulin;
-        if (atStart is not >= 0 || bolus.Duration is not > 0 || bolus.Duration > Bolus.MaxExtendedDuration.TotalMinutes)
+        if ((bolus.BolusType is BolusType.Square ? 0 : bolus.ImmediateInsulin) is not (>= 0 and var atStart))
             return whole with { ShapeUnknown = true };
 
-        var extended = insulin - atStart.Value;
+        var extended = insulin - atStart;
         if (extended <= 0)
             return whole;
+        if (bolus.Duration is not > 0 || bolus.Duration > Bolus.MaxExtendedDuration.TotalMinutes)
+            return whole with { ShapeUnknown = true };
 
         var ranFor = bolus.Programmed - atStart is { } programmed && programmed > extended ? extended / programmed : 1;
         return new BolusDelivery(
-            bolus.Mills, atStart.Value, extended, Math.Max(1, (long)Math.Round(bolus.Duration.Value * 60_000 * ranFor)), false);
+            bolus.Mills, atStart, extended, Math.Max(1, (long)Math.Round(bolus.Duration.Value * 60_000 * ranFor)), false);
     }
 
     /// <summary>

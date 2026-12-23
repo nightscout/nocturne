@@ -81,6 +81,12 @@ public class CreateBolusRequest : IBulkUpsertRequest
     public double? Duration { get; set; }
 
     /// <summary>
+    /// For a dual bolus, the units of <see cref="Insulin"/> given at once; the rest is given evenly over
+    /// <see cref="Duration"/>. Without it, insulin on board counts the whole bolus as given at its start.
+    /// </summary>
+    public double? ImmediateInsulin { get; set; }
+
+    /// <summary>
     /// Upstream sync identifier for deduplication, paired with <see cref="DataSource"/>.
     /// </summary>
     public string? SyncIdentifier { get; set; }

@@ -1048,6 +1048,22 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         };
     }
 
+    /// <summary>
+    /// A bolus is served without its duration and the part given at once, and with its type only when its uploader
+    /// sent one, so an edit that states no other type and no duration keeps how the stored bolus was delivered.
+    /// </summary>
+    internal static void KeepStoredDelivery(V4Models.Bolus model, Treatment treatment, V4Models.Bolus? stored)
+    {
+        if (stored is null
+            || treatment.Duration is > 0
+            || (model.BolusType is not null && model.BolusType != stored.BolusType))
+            return;
+
+        (model.BolusType, model.Duration, model.ImmediateInsulin) = (stored.BolusType, stored.Duration, stored.ImmediateInsulin);
+        if (model.Insulin == stored.Insulin)
+            (model.Programmed, model.Delivered) = (model.Programmed ?? stored.Programmed, model.Delivered ?? stored.Delivered);
+    }
+
     internal static V4Models.CarbIntake MapToCarbIntake(Treatment treatment, Guid? correlationId, bool keepEventType = true)
     {
         return new V4Models.CarbIntake
@@ -3713,6 +3729,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 bolus.Kind = V4Models.BolusKind.Algorithm;
                 bolus.Automatic = true;
             }
+            if (edit)
+                KeepStoredDelivery(bolus, treatment, StoredUnder(stored.Of<V4Models.Bolus>(), id));
             Attributed(bolus, stored.Of<V4Models.Bolus>(), (m, d) => m.DeviceId = d);
             TakeStoredOrAddedKey(bolus);
         }

@@ -1229,7 +1229,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     /// <summary>
     /// Maps the SSV2 <c>pumps/extended_boluses</c> feed to <see cref="Bolus"/> records. An extended bolus
     /// has an immediate portion (<c>initialDelivery</c>) plus a portion delivered over a duration
-    /// (<c>extendedDelivery</c> across <c>extendedBolusDuration</c>): both present → Dual, otherwise Square.
+    /// (<c>extendedDelivery</c> across <c>extendedBolusDuration</c>): with an immediate portion it is Dual, otherwise Square.
     /// Net-new — the v3 graph has no extended-bolus series. Keyed on the stable Glooko guid (raw-timestamp
     /// hash fallback); soft-delete aware. (Carbs on an extended meal bolus are not decomposed here yet.)
     /// </summary>
@@ -1251,7 +1251,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 var rawTimestamp = _timeMapper.GetRawGlookoDate(eb.Timestamp, eb.PumpTimestamp);
                 var correctedTimestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp);
 
-                var bolusType = initial > 0 && extended > 0 ? V4BolusType.Dual : V4BolusType.Square;
+                var bolusType = initial > 0 ? V4BolusType.Dual : V4BolusType.Square;
 
                 var legacyId = !string.IsNullOrEmpty(eb.Guid)
                     ? LegacyIds.Of("extended_bolus", eb.Guid)
@@ -1266,6 +1266,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     Insulin = total,
                     BolusType = bolusType,
                     Duration = eb.ExtendedBolusDuration > 0 ? eb.ExtendedBolusDuration : null,
+                    ImmediateInsulin = bolusType is V4BolusType.Dual ? initial : null,
                     Automatic = false,
                 });
             }

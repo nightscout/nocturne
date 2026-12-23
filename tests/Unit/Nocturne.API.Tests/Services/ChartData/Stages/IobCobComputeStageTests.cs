@@ -88,7 +88,7 @@ public class IobCobComputeStageTests
         };
         var pieceEnds = new List<long>();
         _mockIobCalculator
-            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns(new IobResult { Iob = 0 });
         _mockIobCalculator
             .Setup(s => s.FromTempBasals(It.IsAny<List<TempBasal>>(), It.IsAny<TherapySnapshot>(), It.IsAny<Func<TempBasal, long, double?>>(), It.IsAny<long>(), It.IsAny<long>()))
@@ -138,7 +138,7 @@ public class IobCobComputeStageTests
         };
 
         _mockIobCalculator
-            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns(new IobResult { Iob = 2.0 });
 
         _mockIobCalculator
@@ -203,7 +203,7 @@ public class IobCobComputeStageTests
 
         // Assert — IOB/COB calculators should never be called with no data
         _mockIobCalculator.Verify(
-            s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()),
+            s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()),
             Times.Never
         );
         _mockCobCalculator.Verify(
@@ -368,7 +368,7 @@ public class IobCobComputeStageTests
         result.IobSeries.Should().AllSatisfy(p => p.Value.Should().Be(1.25));
         result.CobSeries.Should().AllSatisfy(p => p.Value.Should().Be(18.0));
         _mockIobCalculator.Verify(
-            s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()),
+            s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()),
             Times.Never
         );
         _mockCobCalculator.Verify(
@@ -387,7 +387,7 @@ public class IobCobComputeStageTests
         const int intervalMinutes = 5;
 
         _mockIobCalculator
-            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns(new IobResult { Iob = 2.0 });
         _mockCobCalculator
             .Setup(s => s.FromCarbIntakes(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<TherapySnapshot>(), It.IsAny<Func<TempBasal, long, double?>>(), It.IsAny<long>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>()))
@@ -466,7 +466,7 @@ public class IobCobComputeStageTests
         const int intervalMinutes = 5;
 
         _mockIobCalculator
-            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns(new IobResult { Iob = 2.0 });
 
         var baseContext = new ChartDataContext
@@ -606,7 +606,7 @@ public class IobCobComputeStageTests
             DateTimeOffset.FromUnixTimeMilliseconds(start + 7 * minute).UtcDateTime, 1.5)];
         var calculated = 2.0;
         _mockIobCalculator
-            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns(() => new IobResult { Iob = calculated });
 
         List<double> At(long now) => _stage
@@ -636,7 +636,7 @@ public class IobCobComputeStageTests
             Insulin = 3.0,
         }];
         _mockIobCalculator
-            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns(new IobResult());
 
         var (iobSeries, _, minIob, maxIob, _, _) = _stage.BuildIobCobSeries(
@@ -660,7 +660,7 @@ public class IobCobComputeStageTests
             Insulin = 3.0,
         }];
         _mockIobCalculator
-            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns(new IobResult { Iob = 2.0 });
 
         List<long> TicksFrom(long start) => _stage
@@ -678,7 +678,7 @@ public class IobCobComputeStageTests
     public async Task ExecuteAsync_NewPumpSnapshot_InvalidatesCachedSeries()
     {
         _mockIobCalculator
-            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns(new IobResult { Iob = 2.0 });
         var baseContext = new ChartDataContext
         {
@@ -727,7 +727,7 @@ public class IobCobComputeStageTests
             TempBasalList = [],
         };
         void IobIs(double iob) => _mockIobCalculator
-            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns(new IobResult { Iob = iob });
         var narrowed = CreateStage(NarrowedReaders.Cache(reader, _cache));
 
@@ -755,7 +755,7 @@ public class IobCobComputeStageTests
                     dia, 30.0,
                     null, null, 0, null, null))]));
         _mockIobCalculator
-            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns((List<Bolus> _, TherapySnapshot snapshot, long _) => new IobResult { Iob = snapshot.Dia });
         var context = new ChartDataContext
         {
@@ -1045,7 +1045,7 @@ public class IobCobComputeStageTests
     public async Task ExecuteAsync_NoNegativeIob_MinIobIsZero()
     {
         _mockIobCalculator
-            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns(new IobResult { Iob = 2.0 });
 
         var result = await _stage.ExecuteAsync(new ChartDataContext
@@ -1181,7 +1181,7 @@ public class IobCobComputeStageTests
     public async Task ExecuteAsync_BolusInsulinContextChange_InvalidatesCachedSeries()
     {
         _mockIobCalculator
-            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
             .Returns((List<Bolus> boluses, TherapySnapshot _, long _) => new IobResult { Iob = boluses[0].InsulinContext?.Dia ?? 0 });
         Bolus WithDia(double dia) => new()
         {
