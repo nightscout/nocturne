@@ -363,7 +363,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         {
             return await write();
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(entry => entry.Entity is TEntity))
         {
             return await write();
         }
