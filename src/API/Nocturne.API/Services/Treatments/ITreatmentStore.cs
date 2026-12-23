@@ -65,6 +65,9 @@ internal interface ITreatmentStore
     /// <param name="ct">The cancellation token.</param>
     Task<IReadOnlyList<Treatment>> GetByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
 
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetProjectedTreatmentsAtAsync"/>
+    Task<IReadOnlyList<Treatment>> GetAtAsync(IReadOnlyCollection<long> instants, CancellationToken ct = default);
+
     /// <summary>
     /// Returns treatments modified after the given timestamp, for incremental sync (v3 API).
     /// </summary>

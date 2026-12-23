@@ -498,22 +498,39 @@ public class TreatmentsController : ControllerBase
 
         async Task ReplaceOrCreateAsync(List<Treatment> unnamed)
         {
-            var matches = await _treatmentService.FindSameEventIdsAsync([.. unnamed.Where(MayReplace)], cancellationToken);
+            var matches = await _treatmentService.FindSameEventsAsync([.. unnamed.Where(MayReplace)], cancellationToken);
             var unmatched = new List<Treatment>();
+            var replacedAny = false;
             foreach (var treatment in unnamed)
             {
-                if (await ReplaceSameEventAsync(treatment, matches.GetValueOrDefault(treatment), upload: true, cancellationToken) is not { } replaced)
+                var stored = matches.GetValueOrDefault(treatment);
+                // A replaced meal can move or drop the carbs split off it, which this document matched.
+                var storedId = replacedAny && stored?.PreBolusMealId is not null
+                    ? await _treatmentService.FindSameEventIdAsync(treatment, cancellationToken)
+                    : stored?.Id;
+
+                // A replace the store refuses fails the request, which must not lose the documents before it.
+                if (storedId is not null)
+                    await CreateUnmatchedAsync();
+
+                if (await ReplaceSameEventAsync(treatment, storedId, upload: true, cancellationToken) is not { } replaced)
                 {
                     unmatched.Add(treatment);
                     continue;
                 }
 
-                await CreateAsync(unmatched);
-                unmatched.Clear();
+                await CreateUnmatchedAsync();
                 results.Add(replaced);
+                replacedAny = true;
             }
 
-            await CreateAsync(unmatched);
+            await CreateUnmatchedAsync();
+
+            async Task CreateUnmatchedAsync()
+            {
+                await CreateAsync(unmatched);
+                unmatched.Clear();
+            }
         }
 
         async Task CreateAsync(List<Treatment> created)
@@ -532,8 +549,8 @@ public class TreatmentsController : ControllerBase
     /// <summary>
     /// Replaces the stored treatment a document without an identity matches by its
     /// <see cref="TreatmentFallbackKey"/>, which Nightscout's upsert matches and <paramref name="storedId"/>
-    /// names, and answers what the replace served; null when none is replaced. A meal the writer's history clamp hides is matched too
-    /// (<see cref="ITreatmentService.ReplaceHiddenSameEventAsync"/>). A POST's replace is an upload and
+    /// names, and answers what the replace served; null when none is replaced. A meal the writer's history
+    /// clamp hides is matched too (<see cref="ITreatmentService.ReplaceHiddenSameEventAsync"/>). A POST's replace is an upload and
     /// claims a stored treatment that names no source or an import label; a PUT's is an edit and never does.
     /// </summary>
     private async Task<Treatment?> ReplaceSameEventAsync(

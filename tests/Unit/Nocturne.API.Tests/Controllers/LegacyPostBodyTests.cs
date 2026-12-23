@@ -335,8 +335,8 @@ public class LegacyPostBodyTests
     {
         var service = new Mock<ITreatmentService>();
         service
-            .Setup(s => s.FindSameEventIdsAsync(It.IsAny<IReadOnlyCollection<Treatment>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<Treatment, string>());
+            .Setup(s => s.FindSameEventsAsync(It.IsAny<IReadOnlyCollection<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Treatment, Treatment>());
         service
             .Setup(s => s.CreateV1TreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .Callback<IEnumerable<Treatment>, WriteOrigin, bool, CancellationToken>((t, _, _, _) => created.AddRange(t))

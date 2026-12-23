@@ -501,7 +501,7 @@ public class TreatmentServiceTests
         const long at = 1_790_000_000_000;
         var wholeMeal = new Treatment { Id = "whole", EventType = "Meal Bolus", Mills = at, Carbs = 30, Insulin = 2 };
         var splitBolus = new Treatment { Id = "split", EventType = "Meal Bolus", Mills = at, Insulin = 2 };
-        _mockStore.Setup(x => x.GetByRangeAsync(at, at, It.IsAny<CancellationToken>()))
+        _mockStore.Setup(x => x.GetAtAsync(It.Is<IReadOnlyCollection<long>>(i => i.Single() == at), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Treatment> { wholeMeal, splitBolus });
         var resend = new Treatment
         {
@@ -516,30 +516,6 @@ public class TreatmentServiceTests
         var id = await _treatmentService.FindSameEventIdAsync(resend);
 
         id.Should().Be("split");
-    }
-
-    [Fact]
-    public async Task FindSameEventIdsAsync_ReadsTimesWithinAnHourOfEachOtherTogether()
-    {
-        const long at = 1_790_000_000_000, minute = 60_000;
-        var sent = new[] { 0, 60, 121, 90 }.Select(m => new Treatment { EventType = "Note", Mills = at + (m * minute) }).ToList();
-        _mockStore.Setup(x => x.GetByRangeAsync(at, at + (121 * minute), It.IsAny<CancellationToken>())).ReturnsAsync(
-        [
-            new Treatment { Id = "last", EventType = "Note", Mills = at + (121 * minute) },
-            new Treatment { Id = "between", EventType = "Note", Mills = at + (61 * minute) },
-            new Treatment { Id = "first", EventType = "Note", Mills = at },
-        ]);
-        var apart = new Treatment { EventType = "Note", Mills = at + (182 * minute) };
-        _mockStore.Setup(x => x.GetByRangeAsync(apart.Mills, apart.Mills, It.IsAny<CancellationToken>())).ReturnsAsync(
-            [new Treatment { Id = "apart", EventType = "Note", Mills = apart.Mills }]);
-
-        var ids = await _treatmentService.FindSameEventIdsAsync([.. sent, apart, new Treatment { EventType = "Note" }]);
-
-        ids.Should().HaveCount(3);
-        ids[sent[0]].Should().Be("first");
-        ids[sent[2]].Should().Be("last");
-        ids[apart].Should().Be("apart");
-        _mockStore.Verify(x => x.GetByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]

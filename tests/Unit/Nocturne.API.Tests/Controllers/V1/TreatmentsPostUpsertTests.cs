@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -33,7 +34,7 @@ public class TreatmentsPostUpsertTests : IDisposable
 {
     private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
 
-    private const string At = "2026-09-30T10:00:00.000Z";
+    private const string PostedAt = "2026-09-30T10:00:00.000Z";
 
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
@@ -151,23 +152,70 @@ public class TreatmentsPostUpsertTests : IDisposable
             At("10:50", "Carb Correction", carbs: 5, notes: "replaces the one with an id"),
             At("10:55", "Meal Bolus", carbs: 12, notes: "no insulin", preBolus: 5),
         ];
+        await StoresAndAnswersAsOneByOneAsync(test => test.PostAsync(stored), upload);
+    }
+
+    [Fact]
+    public async Task PostArray_WithNoIdentity_MatchesAMealsHalvesStoredAtTwoTimesEachByItself()
+    {
+        await StoresAndAnswersAsOneByOneAsync(
+            test => test.StoreMealInHalvesAsync("10:00", insulin: 2, "10:10", carbs: 30),
+            [
+                At("10:10", "Carb Correction", carbs: 30, notes: "the carbs"),
+                At("10:00", "Correction Bolus", insulin: 2, notes: "the bolus"),
+                At("10:05", "Note", notes: "between"),
+            ]);
+
+        (await StoredAsync()).Sum(t => t.Carbs ?? 0).Should().Be(30);
+        (await StoredAsync()).Sum(t => t.Insulin ?? 0).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task PostArray_WithNoIdentity_LooksAgainForCarbsAnEarlierDocumentMoved() =>
+        await StoresAndAnswersAsOneByOneAsync(
+            test => test.PostAsync(At("10:00", "Meal Bolus", carbs: 30, insulin: 2, preBolus: 15)),
+            [
+                At("10:00", "Meal Bolus", carbs: 30, insulin: 2, preBolus: 30),
+                At("10:15", "Meal Bolus", carbs: 30),
+            ]);
+
+    private static object At(
+        string time, string eventType, double? carbs = null, double? insulin = null, string? notes = null, double? preBolus = null) =>
+        new { eventType, created_at = $"2026-09-30T{time}:00.000Z", carbs, insulin, notes, preBolus };
+
+    /// <summary>Posts <paramref name="upload"/> at once here and one document at a time to a second database.</summary>
+    private async Task StoresAndAnswersAsOneByOneAsync(Func<TreatmentsPostUpsertTests, Task> store, object[] upload)
+    {
         using var oneByOne = new TreatmentsPostUpsertTests();
-        var answers = new List<Treatment>();
-        await PostAsync(stored);
-        await oneByOne.PostAsync(stored);
+        await store(this);
+        await store(oneByOne);
 
         var answer = await PostAsync(upload);
+        var answers = new List<Treatment>();
         foreach (var document in upload)
             answers.AddRange(await oneByOne.PostAsync(document));
 
         answer.Select(Content).Should().Equal(answers.Select(Content));
         (await StoredAsync()).Select(Content).Should().BeEquivalentTo((await oneByOne.StoredAsync()).Select(Content));
 
-        static object At(
-            string time, string eventType, double? carbs = null, double? insulin = null, string? notes = null, double? preBolus = null) =>
-            new { eventType, created_at = $"2026-09-30T{time}:00.000Z", carbs, insulin, notes, preBolus };
-
         static object Content(Treatment t) => (t.Mills, t.EventType, t.Carbs, t.Insulin, t.Notes, t.PreBolus);
+    }
+
+    private async Task StoreMealInHalvesAsync(string bolusTime, double insulin, string carbsTime, double carbs)
+    {
+        var meal = Guid.CreateVersion7();
+        _context.Boluses.Add(new BolusEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, CorrelationId = meal, Insulin = insulin, Timestamp = Time(bolusTime),
+        });
+        _context.CarbIntakes.Add(new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, CorrelationId = meal, Carbs = carbs, Timestamp = Time(carbsTime),
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        static DateTime Time(string time) => DateTimeOffset.Parse($"2026-09-30T{time}:00Z").UtcDateTime;
     }
 
     [Fact]
@@ -186,7 +234,7 @@ public class TreatmentsPostUpsertTests : IDisposable
     public async Task Post_WithADifferentEventTypeAtTheSameTime_KeepsBoth()
     {
         await PostAsync(Carbs("Carb Correction", 30));
-        await PostAsync(new { eventType = "Correction Bolus", created_at = At, insulin = 2 });
+        await PostAsync(new { eventType = "Correction Bolus", created_at = PostedAt, insulin = 2 });
 
         var stored = await StoredAsync();
         stored.Select(t => t.EventType).Should().BeEquivalentTo(["Carb Correction", "Correction Bolus"]);
@@ -205,8 +253,8 @@ public class TreatmentsPostUpsertTests : IDisposable
     [Fact]
     public async Task Post_ASnackBolusWithTheSameAmounts_ReplacesIt()
     {
-        await PostAsync(new { eventType = "Snack Bolus", created_at = At, insulin = 2, carbs = 30, notes = "first" });
-        await PostAsync(new { eventType = "Snack Bolus", created_at = At, insulin = 2, carbs = 30, notes = "second" });
+        await PostAsync(new { eventType = "Snack Bolus", created_at = PostedAt, insulin = 2, carbs = 30, notes = "first" });
+        await PostAsync(new { eventType = "Snack Bolus", created_at = PostedAt, insulin = 2, carbs = 30, notes = "second" });
 
         (await StoredAsync()).Should().ContainSingle().Which.Notes.Should().Be("second");
     }
@@ -214,8 +262,8 @@ public class TreatmentsPostUpsertTests : IDisposable
     [Fact]
     public async Task Post_ABolusWithTheSameAmounts_ReplacesIt()
     {
-        await PostAsync(new { eventType = "Bolus", created_at = At, insulin = 2, notes = "first" });
-        await PostAsync(new { eventType = "Bolus", created_at = At, insulin = 2, notes = "second" });
+        await PostAsync(new { eventType = "Bolus", created_at = PostedAt, insulin = 2, notes = "first" });
+        await PostAsync(new { eventType = "Bolus", created_at = PostedAt, insulin = 2, notes = "second" });
 
         (await StoredAsync()).Should().ContainSingle().Which.Notes.Should().Be("second");
     }
@@ -236,9 +284,9 @@ public class TreatmentsPostUpsertTests : IDisposable
     public async Task Post_WithSeveralTreatmentsAtOneTime_ReplacesTheOneOfTheSameType()
     {
         await PostAsync(Carbs("Carb Correction", 30));
-        await PostAsync(new { eventType = "Correction Bolus", created_at = At, insulin = 2, notes = "first" });
+        await PostAsync(new { eventType = "Correction Bolus", created_at = PostedAt, insulin = 2, notes = "first" });
 
-        await PostAsync(new { eventType = "Correction Bolus", created_at = At, insulin = 2, notes = "second" });
+        await PostAsync(new { eventType = "Correction Bolus", created_at = PostedAt, insulin = 2, notes = "second" });
 
         var stored = await StoredAsync();
         stored.Should().HaveCount(2);
@@ -251,7 +299,7 @@ public class TreatmentsPostUpsertTests : IDisposable
     {
         await PostAsync(new object[]
         {
-            new { _id = "aaaaaaaaaaaaaaaaaaaaaaaa", eventType = "Carb Correction", created_at = At, carbs = 30, notes = "first" },
+            new { _id = "aaaaaaaaaaaaaaaaaaaaaaaa", eventType = "Carb Correction", created_at = PostedAt, carbs = 30, notes = "first" },
             Carbs("Carb Correction", 30, "second"),
         });
 
@@ -416,8 +464,8 @@ public class TreatmentsPostUpsertTests : IDisposable
     {
         await PostAsync(new[]
         {
-            new { identifier = "11111111-1111-4111-8111-111111111111", eventType = "Carb Correction", created_at = At, carbs = 30 },
-            new { identifier = "22222222-2222-4222-8222-222222222222", eventType = "Carb Correction", created_at = At, carbs = 30 },
+            new { identifier = "11111111-1111-4111-8111-111111111111", eventType = "Carb Correction", created_at = PostedAt, carbs = 30 },
+            new { identifier = "22222222-2222-4222-8222-222222222222", eventType = "Carb Correction", created_at = PostedAt, carbs = 30 },
         });
 
         (await StoredAsync()).Select(t => t.Carbs).Should().Equal(30d, 30d);
@@ -504,8 +552,8 @@ public class TreatmentsPostUpsertTests : IDisposable
         await _service.CreateTreatmentsAsync([new Treatment
         {
             EventType = "Meal Bolus",
-            CreatedAt = At,
-            Mills = DateTimeOffset.Parse(At).ToUnixTimeMilliseconds(),
+            CreatedAt = PostedAt,
+            Mills = DateTimeOffset.Parse(PostedAt).ToUnixTimeMilliseconds(),
             Carbs = 30,
             Insulin = 2,
             DataSource = stored,
@@ -531,8 +579,8 @@ public class TreatmentsPostUpsertTests : IDisposable
         await _service.CreateTreatmentsAsync([new Treatment
         {
             EventType = "Meal Bolus",
-            CreatedAt = At,
-            Mills = DateTimeOffset.Parse(At).ToUnixTimeMilliseconds(),
+            CreatedAt = PostedAt,
+            Mills = DateTimeOffset.Parse(PostedAt).ToUnixTimeMilliseconds(),
             Carbs = 30,
             Insulin = 2,
             DataSource = stored,
@@ -597,7 +645,7 @@ public class TreatmentsPostUpsertTests : IDisposable
     }
 
     private static object Carbs(string eventType, double carbs, string? notes = null) =>
-        new { eventType, created_at = At, carbs, notes };
+        new { eventType, created_at = PostedAt, carbs, notes };
 
     private static Dictionary<string, object?> Fields(
         string? clientIdField, string? clientId, double? carbs = null, double? insulin = null, string? notes = null,
@@ -606,7 +654,7 @@ public class TreatmentsPostUpsertTests : IDisposable
         var fields = new Dictionary<string, object?>
         {
             ["eventType"] = "Meal Bolus",
-            ["created_at"] = At,
+            ["created_at"] = PostedAt,
             ["carbs"] = carbs,
             ["insulin"] = insulin,
             ["notes"] = notes,
