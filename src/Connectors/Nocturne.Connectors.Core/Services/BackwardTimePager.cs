@@ -92,7 +92,7 @@ public static class BackwardTimePager
     /// <param name="from">Optional inclusive lower bound, below which the crawl ends.</param>
     /// <param name="to">Optional inclusive upper bound of the first page.</param>
     /// <param name="pageSize">The count every page is first asked for.</param>
-    /// <param name="widestPageSize">The largest count a page crowded into one millisecond is asked for.</param>
+    /// <param name="widestPageSize">The largest count a page crowded into one millisecond, or without any time, is asked for.</param>
     /// <param name="fetchPage">Fetches the page under an upper bound at a count; a reply serving nothing ends the range.</param>
     /// <param name="oldestOf">The oldest record time on a page, or null when the page has no usable times.</param>
     /// <param name="admittedThrough">The latest record time the source admits under a bound.</param>

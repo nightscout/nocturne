@@ -215,10 +215,7 @@ public class ConnectorFoodEntryImport
     [JsonPropertyName("nutrients")]
     public List<FoodNutrient>? Nutrients { get; set; }
 
-    /// <summary>
-    /// How many portions of the catalog food were eaten. <see cref="ServingDescription"/> is in the serving the
-    /// person logged, which can be another size.
-    /// </summary>
+    /// <summary>How many portions of the catalog food were eaten (<see cref="ConnectorFoodEntry.Servings"/>)</summary>
     [JsonPropertyName("servings")]
     public decimal Servings { get; set; }
 

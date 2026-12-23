@@ -144,17 +144,18 @@ public class MyFitnessPalFoodEntryMapperTests
     }
 
     [Theory]
-    [InlineData(20, 15, false)]
-    [InlineData(20, 300, true)]
-    [InlineData(20, 299, true)]
-    [InlineData(1.05, 15, true)]
-    [InlineData(1, 40, true)]
+    [InlineData(20, 15, false, 1)]
+    [InlineData(20, 300, true, 20)]
+    [InlineData(20, 299, true, 20)]
+    [InlineData(1.05, 15, true, 1.05)]
+    [InlineData(1, 40, true, 1)]
     public void Map_WritesNoFoodRecord_WhenTheEntryShowsTheNutrientsAreForTheLoggedServing(
-        double multiplier, double consumed, bool written)
+        double multiplier, double consumed, bool written, double portions)
     {
         var import = MapOne(Bread(Serving(1, "loaf", multiplier), 1, consumed.ToDecimal(), Serving(1, "slice", 1)));
 
         (import.Food is not null).Should().Be(written);
+        import.Servings.Should().Be(portions.ToDecimal(), "a food stored earlier is still linked, at 15 g for a portion");
         import.Carbs.Should().Be(consumed.ToDecimal());
     }
 

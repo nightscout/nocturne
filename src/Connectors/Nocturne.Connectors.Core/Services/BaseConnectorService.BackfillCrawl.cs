@@ -108,7 +108,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
     ///         </item>
     ///         <item>
     ///             How far the crawls reached, read by <see cref="ResumePointAsync"/>. An open-ended
-    ///             full crawl sets it from its first page; an open-ended catch-up sets it, or moves it
+    ///             full crawl sets it from its first page with a time; an open-ended catch-up sets it, or moves it
     ///             on, only when it starts at or below what the crawls already covered.
     ///         </item>
     ///     </list>
@@ -175,6 +175,7 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
         string collection, DateTime? to, DateTime? mark, Gap? gap, PageCrawl<T> crawl, bool reachesNow)
     {
         var progress = new CrawlProgress();
+        var reached = false;
         var coversMark = to is null || mark is null || to >= mark;
         var coversGap = to is null || gap is null || to >= gap.To;
         try
@@ -186,8 +187,11 @@ public abstract partial class BaseConnectorService<TConfig> : IBackfillBudgeted
                         return Task.CompletedTask;
 
                     var changes = new Dictionary<string, DateTime?> { [collection] = progress.Lowest };
-                    if (reachesNow && progress.Pages == 1 && progress.Newest is { } newest)
+                    if (reachesNow && !reached && progress.Newest is { } newest)
+                    {
                         changes[ThroughKey(collection)] = newest;
+                        reached = true;
+                    }
                     return progress.Lowest is null ? Task.CompletedTask : WriteResumeStateAsync(changes, CancellationToken.None);
                 });
         }

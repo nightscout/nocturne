@@ -141,6 +141,16 @@ public class BackfillCrawlOwedHistoryTests
         _store.Resume.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_first_crawl_records_how_far_it_reached_from_the_first_page_with_a_time()
+    {
+        string[] source = [.. Undated(PageSize), .. Monthly().Where(at => string.CompareOrdinal(at, "2022-12") < 0)];
+
+        await Probe(source).SyncAsync(from: null, to: null);
+
+        _store.Resume.Should().BeEquivalentTo(new Dictionary<string, DateTime> { [$"{Mark}.Through"] = Utc(2022, 11) });
+    }
+
     /// <summary>A source that orders and bounds created_at as text, as a legacy Nightscout does.</summary>
     private sealed class CrawlProbe(IConnectorPublisher publisher, string[] source)
         : BaseConnectorService<TestConfig>(

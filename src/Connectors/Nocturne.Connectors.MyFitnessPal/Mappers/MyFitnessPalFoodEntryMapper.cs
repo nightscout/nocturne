@@ -100,7 +100,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
         if (entry.Food is not { NutrientSet: { Carbs: { } carbs } nutrients } food)
             return null;
 
-        if (BaseServing(entry.ServingSize, food.ServingSizes) is not { } serving || ContradictsMultiplier(entry, carbs))
+        if (BaseServing(entry.ServingSize, food.ServingSizes) is not { } serving || ContradictsMultiplier(entry))
         {
             _logger.LogWarning("Stored no food for MFP entry {EntryId}: the serving its nutrients are for is not known", entry.Id);
             return null;
@@ -139,15 +139,23 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     ///     Whether the carbs the entry consumed show that the food's carbs are for the logged serving itself, and
     ///     not for the one with multiplier 1. A gram or less is the rounding of either value.
     /// </summary>
-    private static bool ContradictsMultiplier(MfpFoodDiaryEntryNode entry, decimal foodCarbs)
+    private static bool ContradictsMultiplier(MfpFoodDiaryEntryNode entry)
     {
-        var consumed = entry.ConsumedNutrientSet?.Carbs ?? 0;
-        var off = Math.Abs(consumed - foodCarbs * PortionsEaten(entry));
+        if (entry is not { ConsumedNutrientSet.Carbs: { } consumed, Food.NutrientSet.Carbs: { } foodCarbs })
+            return false;
+
+        var off = Math.Abs(consumed - foodCarbs * ServingsWithMultiplierOne(entry));
         return off > 1 && off > Math.Abs(consumed - foodCarbs * entry.Quantity);
     }
 
-    /// <summary>How many servings with multiplier 1 were eaten, which are portions of the food <see cref="MapFood"/> stores.</summary>
+    /// <summary>
+    ///     How many times the entry holds the food's nutrient set. The entry can be linked to a food stored
+    ///     earlier although <see cref="MapFood"/> gives none, so this follows the same decision.
+    /// </summary>
     private static decimal PortionsEaten(MfpFoodDiaryEntryNode entry) =>
+        ContradictsMultiplier(entry) ? entry.Quantity : ServingsWithMultiplierOne(entry);
+
+    private static decimal ServingsWithMultiplierOne(MfpFoodDiaryEntryNode entry) =>
         entry.ServingSize is { NutritionMultiplier: > 0 } serving
             ? entry.Quantity * serving.NutritionMultiplier
             : entry.Quantity;
