@@ -229,6 +229,7 @@ public class DataPassPinTests
         exercise_adjustment_settings: 15ccb14a3b8b3d3c
         fluid_intakes: 27c248f1eb883197
         foods: 708577cb71efc241
+        glucose_processing_settings: fe9db2382ec17ac9
         goal_events: 5c409dde2f8f5382
         goals: cb9de038495d2732
         google_health_work: 2ba1ae64a059f32e

@@ -143,7 +143,7 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
         var invites = new MemberInviteService(
             Members(s.Tenant), new MemberInviteRepository(contexts), Subjects(s.Tenant),
             Mock.Of<IJwtService>(j => j.GenerateRefreshToken() == token),
-            Roles(s), _clock, NullLogger<MemberInviteService>.Instance, TestDirectMembership.Build(contexts, _clock));
+            Roles(s), _clock, TestDirectMembership.Build(contexts, _clock));
         return new MemberInviteController(
             invites, Tenants(s), Roles(s), Mock.Of<ITenantMemberService>(), SettableTenantAccessor.Resolved(s.Tenant), Members(s.Tenant))
         {

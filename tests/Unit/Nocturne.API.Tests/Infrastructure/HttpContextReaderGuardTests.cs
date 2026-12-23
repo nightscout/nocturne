@@ -1,9 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Connections.Features;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Nocturne.API.Hubs;
 
 namespace Nocturne.API.Tests.Infrastructure;
@@ -16,19 +14,14 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// reader is a decision rather than an accident.
 /// </summary>
 /// <remarks>
-/// The match is syntactic: a mention by name, qualified or not, including a generic argument, a
-/// method group, a <c>using static</c> call and a <c>using</c> alias of the type. It does not follow a
-/// reflection call that names none of these. <see cref="HubConnectionRevalidator"/> is held to more: a
-/// call to any pinned member counts as a read there, since the member reads the upgrade request for it.
+/// Each use is bound: a mention under any name, a generic argument, a method group, a <c>using static</c>
+/// call. It does not follow a reflection call. <see cref="HubConnectionRevalidator"/> is held to more: a
+/// use of any pinned member counts as a read there, since the member reads the upgrade request for it.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class HttpContextReaderGuardTests
 {
-    private static readonly string[] AccessorTypes = [nameof(IHttpContextAccessor), nameof(HttpContextAccessor)];
-
-    private static readonly string[] ConnectionRequestRoutes =
-        [nameof(GetHttpContextExtensions.GetHttpContext), nameof(IHttpContextFeature)];
-
     private static readonly string[] AccessorConsumers =
     [
         // The request path: scoped or transient services that read the request they are resolved in.
@@ -71,225 +64,135 @@ public class HttpContextReaderGuardTests
 
     private const string RevalidatorPath = "src/API/Nocturne.API/Hubs/HubConnectionRevalidator.cs";
 
-    private static readonly IReadOnlyList<SourceFile> Candidates =
-        RepoSources.Src.Where(s => MayMention(s.Text)).ToList();
+    private static readonly AllowlistFence Consumers = new(
+        "a type taking IHttpContextAccessor reads whichever request is current on its thread",
+        AccessorConsumers,
+        (compilation, source) => compilation.MembersNaming(source, [typeof(IHttpContextAccessor), typeof(HttpContextAccessor)], EnclosingMember.TypeOf, bases: true));
 
-    private static readonly IReadOnlyList<string> Consumers = Scan(AccessorTypes, EnclosingMember.TypeOf);
+    private static readonly AllowlistFence Readers = new(
+        "work off the connection's own calls reads what the connection holds",
+        ConnectionRequestReaders,
+        UpgradeRequestReads);
 
-    private static readonly IReadOnlyList<string> Readers = Scan(ConnectionRequestRoutes, EnclosingMember.Of);
+    private const string HubsNamespace = "Nocturne.API.Hubs.";
 
-    private static readonly ILookup<string, string> PinnedMembers = ConnectionRequestReaders
-        .Select(entry => entry[(entry.IndexOf(": ", StringComparison.Ordinal) + 2)..].Split('.'))
-        .ToLookup(parts => parts[^2], parts => parts[^1]);
+    private static readonly IReadOnlyList<(string Type, string Name)> PinnedMembers =
+    [
+        .. ConnectionRequestReaders
+            .Select(entry => entry[(entry.IndexOf(": ", StringComparison.Ordinal) + 2)..].Split('.'))
+            .Select(parts => (HubsNamespace + parts[^2], parts[^1])),
+    ];
+
+    /// <summary>What the revalidator may use: no upgrade request, and no pinned member, which reads one on its caller's behalf.</summary>
+    private static readonly AllowlistFence RevalidatorReads = new(
+        "the sweep runs off the connection's own calls, while the transport may be using the request",
+        Array.Empty<string>(),
+        (compilation, source) => source.Path != RevalidatorPath
+            ? MemberUses.None
+            : MemberUses.Of(
+            [
+                UpgradeRequestReads(compilation, source),
+                compilation.MembersUsing(source, PinnedMembers.Select(member => member.Name).ToHashSet(), symbol => PinnedMembers.Any(member => symbol.IsMember(member.Type, member.Name))),
+            ]));
+
+    private static MemberUses UpgradeRequestReads(CSharpCompilation compilation, SourceFile source) => MemberUses.Of(
+    [
+        compilation.MembersUsing(
+            source,
+            [nameof(GetHttpContextExtensions.GetHttpContext)],
+            symbol => symbol.IsMember(typeof(GetHttpContextExtensions), nameof(GetHttpContextExtensions.GetHttpContext))),
+        compilation.MembersNaming(source, [typeof(IHttpContextFeature)], bases: true),
+    ]);
 
     [Fact]
-    [Trait("Category", "Guard")]
-    public void OnlyThePinnedTypesTakeAnHttpContextAccessor()
-    {
-        Consumers.Except(AccessorConsumers).Should().BeEmpty(
-            "a type taking IHttpContextAccessor reads whichever request is current on its thread; "
-            + "pin it here under the reason it is safe, or pass it what it needs");
-    }
+    public void OnlyThePinnedTypesTakeAnHttpContextAccessor() =>
+        Consumers.ShouldAdmitOnlyTheListed("pin it here under the reason it is safe, or pass it what it needs");
 
     [Fact]
-    [Trait("Category", "Guard")]
-    public void EveryPinnedAccessorConsumerStillTakesOne()
-    {
-        AccessorConsumers.Except(Consumers).Should().BeEmpty("a stale entry would silently cover a future reader");
-    }
+    public void EveryPinnedAccessorConsumerStillTakesOne() => Consumers.ShouldHaveNoStaleEntry();
 
     [Fact]
-    [Trait("Category", "Guard")]
-    public void OnlyThePinnedMembersReadAConnectionsUpgradeRequest()
-    {
-        Readers.Except(ConnectionRequestReaders).Should().BeEmpty(
-            "work off the connection's own calls reads what the connection holds; "
-            + "pin a member here under the reason it is safe");
-    }
+    public void OnlyThePinnedMembersReadAConnectionsUpgradeRequest() =>
+        Readers.ShouldAdmitOnlyTheListed("pin a member here under the reason it is safe");
 
     [Fact]
-    [Trait("Category", "Guard")]
-    public void EveryPinnedReaderStillReadsOne()
+    public void EveryPinnedReaderStillReadsOne() => Readers.ShouldHaveNoStaleEntry();
+
+    [Fact]
+    public void TheRevalidatorReadsNoUpgradeRequest()
     {
-        ConnectionRequestReaders.Except(Readers).Should().BeEmpty("a stale entry would silently cover a future reader");
+        RepoSources.Src.Should().ContainSingle(source => source.Path == RevalidatorPath);
+        RevalidatorReads.ShouldAdmitOnlyTheListed("read what the connection holds (HubConnectionReader.Held, HubAuthorizationState.Granted)");
     }
+
+    private const string Usings = "global using Microsoft.AspNetCore.SignalR; global using Microsoft.AspNetCore.Http.Connections.Features; global using Nocturne.API.Hubs;";
 
     [Theory]
     [InlineData("class C { C(IHttpContextAccessor a) { } }", "C")]
-    [InlineData("class C(IHttpContextAccessor a) { }", "C")]
-    [InlineData("class C { private readonly IHttpContextAccessor _a; }", "C")]
-    [InlineData("class C { IHttpContextAccessor A { get; } }", "C")]
+    [InlineData("class C(IHttpContextAccessor a) { object A => a; }", "C")]
+    [InlineData("class C { private readonly IHttpContextAccessor _a = null!; }", "C")]
+    [InlineData("class C { IHttpContextAccessor A { get; } = null!; }", "C")]
     [InlineData("class C { C(Microsoft.AspNetCore.Http.IHttpContextAccessor a) { } }", "C")]
     [InlineData("class O { class C { C(IHttpContextAccessor? a) { } } }", "O.C")]
     [InlineData("class C { void M(IServiceProvider p) { var a = p.GetRequiredService<IHttpContextAccessor>(); } }", "C")]
     [InlineData("class C { void M() { var a = new HttpContextAccessor(); } }", "C")]
-    [InlineData("using Acc = Microsoft.AspNetCore.Http.IHttpContextAccessor; class C(Acc a) { }", "C")]
+    [InlineData("using Acc = Microsoft.AspNetCore.Http.IHttpContextAccessor; class C(Acc a) { object A => a; }", "C")]
     [InlineData("using Acc = Microsoft.AspNetCore.Http.IHttpContextAccessor; class C { void M(Acc a) { } }", "C")]
     [InlineData("using Acc = Microsoft.AspNetCore.Http.HttpContextAccessor; class C { void M() { new Acc(); } }", "C")]
     [InlineData("using Acc = Microsoft.AspNetCore.Http.HttpContext; class C { void M(Acc a) { } }", null)]
     [InlineData("class C { C(IHttp\\u0043ontextAccessor a) { } }", "C")]
+    [InlineData("class C : HttpContextAccessor { }", "C")]
     [InlineData("class C { void M(IServiceCollection s) { s.AddHttpContextAccessor(); } }", null)]
     [InlineData("class C { void M(HttpContext c) { var r = c.Request; } }", null)]
     [InlineData("class C { void M() { } } // IHttpContextAccessor", null)]
-    public void FindsTheAccessorConsumer(string source, string? expected)
-    {
-        AssertFinds(source, AccessorTypes, EnclosingMember.TypeOf, expected);
-    }
+    [InlineData("namespace Mine { interface IHttpContextAccessor; class C { C(IHttpContextAccessor a) { } } }", null)]
+    public void FindsTheAccessorConsumer(string source, string? expected) => Finds(Consumers, "src/X.cs", source, expected);
+
+    /// <summary>An alias in another file reaches a file that never writes the type's name.</summary>
+    [Fact]
+    public void FindsAConsumerThroughAGlobalAlias() =>
+        Consumers.FoundIn(
+                new SourceFile("src/X.cs", "class C { C(Acc a) { } }"), "global using Acc = Microsoft.AspNetCore.Http.IHttpContextAccessor;")
+            .Members.Should().Equal("src/X.cs: C");
 
     [Theory]
     [InlineData("class C { void M(HubCallerContext c) { var h = c.GetHttpContext(); } }", "C.M")]
     [InlineData("class C { void M(HubCallerContext? c) { var h = c?.GetHttpContext(); } }", "C.M")]
-    [InlineData("class C { object P => Context.GetHttpContext()!.RequestServices; }", "C.P")]
+    [InlineData("class C { HubCallerContext Context = null!; object P => Context.GetHttpContext()!.RequestServices; }", "C.P")]
     [InlineData("class C { void M(HubCallerContext c) { var h = GetHttpContextExtensions.GetHttpContext(c); } }", "C.M")]
-    [InlineData("using static Microsoft.AspNetCore.SignalR.GetHttpContextExtensions; class C { void M(HubCallerContext c) { var h = GetHttpContext(c); } }", "C.M")]
+    [InlineData("using static Microsoft.AspNetCore.SignalR.GetHttpContextExtensions; class C { void M(HubCallerContext c) { var h = c.GetHttpContext(); } }", "C.M")]
     [InlineData("class C { void M(IEnumerable<HubCallerContext> c) { var h = c.Select(GetHttpContextExtensions.GetHttpContext); } }", "C.M")]
     [InlineData("class C { void M(HubCallerContext c) { var h = c.Features.Get<IHttpContextFeature>(); } }", "C.M")]
-    [InlineData("class C { void M(HubCallerContext c) { var h = c.Get\\u0048ttpContext(); } }", "C.M")]
     [InlineData("using F = Microsoft.AspNetCore.Http.Connections.Features.IHttpContextFeature; class C { void M(HubCallerContext c) { var h = c.Features.Get<F>(); } }", "C.M")]
+    [InlineData("class C { void M(HubCallerContext c) { var h = c.Get\\u0048ttpContext(); } }", "C.M")]
+    [InlineData("class C : IHttpContextFeature { }", "C.(type)")]
     [InlineData("class C { void M(HubCallerContext c) { var i = c.Items; } }", null)]
-    [InlineData("class C { void M(ControllerBase c) { var h = c.HttpContext; } }", null)]
-    public void FindsTheUpgradeRequestReader(string source, string? expected)
-    {
-        AssertFinds(source, ConnectionRequestRoutes, EnclosingMember.Of, expected);
-    }
-
-    [Fact]
-    [Trait("Category", "Guard")]
-    public void TheRevalidatorReadsNoUpgradeRequest()
-    {
-        var revalidator = RepoSources.Src.Single(s => s.Path == RevalidatorPath);
-
-        var reads = Readers.Where(r => r.StartsWith(RevalidatorPath + ":", StringComparison.Ordinal))
-            .Concat(PinnedCalls(revalidator.Tree));
-
-        reads.Should().BeEmpty(
-            "the sweep runs off the connection's own calls, while the transport may be using the request; "
-            + "read what the connection holds (HubConnectionReader.Held, HubAuthorizationState.Granted)");
-    }
+    [InlineData("class C { void M(Microsoft.AspNetCore.Mvc.ControllerBase c) { var h = c.HttpContext; } }", null)]
+    [InlineData("class Other { public void GetHttpContext() { } } class C { void M(Other o) => o.GetHttpContext(); }", null)]
+    public void FindsTheUpgradeRequestReader(string source, string? expected) => Finds(Readers, "src/X.cs", source, expected);
 
     [Theory]
-    [InlineData("class C { void M(HubCallerContext c) { HubAuthorizationState.Resolve(c); } }", "HubAuthorizationState.Resolve")]
-    [InlineData("class C { void M(HubCallerContext c) { HubConnectionReader.Of(c); } }", "HubConnectionReader.Of")]
-    [InlineData("class C { void M(HubCallerContext c) { var t = HubConnectionReader.Of(c)?.Tenant; } }", "HubConnectionReader.Of")]
-    [InlineData("class C { void M(HubCallerContext c) { Nocturne.API.Hubs.HubConnectionActor.Record(c, null); } }", "HubConnectionActor.Record")]
-    [InlineData("class C { void M(HubCallerContext c) { global::Nocturne.API.Hubs.HubAuthorizationState.Grant(c, null); } }", "HubAuthorizationState.Grant")]
-    [InlineData("class C { void M(IEnumerable<HubCallerContext> c) { c.Select(HubAuthorizationState.Resolve); } }", "HubAuthorizationState.Resolve")]
-    [InlineData("using R = Nocturne.API.Hubs.HubConnectionReader; class C { void M(HubCallerContext c) { R.Of(c); } }", "R.Of")]
-    [InlineData("using static Nocturne.API.Hubs.HubConnectionReader; class C { void M(HubCallerContext c) { Of(c); } }", "HubConnectionReader (using static)")]
+    [InlineData("class C { void M(HubCallerContext c) { HubAuthorizationState.Resolve(c); } }", "C.M")]
+    [InlineData("class C { void M(HubCallerContext c) { HubConnectionReader.Of(c); } }", "C.M")]
+    [InlineData("class C { void M(HubCallerContext c) { Nocturne.API.Hubs.HubConnectionActor.Record(c, null!); } }", "C.M")]
+    [InlineData("class C { void M(HubCallerContext c) { global::Nocturne.API.Hubs.HubAuthorizationState.Grant(c); } }", "C.M")]
+    [InlineData("class C { void Use(Delegate d) { } void M() { Use(HubAuthorizationState.Resolve); } }", "C.M")]
+    [InlineData("using R = Nocturne.API.Hubs.HubConnectionReader; class C { void M(HubCallerContext c) { R.Of(c); } }", "C.M")]
+    [InlineData("using static Nocturne.API.Hubs.HubConnectionReader; class C { void M(HubCallerContext c) { Of(c); } }", "C.M")]
+    [InlineData("class C { void M(HubCallerContext c) { c.GetHttpContext(); } }", "C.M")]
     [InlineData("class C { void M(HubCallerContext c) { HubConnectionReader.Held(c); HubAuthorizationState.Granted(c); } }", null)]
-    [InlineData("class C { void M(Other c) { c.Resolve(); Other.Of(c); } }", null)]
-    public void FindsACallToAPinnedReader(string source, string? expected)
-    {
-        var found = PinnedCalls(CSharpSyntaxTree.ParseText(source));
+    [InlineData("class Other { public void Resolve() { } public static void Of(object o) { } } class C { void M(Other c) { c.Resolve(); Other.Of(c); } }", null)]
+    public void FindsACallToAPinnedReader(string source, string? expected) => Finds(RevalidatorReads, RevalidatorPath, source, expected);
 
-        found.Should().Equal(expected is null ? [] : [expected]);
+    [Fact]
+    public void ANameTheScanCannotBindIsReported() =>
+        Readers.FoundIn(new SourceFile("src/X.cs", "class C { object M(Missing m) => m.GetHttpContext(); }")).Unbound.Should().ContainSingle();
+
+    private static void Finds(AllowlistFence fence, string path, string source, string? expected)
+    {
+        var found = fence.FoundIn(new SourceFile(path, source), Usings);
+
+        found.Unbound.Should().BeEmpty();
+        found.Members.Should().Equal(expected is null ? [] : [$"{path}: {expected}"]);
     }
-
-    /// <summary>
-    /// The calls in <paramref name="tree"/> to a member pinned under <see cref="ConnectionRequestReaders"/>,
-    /// written <c>Type.Member</c>, and the <c>using static</c> of a pinned type. A pinned member reads
-    /// the upgrade request on its caller's behalf, so the caller reads it too.
-    /// </summary>
-    private static List<string> PinnedCalls(SyntaxTree tree)
-    {
-        var root = tree.GetRoot();
-        var aliases = AliasesOf([tree], PinnedMembers.Select(types => types.Key));
-        string Resolve(string name) => aliases.GetValueOrDefault(name, name);
-
-        var calls = root.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
-            .Where(access => RightmostName(access.Expression) is { } type
-                && PinnedMembers[Resolve(type)].Contains(access.Name.Identifier.ValueText))
-            .Select(access => $"{RightmostName(access.Expression)}.{access.Name.Identifier.ValueText}");
-
-        var imports = root.DescendantNodes().OfType<UsingDirectiveSyntax>()
-            .Where(u => u.StaticKeyword.IsKind(SyntaxKind.StaticKeyword)
-                && RightmostName(u.NamespaceOrType) is { } type
-                && PinnedMembers.Contains(Resolve(type)))
-            .Select(u => $"{RightmostName(u.NamespaceOrType)} (using static)");
-
-        return calls.Concat(imports).Distinct().ToList();
-    }
-
-    private static void AssertFinds(
-        string source, string[] names, Func<SyntaxNode, string> describe, string? expected)
-    {
-        var tree = CSharpSyntaxTree.ParseText(source);
-        var found = Mentions(tree, WithAliases([tree], names), describe);
-
-        if (expected is null)
-        {
-            found.Should().BeEmpty();
-            return;
-        }
-
-        found.Should().Equal(expected);
-        MayMention(source).Should().BeTrue("the scan does not parse a file this filter turns away");
-    }
-
-    private static List<string> Scan(string[] names, Func<SyntaxNode, string> describe)
-    {
-        var all = WithAliases(Candidates.Select(s => s.Tree), names);
-        var aliases = all.Except(names).ToList();
-
-        var files = aliases.Count == 0
-            ? Candidates
-            : RepoSources.Src.Where(s => MayMention(s.Text) || aliases.Any(a => s.Text.Contains(a, StringComparison.Ordinal)));
-
-        return files
-            .SelectMany(s => Mentions(s.Tree, all, describe).Select(member => $"{s.Path}: {member}"))
-            .ToList();
-    }
-
-    /// <summary>
-    /// <paramref name="names"/> and every alias a <c>using</c> in <paramref name="trees"/> gives one of
-    /// them. A <c>global using</c> alias reaches files that never mention the type, so the scan reads
-    /// the aliases of every candidate before it chooses the files.
-    /// </summary>
-    private static HashSet<string> WithAliases(IEnumerable<SyntaxTree> trees, IEnumerable<string> names)
-    {
-        var known = names.ToHashSet(StringComparer.Ordinal);
-        known.UnionWith(AliasesOf(trees, known).Keys);
-        return known;
-    }
-
-    /// <summary>Each alias a <c>using</c> in <paramref name="trees"/> gives one of <paramref name="names"/>, with the name it stands for.</summary>
-    private static Dictionary<string, string> AliasesOf(IEnumerable<SyntaxTree> trees, IEnumerable<string> names)
-    {
-        var known = names.ToHashSet(StringComparer.Ordinal);
-
-        return trees
-            .SelectMany(tree => tree.GetRoot().DescendantNodes().OfType<UsingDirectiveSyntax>())
-            .Where(u => u.Alias is not null
-                && !u.StaticKeyword.IsKind(SyntaxKind.StaticKeyword)
-                && RightmostName(u.NamespaceOrType) is { } target
-                && known.Contains(target))
-            .GroupBy(u => u.Alias!.Name.Identifier.ValueText)
-            .ToDictionary(g => g.Key, g => RightmostName(g.First().NamespaceOrType)!);
-    }
-
-    private static string? RightmostName(SyntaxNode node) => node switch
-    {
-        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
-        QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
-        AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
-        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
-        _ => null,
-    };
-
-    private static List<string> Mentions(SyntaxTree tree, HashSet<string> names, Func<SyntaxNode, string> describe) =>
-        tree.GetRoot().DescendantNodes()
-            .OfType<SimpleNameSyntax>()
-            .Where(n => names.Contains(n.Identifier.ValueText) && !n.Ancestors().OfType<UsingDirectiveSyntax>().Any())
-            .Select(n => describe(n))
-            .Distinct()
-            .ToList();
-
-    /// <summary>
-    /// Whether <paramref name="text"/> can mention a name matched here. Every one of them holds
-    /// <c>HttpContext</c>; a file with a <c>\u</c> escape is parsed whatever it holds, since
-    /// identifiers are matched by value.
-    /// </summary>
-    private static bool MayMention(string text) =>
-        text.Contains(nameof(HttpContext), StringComparison.Ordinal)
-        || text.Contains(@"\u", StringComparison.OrdinalIgnoreCase);
 }
