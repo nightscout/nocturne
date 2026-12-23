@@ -211,6 +211,18 @@ public class DataFetchStageTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_AnExtendedBolusStillRunningAtTheReadStart_IsAmongTheBoluses()
+    {
+        var context = new ChartDataContext { StartTime = StartTime, EndTime = EndTime, IntervalMinutes = 5 };
+        var running = new Bolus { Insulin = 6 };
+        _mockBolusRepo
+            .Setup(r => r.GetExtendedRunningAtAsync(context.SeriesWindow.InsulinReadStart.ToUtcDateTime(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([running]);
+
+        (await _stage.ExecuteAsync(context, CancellationToken.None)).BolusList.Should().Equal(running);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_FetchesAllRepositoriesAndPopulatesContext()
     {
         // Arrange
@@ -266,6 +278,22 @@ public class DataFetchStageTests
             CancellationToken.None);
 
         result.SensorGlucoseBefore.Should().BeSameAs(before);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ReadsTheNewestStatusOfThePumpItself()
+    {
+        var reported = new PumpSnapshot { Id = Guid.NewGuid() };
+        _mockPumpSnapshotRepo
+            .Setup(r => r.GetLatestFromPumpAsync(
+                DateTimeOffset.FromUnixTimeMilliseconds(EndTime).UtcDateTime, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(reported);
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, IntervalMinutes = 5 },
+            CancellationToken.None);
+
+        result.LatestPumpSnapshot.Should().BeSameAs(reported);
     }
 
     [Fact]
@@ -433,7 +461,7 @@ public class DataFetchStageTests
                 StartTime = StartTime,
                 EndTime = EndTime,
                 IntervalMinutes = 5,
-                },
+            },
             CancellationToken.None);
 
         var waited = Stopwatch.StartNew();
@@ -506,7 +534,7 @@ public class DataFetchStageTests
                 StartTime = StartTime,
                 EndTime = EndTime,
                 IntervalMinutes = 5,
-                },
+            },
             CancellationToken.None);
 
         requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(SeriesWindow.TempBasalReadStart).UtcDateTime);

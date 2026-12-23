@@ -123,7 +123,7 @@ public class StorageDeleteBroadcastContractTests
         var capture = new StorageBroadcastCapture();
 
         await CreateTreatmentSink(capture)
-            .OnDeletedAsync(new Treatment { Id = RecordGuid, EventType = "Meal Bolus" }, CancellationToken.None);
+            .OnServedChangedAsync([], [], [new Treatment { Id = RecordGuid, EventType = "Meal Bolus" }], CancellationToken.None);
 
         Identifier(capture.Delete).Should().Be(MongoObjectId.Coerce(RecordGuid));
         capture
@@ -141,8 +141,8 @@ public class StorageDeleteBroadcastContractTests
         var capture = new StorageBroadcastCapture();
         var sink = CreateTreatmentSink(capture);
 
-        await sink.OnServedChangedAsync([treatment], [], CancellationToken.None);
-        await sink.OnDeletedAsync(treatment, CancellationToken.None);
+        await sink.OnServedChangedAsync([treatment], [], [], CancellationToken.None);
+        await sink.OnServedChangedAsync([], [], [treatment], CancellationToken.None);
 
         Identifier(capture.Delete)
             .Should()
@@ -159,7 +159,7 @@ public class StorageDeleteBroadcastContractTests
         var treatment = new Treatment { Id = RecordGuid, EventType = "Meal Bolus" };
 
         var capture = new StorageBroadcastCapture();
-        await CreateTreatmentSink(capture).OnDeletedAsync(treatment, CancellationToken.None);
+        await CreateTreatmentSink(capture).OnServedChangedAsync([], [], [treatment], CancellationToken.None);
 
         Identifier(capture.Delete).Should().Be(RestIdentifier(treatment));
     }
@@ -227,7 +227,7 @@ public class StorageDeleteBroadcastContractTests
         var capture = new StorageBroadcastCapture();
 
         await CreateTreatmentSink(capture)
-            .OnServedChangedAsync([new Treatment { Id = RecordGuid, EventType = "Meal Bolus", Carbs = 30 }], [], CancellationToken.None);
+            .OnServedChangedAsync([new Treatment { Id = RecordGuid, EventType = "Meal Bolus", Carbs = 30 }], [], [], CancellationToken.None);
 
         var doc = capture.Create.GetProperty("doc");
         doc.GetProperty("carbs").GetDouble().Should().Be(30);

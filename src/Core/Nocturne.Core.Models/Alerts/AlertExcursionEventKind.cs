@@ -30,4 +30,15 @@ public enum AlertExcursionEventKind
     /// <summary>A member muted it for themselves; everyone else's escalation continues.</summary>
     [EnumMember(Value = "muted"), JsonStringEnumMemberName("muted")]
     Muted,
+
+    /// <summary>
+    /// A rule that supersedes its rule is open, so it stopped sending
+    /// (docs/alerts/engine-semantics.md §6.5.6).
+    /// </summary>
+    [EnumMember(Value = "superseded"), JsonStringEnumMemberName("superseded")]
+    Superseded,
+
+    /// <summary>No open rule supersedes its rule any more, with the alarm still firing: it can send again.</summary>
+    [EnumMember(Value = "supersession_ended"), JsonStringEnumMemberName("supersession_ended")]
+    SupersessionEnded,
 }

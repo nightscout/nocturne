@@ -1,9 +1,9 @@
 // Upgrade test: the latest release writes a realistic database, then the API built from this
 // checkout starts on that same database, has to apply its migrations and come up healthy, and
 // must still read everything back. This is the path that crash-loops a self-hosted instance when
-// a migration trips over data an older version wrote (see "Unique indexes over existing data" in
-// CLAUDE.md), which a fresh-database suite never exercises. On the way it checks the two ways an
-// operator runs migrations as their own step: an instance with PostgreSql__StartupMigrations=Verify
+// a migration trips over data an older version wrote (see UniqueIndexDeduplicationGuardTests),
+// which a fresh-database suite never exercises. On the way it checks the two ways an operator runs
+// migrations as their own step: an instance with PostgreSql__StartupMigrations=Verify
 // refuses the unmigrated database, and the `migrate` command, run again after the upgrade, has
 // nothing left to change.
 //

@@ -877,7 +877,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     [Fact]
     public async Task ACalculatedFigure_HoldsFromTheTimeItWasCalculated()
     {
-        _iob = new IobResult { Iob = 1.2, BasalIob = -0.256 };
+        _iob = new IobResult { Iob = 1.2, BasalIob = -0.256, ExtendedBolusCountedWhole = true };
         _cob = new CobResult { Cob = 12 };
 
         var summary = await SummaryAsync();
@@ -886,6 +886,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         {
             Source = OnBoardSource.Calculated,
             BasalIob = -0.26,
+            ExtendedBolusCountedWhole = true,
             HoldsUntilMills = NowMills + 30 * Minute,
         });
         summary.CobDetail.Should().BeEquivalentTo(new V4OnBoardDetail

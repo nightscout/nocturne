@@ -125,6 +125,45 @@ public class PredictionServiceTests
         service.Treatments!.Select(t => t.Rate).Should().Equal(rates);
     }
 
+    [Fact]
+    public async Task OrefIsGivenAnExtendedBolusInTheUnitsAndTimesItWasGivenIn()
+    {
+        SeedReading();
+        var extended = new Core.Models.V4.Bolus
+        {
+            Id = Guid.NewGuid(),
+            Timestamp = Now.UtcDateTime.AddMinutes(-12),
+            Insulin = 6,
+            BolusType = Core.Models.V4.BolusType.Dual,
+            ImmediateInsulin = 2,
+            Duration = 40,
+        };
+        var normal = new Core.Models.V4.Bolus { Id = Guid.NewGuid(), Timestamp = Now.UtcDateTime.AddMinutes(-60), Insulin = 1 };
+        IReadOnlyList<Treatment> treatments =
+        [
+            new() { RecordId = extended.Id, EventType = TreatmentTypes.MealBolus, Insulin = 6, Carbs = 40, Mills = extended.Mills },
+            new() { RecordId = normal.Id, EventType = TreatmentTypes.CorrectionBolus, Insulin = 1, Mills = normal.Mills },
+        ];
+        var service = Build(
+            "test",
+            new OrefModels.GlucoseStatus { Glucose = 150 },
+            Mock.Of<ITreatmentService>(t =>
+                t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
+                == Task.FromResult(treatments)),
+            therapySettings: SettingsWithDia().Object,
+            iobCob: Mock.Of<IIobCobReader>(r =>
+                r.ReadInputsAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())
+                == Task.FromResult(new IobCobInputs(new List<Core.Models.V4.Bolus> { normal, extended }, new List<Core.Models.V4.TempBasal>(), new List<Core.Models.V4.CarbIntake>(), PumpSuspensions.None))));
+
+        await Assert.ThrowsAsync<StopAtIob>(() => service.GetPredictionsAsync());
+
+        // 4 U over 40 minutes is 0.5 U in 5 minutes, and 0.2 U in the 2 minutes of the last part so far.
+        const long minute = 60_000;
+        service.Treatments!.Where(t => t.Insulin > 0).Select(t => (t.Mills!.Value - extended.Mills, Math.Round(t.Insulin!.Value, 6, MidpointRounding.ToEven)))
+            .Should().Equal((-48 * minute, 1), (0, 2), (0, 0.5), (5 * minute, 0.5), (10 * minute, 0.2));
+        service.Treatments!.Single(t => t.Carbs is not null).Insulin.Should().BeNull();
+    }
+
     private static Core.Models.V4.TempBasal Temp(double minutesAgo, double minutes, double? rate) => new()
     {
         StartTimestamp = Now.UtcDateTime.AddMinutes(-minutesAgo),

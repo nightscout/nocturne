@@ -184,7 +184,13 @@
         />
       {/if}
       {#if showBasal && (activeBasal || activeBasalDelivery || activeTempBasal)}
-        {#if activeBasal}
+        {#if activeBasal?.origin === BasalDeliveryOrigin.Unknown}
+          <Tooltip.Item
+            label={labels.basal}
+            value={labels.noBasalSchedule}
+            color="var(--insulin-basal-unknown)"
+          />
+        {:else if activeBasal}
           {@const isAdjusted = isBasalAdjusted(
             activeBasal.origin,
             activeBasal.rate,
@@ -252,13 +258,14 @@
             format="decimal"
             color="var(--insulin-temp-basal)"
           />
-          {#if activeTempBasal.percent != null}
-            <Tooltip.Item
-              label={labels.percent}
-              value={typedPercent(activeTempBasal.percent, ctx.format.locale)}
-              color="var(--muted-foreground)"
-            />
-          {/if}
+        {/if}
+        {#if activeTempBasal?.percent != null}
+          <!-- With no known rate the basal above is the schedule's, which the percentage does not describe. -->
+          <Tooltip.Item
+            label={activeTempBasal.rate != null ? labels.percent : labels.tempBasal}
+            value={typedPercent(activeTempBasal.percent, ctx.format.locale)}
+            color="var(--muted-foreground)"
+          />
         {/if}
       {/if}
       {#if showPumpModes && activePumpMode}

@@ -131,6 +131,7 @@ public class ReviewFiguresReaderTests
                 MockStateSpans.Empty().Object,
                 MockBasalSegments.None().Object,
                 statistics,
+                new CategoryReadContext(),
                 TimeProvider.System),
             NullLogger<RangeAnalyticsReader>.Instance);
         var lean = new ReviewFiguresReader(

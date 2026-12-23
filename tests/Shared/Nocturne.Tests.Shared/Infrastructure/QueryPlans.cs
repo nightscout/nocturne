@@ -12,16 +12,26 @@ namespace Nocturne.Tests.Shared.Infrastructure;
 /// </summary>
 public static class QueryPlans
 {
-    public static async Task<JsonElement> ExplainAsync(NpgsqlConnection conn, NpgsqlCommand captured)
+    public static Task<JsonElement> ExplainAsync(NpgsqlConnection conn, NpgsqlCommand captured) =>
+        ExplainAsync(conn, captured, "FORMAT JSON");
+
+    private static async Task<JsonElement> ExplainAsync(NpgsqlConnection conn, NpgsqlCommand captured, string options)
     {
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "EXPLAIN (FORMAT JSON) " + captured.CommandText;
+        cmd.CommandText = $"EXPLAIN ({options}) " + captured.CommandText;
         foreach (NpgsqlParameter p in captured.Parameters)
             cmd.Parameters.Add(p.Clone());
 
         var json = (string)(await cmd.ExecuteScalarAsync())!;
         return JsonDocument.Parse(json).RootElement.Clone();
     }
+
+    /// <summary>
+    /// Runs <paramref name="captured"/> and returns its plan with what each node did (<c>EXPLAIN ANALYZE</c>):
+    /// the rows it returned and those its filter removed.
+    /// </summary>
+    public static async Task<JsonElement> ExplainAnalyzeAsync(NpgsqlConnection conn, NpgsqlCommand captured) =>
+        await ExplainAsync(conn, captured, "ANALYZE, TIMING OFF, FORMAT JSON");
 
     /// <summary>
     /// Plans <paramref name="captured"/> as PostgreSQL may once it keeps one generic plan for a prepared

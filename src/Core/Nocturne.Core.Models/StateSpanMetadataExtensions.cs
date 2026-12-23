@@ -76,6 +76,13 @@ public static class StateSpanMetadataExtensions
     }
 
     /// <summary>
+    /// Reads <paramref name="key"/> as a <see cref="double"/> with every digit it was stored with, by
+    /// <see cref="SourceNumber.Of"/>; returns <see langword="null"/> if missing or no number.
+    /// </summary>
+    public static double? TryReadDouble(this IDictionary<string, object>? metadata, string key) =>
+        metadata is not null && metadata.TryGetValue(key, out var value) ? SourceNumber.Of(value) : null;
+
+    /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="string"/>; returns <see langword="null"/>
     /// if missing or not a string-typed value. No coercion: a numeric metadata value will
     /// not be ToString'd here.
@@ -177,7 +184,7 @@ public static class StateSpanMetadataExtensions
         float f when float.IsFinite(f) => f.ToDecimal(),
         int i => i,
         long l => l,
-        string s when decimal.TryParse(s, CultureInfo.InvariantCulture, out var p) => p,
+        string s when decimal.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) => p,
         JsonElement je => CoerceDecimal(je),
         _ => null,
     };
@@ -186,7 +193,7 @@ public static class StateSpanMetadataExtensions
     {
         JsonValueKind.Number when je.TryGetDecimal(out var dec) => dec,
         JsonValueKind.String when decimal.TryParse(
-            je.GetString(), CultureInfo.InvariantCulture, out var parsed) => parsed,
+            je.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) => parsed,
         _ => null,
     };
 }

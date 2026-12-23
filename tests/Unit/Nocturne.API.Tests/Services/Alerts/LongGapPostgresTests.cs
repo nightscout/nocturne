@@ -80,6 +80,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
             canonical
                 .Setup(c => c.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((DateTime since, CancellationToken _) => Readings.Where(r => r.Timestamp >= since).ToList());
+            canonical.LooksBackOver(() => Readings);
             canonical
                 .Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => Readings.MaxBy(r => r.Timestamp));
@@ -133,7 +134,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
 
             var newest = Readings.MaxBy(r => r.Timestamp)!;
             await orchestrator.EvaluateRulesAsync(
-                [Rule], new HashSet<Guid> { Rule.Id }, CanonicalAlertEvaluator.ContextFor(newest, default), readAt: null,
+                [Rule], new HashSet<Guid> { Rule.Id }, CanonicalAlertEvaluator.ContextFor(newest, default), readAt: 1, runsAgain: false,
                 CancellationToken.None);
             if (!DeliveryFails)
                 log.Entries.Where(e => e.Exception is not null).Should().BeEmpty();
@@ -486,7 +487,7 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         excursion.AcknowledgedAt.Should().BeNull();
         excursion.SilencedAt.Should().NotBeNull();
         (await patient.Alerts.EndSilenceAsync(
-            excursion.Id, T0.AddMinutes(2), hysteresisStartedAt: null, renotifyAt: null, level: 0, renotifyFrom: null,
+            excursion.Id, T0.AddMinutes(2), endedAt: T0.AddMinutes(3), hysteresisStartedAt: null, renotifyAt: null, level: 0, renotifyFrom: null, mutedBy: null,
             CancellationToken.None))
             .Should().Be(QuietEnd.Lost, "it was decided on an acknowledged alert, so it would send nothing");
     }
