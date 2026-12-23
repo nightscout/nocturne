@@ -16,9 +16,14 @@ describe("the platform registry", () => {
     expect(platformName("matrix")).toBe("Matrix");
   });
 
-  it("points to a default-link setting only where there is a page for it", () => {
-    expect(defaultLinkSetting("discord")).toContain("Settings → Integrations → Discord");
-    expect(defaultLinkSetting("telegram")).toBeNull();
+  it("points to the default-link setting on every platform that takes commands, and on no other", () => {
+    const pointed = PLATFORMS.filter((p) =>
+      defaultLinkSetting(p.name)?.includes("Settings → Integrations → Chat accounts"),
+    );
+
+    expect(pointed.map((p) => p.name)).toEqual(["discord", "slack", "telegram", "whatsapp"]);
+    expect(defaultLinkSetting("resend")).toBeNull();
+    expect(defaultLinkSetting("matrix")).toBeNull();
   });
 
   it("takes Meta's GET verification only on the WhatsApp webhook", () => {

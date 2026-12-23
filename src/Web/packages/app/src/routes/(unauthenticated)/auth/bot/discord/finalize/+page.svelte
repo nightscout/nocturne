@@ -92,7 +92,7 @@
       {/if}
     </p>
     <a
-      href={resolve("settings/integrations/discord")}
+      href={resolve("settings/integrations/chat")}
       class="px-6 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
     >
       Back to settings
@@ -108,7 +108,7 @@
       (label <code>{linked.label}</code>). Run <code>/bg</code> in Discord to get started.
     </p>
     <a
-      href={resolve("settings/integrations/discord")}
+      href={resolve("settings/integrations/chat")}
       class="px-6 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
     >
       Back to settings
@@ -123,7 +123,7 @@
       get started.
     </p>
     <a
-      href={resolve("settings/integrations/discord")}
+      href={resolve("settings/integrations/chat")}
       class="px-6 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
     >
       Back to settings
@@ -135,7 +135,7 @@
       Discord account again from Settings.
     </p>
     <a
-      href={resolve("settings/integrations/discord")}
+      href={resolve("settings/integrations/chat")}
       class="px-6 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
     >
       Back to settings

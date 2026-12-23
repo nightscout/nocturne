@@ -83,7 +83,7 @@ interface LinkResolutionInput {
  * //   User has "home" and "work", neither set as default. They run `/bg`.
  * //   Ephemeral: "You have multiple linked Nocturne accounts: `home` (Home),
  * //   `work` (Work). Use `/bg <label>` to pick one, or set a default in
- * //   Settings → Integrations → Discord."
+ * //   Settings → Integrations → Chat accounts."
  *
  * @example
  * // Multi + label not found:

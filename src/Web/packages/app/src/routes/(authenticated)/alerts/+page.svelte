@@ -40,7 +40,7 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import AppLogo from "#lib/components/ui/AppLogo.svelte";
+  import MessageCircle from "@lucide/svelte/icons/message-circle";
   import { resolve } from "$app/paths";
 
   import AlertRuleRow from "#lib/components/alerts/AlertRuleRow.svelte";
@@ -441,19 +441,17 @@
       </CardHeader>
       <CardContent>
         <a
-          href={resolve("settings/integrations/discord")}
+          href={resolve("settings/integrations/chat")}
           class="flex items-center justify-between rounded-lg border p-4 transition-colors hover:bg-accent"
         >
           <div class="flex items-center gap-3">
-            <div
-              class="flex h-10 w-10 items-center justify-center overflow-hidden rounded-md bg-muted"
-            >
-              <AppLogo icon="discord" />
+            <div class="flex h-10 w-10 items-center justify-center rounded-md bg-muted">
+              <MessageCircle class="h-5 w-5" />
             </div>
             <div>
-              <p class="font-medium">Discord</p>
+              <p class="font-medium">Chat accounts</p>
               <p class="text-sm text-muted-foreground">
-                Link a Discord account to receive alerts and use the Nocturne bot
+                Link a chat account to receive alerts and use the Nocturne bot
               </p>
             </div>
           </div>
