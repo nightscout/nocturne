@@ -42,7 +42,7 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/components/auth/passkey-errors.ts": [LABEL_MODULES, 9],
   "lib/api/guest.remote.ts": [SERVER_SENTENCES, 3],
   "routes/(authenticated)/oauth/oauth.remote.ts": [SERVER_SENTENCES, 11],
-  "routes/(authenticated)/settings/integrations/discord/discord.remote.ts": [SERVER_SENTENCES, 2],
+  "routes/(authenticated)/settings/integrations/chat/discord.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(unauthenticated)/auth/auth.remote.ts": [SERVER_SENTENCES, 6],
   "routes/(unauthenticated)/auth/bot/bot.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(unauthenticated)/auth/bot/discord/callback/+server.ts": [SERVER_SENTENCES, 7],

@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data.Mappers;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Health;
@@ -166,6 +167,28 @@ public class ActivityControllerV4Tests
         _service.Verify(
             x => x.UpdateActivityAsync(It.IsAny<string>(), It.IsAny<Activity>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    /// <summary>
+    /// A state span is written over by its record id, whatever its source. A created activity names none, so it can only
+    /// add a row.
+    /// </summary>
+    [Fact]
+    public async Task CreateActivities_ARequestThatNamesARecord_IsCreatedUnderNoIdAndNoSource()
+    {
+        GrantScopes(Scope.TreatmentsReadWrite);
+        List<Activity> created = [];
+        _service.Setup(s => s.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Activity> a, WriteOrigin _, CancellationToken _) => created = [.. a]);
+        var request = System.Text.Json.JsonSerializer.Deserialize<UpsertActivityRequest>(
+            """{"_id":"theirs","id":"theirs","identifier":"theirs","originalId":"theirs","dataSource":"theirs","type":"exercise","mills":1700000000000}""",
+            System.Text.Json.JsonSerializerOptions.Web)!;
+
+        await _controller.CreateActivities([request], CancellationToken.None);
+
+        var activity = created.Should().ContainSingle().Subject;
+        (activity.Id, activity.UpstreamIdentifier, activity.DataSource).Should().Be((null, null, null));
+        ActivityStateSpanMapper.ToStateSpan(activity).OriginalId.Should().BeNull();
     }
 
     [Theory]

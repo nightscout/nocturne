@@ -171,9 +171,9 @@ public class Role
     public string? Id { get; set; }
 
     /// <summary>
-    /// MongoDB internal ID (for compatibility)
+    /// <see cref="Id"/> under the only name Nightscout's clients read and send it by.
     /// </summary>
-    public string? _id { get; set; }
+    public string? _id { get => Id; set => Id ??= value; }
 
     [Required]
     public string Name { get; set; } = string.Empty;
@@ -205,9 +205,9 @@ public class Subject
     public string? Id { get; set; }
 
     /// <summary>
-    /// MongoDB internal ID (for compatibility)
+    /// <see cref="Id"/> under the only name Nightscout's clients read and send it by.
     /// </summary>
-    public string? _id { get; set; }
+    public string? _id { get => Id; set => Id ??= value; }
 
     [Required]
     public string Name { get; set; } = string.Empty;

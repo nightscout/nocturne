@@ -3,6 +3,7 @@ using Nocturne.Alerts.Corpus;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Alerts;
 
@@ -17,6 +18,27 @@ public partial class SensorContextEnricherTests
 
     private Task<SensorContext> EnrichedAsync(AlertRuleSnapshot rule, decimal glucose = 110m) =>
         BuildEnricher().EnrichAsync(BaseContext() with { LatestValue = glucose }, [rule], CancellationToken.None);
+
+    [NativeTheory]
+    [InlineData(null, 1.25, true)]
+    [InlineData(null, 0.75, false)]
+    [InlineData(0.8, 0.75, true)]
+    public async Task A_percent_rule_reads_a_manual_temp_basal_with_no_scheduled_rate_against_the_schedule(
+        double? scheduledRate, double rate, bool opens)
+    {
+        _basalSegments = MockBasalSegments.Flat(1);
+        var temp = Temp(Now.AddMinutes(-10), Now.AddMinutes(20), rate);
+        temp.Origin = TempBasalOrigin.Manual;
+        temp.ScheduledRate = scheduledRate;
+        PumpDeliveryStores.HoldTempBasals(_tempBasalRepository, temp);
+        var rule = MakeRule(AlertConditionType.TempBasal,
+            """{"schema_version":2,"metric":"percent_of_scheduled","operator":">","value":90}""");
+
+        var evaluation = await EvaluatedAsync(rule, await EnrichedAsync(rule));
+
+        evaluation.ConditionUnknown.Should().BeFalse();
+        evaluation.ConditionMet.Should().Be(opens);
+    }
 
     [NativeTheory]
     [InlineData(25)]

@@ -207,6 +207,7 @@ public sealed record ScenarioContext
     [JsonPropertyName("glucose_bucket")] public string? GlucoseBucket { get; init; }
     [JsonPropertyName("target_low")] public decimal? TargetLow { get; init; }
     [JsonPropertyName("target_high")] public decimal? TargetHigh { get; init; }
+    [JsonPropertyName("target_range_holds_until")] public DateTime? TargetRangeHoldsUntil { get; init; }
     [JsonPropertyName("last_carb_at")] public DateTime? LastCarbAt { get; init; }
     [JsonPropertyName("last_fluid_at")] public DateTime? LastFluidAt { get; init; }
     [JsonPropertyName("last_bolus_at")] public DateTime? LastBolusAt { get; init; }
@@ -397,7 +398,18 @@ public sealed record ExpectedMetPoint(
     [property: JsonPropertyName("value")] decimal Value,
     [property: JsonPropertyName("limit")] decimal? Limit = null,
     [property: JsonPropertyName("limit_fact")] string? LimitFact = null,
-    [property: JsonPropertyName("limit_offset")] decimal? LimitOffset = null);
+    [property: JsonPropertyName("limit_offset")] decimal? LimitOffset = null)
+{
+    /// <summary>The points in the corpus shape, or null when there is none.</summary>
+    public static List<ExpectedMetPoint>? From(IReadOnlyList<AlertMetPoint> points) =>
+        points.Count == 0
+            ? null
+            : points.Select(p => new ExpectedMetPoint(
+                p.LeafId, Wire(p.Kind), p.Curve is { } curve ? Wire(curve) : null, p.OffsetMinutes, p.Value, p.Limit,
+                p.LimitFact is { } fact ? Wire(fact) : null, p.LimitOffset)).ToList();
+
+    private static string Wire<TEnum>(TEnum value) where TEnum : struct, Enum => JsonSerializer.Serialize(value).Trim('"');
+}
 
 public sealed record ExpectedClockAnomaly(
     [property: JsonPropertyName("fact")] string Fact,
