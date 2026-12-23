@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import { isRecord } from "#lib/utils/type-guards.js";
   import { useSubmission, type Submission } from "#lib/forms/index.js";
   import type {
@@ -40,6 +39,7 @@
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { toast } from "svelte-sonner";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { untrack } from "svelte";
   import { randomUUID } from "#lib/utils/index.js";
   import { canWriteEntryKind } from "./can-log-events";
   import { useToastSubmission } from "#lib/forms/index.js";
