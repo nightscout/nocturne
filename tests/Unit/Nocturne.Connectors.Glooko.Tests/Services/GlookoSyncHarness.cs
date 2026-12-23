@@ -300,6 +300,10 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
 ///     Whether the foods carry no Glooko guid: the V2 foods, and the food of the V3 history meal,
 ///     whose name ends in a space, so its entry id is stored trimmed.
 /// </param>
+/// <param name="v2BolusInsulin">The <c>insulinDelivered</c> of each V2 bolus, as JSON.</param>
+/// <param name="v3BolusAmounts">
+///     The amounts in the <c>data</c> of each V3 bolus, as JSON properties. Its <c>y</c> is always 2.5.
+/// </param>
 /// <param name="foodCarbs">The carbs of each food, as JSON: the V2 foods, and the food of the V3 history meal.</param>
 internal sealed class GlookoEndpointHandler(
     Func<int, int>? recordsPerWindow = null,
@@ -312,7 +316,9 @@ internal sealed class GlookoEndpointHandler(
     bool withBolusAndGlucose = false,
     bool withGuidlessFoods = false,
     bool withoutLgsPlgs = false,
-    string foodCarbs = "30.0") : HttpMessageHandler
+    string foodCarbs = "30.0",
+    string v2BolusInsulin = "2.5",
+    string v3BolusAmounts = "\"deliveredUnits\":2.5") : HttpMessageHandler
 {
     private readonly Func<int, int> _recordsPerWindow = recordsPerWindow ?? (_ => 1);
     private readonly List<(string Start, string End)> _windows = [];
@@ -414,7 +420,7 @@ internal sealed class GlookoEndpointHandler(
         var window = ResolveWindow(request.RequestUri?.Query ?? string.Empty);
 
         if (Matches(path, GlookoConstants.V3GraphDataPath))
-            return Json(GraphPayload(window, withBolusAndGlucose, withoutLgsPlgs));
+            return Json(GraphPayload(window, withBolusAndGlucose, withoutLgsPlgs, v3BolusAmounts));
 
         if (Matches(path, GlookoConstants.SuspendBasalsPath))
             return Json(Records("suspendBasals", window,
@@ -430,7 +436,7 @@ internal sealed class GlookoEndpointHandler(
         if (Matches(path, GlookoConstants.NormalBolusesPath))
             return Json(withBolusAndGlucose
                 ? Records("normalBoluses", window,
-                    at => $"{{\"timestamp\":\"{Iso(at)}\",\"insulinDelivered\":2.5,\"carbsInput\":30.0}}")
+                    at => $"{{\"timestamp\":\"{Iso(at)}\",\"insulinDelivered\":{v2BolusInsulin},\"carbsInput\":30.0}}")
                 : "{\"normalBoluses\":[]}");
 
         if (Matches(path, GlookoConstants.CgmReadingsPath))
@@ -481,7 +487,8 @@ internal sealed class GlookoEndpointHandler(
     /// change (a device event) and one pump alarm (a system event). The other basal series are sent empty, as
     /// Glooko sends a series without points.
     /// </summary>
-    private static string GraphPayload(Window window, bool withBolusAndGlucose, bool withoutLgsPlgs)
+    private static string GraphPayload(
+        Window window, bool withBolusAndGlucose, bool withoutLgsPlgs, string v3BolusAmounts)
     {
         var series = string.Join(",",
             Property("suspendBasal", window, at => $"{{\"x\":{Unix(at)},\"duration\":1800,\"label\":\"Suspended\"}}"),
@@ -494,7 +501,7 @@ internal sealed class GlookoEndpointHandler(
         if (withBolusAndGlucose)
             series += "," + string.Join(",",
                 Property("deliveredBolus", window,
-                    at => $"{{\"x\":{Unix(at)},\"y\":2.5,\"label\":\"Normal\",\"data\":{{\"deliveredUnits\":2.5,\"carbsInput\":30.0}}}}"),
+                    at => $"{{\"x\":{Unix(at)},\"y\":2.5,\"label\":\"Normal\",\"data\":{{{v3BolusAmounts},\"carbsInput\":30.0}}}}"),
                 Property("cgmNormal", window,
                     at => $"{{\"x\":{Unix(at)},\"y\":120.0,\"value\":12000}}"));
 
