@@ -103,6 +103,13 @@ public class NotificationAckResponse
     [JsonPropertyName("success")]
     public bool Success { get; set; }
 
+    /// <summary>
+    /// Whether an alarm the acknowledgment named still sounds. False on a refusal that leaves nothing
+    /// sounding, such as a second acknowledgment of a silenced alarm.
+    /// </summary>
+    [JsonIgnore]
+    public bool StillSounds { get; set; }
+
     [JsonPropertyName("message")]
     public string Message { get; set; } = string.Empty;
 

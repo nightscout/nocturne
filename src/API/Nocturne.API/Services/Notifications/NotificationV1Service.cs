@@ -86,8 +86,8 @@ public class NotificationV1Service : INotificationV1Service
                     Clear = true,
                     Group = request.Group,
                     Level = request.Level,
-                    Title = $"Alarm Cleared - {request.Group}",
-                    Message = $"Level {request.Level} alarm has been acknowledged and cleared",
+                    Title = "All Clear",
+                    Message = $"{request.Group} - {(request.Level == 2 ? "Urgent" : "Warning")} was ack'd",
                     Timestamp = currentTime,
                 };
 

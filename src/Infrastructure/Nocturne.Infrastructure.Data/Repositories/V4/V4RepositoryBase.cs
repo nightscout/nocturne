@@ -104,13 +104,14 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyCollection<Guid> joined,
         IReadOnlyCollection<Guid> deletedCopies,
         WriteOrigin origin,
-        CancellationToken ct) =>
+        CancellationToken ct,
+        bool reannounced = false) =>
         _changes?.PublishAsync(
             new RecordsChanged(
             [
                 new RecordTypeChange(typeof(TModel), origin, created, updated, deleted)
                 {
-                    Hidden = hidden, Joined = joined, DeletedCopies = deletedCopies,
+                    Hidden = hidden, Joined = joined, DeletedCopies = deletedCopies, Reannounced = reannounced,
                 },
             ]), ct)
         ?? Task.CompletedTask;
@@ -147,7 +148,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <c>promoted</c> holds the copies a delete promoted in place of <c>deleted</c>
     /// (<see cref="RaiseLiveDeleteAsync"/>).
     /// <c>reannounced</c> says <c>created</c> and <c>updated</c> are rows reads show again or under another
-    /// identity, whose values no one changed: the upstream a <see cref="NightscoutPull"/> took one from still
+    /// identity, whose values no one changed (<see cref="RecordTypeChange.Reannounced"/>): the upstream a <see cref="NightscoutPull"/> took one from still
     /// holds it, so its entry is announced as that pull.
     /// <c>hidden</c> holds <see cref="RecordTypeChange.Hidden"/>, <c>joined</c> <see cref="RecordTypeChange.Joined"/>,
     /// <c>deletedCopies</c> <see cref="RecordTypeChange.DeletedCopies"/>.
@@ -165,7 +166,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyCollection<Guid>? joined = null,
         IReadOnlyCollection<Guid>? deletedCopies = null)
     {
-        await PublishAsync(created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], origin, ct);
+        await PublishAsync(created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], origin, ct, reannounced);
         await RaiseEntriesWrittenAsync(created, updated, deleted, vacated ?? [], ct);
         await RaiseEntriesProjectionAsync(created, updated, deleted, origin, reannounced, ct);
         await RaiseLiveCreatedAsync(created, origin, ct);
