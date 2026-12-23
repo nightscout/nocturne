@@ -13,9 +13,9 @@ import { describeSubmitError, errorMessage, errorStatus } from "#lib/forms/submi
 /** Exhaustive: a failure the server can raise must have copy here. */
 const setupFailures = (): Record<TotpSetupFailure, string> => ({
   [TotpSetupFailure.InvalidCode]: "The code was not accepted. Type the current code from your app.",
-  [TotpSetupFailure.ChallengeUnreadable]: 
+  [TotpSetupFailure.ChallengeUnreadable]:
     "This two-factor setup is no longer valid. Start it again from your security settings.",
-  [TotpSetupFailure.ChallengeExpired]: 
+  [TotpSetupFailure.ChallengeExpired]:
     "This two-factor setup took too long. Start it again from your security settings.",
   [TotpSetupFailure.NoPrimaryFactor]:
     "Add a passkey or link a sign-in provider first. An authenticator app is a second step, not a way in on its own.",

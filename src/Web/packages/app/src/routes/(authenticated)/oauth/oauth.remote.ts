@@ -73,9 +73,7 @@ export const lookupDeviceForm = form(deviceLookupSchema, async (data, issue) => 
   try {
     return { deviceInfo: await fetchDeviceInfo(data.user_code) };
   } catch {
-    invalid(
-      issue.user_code(deviceCodeInvalid())
-    );
+    invalid(issue.user_code(deviceCodeInvalid()));
   }
 });
 
@@ -90,9 +88,7 @@ export const approveDeviceForm = form(deviceApproveSchema, async (data, issue) =
     return { success: true };
   } catch (err) {
     console.error("Error approving device:", err);
-    invalid(
-      issue.user_code(describeSubmitError(err, deviceCodeInvalid()))
-    );
+    invalid(issue.user_code(describeSubmitError(err, deviceCodeInvalid())));
   }
 });
 
@@ -103,9 +99,7 @@ export const denyDeviceForm = form(deviceApproveSchema, async (data, issue) => {
     return { denied: true };
   } catch (err) {
     console.error("Error denying device:", err);
-    invalid(
-      issue.user_code(describeSubmitError(err, deviceCodeInvalid()))
-    );
+    invalid(issue.user_code(describeSubmitError(err, deviceCodeInvalid())));
   }
 });
 
@@ -185,8 +179,5 @@ export const consentForm = form(consentSchema, async (data, issue) => {
 
   if (response.status === 401) event.locals.answerUnauthorizedCommand();
 
-  throw error(
-    502,
-    authorizationUnexpected(response.status)
-  );
+  throw error(502, authorizationUnexpected(response.status));
 });

@@ -38,10 +38,7 @@ export const GET: RequestHandler = async ({ url, fetch }) => {
   const { applicationId: clientId, clientSecret } = await getDiscordOAuthConfig(fetch);
   const baseDomain = process.env.BASE_DOMAIN;
   if (!clientId || !clientSecret || !baseDomain) {
-    throw error(
-      500,
-      discordCredentialsMissing()
-    );
+    throw error(500, discordCredentialsMissing());
   }
 
   const redirectUri = `https://${baseDomain}/auth/bot/discord/callback`;

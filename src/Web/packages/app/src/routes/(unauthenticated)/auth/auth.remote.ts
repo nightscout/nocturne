@@ -221,8 +221,14 @@ export const logoutSession = command(z.string().optional(), async (_providerId) 
 
 /** Recovery-code sign-in fields. */
 const recoveryCodeSchema = z.object({
-  username: z.string().trim().min(1, { error: () => usernameMissing() }),
-  code: z.string().trim().min(1, { error: () => recoveryCodeMissing() }),
+  username: z
+    .string()
+    .trim()
+    .min(1, { error: () => usernameMissing() }),
+  code: z
+    .string()
+    .trim()
+    .min(1, { error: () => recoveryCodeMissing() }),
 });
 
 /**

@@ -51,7 +51,8 @@ export type EntryCategoryId = keyof typeof ENTRY_CATEGORIES;
 
 /**
  * The English category names the backend's `TreatmentLogFilter` puts in each record's search text.
- * Not display copy: the app shows `entryCategoryName`, and `categoriesNamed` finds a category by it.
+ * Not display copy: the app shows `entryCategoryName`, and `categoriesNamed` finds a category by
+ * it.
  */
 // @wc-ignore
 const CATEGORY_SEARCH_NAMES: Record<EntryCategoryId, string> = {

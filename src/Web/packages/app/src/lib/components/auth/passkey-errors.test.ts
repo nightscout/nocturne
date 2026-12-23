@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { CeremonyOptionsError, describePasskeyError, parseCeremonyOptions } from "./passkey-errors.svelte";
+import {
+  CeremonyOptionsError,
+  describePasskeyError,
+  parseCeremonyOptions,
+} from "./passkey-errors.svelte";
 
 describe("parseCeremonyOptions", () => {
   it("parses a JSON options blob", () => {

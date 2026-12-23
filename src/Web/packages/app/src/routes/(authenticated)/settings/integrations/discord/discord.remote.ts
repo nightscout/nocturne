@@ -16,10 +16,7 @@ import {
 import { getDiscordOAuthConfig } from "#lib/server/bot/platform-credentials.js";
 import { extractTenantSlug, getOriginalHost } from "#lib/server/request-host.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
-import {
-  discordNotSetUp,
-  instanceNotFound,
-} from "#lib/api/sign-in-messages.svelte.js";
+import { discordNotSetUp, instanceNotFound } from "#lib/api/sign-in-messages.svelte.js";
 import { parseCode, parseErrorBody } from "#lib/api/error-body.js";
 
 /**

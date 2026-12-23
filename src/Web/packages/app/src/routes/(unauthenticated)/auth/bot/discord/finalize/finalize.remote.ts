@@ -13,10 +13,7 @@ import {
 } from "#lib/server/bot/oauth-state.js";
 import { extractTenantSlug, getOriginalHost } from "#lib/server/request-host.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
-import {
-  discordLinkExpired,
-  discordLinkNotMade,
-} from "#lib/api/sign-in-messages.svelte.js";
+import { discordLinkExpired, discordLinkNotMade } from "#lib/api/sign-in-messages.svelte.js";
 
 /** The member finalizing, on this tenant, in the browser holding the flow's cookie. */
 function bindingForThisRequest(): DiscordLinkBinding | null {

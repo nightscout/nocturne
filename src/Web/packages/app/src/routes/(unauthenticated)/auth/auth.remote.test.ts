@@ -42,7 +42,8 @@ type Handler = (
 
 const issue = { code: (message: string) => ({ message }) };
 
-const NOT_A_MEMBER = "Your account isn't a member here. Go back to sign in, or request membership.";
+const NOT_A_MEMBER =
+  "Your account is not a member here. Go back to sign in, or ask for membership.";
 const RATE_LIMITED = "Too many attempts. Wait a few minutes and try again.";
 const NOT_ACCEPTED =
   "The code was not accepted. Type the current code from your app. If this does not work, go back and sign in again.";
@@ -175,7 +176,7 @@ describe("signing in with a recovery code", () => {
 
   it.each([
     [429, "Too many attempts. Wait a few minutes and try again."],
-    [400, "That username and recovery code don't match."],
+    [400, "This username and recovery code do not match."],
   ])("tells the person what a %i with a problem code means", async (status, shown) => {
     recoveryVerify = () => Promise.reject(Object.assign(apiException(status), { code: "refused" }));
 

@@ -19,7 +19,10 @@
     type EntryRecord,
     ENTRY_CATEGORIES,
   } from "#lib/constants/entry-categories.js";
-  import { categoriesNamed, entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
+  import {
+    categoriesNamed,
+    entryCategoryName,
+  } from "#lib/constants/entry-category-labels.svelte.js";
 
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";

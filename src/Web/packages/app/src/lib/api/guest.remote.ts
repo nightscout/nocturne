@@ -24,7 +24,10 @@ const FAILURE_MESSAGES: Record<ActivationFailure, () => string> = {
  */
 export const activateGuestCode = form(
   z.object({
-    code: z.string().trim().min(1, { error: () => guestCodeMissing() }),
+    code: z
+      .string()
+      .trim()
+      .min(1, { error: () => guestCodeMissing() }),
     returnUrl: z.string().optional(),
   }),
   async (data, issue) => {

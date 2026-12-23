@@ -7,10 +7,7 @@
  */
 import { getRequestEvent, query } from "$app/server";
 import { getOriginalHost } from "#lib/server/request-host.js";
-import {
-  baseDomainMissing,
-  instanceNameInvalid,
-} from "#lib/api/sign-in-messages.svelte.js";
+import { baseDomainMissing, instanceNameInvalid } from "#lib/api/sign-in-messages.svelte.js";
 import { z } from "zod";
 
 /**
