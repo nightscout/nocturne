@@ -118,6 +118,10 @@ public class NightscoutDocumentReaderTests
     [InlineData("Temp Basal", "\"rate\":\"\"", UnreadDoses.None)]
     [InlineData("Temp Basal", "\"duration\":30", UnreadDoses.None)]
     [InlineData("Note", "\"rate\":\"0,8\"", UnreadDoses.None)]
+    [InlineData("Combo Bolus", "\"relative\":1,\"enteredinsulin\":1.5,\"duration\":90", UnreadDoses.None)]
+    [InlineData("Combo Bolus", "\"relative\":1,\"enteredinsulin\":1.5,\"duration\":\"90 min\"", UnreadDoses.Rate)]
+    [InlineData("Combo Bolus", "\"insulin\":1,\"duration\":\"90 min\"", UnreadDoses.None)]
+    [InlineData("Combo Bolus", "\"insulin\":1,\"relative\":0,\"enteredinsulin\":1,\"splitExt\":0,\"duration\":0", UnreadDoses.None)]
     public void A_dose_that_is_there_and_cannot_be_read_is_told_from_one_that_is_not_there(string eventType, string fields, UnreadDoses unread) =>
         ReadOne<Treatment>($$"""{"_id":"{{Key}}","eventType":"{{eventType}}",{{fields}}}""").UnreadDoses.Should().Be(unread);
 

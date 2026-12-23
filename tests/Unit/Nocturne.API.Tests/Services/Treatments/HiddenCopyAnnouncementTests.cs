@@ -646,6 +646,55 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
+    /// <summary>A Combo Bolus as AAPS sends one: all of it extended.</summary>
+    private const string ExtendedOnly = "Combo Bolus with nothing at once";
+
+    [Theory]
+    [InlineData("Combo Bolus")]
+    [InlineData(ExtendedOnly)]
+    public async Task A_combo_bolus_is_created_changed_and_taken_back_as_one_treatment(string combo)
+    {
+        var id = await UploadAsync(Combo(combo));
+        _sent.Should().Equal(("create", id));
+        await HoldsWhatReadsServeAsync(id);
+        Forget();
+
+        var longer = Combo(combo);
+        longer.Id = id;
+        longer.Duration = 90;
+        await _service.UpdateTreatmentAsync(id, longer);
+        _sent.Should().Equal(("update", id));
+        _writeBack.Should().Equal(("update", id));
+        await HoldsWhatReadsServeAsync(id);
+        Forget();
+
+        await _service.DeleteTreatmentAsync(id);
+        _sent.Should().Equal(("delete", id));
+        await HoldsWhatReadsServeAsync();
+        await HoldsWhatV4ReadsShowAsync();
+    }
+
+    [Theory]
+    [InlineData("Combo Bolus")]
+    [InlineData(ExtendedOnly)]
+    public async Task A_combo_bolus_two_sources_report_is_served_once(string combo)
+    {
+        await UploadAsync(Combo(combo));
+        await UploadAsync(Combo(combo, OtherPump));
+
+        (await ServedAsync()).Should().ContainSingle().Which.SetRelative.Should().Be(0.8);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    private Treatment Combo(string combo, string source = Pump)
+    {
+        var treatment = Dose("Combo Bolus", source);
+        (treatment.Relative, treatment.Duration) = (0.8, 60);
+        if (combo == ExtendedOnly)
+            treatment.Insulin = treatment.Carbs = null;
+        return treatment;
+    }
+
     /// <summary>The records of the new type are stored in place of the old ones, under ids no client holds.</summary>
     [Theory]
     [InlineData("Meal Bolus", "Carb Correction", false)]
@@ -663,6 +712,14 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("Bolus Wizard", UndosedWizard, true)]
     [InlineData(UndosedWizard, "Bolus Wizard", false)]
     [InlineData(UndosedWizard, "Bolus Wizard", true)]
+    [InlineData("Combo Bolus", "Meal Bolus", false)]
+    [InlineData("Combo Bolus", "Meal Bolus", true)]
+    [InlineData("Meal Bolus", "Combo Bolus", false)]
+    [InlineData("Combo Bolus", ExtendedOnly, true)]
+    [InlineData(ExtendedOnly, "Combo Bolus", false)]
+    [InlineData(ExtendedOnly, "Combo Bolus", true)]
+    [InlineData(ExtendedOnly, "Correction Bolus", true)]
+    [InlineData("Carb Correction", ExtendedOnly, false)]
     public async Task A_retyped_treatment_leaves_clients_what_reads_serve(string from, string to, bool edit)
     {
         var stored = Typed(from);
@@ -685,7 +742,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         Treatment Typed(string eventType)
         {
-            var treatment = Dose(eventType == UndosedWizard ? "Bolus Wizard" : eventType, Pump);
+            var treatment = eventType is "Combo Bolus" or ExtendedOnly ? Combo(eventType)
+                : Dose(eventType == UndosedWizard ? "Bolus Wizard" : eventType, Pump);
             if (eventType == UndosedWizard)
                 treatment.Insulin = null;
             treatment.Notes = eventType == "Temp Basal" ? null : "before lunch";

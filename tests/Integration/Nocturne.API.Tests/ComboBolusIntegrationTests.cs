@@ -289,6 +289,43 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
     }
 
     [Fact]
+    public async Task An_extended_part_edited_into_a_manual_temp_basal_is_one()
+    {
+        await UploadAsync("v1", JsonNode.Parse(CarePortal)!.AsObject());
+        var part = (await V4Async("insulin/temp-basals")).Single();
+
+        await SendAsync(HttpMethod.Put, $"/api/v4/insulin/temp-basals/{part["id"]}", new
+        {
+            timestamp = Iso(At), durationMinutes = 60, rate = 0.8, origin = Nocturne.Core.Models.V4.TempBasalOrigin.Manual,
+        });
+
+        var served = await ReadAsync("/api/v1/treatments");
+        served.Select(t => t["eventType"]!.GetValue<string>()).Should().BeEquivalentTo("Combo Bolus", "Temp Basal");
+        served.Single(t => t["eventType"]!.GetValue<string>() == "Combo Bolus")["relative"].Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Carbs_with_a_pre_bolus_time_move_and_the_extended_bolus_stays()
+    {
+        await UploadAsync("v1", With(WithCarbs, "preBolus", 15));
+
+        (await V4Async("nutrition/carbs")).Single()["mills"]!.GetValue<long>().Should().Be(At.AddMinutes(15).ToUnixTimeMilliseconds());
+        (await V4Async("insulin/temp-basals")).Single()["startMills"]!.GetValue<long>().Should().Be(At.ToUnixTimeMilliseconds());
+        (await ReadAsync("/api/v1/treatments")).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_delete_by_time_counts_it_once()
+    {
+        await UploadAsync("v1", JsonNode.Parse(CarePortal)!.AsObject());
+
+        var answer = await SendAsync(HttpMethod.Delete, $"/api/v1/treatments?find[created_at][$gte]={Iso(At.AddMinutes(-1))}");
+
+        answer!["n"]!.GetValue<int>().Should().Be(1);
+        (await V4Async("insulin/temp-basals")).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_client_that_follows_history_holds_each_part_once_through_deletes_and_restores()
     {
         await UploadAsync("v1", JsonNode.Parse(CarePortal)!.AsObject());

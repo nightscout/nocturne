@@ -1337,6 +1337,15 @@ public class ChartDataServiceTests
         }
 
         [Fact]
+        public void AnExtendedBolusThatStillRunsDatesItFromItsStart()
+        {
+            var bolus = Basal(Now - 20 * Minute, Now + 200 * Minute);
+            bolus.ExtendedBolusRate = 1;
+
+            ChartDataService.LastPumpSyncMills([bolus], null).Should().Be(Now - 20 * Minute);
+        }
+
+        [Fact]
         public void NothingToDateItFrom_IsNull()
         {
             ChartDataService.LastPumpSyncMills([], null).Should().BeNull();

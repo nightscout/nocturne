@@ -71,6 +71,22 @@ public class CurrentBasalReaderRunningTests
         await NothingRunsAsync(unknown: false);
     }
 
+    /// <summary>A cancel of the basal, an alert on it and the basal shown now all read this.</summary>
+    [Fact]
+    public async Task An_extended_bolus_beside_the_basal_is_not_the_basal_that_runs()
+    {
+        var bolus = Temp(1, -1, 1.8);
+        (bolus.ExtendedBolusRate, bolus.Origin) = (1, TempBasalOrigin.ExtendedBolus);
+        PumpDeliveryStores.HoldTempBasals(_temps, bolus);
+        await NothingRunsAsync(unknown: false);
+
+        var temp = Temp(0.5, -0.5, 0.2);
+        PumpDeliveryStores.HoldTempBasals(_temps, bolus, temp);
+
+        (await Reader().ReadRunningAsync(Now, CancellationToken.None)).Piece!.Rate.Should().Be(0.2);
+        (await Reader().ReadRunningRecordsAsync(Now, CancellationToken.None)).Select(t => t.Id).Should().Equal(temp.Id);
+    }
+
     [Fact]
     public async Task A_temp_basal_with_an_end_of_its_own_24_hours_on_leaves_nothing_unknown()
     {

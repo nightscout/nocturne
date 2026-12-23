@@ -48,9 +48,9 @@ public class ExtendedBolusReportAgreementTests
         Temp(14, 15, 0, TempBasalOrigin.Superbolus),
     ];
 
-    private static async Task<InsulinDeliveryStatistics> InsulinReportAsync(BasalSegment[] schedule)
+    private static async Task<InsulinDeliveryStatistics> InsulinReportAsync(BasalSegment[] schedule, List<TempBasal>? day = null)
     {
-        var temps = Day();
+        var temps = day ?? Day();
         await InsulinDeliveryReader.FillMissingScheduledRatesAsync(
             temps, BasalScheduleAccess.From(_ => Task.FromResult<ProfileBasalSchedule?>(new ProfileBasalSchedule(schedule, []))), CancellationToken.None);
         return new StatisticsService(TimeProvider.System).CalculateInsulinDeliveryStatistics(
@@ -70,9 +70,9 @@ public class ExtendedBolusReportAgreementTests
         return segments.Object;
     }
 
-    private static async Task<DailyProfileRange> DailyProfileAsync(BasalSegment[] schedule)
+    private static async Task<DailyProfileRange> DailyProfileAsync(BasalSegment[] schedule, List<TempBasal>? day = null)
     {
-        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(Day(), PumpSuspensions.None, To);
+        var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(day ?? Day(), PumpSuspensions.None, To);
         var series = await new BasalSeriesBuilder(Segments(schedule), NullLogger<BasalSeriesBuilder>.Instance)
             .BuildAsync(clipped, From, To, []);
         var insulin = LoopAnalysisService.NetInsulinOf(
@@ -143,6 +143,36 @@ public class ExtendedBolusReportAgreementTests
         day.DeliveredBasal.Should().BeApproximately(report.TotalBasal, 0.001).And.BeApproximately(21.6, 0.001);
         day.ManualBolus.Should().Be(0);
         profile.Slots.Sum(s => s.ManualBoluses!.EventsPerDay).Should().Be(0);
+    }
+
+    /// <summary>
+    /// The pump gives 1.5 U/h beside its basal from 10:00 to 12:00, stored before the schedule was, and the loop sets a
+    /// zero temp under the second hour.
+    /// </summary>
+    [Fact]
+    public async Task BothReportsGiveABolusBesideTheBasalWhole()
+    {
+        List<TempBasal> Beside()
+        {
+            var bolus = Temp(10, 12, 1.5, TempBasalOrigin.ExtendedBolus);
+            bolus.ExtendedBolusRate = 1.5;
+            return [.. Day().Where(t => t.Origin == TempBasalOrigin.Scheduled), bolus, Temp(11, 15, 0, TempBasalOrigin.Algorithm)];
+        }
+
+        var scheduled = Beside();
+        scheduled.Single(t => t.ExtendedBolusRate is not null).ScheduledRate = 1.0;
+        scheduled.Single(t => t.ExtendedBolusRate is not null).Rate = 2.5;
+        var report = await InsulinReportAsync(Schedule, Beside());
+        var profile = await DailyProfileAsync(Schedule, scheduled);
+
+        // 10 h at 1.0, 1 h of the bolus over it, and the 9 hours at 0.6 from 15:00 on
+        report.TotalBasal.Should().Be(16.4);
+        report.ManualBolus.Should().Be(3.0);
+        report.InsulinEventCount.Should().Be(report.BasalCount + 1);
+        var day = profile.Days.Single();
+        day.DeliveredBasal.Should().BeApproximately(report.TotalBasal, 0.001);
+        day.ManualBolus.Should().BeApproximately(report.ManualBolus, 0.001);
+        profile.Slots.Sum(s => s.ManualBoluses!.EventsPerDay).Should().Be(1);
     }
 
     private static async Task<BasalPoint> FirstPointAsync(BasalSegment[] schedule, TempBasal temp, long from) =>

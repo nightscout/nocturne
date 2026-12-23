@@ -93,6 +93,25 @@ public class BasalSeriesBuilderTests
         result.Should().NotContain(p => p.Timestamp > startTime && p.Rate < 1.2 - 0.001);
     }
 
+    /// <summary>The loop's zero temp runs under an extended bolus of 1 U/h, so all the pump gives is the bolus.</summary>
+    [Fact]
+    public async Task BuildAsync_AnExtendedBolusBesideATempBasal_IsDrawnAtItsOwnRate()
+    {
+        var start = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var startTime = start.ToMills();
+        var both = new TempBasal
+        {
+            StartTimestamp = start, EndTimestamp = start.AddMinutes(30), Rate = 1, ScheduledRate = 0.8, ExtendedBolusRate = 1,
+            Origin = TempBasalOrigin.ExtendedBolus,
+        };
+        var builder = new BasalSeriesBuilder(FlatSchedule(0.8).Object, NullLogger<BasalSeriesBuilder>.Instance);
+
+        var result = await builder.BuildAsync([both], startTime, startTime + 30 * 60_000L, [], CancellationToken.None);
+
+        var point = result.Should().ContainSingle().Subject;
+        (point.Rate, point.ExtendedBolusRate, point.Origin).Should().Be((1, 1, BasalDeliveryOrigin.ExtendedBolus));
+    }
+
     /// <summary>
     /// Injection (MDI) therapy produces no TempBasal records and often no therapy
     /// profile either. A flat band would draw like pump-confirmed delivery, inventing

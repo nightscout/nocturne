@@ -127,6 +127,27 @@ public class TreatmentClassificationTests : IDisposable
         }
     }
 
+    /// <summary>One stored before its extended part was is read again, and any other keeps what it was stamped with.</summary>
+    [Fact]
+    public void TheExtendedPartChangesTheUpstreamFingerprint()
+    {
+        static string Of(string eventType, double? relative) => Nocturne.API.Services.V4.TreatmentDecomposer.UpstreamFingerprint(
+            new Treatment { EventType = eventType, Insulin = 1, Relative = relative, Duration = 60 });
+
+        Of("Combo Bolus", 1).Should().NotBe(Of("Combo Bolus", null)).And.NotBe(Of("Combo Bolus", 2));
+        Of("Meal Bolus", 1).Should().Be(Of("Meal Bolus", null));
+    }
+
+    [Theory]
+    [InlineData(null, null, "TempBasal")]
+    [InlineData(0.0, 0.0, "TempBasal")]
+    [InlineData(2.0, null, "Bolus+TempBasal")]
+    [InlineData(null, 20.0, "CarbIntake+TempBasal")]
+    [InlineData(2.0, 20.0, "Bolus+CarbIntake+TempBasal")]
+    public void AComboBolusWritesItsExtendedPartAndNoEmptyDoseBesideIt(double? insulin, double? carbs, string tables) =>
+        _describe(new Treatment { EventType = "Combo Bolus", Relative = 1, Duration = 60, Insulin = insulin, Carbs = carbs })
+            .Should().Be(tables);
+
     [Theory]
     [InlineData(2.0, null, true)]
     [InlineData(null, 20.0, true)]

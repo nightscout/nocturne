@@ -3059,8 +3059,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// version that replaces it (a note) ends that, as it does when the versions are sent one at a time:
     /// an AAPS that read a temp basal served with insulin holds it as a bolus under the temp basal's
     /// identifier (see <see cref="Treatment.Insulin"/>) and edits it as one, and writing that edit would
-    /// put a bolus beside every temp basal it touches. The extended part of a Combo Bolus is no such temp basal, and
-    /// one stored beside a bolus or carbs is known to be it. Under a synthetic id an upload with
+    /// put a bolus beside every temp basal it touches. The extended part of a Combo Bolus is no such temp basal. Under a synthetic id an upload with
     /// <c>isValid: false</c> and a valid one are different records with the same content, so neither
     /// replaces the other: an invalid one after a valid one writes nothing, and one before it is sorted
     /// on its own, under a correlation of its own, as if sent alone first (<see cref="SortInvalidAsync"/>).
@@ -3071,7 +3070,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var kinds = stored.Kinds();
         var heldByTempBasal = kinds
-            .Where(k => k.Value.Contains(typeof(V4Models.TempBasal)) && !replaceable.Contains(k.Key) && !HoldsADose(k.Value))
+            .Where(k => k.Value.Contains(typeof(V4Models.TempBasal)) && !replaceable.Contains(k.Key))
             .Select(k => k.Key)
             .Except(stored.Of<V4Models.TempBasal>().Where(t => t.ExtendedBolusRate is not null).Select(t => t.LegacyId).OfType<string>())
             .ToHashSet(StringComparer.Ordinal);
@@ -5451,17 +5450,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         };
     }
 
-    private static bool HoldsADose(IEnumerable<Type> models) =>
-        models.Any(model => model == typeof(V4Models.Bolus) || model == typeof(V4Models.CarbIntake));
-
     /// <summary>
     /// Whether <see cref="Writing"/> refuses <paramref name="treatment"/>, a dose, under the temp basal among the live
     /// <paramref name="rows"/> of its legacy id.
     /// </summary>
-    private bool RefusedUnderTempBasal(Treatment treatment, IReadOnlyList<StoredFingerprint> rows)
+    private bool RefusedUnderTempBasal(Treatment treatment, IEnumerable<StoredFingerprint> rows)
     {
         var c = ClassifyTreatment(treatment);
-        return !ExtendedBolusPart.IsComboBolus(treatment.EventType) && !HoldsADose(rows.Select(r => r.Model)) && (c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()) && !LeavesTempBasalUnread(treatment)
+        return !ExtendedBolusPart.IsComboBolus(treatment.EventType) && (c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()) && !LeavesTempBasalUnread(treatment)
             && rows.Any(r => r.Model == typeof(V4Models.TempBasal) && r.Fingerprint != StoredFingerprint.KeptForUnread);
     }
 
