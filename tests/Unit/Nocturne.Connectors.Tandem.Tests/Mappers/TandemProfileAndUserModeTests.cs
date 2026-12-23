@@ -87,6 +87,51 @@ public class TandemProfileAndUserModeTests
         profile.DefaultProfile.Should().Be("Weekend");
     }
 
+    private static ProfileData MapOne(TandemPumpCgmSettings? cgm, int insulinDuration, params TandemPumpProfileSegment[] segments) =>
+        new TandemProfileMapper(NullLogger.Instance).Map(new TandemPumpSettings
+        {
+            Profiles = new TandemPumpProfiles
+            {
+                Profile = [new TandemPumpProfile { Name = "Default", InsulinDuration = insulinDuration, TDependentSegs = [.. segments] }],
+            },
+            CgmSettings = cgm,
+        }, TandemTestClock.Now)!.Store["Default"];
+
+    private static TandemPumpProfileSegment Segment(int start, int? basalRate = 1000, int isf = 50, int carbRatio = 10000) =>
+        new() { StartTime = start, BasalRate = basalRate, Isf = isf, CarbRatio = carbRatio, TargetBg = 110 };
+
+    public static TheoryData<TandemPumpCgmSettings?> WithoutBothLimits =>
+    [
+        null,
+        new TandemPumpCgmSettings(),
+        new TandemPumpCgmSettings { LowGlucoseAlertMgPerDl = 70 },
+        new TandemPumpCgmSettings { HighGlucoseAlertMgPerDl = 180 },
+    ];
+
+    [Theory]
+    [MemberData(nameof(WithoutBothLimits))]
+    public void ProfileMapper_gives_no_target_when_the_pump_does_not_state_both_sides(TandemPumpCgmSettings? cgm)
+    {
+        var data = MapOne(cgm, 300, Segment(0));
+
+        data.TargetLow.Should().BeEmpty();
+        data.TargetHigh.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ProfileMapper_gives_no_schedule_of_a_setting_one_segment_lacks_and_keeps_the_others()
+    {
+        MapOne(null, 0, Segment(0), Segment(60)).Dia.Should().BeNull();
+
+        var noRatio = MapOne(null, 300, Segment(0), Segment(60, carbRatio: 0));
+        noRatio.CarbRatio.Should().BeEmpty();
+        noRatio.Sens.Should().HaveCount(2);
+
+        MapOne(null, 300, Segment(0, isf: 0), Segment(60)).Sens.Should().BeEmpty();
+        MapOne(null, 300, Segment(0, basalRate: null), Segment(60)).Basal.Should().BeEmpty();
+        MapOne(null, 300, Segment(0, basalRate: 0), Segment(60)).Basal.Select(b => b.Value).Should().Equal(0, 1);
+    }
+
     private static TandemEventBuilder Exercise(long at, uint seqNum, byte action, byte choice = 0, byte stoppedByTimer = 0) =>
         new TandemEventBuilder(229, Raw + at, seqNum).UInt8(1, action).UInt8(10, choice).UInt8(11, stoppedByTimer);
 

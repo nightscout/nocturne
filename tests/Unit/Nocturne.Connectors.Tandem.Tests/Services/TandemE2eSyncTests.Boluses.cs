@@ -48,11 +48,10 @@ public partial class TandemE2eSyncTests
         var now = DateTime.SpecifyKind(DateTime.Parse(time, System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Utc);
         var logged = Enumerable.Range(0, 12 * 24 * 3)
             .Select(i => Utc(2026, 5, 15, 0, 0, 0).AddMinutes(5 * i))
-            .Select((at, i) => Logs.Basal(at < Utc(2026, 5, 15, 22, 0, 0) ? 100 + i : 1000 + i * 10 + 5, $"{at:yyyy-MM-ddTHH:mm:ss}"))
+            .Select((at, i) => Logs.Basal(at < Utc(2026, 5, 15, 22, 0, 0) ? 100 + i : 2000 + i, $"{at:yyyy-MM-ddTHH:mm:ss}"))
             .Concat(log)
             .Where(entry => string.CompareOrdinal(TimeOf(entry), $"{now:yyyy-MM-ddTHH:mm:ss}") <= 0)
             .OrderBy(TimeOf, StringComparer.Ordinal)
-            .Select((entry, i) => entry)
             .ToArray();
         var fixture = new Fixture(
             PumperUpTo(TimeOf(logged[^1]), first), PumpLogsOf(logged), clock: At(now.Month, now.Day, now.Hour, now.Minute),

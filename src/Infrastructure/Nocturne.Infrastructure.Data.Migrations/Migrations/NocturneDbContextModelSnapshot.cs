@@ -9853,6 +9853,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("insulin_recommendation_for_carbs");
 
+                    b.Property<double?>("InsulinRecommendationForCorrection")
+                        .HasColumnType("double precision")
+                        .HasColumnName("insulin_recommendation_for_correction");
+
                     b.Property<bool>("IsDuplicate")
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
