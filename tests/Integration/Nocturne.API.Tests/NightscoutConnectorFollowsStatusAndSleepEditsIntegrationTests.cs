@@ -352,6 +352,43 @@ public class NightscoutConnectorFollowsStatusAndSleepEditsIntegrationTests(ApiIn
         Minutes((await SleepAsync(id))!).Should().Be(90);
     }
 
+    /// <summary>
+    /// A person who deletes the connector's data deletes its sleep sessions, which the summary counted. The next import
+    /// brings them back only when the person allowed it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deleting_the_connectors_data_takes_its_sleep_sessions(bool allowReimport)
+    {
+        var id = await ImportSleepAsync();
+        var named = await ReadAsync(db => db.SleepSessions.LongCountAsync(s => s.DataSource == Source));
+        var unnamed = await AuthenticatedClient.PostAsJsonAsync("/api/v4/sleep/sessions", new
+        {
+            startTime = _at.UtcDateTime.AddDays(-1),
+            endTime = _at.UtcDateTime.AddDays(-1).AddHours(7),
+            type = "Overnight",
+            detectionMethod = "Manual",
+            durationMs = 7 * 3_600_000,
+            totalSleepMs = 7 * 3_600_000,
+        });
+        unnamed.IsSuccessStatusCode.Should().BeTrue(await unnamed.Content.ReadAsStringAsync());
+        var others = await ReadAsync(db => db.SleepSessions.CountAsync(s => s.DataSource == null));
+
+        var summary = await AuthenticatedClient.GetFromJsonAsync<JsonObject>("/api/v4/services/connectors/nightscout/data-summary");
+        summary!["recordCounts"]!["Sleep"]!.GetValue<long>().Should().Be(named);
+
+        var response = await AuthenticatedClient.DeleteAsync(
+            $"/api/v4/services/connectors/nightscout/data?allowReimport={(allowReimport ? "true" : "false")}");
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        (await response.Content.ReadFromJsonAsync<JsonObject>())!["deletedCounts"]!["Sleep"]!.GetValue<long>().Should().Be(named);
+        (await SleepAsync(id)).Should().BeNull();
+        (await ReadAsync(db => db.SleepSessions.CountAsync(s => s.DataSource == null))).Should().Be(others);
+
+        await ImportAsync(_activities, SyncDataType.Activity);
+        (await SleepAsync(id) is not null).Should().Be(allowReimport);
+    }
+
     /// <summary>A session stored before its row named a connector is no connector's, so the source's delete leaves it.</summary>
     [Fact]
     public async Task A_sleep_session_that_names_no_connector_is_left_as_it_is()
