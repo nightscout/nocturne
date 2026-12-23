@@ -59,6 +59,10 @@ export async function recordRemote(page, { label, transform = (encoded) => encod
     for (const [key, entry] of Object.entries(data.q ?? {})) keep(phases[current], key, entry);
   };
   await page.route(isRemote, record);
+  // From December to January the app announces the year in review over any page, once. No film shows it.
+  const announcement = page.getByTestId("wrapped-announcement");
+  await page.removeLocatorHandler(announcement);
+  await page.addLocatorHandler(announcement, () => page.keyboard.press("Escape"));
   return {
     phases,
     /**

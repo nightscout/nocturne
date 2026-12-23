@@ -29,7 +29,7 @@ async function play(name) {
     // HyperFrames' runtime sets this up before the composition's own script.
     await page.addInitScript(() => (window.__timelines = {}));
     await page.goto(`${composition.url}/index.html`);
-    const ready = page.waitForFunction(() => window.__timelines.main, null, { timeout: LIMIT });
+    const ready = page.waitForFunction(() => Boolean(window.__timelines.main), null, { timeout: LIMIT });
     ready.catch(() => {});
     await Promise.race([ready, broken]);
     if (!(await page.evaluate(() => Boolean(window.__timelines.main)))) return [...problems];

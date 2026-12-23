@@ -5,13 +5,13 @@ export default {
   intro: { title: "Trackers", line: "Set up the reminders for your site, sensor and reservoir." },
   scenes: [
     {
-      card: "Active Trackers",
+      card: "Active trackers",
       heading: "What you are wearing now",
       beats: [
         {
           element: '[data-slot="card-content"]',
           at: [0.05, 0.13],
-          note: "Each tracker counts down to when something is due. This infusion site has 2 days 11 hours left.",
+          note: "Each tracker counts down to when something is due. This infusion site has 5 hours left.",
         },
       ],
     },

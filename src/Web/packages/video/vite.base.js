@@ -92,6 +92,10 @@ export function baseConfig({ out, content, aliases = [], compilerOptions }) {
         ...aliases,
       ],
     },
+    experimental: {
+      // The page that loads the bundle is a level above `vendor/`, where the build puts its images.
+      renderBuiltUrl: (file, { hostType }) => (hostType === "js" ? `vendor/${file}` : { relative: true }),
+    },
     build: {
       outDir: `${out}vendor`,
       emptyOutDir: true,

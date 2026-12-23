@@ -8,8 +8,8 @@ export default {
       selector: CHART,
       heading: "This week",
       beats: [
-        { at: [0.2, 0.7], note: "Each line is one day of the week. At 4am the seven lines are close together, from 72 to 110 mg/dL." },
-        { at: [0.929, 0.05], note: "The highest point of the week is on Wednesday: 388 mg/dL at 10:20pm." },
+        { at: [0.159, 0.7], note: "Each line is one day of the week. At 3am the seven lines are close together, from 96 to 122 mg/dL." },
+        { at: [0.918, 0.05], note: "The highest point of the week is on Saturday: 325 mg/dL at 10:05pm." },
       ],
     },
     {
@@ -23,8 +23,8 @@ export default {
       selector: CHART,
       heading: "Last week",
       beats: [
-        { at: [0.588, 0.144], note: "Last week, the highest point was 303 mg/dL, on Tuesday at 1:45pm." },
-        { at: [0.451, 0.5], note: "Last Saturday never went above 174 mg/dL. This Saturday went up to 345." },
+        { at: [0.874, 0.144], note: "Last week, the highest point was 311 mg/dL, on Tuesday at 9pm." },
+        { at: [0.6555, 0.8], note: "Last Monday went down to 41 mg/dL, at 3:35pm. This Monday never went below 58." },
       ],
     },
   ],
