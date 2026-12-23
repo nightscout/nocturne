@@ -145,6 +145,30 @@ public class LibreConnectorServiceTests
             published.Single().Direction.Should().Be(GlucoseDirection.SingleDown);
     }
 
+    /// <summary>The graph can hold the newest reading too, without a trend. It is stored once, with the trend.</summary>
+    [Fact]
+    public async Task SyncDataAsync_TheGraphHoldsTheNewestReading_StoresItOnceWithItsTrend()
+    {
+        var fixture = new ServiceFixture(
+            connectionsJson: Connections,
+            graphJson: "{\"data\":{\"connection\":{\"glucoseMeasurement\":" + Newest + "},\"graphData\":["
+                       + Newest.Replace("\"trendArrow\":1", "\"trendArrow\":0") + "]}}",
+            clock: new FakeTimeProvider(new DateTimeOffset(2024, 1, 1, 1, 0, 0, TimeSpan.Zero)));
+        List<SensorGlucose> published = [];
+        fixture.Glucose
+            .Setup(g => g.PublishSensorGlucoseAsync(
+                It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<SensorGlucose>, string, WriteOrigin, CancellationToken>(
+                (records, _, _, _) => published.AddRange(records))
+            .ReturnsAsync(true);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        published.Should().ContainSingle().Which.Direction.Should().Be(GlucoseDirection.SingleDown);
+    }
+
     /// <summary>
     /// A scheduled run with glucose and device events switched off has nothing to fetch, so it
     /// succeeds, publishes nothing and reads no resume point.
