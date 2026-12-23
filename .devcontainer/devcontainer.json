@@ -14,7 +14,9 @@
 	},
 	"remoteEnv": {
 		"PATH": "/opt/nocturne/bin:${containerEnv:PATH}:/home/vscode/.dotnet/tools",
-		"DOTNET_ROOT": "/opt/nocturne/dotnet"
+		"DOTNET_ROOT": "/opt/nocturne/dotnet",
+		// The type check of the web packages needs more than Node's default heap.
+		"NODE_OPTIONS": "--max-old-space-size=8192"
 	},
 	"forwardPorts": [1612],
 	"portsAttributes": {
