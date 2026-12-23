@@ -294,6 +294,7 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
                 Rows = [],
                 Summary = Head(a, b, clock.Zone is null) + "\nNot compared: this token reads only the last 24 hours, so it cannot read either period whole.",
                 Window = window,
+                Periods = [],
                 FieldLabels = labels,
                 Context = context,
             };

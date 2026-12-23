@@ -142,9 +142,7 @@ describe("ExcludedTimeNotice", () => {
 
     it("holds the print until the note is on the page", async () => {
       const answer = deferredQuery<{ minutes: number; periods: number }>();
-      let arrived!: () => void;
-      const refreshed = new Promise<void>((resolve) => (arrived = resolve));
-      served.query = Object.assign(answer.query, { refresh: () => refreshed });
+      served.query = answer.query;
       await render(Harness, { report: Report as unknown as Component });
 
       let prepared = false;
@@ -156,8 +154,6 @@ describe("ExcludedTimeNotice", () => {
       expect(prepared).toBe(false);
 
       answer.settle({ minutes: 150, periods: 2 });
-      await answer.query;
-      arrived();
       await preparing;
       await expect.element(page.getByTestId("excluded-time")).toBeVisible();
     });

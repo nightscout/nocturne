@@ -3,6 +3,9 @@ import { reportDay } from "#lib/reports/report-day.js";
 import { endOfDay, startOfDay } from "#lib/utils/date-range.js";
 import { formatMediumDateRange } from "#lib/utils/formatting.js";
 
+/** The longest period the API answers for in one read (its limit on a date span). */
+const LONGEST_MS = 366 * 86_400_000;
+
 /**
  * The time a run's figures cover, as the API resolved it: one period where its panels' ranges meet,
  * else each separate one with its dates as its name.
@@ -21,7 +24,8 @@ export function runPeriods(
   const joined: { from: number; to: number }[] = [];
   for (const { from, to } of windows) {
     const last = joined.at(-1);
-    if (last && from <= last.to) last.to = Math.max(last.to, to);
+    if (last && from <= last.to && Math.max(last.to, to) - last.from <= LONGEST_MS)
+      last.to = Math.max(last.to, to);
     else joined.push({ from, to });
   }
   return joined.map(({ from, to }) => ({

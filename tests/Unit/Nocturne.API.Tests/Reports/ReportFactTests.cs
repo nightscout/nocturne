@@ -94,9 +94,9 @@ public partial class ReportFactTests
             ["metric"] = "mean", ["label"] = "Mean", ["unit"] = "mmol/L", ["a"] = 8.5, ["b"] = 10.0, ["delta"] = 1.5, ["verdict"] = "higher",
         }]).Single();
 
-        (fact.Value, fact.Note).Should().Be(("8.5 to 10", "+1.5 mmol/L, higher"));
+        (fact.Value, fact.Note).Should().Be(("8.5 to 10.0", "+1.5 mmol/L, higher"));
         fact.ValueParts!.Select(p => p.Number).Should().Equal(8.5, null, 10);
-        fact.NoteParts![0].Should().Be(new ReportTextPart(null, 1.5, 0, 2, Signed: true));
+        fact.NoteParts![0].Should().Be(new ReportTextPart(null, 1.5, 1, 1, Signed: true));
     }
 
     [Fact]

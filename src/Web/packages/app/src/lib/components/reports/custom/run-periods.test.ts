@@ -38,6 +38,23 @@ describe("the periods a custom report's figures cover", () => {
     expect(second.label).not.toBe(first.label);
   });
 
+  it("are none for a comparison that was not made", () => {
+    expect(runPeriods(run(panel(at(3, 1), at(9, 15), { periods: [] })))).toEqual([]);
+  });
+
+  it("stay within what the API answers for in one read", () => {
+    const day = 86_400_000;
+    const start = at(1, 1);
+    const report = run(
+      panel(start, start + 300 * day),
+      panel(start + 300 * day, start + 390 * day)
+    );
+    expect(spans(report)).toEqual([
+      [start, start + 300 * day],
+      [start + 300 * day, start + 390 * day],
+    ]);
+  });
+
   it("are a chart's layers' own ranges", () => {
     const layers = [{ window: { from: at(3, 1), to: at(3, 2) } }];
     expect(spans(run(panel(at(1, 1), at(3, 2), { tracks: [{ layers }] })))).toEqual([

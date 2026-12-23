@@ -193,6 +193,16 @@ describe("facts as the API sends them", () => {
     });
   });
 
+  it("keeps the plus of a signed percentage", () => {
+    const fact: ReportFact = {
+      label: "Change",
+      value: "+2.5",
+      valueParts: [{ number: 2.5, minPlaces: 0, maxPlaces: 1, signed: true }],
+      unit: "%",
+    };
+    expect(formatReportFact(fact, german)).toMatchObject({ text: "+2,5", unit: "%" });
+  });
+
   it("keeps the places of a small glucose difference", () => {
     const fact = one("-0.3", -0.3, "mg/dL", 0, 2);
     expect(formatReportFact(fact, english)).toEqual({ text: "-0.3", unit: "mg/dL", note: null });

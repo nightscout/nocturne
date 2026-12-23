@@ -85,7 +85,7 @@ internal sealed record ReportPanelResult
     /// <summary>The resolved range, Unix milliseconds.</summary>
     public required ReportWindow Window { get; init; }
 
-    /// <summary>The separate periods the panel's figures cover, where <see cref="Window"/> also holds time between them; null for one period.</summary>
+    /// <summary>The separate periods the panel's figures cover, where <see cref="Window"/> also holds time between them; empty where none was read, null for one period.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<ReportWindow>? Periods { get; init; }
 
