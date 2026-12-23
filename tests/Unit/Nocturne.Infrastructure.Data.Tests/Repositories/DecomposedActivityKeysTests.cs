@@ -66,6 +66,8 @@ public class DecomposedActivityKeysTests : IDisposable
         OriginalId = id,
     };
 
+    private static SleepSessionEntity ActivitySleep(string id) => Sleep(id, ActivityStateSpanMapper.StoredSleepSessionSource);
+
     private async Task StoreAsync(Guid tenant, params ITenantScoped[] rows)
     {
         await using var db = _db.CreateContext(tenant);
@@ -182,6 +184,11 @@ public class DecomposedActivityKeysTests : IDisposable
                 span.StartTimestamp = at ?? span.StartTimestamp;
                 span.UpstreamFingerprint = fingerprint;
                 break;
+            case SleepSessionEntity session:
+                session.DataSource = source;
+                session.StartTime = at ?? session.StartTime;
+                session.UpstreamFingerprint = fingerprint;
+                break;
         }
 
         return row;
@@ -201,7 +208,10 @@ public class DecomposedActivityKeysTests : IDisposable
             From(Steps("steps-at-to"), Connector, to), From(Steps("late"), Connector, Stamp.AddHours(3)),
             From(Steps("early"), Connector, Stamp.AddHours(-3)), From(Steps("their-steps"), "uploader"),
             From(FromTreatment("exercise-treatment"), Connector),
-            Sleep("sleep", ActivityStateSpanMapper.StoredSleepSessionSource));
+            Sleep("sleep-unsourced", ActivityStateSpanMapper.StoredSleepSessionSource),
+            From(ActivitySleep("sleep-at-from"), Connector, from), From(ActivitySleep("sleep-at-to"), Connector, to),
+            From(ActivitySleep("sleep-early"), Connector, from.AddHours(-1)), From(ActivitySleep("sleep-late"), Connector, to.AddHours(1)),
+            From(ActivitySleep("their-sleep"), "uploader"), From(Sleep("wearable", "Apple"), Connector, Stamp));
         await StoreAsync(_otherTenant, From(Heart("other-tenant"), Connector));
 
         var stored = await Keys(_tenant).GetStoredFromSourceAsync(Connector, from, to);
@@ -217,7 +227,9 @@ public class DecomposedActivityKeysTests : IDisposable
             ["steps"] = Stamp.AddHours(1),
             ["steps-at-from"] = from,
             ["steps-at-to"] = to,
-        }, "the window includes both ends; a treatment's exercise span, another source's row and a sleep session are no activity of this source");
+            ["sleep-at-from"] = from,
+            ["sleep-at-to"] = to,
+        }, "the window includes both ends; a treatment's exercise span, another source's row and a sleep session no activity of this source stored are none of its activities");
     }
 
     [Fact]
@@ -235,14 +247,26 @@ public class DecomposedActivityKeysTests : IDisposable
     {
         await StoreAsync(_tenant,
             From(Span("id"), Connector, fingerprint: "old"), From(Heart("id"), Connector), From(Steps("id"), Connector),
-            From(Heart("id"), "uploader", fingerprint: "theirs"), From(FromTreatment("treatment"), Connector));
+            From(Heart("id"), "uploader", fingerprint: "theirs"), From(FromTreatment("treatment"), Connector),
+            From(ActivitySleep("sleep"), Connector, fingerprint: "slept"), From(ActivitySleep("nap"), Connector),
+            From(ActivitySleep("their-nap"), "uploader"));
         await StoreAsync(_otherTenant, From(Heart("id"), Connector));
         var keys = Keys(_tenant);
 
         (await keys.GetFingerprintsFromSourceAsync(Connector, ["id", "treatment", "absent"])).Should().ContainSingle()
             .Which.Value.Should().BeEquivalentTo(["old", null, null]);
 
-        await keys.StampUnfingerprintedAsync(Connector, new Dictionary<string, string> { ["id"] = "new", ["treatment"] = "new" });
+        (await keys.GetFingerprintsFromSourceAsync(Connector, ["sleep", "nap", "their-nap"])).ToDictionary(f => f.Key, f => f.Value.Single())
+            .Should().BeEquivalentTo(new Dictionary<string, string?> { ["sleep"] = "slept", ["nap"] = null });
+
+        await keys.StampUnfingerprintedAsync(Connector, new Dictionary<string, string>
+        {
+            ["id"] = "new",
+            ["treatment"] = "new",
+            ["sleep"] = "new",
+            ["nap"] = "new",
+            ["their-nap"] = "new",
+        });
 
         await using var db = _db.CreateContext(_tenant);
         (await db.StateSpans.Where(s => s.MetadataJson == null).Select(s => s.UpstreamFingerprint).ToListAsync()).Should().Equal("old");
@@ -252,6 +276,8 @@ public class DecomposedActivityKeysTests : IDisposable
             .Should().BeEquivalentTo([new { DataSource = (string?)Connector, UpstreamFingerprint = (string?)"new" },
                 new { DataSource = (string?)"uploader", UpstreamFingerprint = (string?)"theirs" }]);
         (await db.StepCounts.Select(s => s.UpstreamFingerprint).ToListAsync()).Should().Equal("new");
+        (await db.SleepSessions.ToDictionaryAsync(s => s.OriginalId!, s => s.UpstreamFingerprint))
+            .Should().BeEquivalentTo(new Dictionary<string, string?> { ["sleep"] = "slept", ["nap"] = "new", ["their-nap"] = null });
         await using var other = _db.CreateContext(_otherTenant);
         (await other.HeartRates.Select(h => h.UpstreamFingerprint).ToListAsync()).Should().Equal([(string?)null]);
     }
@@ -318,23 +344,30 @@ public class DecomposedActivityKeysTests : IDisposable
         await StoreAsync(_tenant,
             From(Span("gone"), Connector), From(Heart("gone"), Connector), From(Steps("gone"), Connector),
             From(Span("kept-span"), Connector), From(Heart("kept"), Connector), From(Heart("gone"), "uploader"),
-            From(Span("their-gone"), "uploader"), From(FromTreatment("gone-treatment"), Connector));
+            From(Span("their-gone"), "uploader"), From(FromTreatment("gone-treatment"), Connector),
+            From(ActivitySleep("gone-sleep"), Connector), From(ActivitySleep("kept-sleep"), Connector),
+            From(ActivitySleep("their-sleep"), "uploader"), ActivitySleep("unsourced-sleep"));
         await StoreAsync(_otherTenant, From(Heart("gone"), Connector));
         var changes = new RecordingRecordChanges();
 
         var deleted = await new DecomposedActivityKeys(new TestNocturneDbContextFactory(_db.CreateContext(_tenant)), TimeProvider.System, changes)
-            .DeleteFromSourceAsync(Connector, new HashSet<string> { "gone", "gone-treatment", "their-gone" });
+            .DeleteFromSourceAsync(Connector, new HashSet<string>
+            {
+                "gone", "gone-treatment", "their-gone", "gone-sleep", "their-sleep", "unsourced-sleep",
+            });
 
-        deleted.Should().BeEquivalentTo(["gone"]);
+        deleted.Should().BeEquivalentTo(["gone", "gone-sleep"]);
         await using var db = _db.CreateContext(_tenant);
         (await db.HeartRates.Select(h => h.OriginalId + "/" + h.DataSource).ToListAsync())
             .Should().BeEquivalentTo(["kept/" + Connector, "gone/uploader"]);
         (await db.StepCounts.CountAsync()).Should().Be(0);
         (await db.StateSpans.Select(s => s.LegacyId).ToListAsync())
             .Should().BeEquivalentTo(["kept-span", "their-gone", "gone-treatment"]);
+        (await db.SleepSessions.Select(s => s.OriginalId).ToListAsync())
+            .Should().BeEquivalentTo(["kept-sleep", "their-sleep", "unsourced-sleep"]);
         changes.Batches.Should().ContainSingle().Which.Changes.Select(c => c.RecordType)
-            .Should().BeEquivalentTo([typeof(StateSpan), typeof(HeartRate), typeof(StepCount)]);
-        (await Keys(_tenant).GetHeldLegacyIdsAsync(["gone"])).DeletedByUser.Should().BeEmpty(
+            .Should().BeEquivalentTo([typeof(StateSpan), typeof(HeartRate), typeof(StepCount), typeof(SleepSession)]);
+        (await Keys(_tenant).GetHeldLegacyIdsAsync(["gone", "gone-sleep"])).DeletedByUser.Should().BeEmpty(
             "a source's delete is a sweep, so the activity may be written again");
         await using var other = _db.CreateContext(_otherTenant);
         (await other.HeartRates.CountAsync()).Should().Be(1);

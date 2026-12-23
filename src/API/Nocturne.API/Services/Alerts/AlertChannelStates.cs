@@ -29,6 +29,7 @@ namespace Nocturne.API.Services.Alerts;
 ///   </item>
 ///   <item>A channel whose destination was typed in delivers until its stop (<see cref="AlertRuleChannelSnapshot.StopsAt"/>).</item>
 ///   <item>A device channel, and one an integration made, always delivers.</item>
+///   <item>A channel of a type with no delivery path (<see cref="ChannelDestinations.SupersededBy"/>) never delivers.</item>
 /// </list>
 /// A channel that sends through Nocturne Relay (<see cref="RelayHealth.IsRelayed"/>) and
 /// would deliver by the rules above delivers only while the relay does on its platform
@@ -216,6 +217,10 @@ public sealed class AlertChannelStates
             case ChannelDestinationMode.UserSupplied:
                 return TypedIn(channel);
 
+            case null when ChannelDestinations.SupersededBy(channel.ChannelType) is not null:
+                return new(AlertChannelState.NoRecipient, null,
+                    $"Channel type '{EnumWireNames<ChannelType>.Of(channel.ChannelType)}' has no delivery path");
+
             default:
                 return new(AlertChannelState.Active, null, null);
         }
@@ -238,6 +243,12 @@ public sealed class AlertChannelStates
 public sealed record AlertChannelVerdict(AlertChannelState State, Guid? MemberSubjectId, string? Reason)
 {
     public bool IsActive => State == AlertChannelState.Active;
+
+    /// <summary>
+    /// Whether an alert sent to the channel now is delivered: by the channel, or, while Nocturne Relay does
+    /// not deliver on it (<see cref="AlertChannelState.RelayUnavailable"/>), by the fallback channels.
+    /// </summary>
+    public bool CarriesAlert => IsActive || State == AlertChannelState.RelayUnavailable;
 
     /// <summary>
     /// Whether the channel was judged as typed in, by who added it and when that stops. A typed

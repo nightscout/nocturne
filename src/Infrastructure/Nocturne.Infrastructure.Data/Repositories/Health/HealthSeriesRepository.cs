@@ -226,7 +226,7 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
                 async token =>
                 {
                     await db.InsertByArraysAsync(toInsert, token);
-                    written = toInsert.Count + await db.SaveChangesAsync(token);
+                    written = toInsert.Count + await db.WriteWithHistoryClampLiftedAsync(t => db.SaveChangesAsync(t), token);
                     return toInsert;
                 },
                 (inserted, token) => db.AnyLandedAsync(inserted, token),
@@ -236,9 +236,7 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
         {
             if (toInsert.Count > 0)
                 await Set(db).AddRangeAsync(toInsert, ct);
-            written = hidden.Count == 0
-                ? await db.SaveChangesAsync(ct)
-                : await db.WriteWithHistoryClampLiftedAsync(token => db.SaveChangesAsync(token), ct);
+            written = await db.WriteWithHistoryClampLiftedAsync(token => db.SaveChangesAsync(token), ct);
         }
 
         return await AnnouncedAsync(
@@ -266,7 +264,8 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
 
         var update = ForUpdate(entity, record);
         entity.EditKeepingSyncKey(() => Apply(entity, update));
-        var written = await db.SaveChangesAsync(ct);
+        // The new time may be before the caller's history clamp, which PostgreSQL checks the updated row against.
+        var written = await db.WriteWithHistoryClampLiftedAsync(token => db.SaveChangesAsync(token), ct);
         return await AnnouncedAsync(lease, ToDomain(entity), written > 0);
     }
 

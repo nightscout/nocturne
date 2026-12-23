@@ -144,7 +144,7 @@ public class ChatAcknowledgeEndpointTests : IDisposable
             "Sam Tester",
             It.Is<AlertAcknowledgementAuthority>(a => a.SubjectId == _subjectId && a.GrantedScopes.Count == 0),
             true,
-            It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()), Times.Once);
+            It.IsAny<CancellationToken>(), new AcknowledgementOrigin(Platform, null)), Times.Once);
 
     private void VerifyNothingAcknowledged() =>
         _ackService.Verify(s => s.AcknowledgeExcursionAsync(

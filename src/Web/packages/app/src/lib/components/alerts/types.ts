@@ -1253,12 +1253,26 @@ export function toChannelDef(c: AlertRuleChannelResponse): ChannelDef {
     _uid: newUid(),
     channelType: c.channelType ?? ChannelType.InApp,
     destination: c.destination ?? "",
+    storedDestination: c.destination ?? "",
     destinationLabel: c.destinationLabel ?? "",
     metadata: parseChannelMetadata(c.metadata),
     hasSecret: c.hasSecret ?? false,
     recipient: c.recipient ?? null,
     fromLevel: c.fromLevel ?? 0,
   };
+}
+
+/**
+ * Whether the row still is the channel the API stored. Its id, state and recipient describe the
+ * stored destination, so they say nothing about another one typed or picked in its place.
+ */
+export function isStoredChannel(channel: ChannelDef): boolean {
+  return channel.storedDestination === channel.destination;
+}
+
+/** The state of the channel as edited: none once its destination is not the stored one. */
+export function currentChannelState(channel: ChannelDef): ChannelState {
+  return isStoredChannel(channel) ? channel : {};
 }
 
 /**
@@ -1349,14 +1363,13 @@ export interface ChannelState {
 }
 
 export interface ChannelDef extends ChannelState {
-  /**
-   * Set for a stored channel only. A stored channel can still lack a state: the alerts step of
-   * setup sends none.
-   */
+  /** Set for a stored channel only. */
   id?: string;
   _uid?: string;
   channelType: ChannelType;
   destination: string;
+  /** The destination the API judged; see {@link isStoredChannel}. Unset for a new channel. */
+  storedDestination?: string;
   destinationLabel?: string | null;
   /**
    * Channel-specific config persisted as JSONB on the wire. For <c>device_action</c> channels this

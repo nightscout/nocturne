@@ -10,6 +10,8 @@
   }
 
   let { position, isActive, onDragOver, onDragLeave, onDrop }: Props = $props();
+
+  const label = $derived(position === "top" ? "New row at the top" : "New row at the bottom");
 </script>
 
 <div
@@ -19,9 +21,9 @@
   ondragover={onDragOver}
   ondragleave={onDragLeave}
   ondrop={onDrop}
-  role="button"
-  tabindex="0"
+  role="group"
+  aria-label={label}
 >
   <Plus class="size-4" />
-  <span class="ml-1 text-xs">New row at {position}</span>
+  <span class="ml-1 text-xs">{label}</span>
 </div>

@@ -365,7 +365,7 @@ async function openReport(report: ReportReads, search: URLSearchParams, send: Se
   return true;
 }
 
-/** The range the page takes from its address, as `useDateParams` reads it. */
+/** The range the page takes from its address, with the days it resolves to, as `useDateParams` does. */
 function pickedRange(search: URLSearchParams, defaultDays: number, timeZone: string) {
   const days = Number(search.get("days")) || undefined;
   const from = search.get("from") || undefined;
@@ -373,7 +373,7 @@ function pickedRange(search: URLSearchParams, defaultDays: number, timeZone: str
   const chosen = search.get("isDefault") === "false" || (!days && from && to);
   if ((!chosen && days !== defaultDays) || !(days || from || to))
     return { days: defaultDays, ...resolveDayRange(null, defaultDays, timeZone) };
-  return { days, from, to };
+  return { days, ...resolveDayRange({ days, from, to }, defaultDays, timeZone) };
 }
 
 function orNull<T>(read: PromiseLike<T>): Promise<T | null> {

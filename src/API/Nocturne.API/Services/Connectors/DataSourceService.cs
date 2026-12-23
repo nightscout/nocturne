@@ -399,7 +399,7 @@ public class DataSourceService : IDataSourceService
     )
     {
         var sources = await GetActiveDataSourcesAsync(cancellationToken);
-        return sources.FirstOrDefault(s => s.DeviceId == deviceId || s.Id == deviceId);
+        return sources.FirstOrDefault(s => s.DeviceId == ColumnText.DeviceOrApp(deviceId) || s.Id == deviceId);
     }
 
     /// <inheritdoc />
@@ -996,7 +996,7 @@ public class DataSourceService : IDataSourceService
 
             var sources = await GetActiveDataSourcesAsync(cancellationToken);
             var source = sources.FirstOrDefault(s =>
-                s.Id == dataSourceId || s.DeviceId == dataSourceId
+                s.Id == dataSourceId || s.DeviceId == ColumnText.DeviceOrApp(dataSourceId)
             );
 
             source ??= await FindStoredSourceAsync(dataSourceId, cancellationToken);

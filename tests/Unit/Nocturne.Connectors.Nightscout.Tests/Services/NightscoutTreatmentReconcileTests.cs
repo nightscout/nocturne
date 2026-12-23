@@ -946,6 +946,10 @@ public class NightscoutTreatmentReconcileTests
                     It.IsAny<string>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([]);
             treatments
+                .Setup(p => p.GetClosedSpanTreatmentsAsync(
+                    It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+            treatments
                 .Setup(p => p.DeleteTreatmentsAsync(
                     It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
                 .Callback<string, IReadOnlySet<string>, CancellationToken>((source, ids, _) =>

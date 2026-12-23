@@ -2,6 +2,7 @@ using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis;
 
@@ -411,18 +412,9 @@ public class DailyProfileCalculatorTests
     {
         var from = Local(Darwin, 2024, 6, 3, 0);
         var to = Local(Darwin, 2024, 6, 4, 0);
-        var culture = System.Globalization.CultureInfo.CurrentCulture;
-        try
-        {
-            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("th-TH");
-
-            Calculate(Darwin, from, to, glucose: EveryFiveMinutes(from, to, 100))
-                .Days.Single().Date.Should().Be("2024-06-03");
-        }
-        finally
-        {
-            System.Globalization.CultureInfo.CurrentCulture = culture;
-        }
+        using var _ = new CultureScope("th-TH");
+        Calculate(Darwin, from, to, glucose: EveryFiveMinutes(from, to, 100))
+            .Days.Single().Date.Should().Be("2024-06-03");
     }
 
     [Fact]

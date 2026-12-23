@@ -80,6 +80,16 @@ describe("filterEntryRecords search", () => {
     expect(idsFor("all", "meal-logger")).toEqual(["carbs-1"]);
   });
 
+  it("keeps every record of a category named in the reader's language", () => {
+    const named = (category: "all" | "note") =>
+      filterEntryRecords(records, { category, search: "finger", named: ["bolus"] }).map(
+        (r) => r.data.id
+      );
+
+    expect(named("all")).toEqual(["bg-1", "bolus-1"]);
+    expect(named("note")).toEqual([]);
+  });
+
   it("applies the category before the search", () => {
     expect(idsFor("note", "reservoir")).toEqual([]);
     expect(idsFor("deviceEvent", "pump-x")).toEqual(["dev-2"]);

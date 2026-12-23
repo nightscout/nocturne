@@ -657,6 +657,19 @@ public partial class SensorContextEnricherTests
     }
 
     [Fact]
+    public async Task Predictions_from_a_reading_after_a_long_gap_are_absent()
+    {
+        var rule = MakeRule(AlertConditionType.Predicted, """{"schema_version":2,"operator":"<","value":70,"within_minutes":30}""");
+        var enricher = BuildEnricher(
+            predictionService: PredictionServiceTests.Forecasting(carbRatio: 10, PredictionServiceTests.AfterAGap()));
+
+        var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.Predictions.Should().BeEmpty();
+        enriched.PredictionCurves.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Predictions_maps_curve_to_offset_minutes_using_response_interval()
     {
         var enricher = BuildEnricher();
@@ -826,6 +839,31 @@ public partial class SensorContextEnricherTests
             await enricher.EnrichAsync(BaseContext(), [rule], CancellationToken.None);
 
         asOf.Should().Be(replay ? tick : null);
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_deleted_rules_an_auto_resolve_tree_names_are_marked_and_all_of_them_when_the_read_fails(bool readFails)
+    {
+        var (deleted, stored) = (Guid.NewGuid(), Guid.NewGuid());
+        var read = _alertRepository.Setup(r => r.GetDeletedRuleIdsAsync(
+            It.Is<IReadOnlyCollection<Guid>>(ids => ids.ToHashSet().SetEquals(new[] { deleted, stored })), It.IsAny<CancellationToken>()));
+        if (readFails)
+            read.ThrowsAsync(new TimeoutException("store unavailable"));
+        else
+            read.ReturnsAsync(new HashSet<Guid> { deleted });
+        AlertRuleSnapshot Reading(Guid other) =>
+            MakeRule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":70}""") with
+            {
+                AutoResolveEnabled = true,
+                AutoResolveParams = AlertStateTrees.NotFiring(other),
+            };
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [Reading(deleted), Reading(stored)], CancellationToken.None);
+
+        enriched.DeletedAlertRules.Should().BeEquivalentTo(readFails ? new[] { deleted, stored } : [deleted]);
+        enriched.DeletedAlertRulesUnread.Should().Be(readFails);
     }
 
     [Fact]
