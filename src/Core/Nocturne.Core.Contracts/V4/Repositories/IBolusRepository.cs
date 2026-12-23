@@ -93,7 +93,35 @@ public interface IBolusRepository
         string syncIdentifier,
         CancellationToken ct = default
     );
+
+    /// <summary>
+    /// Every live bolus sharing one of <paramref name="correlationIds"/>, in one query, whether or not the caller's
+    /// history clamp shows it. They decide only whose the carbs of their group are, and are never answered.
+    /// </summary>
+    Task<IEnumerable<StoredGroupBolus>> GetGroupBolusesAsync(
+        IEnumerable<Guid> correlationIds,
+        CancellationToken ct = default
+    );
+
+    /// <summary>
+    /// The group that the system-deleted bolus each of <paramref name="ids"/> names was in, by that id, when live carbs
+    /// are left in it: the latest deleted one. An id names a bolus by its legacy id, its own id, or the prefix of its own id
+    /// that reads serve. A group the caller's history clamp hides is read too, and is never answered.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, DeletedBolusGroup>> GetDeletedGroupsWithCarbsAsync(
+        IReadOnlyCollection<string> ids,
+        CancellationToken ct = default
+    );
 }
+
+/// <summary>A live bolus of a correlation group, with the grant that wrote it (<see cref="StoredCarbIntake"/>).</summary>
+public sealed record StoredGroupBolus(Guid Id, Guid CorrelationId, string? LegacyId, string? DataSource, Guid? WriterGrantId);
+
+/// <summary>
+/// The group a deleted bolus was in, and whether carbs of that group were deleted by the system too, as those that go
+/// with their bolus are.
+/// </summary>
+public sealed record DeletedBolusGroup(Guid CorrelationId, bool CarbsDeleted);
 
 /// <summary>
 /// The correlation id a stored bolus holds, and whether the caller's history clamp hides the bolus. The

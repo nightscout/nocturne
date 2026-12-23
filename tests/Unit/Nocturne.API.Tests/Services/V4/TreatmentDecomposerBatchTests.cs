@@ -840,7 +840,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
             .Setup(r => r.GetGroupCarbsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new StoredCarbIntake(hidden, Hidden: true)]);
         _carbRepoMock
-            .Setup(r => r.UpdateHiddenMealHalvesAsync(
+            .Setup(r => r.UpdateMealHalvesAsync(
                 It.IsAny<IReadOnlyList<(Guid Id, V4Models.CarbIntake Sent)>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<(Guid Id, V4Models.CarbIntake Sent)> halves, WriteOrigin _, CancellationToken _) =>
             {
@@ -953,7 +953,7 @@ public class TreatmentDecomposerBatchTests : IDisposable
         }
 
         _carbRepoMock
-            .Setup(r => r.UpdateHiddenMealHalvesAsync(
+            .Setup(r => r.UpdateMealHalvesAsync(
                 It.IsAny<IReadOnlyList<(Guid Id, V4Models.CarbIntake Sent)>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<(Guid Id, V4Models.CarbIntake Sent)> halves, WriteOrigin _, CancellationToken _) =>
             {
