@@ -77,7 +77,7 @@ public class DexcomAuthTokenProvider(
 
     /// <summary>
     ///     Whether a 2xx answer holds an id. Share clients read the zero GUID, like an empty string, as no
-    ///     id. Held as a session it would be refused at each read, and each run would sign in again.
+    ///     id.
     /// </summary>
     private static bool IsIssuedId(string id) =>
         id.Length > 0 && !(Guid.TryParse(id, out var guid) && guid == Guid.Empty);
