@@ -123,9 +123,17 @@ internal interface IPumpTransitionRecords
 
     /// <summary>
     /// The stored resume that ends the suspension <paramref name="suspend"/> opens when no other record would: the
-    /// first after it, when the stored record next after it is a suspend with no span to end it.
+    /// first after it, when the stored record next after it is a suspend with no span to end it, or, of a status, when a
+    /// person deleted its span.
     /// </summary>
     PumpModeSpanClock.Transition? StoredResumeOf(PumpTransition.Suspend suspend);
+
+    /// <summary>
+    /// Those of <paramref name="resumes"/> whose <see cref="PumpTransition.Resume.Prior"/> repeats a suspension a person
+    /// deleted, or edited and that has ended, once the prior had arrived: the resume writes none for it.
+    /// </summary>
+    Task<IReadOnlySet<PumpTransition.Resume>> WithCorrectedPriorAsync(
+        IReadOnlyCollection<PumpTransition.Resume> resumes, CancellationToken ct);
 
     /// <summary>Those of <paramref name="suspends"/>, of the batch, whose span a person deleted, so the store refuses it.</summary>
     Task<IReadOnlySet<PumpTransition.Suspend>> WithDeletedSpanAsync(
