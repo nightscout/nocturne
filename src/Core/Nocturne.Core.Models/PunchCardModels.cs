@@ -65,7 +65,7 @@ public class PunchCardDay
     /// <inheritdoc cref="TreatmentSummary.CarbToInsulinRatio"/>
     public double? CarbToInsulinRatio { get; set; }
 
-    /// <summary>Sorted glucose readings for the day (mills + mg/dL only) for the profile-line view.</summary>
+    /// <summary>Sorted glucose readings for the day for the profile-line view.</summary>
     public List<PunchCardEntry> Entries { get; set; } = new();
 }
 
@@ -74,6 +74,9 @@ public class PunchCardEntry
 {
     public long Mills { get; set; }
     public double Mgdl { get; set; }
+
+    /// <inheritdoc cref="GlucosePointDto.StartsRun"/>
+    public bool StartsRun { get; set; }
 }
 
 /// <summary>Month-level summary aggregated across the days that had data.</summary>

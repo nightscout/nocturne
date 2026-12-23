@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ReportLayer, ReportPanel, ReportTrack } from "../types.js";
 import {
+  areaPath,
   AXIS_CLEARANCE,
   AXIS_ROOM,
   axisGroups,
@@ -15,6 +16,8 @@ import {
   laneNames,
   legend,
   legendDescription,
+  linePath,
+  loneRunMarks,
   nearestSlot,
   MINUTE_ORIGIN,
   paintOrder,
@@ -1211,5 +1214,34 @@ describe("a day's profile", () => {
 
     expect(closedDay(bars)).toBe(bars);
     expect(closedDay(timed)).toBe(timed);
+  });
+});
+
+describe("a field whose rows say where a run starts", () => {
+  const field = { ...glucose, runField: "startsRun" };
+  const at = (minute: number, startsRun?: "yes") => ({
+    time: minute * 60_000,
+    glucose: 100,
+    iob: 1,
+    startsRun,
+  });
+  const rows = [at(60, "yes"), at(65), at(0), at(5), at(120, "yes")];
+  const px = (raw: number) => raw / 60_000;
+  const y = (value: number) => value;
+  const subpaths = (path: string) => path.split("M").length - 1;
+
+  it("breaks its line and its area before each, whatever the rows' order", () => {
+    expect(subpaths(linePath(rows, "time", field, px, y))).toBe(3);
+    expect(subpaths(areaPath(rows, "time", 0, field, px, y))).toBe(3);
+  });
+
+  it("leaves the line of another field of the rows whole", () => {
+    expect(subpaths(linePath(rows, "time", iob, px, y))).toBe(1);
+  });
+
+  it("draws a dot for the run too short for a line", () => {
+    const drawn = layer({ fields: [time, field], rows });
+    expect(loneRunMarks(drawn, field, px, y)).toEqual([{ key: 7_200_000, cx: 120, cy: 100 }]);
+    expect(loneRunMarks(drawn, glucose, px, y)).toEqual([]);
   });
 });
