@@ -1,0 +1,32 @@
+name: Rule test
+# Throwaway: tests a required check with the triggers and groups of main's tests.yml.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
+permissions:
+  contents: read
+concurrency:
+  group: ruletest-${{ github.ref }}${{ (github.event.action == 'labeled' || github.event.pull_request.draft && github.event.action != 'converted_to_draft') && '-draft' || '' }}
+  cancel-in-progress: true
+jobs:
+  # `labeled` stands for the skipped run of a draft that GitHub creates last.
+  changes:
+    if: ${{ !github.event.pull_request.draft && github.event.action != 'labeled' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: sleep 15
+  tests-passed:
+    name: ${{ matrix.check }}
+    strategy:
+      matrix:
+        check: [tests-passed]
+    needs: changes
+    if: ${{ always() && github.event.action != 'labeled' && (!github.event.pull_request.draft || github.event.action == 'converted_to_draft') }}
+    runs-on: ubuntu-latest
+    steps:
+      - if: github.event.pull_request.draft
+        run: exit 1
+      - env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then exit 1; fi

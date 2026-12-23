@@ -1,0 +1,36 @@
+name: Rule test push
+# Throwaway: what GITHUB_TOKEN can push to a branch with a required check.
+on:
+  push:
+    branches: [ruleset-test/trigger]
+permissions:
+  contents: write
+  statuses: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ruleset-test/base
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          status() { gh api "repos/$GITHUB_REPOSITORY/statuses/$1" -f state=success -f context=tests-passed -f description="throwaway test" --jq '[.context,.state,.creator.login]|@tsv'; }
+          base=ruleset-test/base
+          echo "== A: direct push, no status"; date > a.txt; git add .; git commit -qm "a [skip ci]"
+          git push origin HEAD:$base && echo "A ACCEPTED" || echo "A REFUSED"
+          echo "== B: temp branch, status, then push"
+          git push -q origin HEAD:refs/heads/ruleset-test/tmp
+          status "$(git rev-parse HEAD)"
+          git push origin HEAD:$base && echo "B ACCEPTED" || echo "B REFUSED"
+          git push -q origin --delete ruleset-test/tmp
+          echo "== C: commit made by the API, status, then updateRef"
+          tip=$(git ls-remote origin refs/heads/$base | cut -f1)
+          tree=$(gh api repos/$GITHUB_REPOSITORY/git/commits/$tip --jq .tree.sha)
+          c=$(gh api repos/$GITHUB_REPOSITORY/git/commits -f message="c [skip ci]" -f tree=$tree -f "parents[]=$tip" --jq .sha)
+          gh api -X PATCH repos/$GITHUB_REPOSITORY/git/refs/heads/$base -f sha=$c -F force=false --jq .object.sha && echo "C0 ACCEPTED without status" || echo "C0 REFUSED without status"
+          status "$c"
+          gh api -X PATCH repos/$GITHUB_REPOSITORY/git/refs/heads/$base -f sha=$c -F force=false --jq .object.sha && echo "C ACCEPTED" || echo "C REFUSED"
