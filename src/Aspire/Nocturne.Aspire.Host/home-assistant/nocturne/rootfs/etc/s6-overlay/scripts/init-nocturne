@@ -7,6 +7,8 @@ set -euo pipefail
 
 readonly GENERATED=/usr/share/nocturne
 readonly RUN=/run/nocturne
+# The settings of the older release's API that baseline-release runs. Absent when none is carried.
+readonly BASELINE_SETTINGS=/opt/nocturne/baseline/settings
 readonly SECRETS=/data/secrets.env
 readonly PGDATA=/data/postgres
 # The secrets the database was made with, which only a restore can bring back.
@@ -116,6 +118,12 @@ check_ports() {
 # Only a blank is ever filled. Postgres keeps the passwords it was created with, and
 # Nocturne cannot read the secrets it stored without the instance key it used.
 
+secret_names() {
+  local lists=("$GENERATED/secrets")
+  [[ ! -f "$BASELINE_SETTINGS/secrets" ]] || lists+=("$BASELINE_SETTINGS/secrets")
+  sort -u "${lists[@]}"
+}
+
 load_secrets() {
   if [[ -f "$PGDATA/PG_VERSION" ]]; then
     # New Postgres passwords for a database that exists would lock Nocturne out of it, and a new
@@ -146,7 +154,7 @@ load_secrets() {
     fi
     printf -v "$name" '%s' "$value"
     export "${name?}"
-  done < "$GENERATED/secrets"
+  done < <(secret_names)
 }
 
 # ── Settings of each service ─────────────────────────────────────────────────
@@ -154,9 +162,9 @@ load_secrets() {
 # Fills each ${NAME} of the template from the variable of that name. The publish step
 # decided every name, so anything left is a fault of the image.
 render_env() {
-  local template="$1" target="$2" owner="$3" line name
+  local template="$1" target="$2" owner="$3" variables="$4" line name
   local names=()
-  mapfile -t names < "$GENERATED/variables"
+  mapfile -t names < "$variables"
   for name in "${names[@]}"; do
     [[ -v "$name" ]] || fail "The image fills \${$name}, which the init script did not set."
   done
@@ -178,11 +186,19 @@ render_env() {
 
 render_settings() {
   install -d -m 755 "$RUN"
-  render_env "$GENERATED/api.env" "$RUN/api.env" nocturne
-  render_env "$GENERATED/web.env" "$RUN/web.env" nocturne
-  render_env "$GENERATED/postgres.env" "$RUN/postgres.env" postgres
+  render_env "$GENERATED/api.env" "$RUN/api.env" nocturne "$GENERATED/variables"
+  render_env "$GENERATED/web.env" "$RUN/web.env" nocturne "$GENERATED/variables"
+  render_env "$GENERATED/postgres.env" "$RUN/postgres.env" postgres "$GENERATED/variables"
 
   local name
+  if [[ -d "$BASELINE_SETTINGS" ]]; then
+    # An option this version no longer has is empty to the older release.
+    while IFS= read -r name; do
+      [[ -v "$name" ]] || printf -v "$name" ''
+    done < "$BASELINE_SETTINGS/variables"
+    render_env "$BASELINE_SETTINGS/api.env" "$RUN/baseline.env" nocturne "$BASELINE_SETTINGS/variables"
+  fi
+
   : > "$RUN/caddy.env"
   for name in BASE_DOMAIN NOCTURNE_HTTPS TRUSTED_PROXIES NOCTURNE_CERTFILE NOCTURNE_KEYFILE; do
     printf '%s=%s\n' "$name" "${!name}" >> "$RUN/caddy.env"

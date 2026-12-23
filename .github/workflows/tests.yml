@@ -233,6 +233,7 @@ jobs:
               - 'deploy/**'
               - 'docs/diagrams/**'
               - 'docs/postgres/container-init/**'
+              - 'src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/*_Baseline*.cs'
               # The Home Assistant app takes the web image's environment and versions from it.
               - 'Dockerfile.web'
 

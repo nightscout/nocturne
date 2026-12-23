@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -223,7 +224,6 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     private async Task<JsonObject> OneV4Async(string route) =>
         JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{route}"))!["data"]!.AsArray().Should().ContainSingle().Subject!.AsObject();
 
-    /// <summary>v1 serves the bolus and the calculation of a wizard as two treatments under one id, which names one document.</summary>
     [Fact]
     public async Task AnEditOfAWizardsBolus_LeavesItsInsulinUpstream()
     {
@@ -240,6 +240,123 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await V4Async(HttpMethod.Put, $"{Boluses}/{bolus["id"]}", BolusOf(3, Guid.Parse((string)bolus["correlationId"]!)));
 
         Number(await TreatmentUpstreamAsync(), "insulin").Should().Be(3);
+    }
+
+    /// <summary>A pump connector's bolus, carbs and calculation, each under an id of its own.</summary>
+    private Task<BolusCalculation> StorePumpMealAsync(string carbsSource = "tandem") => WithTenantScopeAsync(async services =>
+    {
+        var group = Guid.CreateVersion7();
+        await services.GetRequiredService<IBolusRepository>().CreateAsync(
+            new Bolus { Timestamp = _at.UtcDateTime, Insulin = 2, CorrelationId = group, LegacyId = "bolus-1", DataSource = "tandem" }, WriteOrigin.Backfill);
+        await services.GetRequiredService<ICarbIntakeRepository>().CreateAsync(
+            new CarbIntake { Timestamp = _at.UtcDateTime, Carbs = 20, CorrelationId = group, LegacyId = "carbs-1", DataSource = carbsSource }, WriteOrigin.Backfill);
+        return await services.GetRequiredService<IBolusCalculationRepository>().CreateAsync(
+            new BolusCalculation { Timestamp = _at.UtcDateTime, CarbInput = 20, CorrelationId = group, LegacyId = "calc-1", DataSource = "tandem" }, WriteOrigin.Backfill);
+    });
+
+    private Task SetRatioAsync(JsonObject calculation, double ratio) =>
+        V4Async(HttpMethod.Put, $"insulin/calculations/{calculation["id"]}", V4(d =>
+        {
+            d["carbInput"] = 20;
+            d["carbRatio"] = ratio;
+        }));
+
+    [Fact]
+    public async Task ACalculationSentWhileItWasServedApart_LosesItsDocumentToTheDoseThatTakesItIn()
+    {
+        await StorePumpMealAsync();
+        var bolus = await OneV4Async(Boluses);
+        var carbs = await OneV4Async(Carbs);
+        await DeleteAsync($"/api/v4/{Boluses}/{bolus["id"]}");
+        await DeleteAsync($"/api/v4/{Carbs}/{carbs["id"]}");
+        await SetRatioAsync(await OneV4Async("insulin/calculations"), 12);
+        ((string?)(await TreatmentUpstreamAsync())["eventType"]).Should().Be("Bolus Wizard");
+
+        await V4Async(HttpMethod.Post, $"{Carbs}/{carbs["id"]}/restore", new JsonObject());
+        await V4Async(HttpMethod.Post, $"{Boluses}/{bolus["id"]}/restore", new JsonObject());
+
+        var meal = await TreatmentUpstreamAsync();
+        (Number(meal, "insulin"), Number(meal, "carbs"), Number(meal, "CR")).Should().Be((2, 20, 12));
+        await AssertPullsBackAsEchoAsync();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APumpMealDeletedHalfByHalf_LeavesNoCarbsOfItsCalculationUpstream(bool bolusFirst)
+    {
+        await StorePumpMealAsync();
+        var bolus = await OneV4Async(Boluses);
+        var carbs = await OneV4Async(Carbs);
+        await V4Async(HttpMethod.Put, $"{Boluses}/{bolus["id"]}", BolusOf(3, Guid.Parse((string)bolus["correlationId"]!)));
+        Number(await TreatmentUpstreamAsync(), "carbs").Should().Be(20);
+
+        string[] halves = [$"/api/v4/{Boluses}/{bolus["id"]}", $"/api/v4/{Carbs}/{carbs["id"]}"];
+        foreach (var half in bolusFirst ? halves : halves.Reverse())
+            await DeleteAsync(half);
+
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AWizardWhoseBolusMovesToAnotherGroup_KeepsItsInsulinUpstream()
+    {
+        var wizard = And(Dated(_at), d =>
+        {
+            d["eventType"] = "Bolus Wizard";
+            d["insulin"] = 2;
+            d["CR"] = 9;
+        });
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(wizard));
+        var moved = await OneV4Async(Boluses);
+        await V4Async(HttpMethod.Post, Boluses, And(BolusOf(5, Guid.Parse((string)moved["correlationId"]!)), d => d["timestamp"] = Iso(_at.AddMinutes(1))));
+
+        await V4Async(HttpMethod.Put, $"{Boluses}/{moved["id"]}", BolusOf(3, Guid.CreateVersion7()));
+
+        (await TreatmentsUpstreamAsync()).Select(d => Number(d, "insulin")).Should().BeEquivalentTo(new double?[] { 3, 5 });
+    }
+
+    [Fact]
+    public async Task AnEditOfABolusWhoseCarbsKeepADocument_KeepsItsCalculationUpstream()
+    {
+        await StorePumpMealAsync(carbsSource: DataSources.NightscoutConnector);
+        await SetRatioAsync(await OneV4Async("insulin/calculations"), 12);
+        var bolus = await OneV4Async(Boluses);
+
+        await V4Async(HttpMethod.Put, $"{Boluses}/{bolus["id"]}", BolusOf(3, Guid.Parse((string)bolus["correlationId"]!)));
+
+        var sent = await TreatmentUpstreamAsync();
+        (Number(sent, "insulin"), Number(sent, "carbs"), Number(sent, "CR")).Should().Be((3, null, 12));
+    }
+
+    /// <summary>The calculation is served with its dose, so an edit of it sends the dose's document and none of its own.</summary>
+    [Theory]
+    [InlineData("Bolus Wizard", null)]
+    [InlineData("Meal Bolus", "pump")]
+    public async Task AnEditOfADosesCalculation_IsSentInTheDocumentOfTheDose(string type, string? connector)
+    {
+        if (connector is null)
+        {
+            var wizard = And(Dated(_at), d =>
+            {
+                d["eventType"] = type;
+                d["insulin"] = 2;
+                d["carbs"] = 20;
+                d["CR"] = 9;
+            });
+            await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(wizard));
+        }
+        else
+        {
+            await StorePumpMealAsync();
+        }
+
+        await SetRatioAsync(await OneV4Async("insulin/calculations"), 11);
+
+        var sent = await TreatmentUpstreamAsync();
+        ((string?)sent["eventType"]).Should().Be(type);
+        (Number(sent, "insulin"), Number(sent, "carbs"), Number(sent, "CR")).Should().Be((2, 20, 11));
+        await AssertPullsBackAsEchoAsync();
     }
 
     [Theory]
@@ -422,6 +539,33 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await DeleteAsync($"/api/v4/{Boluses}/{original}");
 
         (await TreatmentsUpstreamAsync()).Sum(d => Number(d, "carbs") ?? 0).Should().Be(IsOldest && minutes == 0 ? 0 : 25);
+    }
+
+    [Fact]
+    public async Task AMealDeletedAndRestoredHalfByHalfAtOnce_IsWholeAgain()
+    {
+        var group = Guid.CreateVersion7();
+        var bolus = await CreateV4Async(Boluses, BolusOf(4, group));
+        var carbs = await CreateV4Async(Carbs, CarbsOf(45, group));
+        await V4Async(HttpMethod.Post, $"{Carbs}/{carbs}/foods", new JsonObject { ["carbs"] = 45, ["note"] = "rice" });
+        var stored = (await StoredAsync(Treatments)).Should().ContainSingle().Subject;
+
+        await Task.WhenAll(DeleteAsync($"/api/v4/{Boluses}/{bolus}"), DeleteAsync($"/api/v4/{Carbs}/{carbs}"));
+        (await StoredAsync(Treatments)).Should().BeEmpty();
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+
+        await Task.WhenAll(
+            V4Async(HttpMethod.Post, $"{Boluses}/{bolus}/restore", new JsonObject()),
+            V4Async(HttpMethod.Post, $"{Carbs}/{carbs}/restore", new JsonObject()));
+
+        var restored = (await StoredAsync(Treatments)).Should().ContainSingle().Subject;
+        foreach (var field in (string[])["_id", "eventType", "insulin", "carbs", "foodType", "created_at"])
+            (restored[field]?.ToJsonString()).Should().Be(stored[field]?.ToJsonString(), field);
+        var meal = await TreatmentUpstreamAsync();
+        ((string?)meal["eventType"]).Should().Be("Meal Bolus");
+        Number(meal, "insulin").Should().Be(4);
+        Number(meal, "carbs").Should().Be(45);
+        await AssertPullsBackAsEchoAsync();
     }
 
     /// <summary>
