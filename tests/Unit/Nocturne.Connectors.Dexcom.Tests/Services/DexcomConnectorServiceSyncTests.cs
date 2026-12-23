@@ -11,6 +11,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Dexcom.Configurations;
 using Nocturne.Connectors.Dexcom.Services;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
@@ -302,6 +303,31 @@ public class DexcomConnectorServiceSyncTests
         glucose.Verify(
             g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    /// <summary>A read that failed for good is not an answer of no new readings.</summary>
+    [Fact]
+    public async Task SyncDataAsync_ShareRefusesTheRead_FailsAndCountsNothing()
+    {
+        var service = Service((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)));
+
+        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
+        result.ItemsSynced.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_AnAnswerThatDoesNotParse_FailsAndCountsNothing()
+    {
+        var service = Service((_, _) => Task.FromResult(Json("<html></html>")));
+
+        var result = await service.SyncDataAsync(Request(), Config(), CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
+        result.ItemsSynced.Should().BeEmpty();
     }
 
     /// <summary>Share sends a trend as a number or as a name.</summary>
