@@ -61991,7 +61991,7 @@ msgstr "Por ver"
 msgid "See what went well in 2026."
 msgstr "Descubre qué fue bien en 2026."
 
-#. 0: getPropertyMeta( propSchema["x-needsSecret"] ?? "" ).label
+#. 0: getPropertyMeta( propSchema["x-needsSecret"] ?? "", connectorId ).label
 #: src/lib/components/settings/ConnectorConfigForm.svelte
 msgid "Write-back needs an API secret. Enter one in the {0} field."
 msgstr "La escritura en el origen necesita un secreto de API. Introduce uno en el campo {0}."
@@ -67199,4 +67199,44 @@ msgstr ""
 
 #: src/lib/components/reports/SiteChangeImpactChart.svelte
 msgid "Your access does not include pump and device data, so this report cannot show site changes."
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Enter the email address of an Eversense NOW account that follows the person who wears the sensor. Eversense NOW is the app that family and friends use to see the readings. Nocturne does not read data from Eversense DMS, the Eversense reports website."
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Patient username (optional)"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Keep this empty if the account follows only one person. If the account follows more than one person, enter the email address of the person whose data you want."
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "The country of the Eversense account: the United States, or any other country"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "United States (US)"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Outside the United States (OUS)"
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "This account does not follow anyone in Eversense NOW. Nocturne needs an account that follows the person who wears the sensor. That person can send an invitation from their Eversense app. Accept it in Eversense NOW, then sync again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "This account follows more than one person in Eversense NOW, and Nocturne does not know which one to use. In the connector settings, set Patient username to the email address of the person whose data you want."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nobody shares Twiist data with this account. In the Twiist app, share the data with this account, or use the account that already gets the data. Then sync again."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "This account gets Twiist data from more than one person, and Nocturne cannot choose one. Use an account that gets data only from the person whose data you want."
 msgstr ""
