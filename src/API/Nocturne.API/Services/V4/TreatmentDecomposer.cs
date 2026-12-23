@@ -2207,7 +2207,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             var carbsKey = LegacyIdCase.Stored(carbs.LegacyId)!;
             return sentCarbs.Contains(carbs.LegacyId) || byLegacyId.ContainsKey(carbsKey)
-                || echoed.Contains(carbsKey) || leftOut.Value.Names(typeof(V4Models.CarbIntake), carbsKey)
+                || echoed.Contains(carbsKey) || leftOut.Value.ServesCarbs(carbsKey)
                 || await ServedMealCarbs.StillServedAsync(
                     new StoredMealCarbs(carbsKey, carbs.Id, carbs.Timestamp, carbs.Carbs > 0, meal), ct);
         }
@@ -3124,17 +3124,20 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// The records the treatments left out of the batch (<see cref="LeftOutTreatments"/>) name, by model
-    /// (<see cref="StateSpan"/> for a treatment span) and legacy id. An echo names whatever is stored under its id, and
-    /// any other only what it would be stored as, so one the source re-typed keeps nothing it no longer describes. An
-    /// invalid one is a delete, and names nothing.
+    /// (<see cref="StateSpan"/> for a treatment span) and legacy id. An echo and an unchanged one name whatever is
+    /// stored under their id, and any other only what it would be stored as, so one the source re-typed keeps nothing
+    /// it no longer describes. An invalid one is a delete, and names nothing.
     /// </summary>
     private LeftOutRecords ReadLeftOut()
     {
-        var echoes = LeftOutTreatments.Echoes.Select(e => LegacyIdCase.Stored(e.Id)).OfType<string>()
+        var whole = LeftOutTreatments.Echoes.Select(e => LegacyIdCase.Stored(e.Id)).OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
+        var meals = whole.ToHashSet(StringComparer.Ordinal);
+        whole.UnionWith(LeftOutTreatments.Unchanged.Where(t => t.IsValid != false)
+            .Select(t => LegacyIdCase.Stored(t.Id)).OfType<string>());
         var unwritten = new Dictionary<Type, HashSet<string>>();
-        var meals = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var treatment in LeftOutTreatments.Unwritten)
+        var withCarbs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var treatment in LeftOutTreatments.Unchanged.Concat(LeftOutTreatments.Unwritten))
         {
             if (treatment.IsValid == false || LegacyIdCase.Stored(treatment.Id) is not { Length: > 0 } id)
                 continue;
@@ -3143,6 +3146,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             HashSet<Type> models = [.. c.Tables, .. c.Keeps];
             if (models.Contains(typeof(V4Models.Bolus)) && models.Contains(typeof(V4Models.CarbIntake)))
                 meals.Add(id);
+            if (models.Contains(typeof(V4Models.CarbIntake))
+                && (treatment.Carbs is > 0 || treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs)))
+                withCarbs.Add(id);
             if (c.WritesSpan)
                 models.Add(typeof(StateSpan));
             foreach (var model in models)
@@ -3153,20 +3159,22 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
         }
 
-        return new LeftOutRecords(echoes, unwritten, meals);
+        return new LeftOutRecords(whole, unwritten, withCarbs, meals);
     }
 
     /// <summary>What <see cref="ReadLeftOut"/> found the treatments left out of the batch to name.</summary>
-    /// <param name="Echoes">The legacy ids whose records stand whole.</param>
-    /// <param name="Unwritten">The legacy ids the other treatments name, by the model of the record.</param>
-    /// <param name="Meals">The legacy ids of the other treatments that hold both insulin and carbs.</param>
+    /// <param name="Whole">The legacy ids whose records stand whole.</param>
+    /// <param name="ByModel">The legacy ids the others name, by the model of the record.</param>
+    /// <param name="WithCarbs">The legacy ids of those that hold carbs, and not only 0 g, fat or protein.</param>
+    /// <param name="Meals">The legacy ids whose bolus keeps the carbs of its group: an echo, or both insulin and carbs.</param>
     private sealed record LeftOutRecords(
-        IReadOnlySet<string> Echoes, IReadOnlyDictionary<Type, HashSet<string>> Unwritten, IReadOnlySet<string> Meals)
+        IReadOnlySet<string> Whole, IReadOnlyDictionary<Type, HashSet<string>> ByModel, IReadOnlySet<string> WithCarbs,
+        IReadOnlySet<string> Meals)
     {
-        public bool Names(Type model, string legacyId) =>
-            Echoes.Contains(legacyId) || Unwritten.GetValueOrDefault(model)?.Contains(legacyId) == true;
+        /// <summary>Whether the source still serves the carbs stored under <paramref name="legacyId"/>.</summary>
+        public bool ServesCarbs(string legacyId) => Whole.Contains(legacyId) || WithCarbs.Contains(legacyId);
 
-        public string[] IdsOf(Type model) => [.. Echoes.Union(Unwritten.GetValueOrDefault(model) ?? [])];
+        public string[] IdsOf(Type model) => [.. Whole.Union(ByModel.GetValueOrDefault(model) ?? [])];
     }
 
     /// <summary>
@@ -3191,7 +3199,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return served;
 
         var boluses = (served.GetValueOrDefault(typeof(V4Models.Bolus)) ?? [])
-            .Where(b => LegacyIdCase.Stored(b.LegacyId) is { } id && (leftOut.Echoes.Contains(id) || leftOut.Meals.Contains(id)))
+            .Where(b => LegacyIdCase.Stored(b.LegacyId) is { } id && leftOut.Meals.Contains(id))
             .Concat(stored.Of<V4Models.Bolus>().Where(b => echoed.Contains(LegacyIdCase.Stored(b.LegacyId))));
         var groups = boluses.Select(b => b.CorrelationId).OfType<Guid>().Where(id => id != Guid.Empty).Distinct().ToList();
         if (groups.Count > 0)
@@ -4438,6 +4446,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         var republish = new List<Treatment>();
         var spans = new List<Treatment>();
+        var unchanged = new List<Treatment>();
         var byFingerprint = new RepublishByFingerprint();
         var skipped = new SkippedTreatments();
         foreach (var treatment in identified)
@@ -4475,8 +4484,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 republish.Add(treatment);
             else if (!stamped.ContainsKey(id))
                 continue;
-            else if (byFingerprint.ShouldWrite(id, [.. rows.Select(f => f.Fingerprint)], fingerprint)
-                && !WrittenButForUnread(treatment, rows, fingerprint))
+            else if (!byFingerprint.ShouldWrite(id, [.. rows.Select(f => f.Fingerprint)], fingerprint))
+                unchanged.Add(treatment);
+            else if (!WrittenButForUnread(treatment, rows, fingerprint))
                 (storedAsSpan ? spans : republish).Add(treatment);
         }
 
@@ -4484,11 +4494,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         skipped.Log(Logger);
         await byFingerprint.StampAsync(baselines => _keys.StampUnfingerprintedAsync(source, baselines, ct));
 
-        var decomposed = republish.ToHashSet<Treatment>(ReferenceEqualityComparer.Instance);
+        var named = republish.Concat(unchanged).ToHashSet<Treatment>(ReferenceEqualityComparer.Instance);
         return new TreatmentRepublish(republish, spans)
         {
             Echoes = echoes,
-            Unwritten = [.. identified.Where(t => !decomposed.Contains(t))],
+            Unchanged = unchanged,
+            Unwritten = [.. identified.Where(t => !named.Contains(t))],
         };
     }
 

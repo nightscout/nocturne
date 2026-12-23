@@ -69,7 +69,8 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
     {
         var alone = await CallsAsync(Batch(kind, 1));
 
-        using (LeftOutTreatments.Open([Treatment("Meal Bolus", 1)], [Treatment("Meal Bolus", 2), Treatment("Temporary Target", 3)]))
+        using (LeftOutTreatments.Open(
+                   [Treatment("Meal Bolus", 1)], [Treatment("Meal Bolus", 2)], [Treatment("Temporary Target", 3)]))
             (await CallsAsync(Batch(kind, 1))).Should().Be(alone);
     }
 

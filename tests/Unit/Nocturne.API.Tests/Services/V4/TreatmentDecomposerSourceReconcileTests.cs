@@ -195,22 +195,24 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
     }
 
     [Fact]
-    public async Task Every_treatment_that_is_not_decomposed_again_is_named_as_unwritten()
+    public async Task Every_treatment_that_is_not_decomposed_again_is_named_as_unchanged_or_unwritten()
     {
         await AddCarbAsync("unchanged", Connector, fingerprint: TreatmentDecomposer.UpstreamFingerprint(Upstream("unchanged", 20)));
         await AddCarbAsync("changed", Connector, fingerprint: TreatmentDecomposer.UpstreamFingerprint(Upstream("changed", 20)));
+        await AddCarbAsync("edited-here", Connector);
         await AddCarbAsync("other-source", Other);
         AddOverrideSpan("override", TreatmentDecomposer.UpstreamFingerprint(UpstreamOverride("override", 60)));
         await _context.SaveChangesAsync();
 
         var selected = await _decomposer.SelectForRepublishAsync(Connector,
         [
-            Upstream("unchanged", 20), Upstream("changed", 35), Upstream("other-source", 20), UpstreamOverride("override", 30),
+            Upstream("unchanged", 20), Upstream("edited-here", 35), Upstream("changed", 35), Upstream("other-source", 20), UpstreamOverride("override", 30),
         ]);
 
         selected.Decompose.Select(t => t.Id).Should().Equal("changed");
         selected.Spans.Select(t => t.Id).Should().Equal("override");
-        selected.Unwritten.Select(t => t.Id).Should().BeEquivalentTo(["unchanged", "other-source", "override"]);
+        selected.Unwritten.Select(t => t.Id).Should().BeEquivalentTo(["other-source", "override"]);
+        selected.Unchanged.Select(t => t.Id).Should().Equal("unchanged", "edited-here");
     }
 
     [Fact]

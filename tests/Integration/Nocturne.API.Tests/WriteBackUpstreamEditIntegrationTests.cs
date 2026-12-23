@@ -2011,6 +2011,42 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     /// <summary>
+    /// A person made the pulled carbs a bolus, and the source has not changed them since, so the edit stands and its
+    /// document still says carbs.
+    /// </summary>
+    [Fact]
+    public async Task ARecordRetypedInNocturne_StaysAndLeads_WhenARecentPullRetypesItsCopy()
+    {
+        var slot = UniqueSlot();
+        var (id, copyId) = (MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId());
+        var served = DoseDocument("Carb Correction", id, slot);
+        await PullAsync(new FakeNightscoutTreatments("15.0.8"), [served], recent: true);
+        await using (var scope = OpenTenantScope())
+        {
+            var edited = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().UpdateTreatmentAsync(id, new Treatment
+            {
+                Id = id,
+                EventType = "Correction Bolus",
+                Insulin = 5,
+                CreatedAt = At(slot),
+                DataSource = DataSources.NightscoutConnector,
+            });
+            edited.Should().NotBeNull();
+        }
+
+        (await CarbIntakesAsync(id)).Should().BeEmpty();
+        await PullAsync(new FakeNightscoutTreatments("15.0.8"), [DoseDocument("Correction Bolus", copyId, slot)], recent: true);
+        await LinkAsCopiesAsync<BolusEntity>(
+            RecordType.Bolus, slot, await LiveIdAsync<BolusEntity>(id), await LiveIdAsync<BolusEntity>(copyId), copyLed: true);
+
+        await PullAsync(new FakeNightscoutTreatments("15.0.8"), [served, NoteDocument(copyId, slot)], recent: true);
+
+        (await LeadsAsync<BolusEntity>(id)).Should().BeTrue();
+        (await BolusesAsync(id)).Should().ContainSingle().Which.Amount.Should().Be(5);
+        (await BolusesAsync(copyId)).Should().BeEmpty();
+    }
+
+    /// <summary>
     /// A bolus entered through v4 has no legacy id until its echo names it, and a recent pull can be the first to.
     /// </summary>
     [Fact]

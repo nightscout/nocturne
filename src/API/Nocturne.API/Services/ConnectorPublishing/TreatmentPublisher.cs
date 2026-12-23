@@ -83,7 +83,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 await _treatmentService.RekeyClientIdRecordsAsync(source, list, cancellationToken);
 
             using var scope = UpstreamFingerprintScope.Open(fingerprints);
-            using var leftOut = LeftOutTreatments.Open(echoes, unwritten: []);
+            using var leftOut = LeftOutTreatments.Open(echoes, unchanged: [], unwritten: []);
             var written = await _treatmentService.CreateTreatmentsAsync(list, origin, cancellationToken);
             RecordSkippedDeleted(written.SkippedDeleted);
             RecordRefused(written.Rejected.Count);
@@ -392,7 +392,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             return 0;
 
         var spansWritten = await RepublishSpansAsync(selected.Spans, source, origin, cancellationToken);
-        using var leftOut = LeftOutTreatments.Open(echoes: [], selected.Unwritten);
+        using var leftOut = LeftOutTreatments.Open(echoes: [], selected.Unchanged, selected.Unwritten);
         var decomposed = selected.Decompose.Count == 0
                          || await PublishTreatmentsAsync(
                              [.. selected.Decompose, .. selected.Echoes], source, origin, cancellationToken);

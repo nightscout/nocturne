@@ -647,7 +647,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
             batch.Add(RetypedNote("new-note"));
 
         using (NightscoutPull.Begin())
-        using (LeftOutTreatments.Open(leftOut ? [InsulinAlone("meal-keyed")] : [], unwritten: []))
+        using (LeftOutTreatments.Open(leftOut ? [InsulinAlone("meal-keyed")] : [], unchanged: [], unwritten: []))
             await decomposer.DecomposeBatchAsync(batch, WriteOrigin.Live);
 
         calls.Names.Count(n => n == nameof(ICarbIntakeRepository.GetGroupCarbsAsync)).Should().Be(retypesCopy ? 1 : 0);
@@ -660,13 +660,17 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
 
     /// <summary>
     /// A treatment left out of the batch keeps the records it still describes, and no more: one re-typed to what stores
-    /// nothing of the dose, or invalidated, says nothing of it.
+    /// nothing of the dose, or invalidated, says nothing of it. One the source has not changed keeps the record whole,
+    /// since an edit made in Nocturne may have made it what the treatment does not describe.
     /// </summary>
     [Theory]
-    [InlineData("Correction Bolus", null, true)]
-    [InlineData("Correction Bolus", false, false)]
-    [InlineData("Unknown Event", null, false)]
-    public async Task A_treatment_left_out_keeps_only_the_dose_it_still_describes(string eventType, bool? isValid, bool stays)
+    [InlineData(false, "Correction Bolus", null, true)]
+    [InlineData(false, "Correction Bolus", false, false)]
+    [InlineData(false, "Unknown Event", null, false)]
+    [InlineData(true, "Unknown Event", null, true)]
+    [InlineData(true, "Correction Bolus", false, false)]
+    public async Task A_treatment_left_out_keeps_only_the_dose_it_still_describes(
+        bool unchanged, string eventType, bool? isValid, bool stays)
     {
         await DecomposeAsync(Dose("retyped", "aaps"));
         await DecomposeAsync(Dose("other", "loop"));
@@ -677,11 +681,29 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         if (eventType == "Unknown Event")
             leftOut.Insulin = null;
 
-        using (LeftOutTreatments.Open(echoes: [], [leftOut]))
+        using (LeftOutTreatments.Open(echoes: [], unchanged ? [leftOut] : [], unchanged ? [] : [leftOut]))
             await Decomposer().DecomposeBatchAsync([RetypedNote("retyped")], WriteOrigin.Live);
 
         _context.ChangeTracker.Clear();
         (await _context.Boluses.AsNoTracking().Select(b => b.Id).ToListAsync()).Should().Equal(stays ? new[] { other } : []);
+    }
+
+    /// <summary>
+    /// Another source's carbs, stored apart from their bolus, are not written again, so their document may say they are
+    /// gone while they are stored.
+    /// </summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(25, true)]
+    public async Task Meal_carbs_keyed_apart_stay_only_when_their_document_left_out_still_has_carbs(double served, bool stay)
+    {
+        await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
+
+        using (LeftOutTreatments.Open(echoes: [], unchanged: [], [Carbs("meal-keyed-carbs", "import", grams: served)]))
+            await Decomposer().DecomposeBatchAsync([InsulinAlone("meal-keyed")], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.CountAsync()).Should().Be(stay ? 1 : 0);
     }
 
     /// <summary>What a pull left out is read from the tables the batch deletes from, once each, however much it is.</summary>
@@ -703,7 +725,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         _context.ChangeTracker.Clear();
         _statements.Clear();
 
-        using (LeftOutTreatments.Open(echoes: [], Enumerable.Range(0, leftOut).Select(i => Dose($"left-out-{i}", "loop"))))
+        using (LeftOutTreatments.Open(echoes: [], unchanged: [], Enumerable.Range(0, leftOut).Select(i => Dose($"left-out-{i}", "loop"))))
             await Decomposer().DecomposeBatchAsync([RetypedNote(id)], WriteOrigin.Live);
 
         return _statements.All.Count;
