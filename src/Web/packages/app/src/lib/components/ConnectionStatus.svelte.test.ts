@@ -8,8 +8,7 @@ const store = reactiveFields({
   connectionPresentation: "live" as "live" | "pending" | "denied" | "unavailable",
   connectionError: null as { message: string; timestamp: number } | null,
   connectionStats: { messageCount: 7, reconnectCount: 2 },
-  timeSinceUpdate: 0,
-  lastUpdated: 0,
+  lastUpdated: null as number | null,
   now: 0,
   reconnect: vi.fn(),
 });
@@ -23,29 +22,29 @@ import WebSocketStatus from "./WebSocketStatus.svelte";
 import ConnectionStatusWidget from "./dashboard/widgets/ConnectionStatusWidget.svelte";
 
 describe("ConnectionStatus", () => {
-  it("shows the live state with message count and never-updated text", async () => {
+  it("shows the live state with message count, and an unknown age with no reading", async () => {
     store.connectionPresentation = "live";
-    render(ConnectionStatus);
+    await render(ConnectionStatus);
     await expect.element(page.getByText("Connected")).toBeVisible();
     await expect.element(page.getByText("7")).toBeVisible();
-    await expect.element(page.getByText("Never")).toBeVisible();
+    await expect.element(page.getByText("Unknown")).toBeVisible();
   });
 
   it("shows the reconnect count only when detailed", async () => {
     store.connectionPresentation = "live";
-    const plain = render(ConnectionStatus);
+    const plain = await render(ConnectionStatus);
     await expect.element(page.getByText("Messages:")).toBeVisible();
     expect(page.getByText("Reconnects:").elements()).toHaveLength(0);
     plain.unmount();
 
-    render(ConnectionStatus, { detailed: true });
+    await render(ConnectionStatus, { detailed: true });
     await expect.element(page.getByText("Reconnects:")).toBeVisible();
   });
 
   it("offers a retry that reconnects when unavailable", async () => {
     store.connectionPresentation = "unavailable";
     store.connectionError = { message: "Socket closed", timestamp: 0 };
-    render(ConnectionStatus);
+    await render(ConnectionStatus);
     await expect.element(page.getByText("Disconnected")).toBeVisible();
     await expect.element(page.getByText("Error:", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Retry" }).click();
@@ -55,13 +54,13 @@ describe("ConnectionStatus", () => {
   it("labels the error as a connection error when detailed", async () => {
     store.connectionPresentation = "unavailable";
     store.connectionError = { message: "Socket closed", timestamp: 0 };
-    render(ConnectionStatus, { detailed: true });
+    await render(ConnectionStatus, { detailed: true });
     await expect.element(page.getByText("Connection error:")).toBeVisible();
   });
 
   it("shows no retry while pending", async () => {
     store.connectionPresentation = "pending";
-    render(ConnectionStatus);
+    await render(ConnectionStatus);
     await expect.element(page.getByText("Connecting...")).toBeVisible();
     expect(page.getByRole("button", { name: "Retry" }).elements()).toHaveLength(0);
   });
@@ -70,12 +69,11 @@ describe("ConnectionStatus", () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     const lastUpdated = now - 5 * 60000;
     store.connectionPresentation = "live";
-    store.timeSinceUpdate = 5 * 60000;
     store.lastUpdated = lastUpdated;
     store.now = now;
-    render(ConnectionStatus);
+    await render(ConnectionStatus);
     await expect.element(page.getByText(relativeAge(lastUpdated, { now }))).toBeVisible();
-    expect(page.getByText("Never").elements()).toHaveLength(0);
+    expect(page.getByText("Unknown").elements()).toHaveLength(0);
 
     store.now = now + 60 * 60000;
     await expect
@@ -87,18 +85,18 @@ describe("ConnectionStatus", () => {
     const timestamp = Date.UTC(2026, 0, 1, 12, 34, 0);
     store.connectionPresentation = "unavailable";
     store.connectionError = { message: "Socket closed", timestamp };
-    const plain = render(ConnectionStatus);
+    const plain = await render(ConnectionStatus);
     await expect.element(page.getByText("Error:", { exact: true })).toBeVisible();
     expect(page.getByText(time(new Date(timestamp)), { exact: true }).elements()).toHaveLength(0);
     plain.unmount();
 
-    render(ConnectionStatus, { detailed: true });
+    await render(ConnectionStatus, { detailed: true });
     await expect.element(page.getByText(time(new Date(timestamp)), { exact: true })).toBeVisible();
   });
 
   it("shows the denied state without a retry", async () => {
     store.connectionPresentation = "denied";
-    render(ConnectionStatus);
+    await render(ConnectionStatus);
     await expect.element(page.getByText("Not available")).toBeVisible();
     await expect
       .element(page.getByText("Live updates are not permitted for this view"))
@@ -110,14 +108,14 @@ describe("ConnectionStatus", () => {
     it("the connection card is detailed", async () => {
       store.connectionPresentation = "unavailable";
       store.connectionError = { message: "Socket closed", timestamp: 0 };
-      render(WebSocketStatus);
+      await render(WebSocketStatus);
       await expect.element(page.getByText("Connection error:")).toBeVisible();
     });
 
     it("the dashboard widget is not detailed", async () => {
       store.connectionPresentation = "unavailable";
       store.connectionError = { message: "Socket closed", timestamp: 0 };
-      render(ConnectionStatusWidget);
+      await render(ConnectionStatusWidget);
       await expect.element(page.getByText("Connection")).toBeVisible();
       await expect.element(page.getByText("Error:", { exact: true })).toBeVisible();
       expect(page.getByText("Connection error:").elements()).toHaveLength(0);

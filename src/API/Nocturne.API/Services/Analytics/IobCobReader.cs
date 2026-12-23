@@ -51,26 +51,59 @@ public sealed class IobCobReader(
         var to = at.ToUtcDateTime();
         var insulinFrom = to.AddMilliseconds(-DailyProfileCalculator.ActingMs);
 
-        var boluses = await bolusRepository.GetAsync(
-            from: insulinFrom, to: to, device: null, source: null,
-            limit: Limit, offset: 0, descending: false, ct: ct);
-        var tempBasals = await tempBasalRepository.GetAsync(
-            from: StatisticsService.TempBasalReadStart(insulinFrom), to: to, device: null, source: null,
-            limit: ChartDataService.TempBasalQueryLimit, offset: 0, descending: false, ct: ct);
+        var boluses = await bolusRepository.ReadActingAsync(insulinFrom, to, Limit, descending: false, ct);
+        var tempBasals = await ReadTempBasalsAsync(insulinFrom, to, ct);
         var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
             stateSpanRepository, tempBasalRepository, bolusRepository, insulinFrom, to, ct);
         var carbIntakes = await carbIntakeRepository.GetAsync(
             from: to.AddHours(-IIobCobReader.CarbLookbackHours), to: to, device: null, source: null,
             limit: Limit, offset: 0, descending: false, ct: ct);
 
-        return new IobCobInputs(boluses.ToList(), tempBasals.ToList(), carbIntakes.ToList(), suspensions);
+        return new IobCobInputs(boluses, tempBasals, carbIntakes.ToList(), suspensions);
     }
+
+    private async Task<List<TempBasal>> ReadTempBasalsAsync(DateTime insulinFrom, DateTime to, CancellationToken ct) =>
+        [.. await tempBasalRepository.GetAsync(
+            from: StatisticsService.TempBasalReadStart(insulinFrom), to: to, device: null, source: null,
+            limit: ChartDataService.TempBasalQueryLimit, offset: 0, descending: false, ct: ct)];
 
     /// <inheritdoc />
     public Task<IobCobReading> ReadTotalAsync(long at, bool live, CancellationToken ct = default) =>
         live
-            ? cache.GetOrCreateLocalAsync(LiveCacheKey, () => ComputeAsync(at, live: true, ct), LiveCacheDuration, ct)
+            ? cache.GetOrCreateLocalAsync(LiveCacheKey, () => ComputeLiveAsync(at, ct), LiveCacheDuration, ct)
             : ComputeAsync(at, live: false, ct);
+
+    /// <inheritdoc />
+    public async Task<IobCobReading> ReadFreshTotalAsync(long now, CancellationToken ct = default)
+    {
+        var reading = await ComputeAsync(now, live: true, ct);
+        if (LaterHeld(now) is null)
+            cache.SetLocal(LiveCacheKey, reading, LiveCacheDuration);
+        return reading;
+    }
+
+    /// <inheritdoc />
+    public async Task<IobCobReading> ReadDeviceTotalsAsync(long now, CancellationToken ct = default)
+    {
+        var to = now.ToUtcDateTime();
+        var tempBasals = await ReadTempBasalsAsync(to.AddMilliseconds(-DailyProfileCalculator.ActingMs), to, ct);
+        var iob = await iobCalculator.GetDeviceIobAsync(now, live: true, ct);
+        var cob = await cobCalculator.GetDeviceCobAsync(now, live: true, ct);
+        return new IobCobReading(iob ?? new IobResult { Iob = 0 }, cob, new IobCobInputs([], tempBasals, [], PumpSuspensions.None))
+        {
+            At = now,
+        };
+    }
+
+    /// <summary>The live reading at <paramref name="at"/>, or the one of a later instant that was cached while it was calculated.</summary>
+    private async Task<IobCobReading> ComputeLiveAsync(long at, CancellationToken ct)
+    {
+        var reading = await ComputeAsync(at, live: true, ct);
+        return LaterHeld(at) ?? reading;
+    }
+
+    private IobCobReading? LaterHeld(long at) =>
+        cache.TryGetLocal<IobCobReading>(LiveCacheKey, out var held) && held!.At > at ? held : null;
 
     private async Task<IobCobReading> ComputeAsync(long at, bool live, CancellationToken ct)
     {
@@ -84,6 +117,7 @@ public sealed class IobCobReader(
         var (cob, cobMissingSettings) = await CobAsync(at, live, inputs, ct);
         return new IobCobReading(iob, cob, inputs)
         {
+            At = at,
             InsulinInWindow = insulinInWindow,
             CobMissingSettings = cobMissingSettings,
         };
@@ -114,9 +148,7 @@ public sealed class IobCobReader(
         var to = window.ReadEnd.ToUtcDateTime();
         var insulinFrom = window.InsulinReadStart.ToUtcDateTime();
 
-        List<Bolus> boluses = [.. await bolusRepository.GetAsync(
-            from: insulinFrom, to: to, device: null, source: null,
-            limit: SeriesTreatmentLimit, offset: 0, descending: false, ct: ct)];
+        var boluses = await bolusRepository.ReadActingAsync(insulinFrom, to, SeriesTreatmentLimit, descending: false, ct);
         List<TempBasal> tempBasals = [.. await tempBasalRepository.GetAsync(
             from: window.TempBasalReadStart.ToUtcDateTime(), to: to,
             device: null, source: null,

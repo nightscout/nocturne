@@ -213,6 +213,22 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
     }
 
     [Fact]
+    public async Task DecomposeBatchAsync_NamesTheStatusesThatWereStoredBefore()
+    {
+        var stored = FullStatus("ds-stored", 1700000000000, reservoir: 100.0);
+        var fresh = FullStatus("ds-fresh", 1700000300000, reservoir: 99.0);
+        var unnamed = FullStatus("", 1700000600000, reservoir: 98.0);
+        unnamed.Id = null;
+        _pumpRepoMock
+            .Setup(x => x.GetCorrelationIdsByLegacyIdAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new LegacyCorrelation(stored.Id!, Guid.CreateVersion7())]);
+
+        var result = await _decomposer.DecomposeBatchAsync([fresh, stored, unnamed], source: null, WriteOrigin.Live);
+
+        result.Stored.Should().ContainSingle().Which.Should().BeSameAs(stored);
+    }
+
+    [Fact]
     public async Task DecomposeBatchAsync_StatusWhoseSnapshotsAreHeld_WritesNoExtras()
     {
         var held = FullStatus("ds-held", 1700000000000, reservoir: 100.0);
@@ -456,8 +472,9 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             ["sensorStates.BulkCreateAsync"] = 1,
             ["devices.ResolveManyAsync"] = 1,
             ["devices.GetPatientDeviceLinksAsync"] = 1,
-            ["spans.GetStateSpansAroundAsync"] = 2,
-            ["spans.GetStateSpansKeyedOrEndingAsync"] = 1,
+            ["spans.GetStateSpansAroundAsync"] = 1,
+            ["spans.GetStateSpansAroundPastClampAsync"] = 1,
+            ["spans.GetStateSpansKeyedOrEndingPastClampAsync"] = 1,
             ["spans.UpdateStateSpansAsync"] = 1,
             ["spans.UpsertStateSpansAsync"] = 1,
             ["loop.AfterSnapshotsWrittenAsync"] = 1,

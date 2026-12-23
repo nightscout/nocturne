@@ -49,6 +49,7 @@ public class SubjectServiceOidcLostRacePostgresTests(SubjectServiceOidcLostRaceP
         new ReadBeforeTheWinner(Contexts(), winner),
         Mock.Of<IAuthAuditService>(),
         Mock.Of<IRecoveryCodeService>(),
+        Mock.Of<IOidcProviderGrantService>(),
         NullLogger<SubjectService>.Instance,
         TimeProvider.System,
         Mock.Of<IEmailConfirmedNotifier>());
@@ -85,6 +86,20 @@ public class SubjectServiceOidcLostRacePostgresTests(SubjectServiceOidcLostRaceP
             .ToListAsync(Ct);
     }
 
+    /// <summary>The one link recorded for the provider is the winner's, so the write that lost left no row.</summary>
+    private async Task ShouldRecordOnlyTheWinnersLinkAsync(Identity identity, Guid winner)
+    {
+        var link = (await LinksOfAsync(identity)).Should().ContainSingle().Subject;
+        await using var db = TestContexts.Context(database.AppConnectionString, Guid.Empty);
+        var rows = await db.AuthAuditLog.AsNoTracking()
+            .Where(a => a.EventType == AuthAuditEventType.OidcIdentityLinked)
+            .ToListAsync(Ct);
+        var row = rows.Where(a => a.DetailsJson!.Contains(identity.Provider.ToString(), StringComparison.Ordinal))
+            .Should().ContainSingle().Subject;
+        row.TargetSubjectId.Should().Be(winner);
+        row.DetailsJson.Should().Contain(link.Id.ToString());
+    }
+
     [Fact]
     public async Task A_first_sign_in_that_loses_answers_the_subject_the_winner_created_and_creates_none()
     {
@@ -99,6 +114,7 @@ public class SubjectServiceOidcLostRacePostgresTests(SubjectServiceOidcLostRaceP
         (await LinksOfAsync(identity)).Should().ContainSingle().Which.SubjectId.Should().Be(winner);
         await using var db = TestContexts.Context(database.AppConnectionString, Guid.Empty);
         (await db.Subjects.AnyAsync(s => s.Name == loserName, Ct)).Should().BeFalse();
+        await ShouldRecordOnlyTheWinnersLinkAsync(identity, winner);
     }
 
     [Fact]
@@ -114,6 +130,7 @@ public class SubjectServiceOidcLostRacePostgresTests(SubjectServiceOidcLostRaceP
         outcome.Should().Be(OidcLinkOutcome.AlreadyLinkedToOther);
         identityId.Should().BeNull();
         (await LinksOfAsync(identity)).Should().ContainSingle().Which.SubjectId.Should().Be(winner);
+        await ShouldRecordOnlyTheWinnersLinkAsync(identity, winner);
     }
 
     [Fact]
@@ -127,6 +144,7 @@ public class SubjectServiceOidcLostRacePostgresTests(SubjectServiceOidcLostRaceP
 
         outcome.Should().Be(OidcLinkOutcome.AlreadyLinkedToSelf);
         identityId.Should().Be((await LinksOfAsync(identity)).Single(o => o.SubjectId == subject).Id);
+        await ShouldRecordOnlyTheWinnersLinkAsync(identity, subject);
     }
 
     private async Task<(Guid Tenant, Guid Owner)> SetupAsync()
@@ -158,6 +176,7 @@ public class SubjectServiceOidcLostRacePostgresTests(SubjectServiceOidcLostRaceP
         outcome.Should().Be(OidcLinkOutcome.AlreadyLinkedToOther);
         (await LinksOfAsync(identity)).Should().ContainSingle().Which.SubjectId.Should().Be(winner);
         (await SetupOwnerRecordAsync(tenant)).Should().Be(owner);
+        await ShouldRecordOnlyTheWinnersLinkAsync(identity, winner);
     }
 
     [Fact]
@@ -171,5 +190,6 @@ public class SubjectServiceOidcLostRacePostgresTests(SubjectServiceOidcLostRaceP
 
         outcome.Should().BeNull();
         (await LinksOfAsync(identity)).Should().ContainSingle().Which.SubjectId.Should().Be(owner);
+        await ShouldRecordOnlyTheWinnersLinkAsync(identity, owner);
     }
 }

@@ -1,4 +1,5 @@
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.API.Services.ProfileActivations;
@@ -75,6 +76,7 @@ public class MetadataPublisherTests
             _mockFoodService.Object,
             _mockConnectorFoodEntryService.Object,
             _mockActivityService.Object,
+            ActivityDecomposerDoubles.Build(),
             _mockStateSpanService.Object,
             _mockSystemEventRepository.Object,
             _mockNoteRepository.Object,
@@ -84,9 +86,10 @@ public class MetadataPublisherTests
             _mockSleepService.Object,
             _mockTenantOwnerResolver.Object,
             _tenantAccessor,
-            new DecomposedActivityKeys(contexts),
+            new DecomposedActivityKeys(contexts, TimeProvider.System),
             Mock.Of<IProfileActivationRepository>(),
             new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
+            Mock.Of<IBasalScheduleRepository>(),
             new TestAuditActor(),
             _skips,
             Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance
@@ -125,6 +128,19 @@ public class MetadataPublisherTests
                 It.IsAny<IEnumerable<string>>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task FindMissingConnectorFoodEntriesAsync_AStoreFailure_IsNullAndNotAnEmptyAnswer()
+    {
+        _mockConnectorFoodEntryService
+            .Setup(s => s.FindMissingAsync(
+                It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(),
+                It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(Mock.Of<System.Data.Common.DbException>());
+
+        (await CreatePublisher().FindMissingConnectorFoodEntriesAsync(
+            [], DateTimeOffset.UtcNow.AddDays(-7), DateTimeOffset.UtcNow, "myfitnesspal-connector")).Should().BeNull();
     }
 
     [Fact]
@@ -251,6 +267,40 @@ public class MetadataPublisherTests
             s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), origin, It.IsAny<CancellationToken>()),
             Times.Once
         );
+    }
+
+    [Fact]
+    public async Task PublishStateSpansAsync_WritesTheRestOfTheSpans_WhenOneWouldBeADataExclusionWithNoEnd()
+    {
+        var open = new StateSpan { OriginalId = "open", Category = StateSpanCategory.DataExclusion };
+        var next = new StateSpan { OriginalId = "next" };
+        _mockStateSpanService
+            .Setup(s => s.UpsertStateSpanAsync(open, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DataExclusionWithoutEndException());
+        var publisher = CreatePublisher();
+
+        var result = await publisher.PublishStateSpansAsync([open, next], "test-source", WriteOrigin.Live);
+
+        result.Should().BeTrue("a failed publish would hold the resume point at a span that is never stored");
+        _mockStateSpanService.Verify(
+            s => s.UpsertStateSpanAsync(next, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task PublishStateSpansAsync_WritesTheRestOfTheSpans_WhenARowOfAnotherSourceHoldsOne()
+    {
+        var held = new StateSpan { OriginalId = "held" };
+        _mockStateSpanService
+            .Setup(s => s.UpsertStateSpanAsync(held, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new RecreationBlockedException(nameof(StateSpan), RecreationBlockedException.LegacyIdIdentity("held")));
+        var publisher = CreatePublisher();
+
+        var result = await publisher.PublishStateSpansAsync([held, new StateSpan()], "test-source", WriteOrigin.Live);
+
+        result.Should().BeTrue();
+        _mockStateSpanService.Verify(
+            s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(2));
     }
 
     [Theory]

@@ -9,5 +9,7 @@
     <PackageReference Include="Aspire.Hosting" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" />
     <PackageReference Include="MessagePack" />
+    <!-- Pins Aspire.Hosting's transitive YamlDotNet; see Directory.Packages.props. -->
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 </Project>

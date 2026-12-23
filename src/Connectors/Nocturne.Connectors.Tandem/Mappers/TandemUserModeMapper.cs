@@ -10,7 +10,8 @@ namespace Nocturne.Connectors.Tandem.Mappers;
 /// <summary>
 /// Maps Tandem user-mode change events (exercise start and stop) into <see cref="StateSpan"/>
 /// records by pairing each start with its matching stop within the processed window. Mirrors
-/// <c>tconnectsync</c>'s <c>process_user_mode.py</c>; an unmatched start is left open (no end).
+/// <c>tconnectsync</c>'s <c>process_user_mode.py</c>; an unmatched start is left open (no end), and a
+/// start followed by another start ends at it.
 /// Control-IQ Sleep-mode events are tracked only to close out an open Exercise span on a
 /// "Stop All"; they no longer produce their own span because <c>StateSpanCategory.Sleep</c> was
 /// removed (sleep data lives in the sleep_sessions tables, sourced from wearables/health
@@ -19,6 +20,12 @@ namespace Nocturne.Connectors.Tandem.Mappers;
 public sealed class TandemUserModeMapper(ILogger logger, TandemPumpClock clock, TandemPumpKey pump)
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
+
+    private static readonly string ExercisePrefix = LegacyIds.Of("usermode", "");
+
+    private const string StartExercise = "Start Exercise";
+    private const string StopExercise = "Stop Exercise";
+    private const string StopAll = "Stop All";
 
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     private readonly TandemPumpClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
@@ -35,14 +42,16 @@ public sealed class TandemUserModeMapper(ILogger logger, TandemPumpClock clock, 
             var action = ev.EnumName("RequestedAction");
             switch (action)
             {
-                case "Start Exercise":
+                case StartExercise:
+                    if (exerciseStart != null)
+                        spans.Add(BuildExercise(exerciseStart, ev, stoppedByTimer: false));
                     exerciseStart = ev;
                     break;
-                case "Stop All":
-                case "Stop Exercise":
+                case StopAll:
+                case StopExercise:
                     if (exerciseStart != null)
                     {
-                        spans.Add(BuildExercise(exerciseStart, ev));
+                        spans.Add(BuildExercise(exerciseStart, ev, ev.EnumName("ExerciseStoppedByTimer") == "True"));
                         exerciseStart = null;
                     }
                     break;
@@ -50,29 +59,35 @@ public sealed class TandemUserModeMapper(ILogger logger, TandemPumpClock clock, 
         }
 
         if (exerciseStart != null)
-            spans.Add(BuildExercise(exerciseStart, null));
+            spans.Add(BuildExercise(exerciseStart, null, stoppedByTimer: false));
 
         _logger.LogDebug("Mapped {Count} Tandem user-mode state spans", spans.Count);
         return spans;
     }
 
-    private StateSpan BuildExercise(TandemPumpEvent start, TandemPumpEvent? stop)
+    /// <summary>Whether <paramref name="ev"/> starts an exercise, which ends any exercise before it.</summary>
+    public static bool StartsExercise(TandemPumpEvent ev) => ev.EnumName("RequestedAction") == StartExercise;
+
+    /// <summary>The id an exercise is stored under: its start event alone, while it runs and after it ends.</summary>
+    public static string ExerciseId(TandemPumpKey pump, TandemPumpEvent start) =>
+        LegacyIds.Of("usermode", TandemMapHelpers.EventKey(pump, start));
+
+    /// <summary>Whether <paramref name="legacyId"/> is the id of an exercise of <paramref name="pump"/> (<see cref="ExerciseId"/>).</summary>
+    public static bool IsExerciseOf(TandemPumpKey pump, string legacyId) =>
+        legacyId.StartsWith(ExercisePrefix, StringComparison.Ordinal) && pump.Names(legacyId[ExercisePrefix.Length..]);
+
+    private StateSpan BuildExercise(TandemPumpEvent start, TandemPumpEvent? end, bool stoppedByTimer)
     {
         var state = start.EnumName("ExerciseChoice") == "Timed" ? "Exercise (Timed)" : "Exercise";
-        if (stop?.EnumName("ExerciseStoppedByTimer") == "True")
+        if (stoppedByTimer)
             state += " (Stopped by timer)";
-        return Build(StateSpanCategory.Exercise, state, start, stop);
-    }
-
-    private StateSpan Build(StateSpanCategory category, string state, TandemPumpEvent start, TandemPumpEvent? stop) =>
-        new()
+        return new StateSpan
         {
-            Category = category,
+            Category = StateSpanCategory.Exercise,
             State = state,
             StartTimestamp = _clock.ToUtc(start),
-            EndTimestamp = stop != null ? _clock.ToUtc(stop) : null,
-            OriginalId = stop != null
-                ? LegacyIds.Of("usermode", TandemMapHelpers.EventKey(pump, start), TandemMapHelpers.EventKey(pump, stop))
-                : LegacyIds.Of("usermode", TandemMapHelpers.EventKey(pump, start)),
+            EndTimestamp = end != null ? _clock.ToUtc(end) : null,
+            OriginalId = ExerciseId(pump, start),
         };
+    }
 }

@@ -122,7 +122,7 @@
   {/each}
   {#if ws.combos.length > 0}
     <div class="flex items-start gap-2">
-      <span class="w-20 shrink-0 pt-1.5 text-xs text-muted-foreground"> Combined </span>
+      <span class="w-20 shrink-0 pt-1.5 text-xs text-muted-foreground">Combined</span>
       <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
         {#each ws.combos as combo (combo.key)}
           {@const chosen = combo.mark ?? "line"}
@@ -184,7 +184,8 @@
                       () =>
                         "Could not put the line back. The chart changed after you removed it. Add the line again."
                     )
-                  )}
+                  )
+                }
               >
                 Remove from chart
               </Button>
@@ -449,7 +450,8 @@
               () => ws.toggleSignal(id),
               () => ws.placeSignal(id)
             )
-          )}
+          )
+        }
       >
         Remove from chart
       </Button>

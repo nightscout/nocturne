@@ -228,20 +228,24 @@
               {foodEntry.carbs}g carbs
             {/if}
             {#if foodEntry.protein}
-              · {#if isScaled}
+              ·
+              {#if isScaled}
                 <span class="line-through opacity-50">{foodEntry.protein}g</span>
                 <span class="font-medium text-foreground">{scaledProtein}g</span>
               {:else}
                 {foodEntry.protein}g
-              {/if} protein
+              {/if}
+              protein
             {/if}
             {#if foodEntry.fat}
-              · {#if isScaled}
+              ·
+              {#if isScaled}
                 <span class="line-through opacity-50">{foodEntry.fat}g</span>
                 <span class="font-medium text-foreground">{scaledFat}g</span>
               {:else}
                 {foodEntry.fat}g
-              {/if} fat
+              {/if}
+              fat
             {/if}
           </div>
         </div>

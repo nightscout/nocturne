@@ -1,4 +1,5 @@
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Helpers;
 
@@ -35,18 +36,13 @@ public static class ChartColorMapper
         };
 
     public static ChartColor FromDeviceEvent(DeviceEventType type) =>
-        type switch
+        type == DeviceEventType.SensorStop ? ChartColor.GlucoseLow
+        : DeviceRenewals.KindOf(type) switch
         {
-            DeviceEventType.SensorStart or DeviceEventType.SensorChange
-                or DeviceEventType.TransmitterSensorInsert =>
-                ChartColor.GlucoseInRange,
-            DeviceEventType.SensorStop => ChartColor.GlucoseLow,
-            DeviceEventType.SiteChange or DeviceEventType.PodChange
-                or DeviceEventType.PodActivated or DeviceEventType.CannulaChange =>
-                ChartColor.InsulinBolus,
-            DeviceEventType.InsulinChange or DeviceEventType.ReservoirChange =>
-                ChartColor.InsulinBasal,
-            DeviceEventType.PumpBatteryChange => ChartColor.Carbs,
+            LegacyConsumableKind.Sensor => ChartColor.GlucoseInRange,
+            LegacyConsumableKind.Site => ChartColor.InsulinBolus,
+            LegacyConsumableKind.Reservoir => ChartColor.InsulinBasal,
+            LegacyConsumableKind.PumpBattery => ChartColor.Carbs,
             _ => ChartColor.MutedForeground,
         };
 
@@ -93,6 +89,7 @@ public static class ChartColorMapper
             BasalDeliveryOrigin.Manual => ChartColor.InsulinTempBasal,
             BasalDeliveryOrigin.Suspended => ChartColor.PumpModeSuspended,
             BasalDeliveryOrigin.Inferred => ChartColor.InsulinBasal,
+            BasalDeliveryOrigin.Unknown => ChartColor.InsulinBasalUnknown,
             _ => ChartColor.InsulinBasal,
         };
 
@@ -103,6 +100,7 @@ public static class ChartColorMapper
             BasalDeliveryOrigin.Manual => ChartColor.InsulinBolus,
             BasalDeliveryOrigin.Suspended => ChartColor.PumpModeSuspended,
             BasalDeliveryOrigin.Inferred => ChartColor.InsulinBasal,
+            BasalDeliveryOrigin.Unknown => ChartColor.InsulinBasalUnknown,
             _ => ChartColor.InsulinBasal,
         };
 }

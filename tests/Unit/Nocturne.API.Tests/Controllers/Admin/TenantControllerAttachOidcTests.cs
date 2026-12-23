@@ -45,7 +45,7 @@ public class TenantControllerAttachOidcTests
         _subjectService.Verify(
             s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
-                It.IsAny<OidcAccountName?>(), It.IsAny<string?>()),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()),
             Times.Never);
 
     private static void AssertBadRequest(IActionResult result, string code, string detail)
@@ -119,15 +119,16 @@ public class TenantControllerAttachOidcTests
     [Theory]
     [InlineData("https://issuer.example/")]
     [InlineData("  https://issuer.example  ")]
-    public async Task AttachOidcIdentity_with_the_providers_issuer_in_another_stored_form_attaches(string issuer)
+    public async Task AttachOidcIdentity_with_the_providers_issuer_in_another_stored_form_attaches_for_the_tenant_in_the_route(string issuer)
     {
+        var tenantId = Guid.NewGuid();
         var local = Guid.NewGuid();
         _subjectService
-            .Setup(s => s.AttachOidcIdentityAsync(local, ProviderId, "oidc-sub", issuer, null, false))
+            .Setup(s => s.AttachOidcIdentityAsync(local, ProviderId, "oidc-sub", issuer, null, false, null, null, new OidcLinkAudit(tenantId, null)))
             .ReturnsAsync((OidcLinkOutcome.Created, (Guid?)Guid.NewGuid()));
 
         var result = await _controller.AttachOidcIdentity(
-            Guid.NewGuid(),
+            tenantId,
             local,
             new AdminAttachOidcRequest(ProviderId, "oidc-sub", issuer, null),
             _subjectService.Object,
@@ -143,7 +144,8 @@ public class TenantControllerAttachOidcTests
     {
         _subjectService
             .Setup(s => s.AttachOidcIdentityAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()))
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()))
             .ReturnsAsync((OidcLinkOutcome.AlreadyLinkedToOther, (Guid?)null));
         var local = Guid.NewGuid();
         var subjects = new Mock<ISubjectRepository>();
@@ -187,7 +189,7 @@ public class TenantControllerAttachOidcTests
         _subjectService.Verify(
             s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
-                It.IsAny<OidcAccountName?>(), It.IsAny<string?>()),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()),
             Times.Never);
     }
 
@@ -207,7 +209,7 @@ public class TenantControllerAttachOidcTests
         _subjectService.Verify(
             s => s.AttachOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
-                It.IsAny<OidcAccountName?>(), It.IsAny<string?>()),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()),
             Times.Never);
     }
 
@@ -219,9 +221,9 @@ public class TenantControllerAttachOidcTests
         var tenantId = Guid.NewGuid();
         var subjectId = Guid.NewGuid();
         var factorId = Guid.NewGuid();
-        _subjectService.Setup(s => s.TryRemovePasskeyCredentialAsync(subjectId, factorId))
+        _subjectService.Setup(s => s.TryRemovePasskeyCredentialAsync(subjectId, factorId, tenantId))
             .ReturnsAsync(FactorRemovalResult.LastPrimaryFactor);
-        _subjectService.Setup(s => s.TryRemoveOidcIdentityAsync(subjectId, factorId))
+        _subjectService.Setup(s => s.TryRemoveOidcIdentityAsync(subjectId, factorId, tenantId))
             .ReturnsAsync(FactorRemovalResult.LastPrimaryFactor);
 
         var result = passkey
@@ -243,9 +245,9 @@ public class TenantControllerAttachOidcTests
         var tenantId = Guid.NewGuid();
         var subjectId = Guid.NewGuid();
         var factorId = Guid.NewGuid();
-        _subjectService.Setup(s => s.TryRemovePasskeyCredentialAsync(subjectId, factorId))
+        _subjectService.Setup(s => s.TryRemovePasskeyCredentialAsync(subjectId, factorId, tenantId))
             .ReturnsAsync(FactorRemovalResult.NotFound);
-        _subjectService.Setup(s => s.TryRemoveOidcIdentityAsync(subjectId, factorId))
+        _subjectService.Setup(s => s.TryRemoveOidcIdentityAsync(subjectId, factorId, tenantId))
             .ReturnsAsync(FactorRemovalResult.NotFound);
 
         var result = passkey

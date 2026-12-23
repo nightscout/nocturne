@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import {
 	chromium,
@@ -10,7 +10,7 @@ import {
 } from '@playwright/test';
 import sharp from 'sharp';
 import { definitions } from './manifest.js';
-import { stringField } from './json.js';
+import { isRecord, stringField } from './json.js';
 import { imagesDir, manifestPath } from './paths.js';
 import { embeds, references, report } from './report.js';
 import type {
@@ -18,6 +18,7 @@ import type {
 	ArrangeRequest,
 	Manifest,
 	ManifestAnchor,
+	ManifestEntry,
 	ManifestVariant,
 	Scenario,
 	ScreenshotDefinition,
@@ -340,7 +341,8 @@ function unsettled(dark: boolean): string[] {
 	// so inside one it is a steady state rather than a load in progress.
 	const skeletons = document.querySelectorAll('.animate-pulse:not([data-slot=glucose-value-indicator] *)').length;
 	if (skeletons > 0) reasons.push(`${skeletons} skeleton placeholders`);
-	const spinners = document.querySelectorAll('.animate-spin').length;
+	// A setup box waits for an app's first upload until it arrives, which on a seeded site is never.
+	const spinners = document.querySelectorAll('.animate-spin:not([data-waiting-for-data] *)').length;
 	if (spinners > 0) reasons.push(`${spinners} spinners`);
 	if (/\bLoading\b/.test(document.body.innerText)) reasons.push('"Loading" still on screen');
 	if (/\bFailed to load\b/.test(document.body.innerText)) reasons.push('a load error on screen');
@@ -684,6 +686,38 @@ function serialize(manifest: Manifest): string {
 	return `${JSON.stringify(sorted, null, '\t')}\n`;
 }
 
+/** manifest.json as it stands, which a partial run writes its entries into. */
+async function committedManifest(): Promise<Manifest> {
+	const parsed: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
+	const isEntry = (entry: unknown): entry is ManifestEntry =>
+		isRecord(entry) &&
+		isRecord(entry.variants) &&
+		stringField(entry.variants.light, 'file') !== undefined &&
+		stringField(entry.variants.dark, 'file') !== undefined;
+	const unreadable = new Error(`${manifestPath} is not a screenshot manifest; run a full capture`);
+	if (!isRecord(parsed)) throw unreadable;
+	const manifest: Manifest = {};
+	for (const [id, entry] of Object.entries(parsed)) {
+		if (!isEntry(entry)) throw unreadable;
+		manifest[id] = entry;
+	}
+	return manifest;
+}
+
+/** The ids `--only a,b` names, or null to shoot every definition. */
+function selection(argv: string[]): Set<string> | null {
+	const index = argv.indexOf('--only');
+	if (index === -1) return null;
+	const ids = new Set((argv[index + 1] ?? '').split(',').filter(Boolean));
+	const known = new Set(definitions.map((definition) => definition.id));
+	const unknown = [...ids].filter((id) => !known.has(id));
+	if (ids.size === 0 || unknown.length > 0) {
+		console.error(`--only takes a comma-separated list of definition ids; unknown: ${unknown.join(', ') || '(none given)'}`);
+		process.exit(1);
+	}
+	return ids;
+}
+
 async function main(): Promise<void> {
 	const problems = validate(definitions);
 	if (problems.length > 0) {
@@ -695,12 +729,16 @@ async function main(): Promise<void> {
 		return;
 	}
 
+	const only = selection(process.argv);
+	const selected = only ? definitions.filter((definition) => only.has(definition.id)) : definitions;
+
 	const runStart = new Date();
 	await mkdir(imagesDir, { recursive: true });
 
 	const tenants = new Map<Scenario, DevTenant>();
 	const sessions = new Map<string, BrowserContext>();
-	const manifest: Manifest = {};
+	// A partial run keeps every entry it did not shoot, so the prune below keeps their images.
+	const manifest: Manifest = only ? await committedManifest() : {};
 	const browser = await chromium.launch();
 
 	const tenantFor = async (scenario: Scenario): Promise<DevTenant> => {
@@ -712,7 +750,7 @@ async function main(): Promise<void> {
 	};
 
 	try {
-		for (const definition of definitions) {
+		for (const definition of selected) {
 			const scenario = definition.scenario ?? 'patient';
 			const session = definition.session ?? 'owner';
 			const viewport = definition.viewport ?? 'desktop';

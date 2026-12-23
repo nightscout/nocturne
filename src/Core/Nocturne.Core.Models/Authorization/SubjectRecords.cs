@@ -232,6 +232,15 @@ public abstract record SignInFactor
     public sealed record OidcIdentity(Guid IdentityId) : SignInFactor;
 }
 
+/// <summary>
+/// What a sign-in proved its subject with. Its session is stored only while the subject still holds all of it.
+/// </summary>
+/// <param name="Primary">The passkey or provider identity the sign-in started with.</param>
+/// <param name="AuthenticatorId">The authenticator whose code was accepted; null when no code was asked for.</param>
+/// <param name="TrustedDeviceTokenHash">The trusted device that stood in for a code, by the hash of its token.</param>
+public sealed record SignInProof(
+    SignInFactor Primary, Guid? AuthenticatorId = null, string? TrustedDeviceTokenHash = null);
+
 /// <summary>An OIDC identity to link to a subject.</summary>
 /// <param name="UpstreamProvider">The account provider Nocturne Relay signed the person in with; null for any other provider.</param>
 public sealed record NewSubjectOidcIdentity(
@@ -244,5 +253,32 @@ public sealed record NewSubjectOidcIdentity(
     OidcAccountName? AccountName = null,
     string? UpstreamProvider = null);
 
+/// <summary>What the audit row of a link records beside the subject, the actor and the identity.</summary>
+/// <param name="TenantId">The tenant the link is made for, when it is not the request's.</param>
+/// <param name="Method">
+/// How the identity came to be linked (<see cref="OidcIdentityAuditMethod"/>); null for a link the person or
+/// an administrator asked for, and for the identity a new subject is made with.
+/// </param>
+public sealed record OidcLinkAudit(Guid? TenantId = null, string? Method = null);
+
+/// <summary>The values of <c>method</c> in the audit row of a provider identity linked or unlinked.</summary>
+public static class OidcIdentityAuditMethod
+{
+    /// <summary>Linked under a recovery session.</summary>
+    public const string Recovery = "recovery";
+
+    /// <summary>Linked by the account's answer to an offer made because its confirmed address matched.</summary>
+    public const string EmailMatch = "email_match";
+
+    /// <summary>Unlinked because Apple said its account is deleted.</summary>
+    public const string AppleNotification = "apple_notification";
+
+    /// <summary>Unlinked because a new Nocturne Relay identity took the place of one of an earlier client id.</summary>
+    public const string RelayReplaced = "relay_replaced";
+}
+
 /// <summary>An OIDC identity with the subject it links to.</summary>
 public sealed record OidcIdentityMatch(SubjectOidcIdentity Identity, SubjectRecord Subject);
+
+/// <summary>The refresh token a provider issued for a linked identity, as stored: ciphertext.</summary>
+public sealed record KeptProviderRefreshToken(Guid ProviderId, byte[] TokenEncrypted);

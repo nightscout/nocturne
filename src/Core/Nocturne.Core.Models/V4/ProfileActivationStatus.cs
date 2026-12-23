@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.SetupHub;
+
 namespace Nocturne.Core.Models.V4;
 
 /// <summary>
@@ -26,4 +28,26 @@ public sealed class ProfileActivationStatus
     /// recorded with. The switch keeps running those; switching again takes up the current ones.
     /// </summary>
     public bool RecordedProfileChanged { get; set; }
+
+    /// <summary>
+    /// The stored profile the calculations read now, save for schedules an active switch carries itself, which
+    /// take precedence. Never null, so a client that finds none is asking a server from before this was served.
+    /// </summary>
+    public ProfileInUse ProfileInUse { get; set; } = new();
+}
+
+/// <summary>The stored profile read at one moment, and who manages it.</summary>
+public sealed class ProfileInUse
+{
+    /// <summary>The profile's name; "Default" when no profile is stored.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Where the profile comes from: <see cref="TherapySource.Entered"/> when a person sets its values here,
+    /// and <see cref="TherapySource.None"/> when no profile is stored.
+    /// </summary>
+    public TherapySource Source { get; set; }
+
+    /// <inheritdoc cref="ProfileOrigin.SourceName"/>
+    public string? SourceName { get; set; }
 }

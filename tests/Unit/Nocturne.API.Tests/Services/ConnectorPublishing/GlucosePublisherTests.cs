@@ -30,6 +30,7 @@ public class GlucosePublisherTests
     private readonly Mock<IMeterGlucoseRepository> _mockMeterGlucoseRepository;
     private readonly Mock<ICalibrationRepository> _mockCalibrationRepository;
     private readonly Mock<IPatientDeviceStamper> _mockPatientDeviceStamper;
+    private readonly PublishSkipTally _tally = new();
     private readonly GlucosePublisher _publisher;
 
     public GlucosePublisherTests()
@@ -48,8 +49,8 @@ public class GlucosePublisherTests
             _mockCalibrationRepository.Object,
             _mockPatientDeviceStamper.Object,
             new TestAuditActor(),
-            new PublishSkipTally(),
-            new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<GlucosePublisher>.Instance
+            _tally,
+            new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<GlucosePublisher>.Instance
         );
     }
 
@@ -95,7 +96,9 @@ public class GlucosePublisherTests
         var quality = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1, Quality = "Invalid" });
         var status = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1, SensorStatus = "Invalid" });
 
-        new[] { plain, quality, status }.Distinct().Should().HaveCount(3);
+        var outside = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1, OutsideSensorRange = "Above" });
+        var below = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1, OutsideSensorRange = "Below" });
+        new[] { plain, quality, status, outside, below }.Distinct().Should().HaveCount(5);
     }
 
     [Fact]
@@ -199,6 +202,27 @@ public class GlucosePublisherTests
                 It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task PublishSensorGlucoseAsync_WritesNoReadingDatedPastTheMargin_AndCountsItRefused()
+    {
+        var current = new SensorGlucose { Mgdl = 120, Timestamp = DateTime.UtcNow, DataSource = DataSources.DexcomConnector };
+        var backfilled = new SensorGlucose
+        {
+            Mgdl = 400, Timestamp = new DateTime(2161, 2, 18, 20, 30, 31, DateTimeKind.Utc), DataSource = DataSources.DexcomConnector,
+        };
+        IEnumerable<SensorGlucose>? written = null;
+        _mockSensorGlucoseRepository
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<SensorGlucose>, WriteOrigin, CancellationToken>((records, _, _) => written = records.ToList())
+            .ReturnsAsync([current]);
+
+        var result = await _publisher.PublishSensorGlucoseAsync([backfilled, current], DataSources.DexcomConnector, WriteOrigin.Live);
+
+        result.Should().BeTrue();
+        written.Should().Equal(current);
+        _tally.Refused.Should().Be(1);
     }
 
     [Theory]

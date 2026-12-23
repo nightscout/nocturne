@@ -4,20 +4,35 @@ import { bolusMarkerPoints, CARB_MARKER_POINTS, MARKER_HEIGHT } from "../../icon
 
 /** SVG polygon points ("x,y x,y ...") moved to (dx, dy), as path data. */
 export function polygonPath(points: string, dx: number, dy: number): string {
-  const corners = points.trim().split(/\s+/).map((pair) => pair.split(",").map(Number));
+  const corners = points
+    .trim()
+    .split(/\s+/)
+    .map((pair) => pair.split(",").map(Number));
   return corners.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x + dx},${y + dy}`).join(" ") + " Z";
 }
 
-/** The dashboard's bolus glyph (hanging below its point) and carb glyph (rising above it), as path data. */
+/**
+ * The dashboard's bolus glyph (hanging below its point) and carb glyph (rising above it), as path
+ * data.
+ */
 export function markerPath(kind: "bolus" | "carbs", x: number, y: number): string {
-  return polygonPath(kind === "bolus" ? bolusMarkerPoints(MARKER_HEIGHT) : CARB_MARKER_POINTS, x, y);
+  return polygonPath(
+    kind === "bolus" ? bolusMarkerPoints(MARKER_HEIGHT) : CARB_MARKER_POINTS,
+    x,
+    y
+  );
 }
 
 /**
  * A line through the points as path data, in plot pixels. A static chart draws a line stroked with
  * a canvas gradient through this and `Path`: `Spline` reads only a colour string as its stroke.
  */
-export function linePath<T>(data: readonly T[], x: (d: T) => number, y: (d: T) => number | null, curve: CurveFactory): string {
+export function linePath<T>(
+  data: readonly T[],
+  x: (d: T) => number,
+  y: (d: T) => number | null,
+  curve: CurveFactory
+): string {
   return (
     line<T>()
       .defined((d) => y(d) !== null)
@@ -27,12 +42,15 @@ export function linePath<T>(data: readonly T[], x: (d: T) => number, y: (d: T) =
   );
 }
 
-/** The glucose line as path data, in plot pixels: one subpath per run, broken where a reading starts one. */
+/**
+ * The glucose line as path data, in plot pixels: one subpath per run, broken where a reading starts
+ * one.
+ */
 export function glucoseLinePath<T extends RunPoint & { sgv: number }>(
   readings: readonly T[],
   x: (d: T) => number,
   y: (sgv: number) => number,
-  curve: CurveFactory,
+  curve: CurveFactory
 ): string {
   return linePath(withRunBreaks([...readings]), x, (d) => (isDrawn(d) ? y(d.sgv) : null), curve);
 }

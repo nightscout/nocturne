@@ -44,20 +44,8 @@ public interface IProfileDecomposer
     Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
-    /// Replaces the stored profile document <paramref name="profile"/> names by its <c>_id</c> with
-    /// the stores it carries, inserting it when none is stored, and deletes the stored stores it no
-    /// longer carries.
-    /// </summary>
-    /// <returns>
-    /// <c>false</c>, deleting nothing, when the document carries no store or a store was not written
-    /// because a user deleted that identity.
-    /// </returns>
-    Task<bool> ReplaceDocumentAsync(Profile profile, WriteOrigin origin, CancellationToken ct = default);
-
-    /// <summary>
-    /// <see cref="DecomposeBatchAsync"/>
-    /// under the rule <see cref="ReplaceDocumentAsync"/> applies to each document: the stored stores a
-    /// document no longer carries are deleted, and a store whose rows did not change is not rewritten.
+    /// <see cref="DecomposeBatchAsync"/> replacing each stored document by its <c>_id</c>: the stores it carries
+    /// are written, the stored stores it no longer carries are deleted, and a store whose rows did not change is not rewritten.
     /// A document that carries no store, or one of whose stores was refused, deletes nothing. The default is
     /// claimed as <see cref="DecomposeBatchAsync"/> claims it, so a document whose default store was refused
     /// leaves the stored default as it was. Documents sent more than once under an id are versions of one:

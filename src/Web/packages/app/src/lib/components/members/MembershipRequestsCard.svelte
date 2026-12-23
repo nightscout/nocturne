@@ -80,9 +80,7 @@
         <Info class="h-3.5 w-3.5 shrink-0" />
         <span>
           Approved requests join with the role you choose at review.
-          <strong class="font-medium text-foreground">
-            {pendingCount} pending right now.
-          </strong>
+          <strong class="font-medium text-foreground">{pendingCount} pending right now.</strong>
         </span>
       </div>
     {/if}

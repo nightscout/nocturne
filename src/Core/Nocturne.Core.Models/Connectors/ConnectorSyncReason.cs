@@ -8,7 +8,9 @@ namespace Nocturne.Core.Models.Connectors;
 /// </summary>
 /// <remarks>
 /// A member that starts with <c>GoogleHealth</c> is a Google Health import code, named for its snake
-/// case code (<c>rate_limited</c> is <c>GoogleHealthRateLimited</c>).
+/// case code (<c>rate_limited</c> is <c>GoogleHealthRateLimited</c>). One that starts with <c>Glooko</c> is
+/// recorded by the Glooko connector alone, so its text can name Glooko; the same holds for
+/// <c>Eversense</c> and <c>Twiist</c>.
 /// </remarks>
 [JsonConverter(typeof(JsonStringEnumConverter<ConnectorSyncReason>))]
 public enum ConnectorSyncReason
@@ -31,11 +33,81 @@ public enum ConnectorSyncReason
     /// <summary>A setting holds a character that cannot go in a request header.</summary>
     SettingsNotSendable,
 
-    /// <summary>The vendor refused the sign-in.</summary>
+    /// <summary>A sign-in failed, with no word on why.</summary>
+    /// <remarks>
+    /// Nothing records it: a sign-in failure names one of the <c>SignIn</c> members below. It stays
+    /// so a health row that holds it still reads back.
+    /// </remarks>
     SignInFailed,
 
-    /// <summary>A fetch from the vendor failed.</summary>
+    /// <summary>
+    /// The source refused the user name or password: it answered 401 or 403, or a body its provider
+    /// reads as a refusal.
+    /// </summary>
+    SignInCredentialsRefused,
+
+    /// <summary>The source refused the API secret or token that a sign-in sends in place of a password.</summary>
+    SignInSecretRefused,
+
+    /// <summary>The source said the account is locked after too many refused sign-ins.</summary>
+    SignInAccountLocked,
+
+    /// <summary>
+    /// The saved sign-in expired or was revoked, and nothing saved can replace it, so only the person
+    /// can, by connecting again.
+    /// </summary>
+    SignInReconnectRequired,
+
+    /// <summary>
+    /// The source accepted the credentials but asks the person to act on its own app or site first,
+    /// such as accepting new terms or setting a new password.
+    /// </summary>
+    SignInAccountActionRequired,
+
+    /// <summary>
+    /// The source refused the sign-in on the configured server, and its own lookup names another
+    /// server for the account.
+    /// </summary>
+    SignInWrongServer,
+
+    /// <summary>
+    /// The source or something in front of it refused the request for a reason other than the
+    /// credentials, such as a firewall or an IP rule.
+    /// </summary>
+    SignInBlocked,
+
+    /// <summary>Nothing at the configured address answered as the source.</summary>
+    SignInWrongAddress,
+
+    /// <summary>The saved account the source signed in to cannot be used, and only setting the connector up again replaces it.</summary>
+    SignInSavedAccountUnusable,
+
+    /// <summary>
+    /// The source could not be signed in to. Says nothing about the credentials, so its text never
+    /// sends a person to their password.
+    /// </summary>
+    SignInUnavailable,
+
+    /// <summary>A fetch from the source failed and nothing names the cause.</summary>
     FetchFailed,
+
+    /// <summary>
+    /// The source refused a request for data with 401 or 403. Says nothing about the stored credentials:
+    /// the session can have ended early, or the account cannot see the data.
+    /// </summary>
+    AccessRefused,
+
+    /// <summary>The source refused a request because it had too many of them.</summary>
+    RateLimited,
+
+    /// <summary>No answer came from the source: its name did not resolve, the connection failed, or it took too long.</summary>
+    SourceUnreachable,
+
+    /// <summary>The source answered that it has a fault of its own.</summary>
+    SourceUnavailable,
+
+    /// <summary>The source answered with something the connector cannot read.</summary>
+    AnswerUnreadable,
 
     /// <summary>Storing the fetched records failed.</summary>
     PublishFailed,
@@ -57,6 +129,38 @@ public enum ConnectorSyncReason
 
     /// <summary>The requested date range is not valid.</summary>
     InvalidRange,
+
+    /// <summary>
+    /// A re-import corrected the stored records it read, but it stopped before it reached all of them.
+    /// </summary>
+    ReimportCutShort,
+
+    /// <summary>A sync stored the records it read, but it stopped before it had read its whole range.</summary>
+    SyncCutShort,
+
+    /// <summary>New insulin is not stored, because the stored insulin could not all be moved to the correct time zone.</summary>
+    GlookoInsulinHeld,
+
+    /// <summary>The list of time zones the connector keeps for the account does not read, so nothing is stored.</summary>
+    GlookoTimeZonesUnreadable,
+
+    /// <summary>Glooko refused the account profile, and nothing else names the time zone of the account.</summary>
+    GlookoTimeZoneUnknown,
+
+    /// <summary>CGM readings were left out, because neither the account nor the readings name one glucose unit.</summary>
+    GlookoGlucoseUnitUnknown,
+
+    /// <summary>The account signed in, but follows nobody in Eversense NOW, so there is no one to read.</summary>
+    EversenseFollowsNobody,
+
+    /// <summary>The account follows several people, and the configured patient username names none of them.</summary>
+    EversenseFollowsSeveral,
+
+    /// <summary>The account signed in, but nobody shares data with it.</summary>
+    TwiistFollowsNobody,
+
+    /// <summary>The account follows several people, and the web app offers no way to name one.</summary>
+    TwiistFollowsSeveral,
 
     GoogleHealthNotConnected,
     GoogleHealthNoClient,

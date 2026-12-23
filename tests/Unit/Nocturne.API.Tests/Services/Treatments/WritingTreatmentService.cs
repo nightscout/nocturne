@@ -32,7 +32,8 @@ internal static class WritingTreatmentService
         IBolusCalculationRepository calculations,
         INocturneDbContextFactory? contexts = null,
         ITreatmentFoodService? foods = null,
-        IDataEventSink<Treatment>? events = null)
+        IDataEventSink<Treatment>? events = null,
+        HiddenTreatmentCopies? hiddenCopies = null)
     {
         IV4ToLegacyProjectionService projection = contexts is null
             ? new Mock<IV4ToLegacyProjectionService>().AnswersNoDuplicateGroups().AnswersSpanIdsPerId().AnswersProjectedSpansPerId().Object
@@ -62,12 +63,13 @@ internal static class WritingTreatmentService
                 bolusCalculations: calculations,
                 profileActivations: new Mock<IProfileActivationRepository>().AnswersServedIdsPerKey<IProfileActivationRepository, ProfileActivation>().Object),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
         return new TreatmentService(
             store, decomposer, Mock.Of<ITreatmentCache>(), events ?? Mock.Of<IDataEventSink<Treatment>>(),
             NullLogger<TreatmentService>.Instance,
-            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            hiddenCopies: hiddenCopies);
     }
 }

@@ -21,7 +21,7 @@ export default [
   }),
   {
     // A shell snippet's `\n` has no equivalent in a quoted attribute.
-    rules: { "svelte/no-useless-mustaches": ["error", { ignoreStringEscape: true }] }
+    rules: { "svelte/no-useless-mustaches": ["error", { ignoreIncludesComment: true, ignoreStringEscape: true }] }
   },
   {
     // Build-time tooling over the repo's own files: every path is built from the package

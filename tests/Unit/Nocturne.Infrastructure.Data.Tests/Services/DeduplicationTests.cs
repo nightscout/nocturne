@@ -468,6 +468,7 @@ public class DeduplicationTests : IDisposable
         // Assert
         result.Processed.Should().Be(501);
         result.RecordsLinked.Should().Be(501, "every record links even when the batch spans multiple chunks");
+        result.Joined.Should().BeEmpty("the batch started every group, also the one a later chunk added to");
 
         var linkedRecords = await context.LinkedRecords.ToListAsync();
         linkedRecords.Should().HaveCount(501);
@@ -572,7 +573,7 @@ public class DeduplicationTests : IDisposable
         await context.SaveChangesAsync();
 
         var inputsA = new List<DeduplicationInput> { ToDeduplicationInput(tbA) };
-        await service.DeduplicateBatchAsync(RecordType.TempBasal, inputsA);
+        (await service.DeduplicateBatchAsync(RecordType.TempBasal, inputsA)).Joined.Should().BeEmpty();
 
         // Second record — within 30s of A, same rate, should match A's canonical group
         var tbB = CreateTestTempBasalEntity(startTimestamp: baseTime.AddSeconds(10), rate: 1.5, origin: "Scheduled", dataSource: "mylife-connector");
@@ -582,9 +583,10 @@ public class DeduplicationTests : IDisposable
         var inputsB = new List<DeduplicationInput> { ToDeduplicationInput(tbB) };
 
         // Act
-        await service.DeduplicateBatchAsync(RecordType.TempBasal, inputsB);
+        var result = await service.DeduplicateBatchAsync(RecordType.TempBasal, inputsB);
 
         // Assert
+        result.Joined.Should().Equal(tbB.Id);
         var linkedRecords = await context.LinkedRecords.ToListAsync();
         linkedRecords.Should().HaveCount(2);
         linkedRecords.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(1,
@@ -756,6 +758,27 @@ public class DeduplicationTests : IDisposable
         links.Should().HaveCount(2);
         links.Select(lr => lr.CanonicalId).Distinct().Should().HaveCount(1);
         links.Count(lr => lr.IsPrimary).Should().Be(1);
+    }
+
+    /// <summary>No client holds a held food log, so the first carbs beside it start the group clients hold.</summary>
+    [Fact]
+    public async Task DeduplicateBatchAsync_CarbsBesideAHeldFoodLog_JoinNoGroupClientsHold()
+    {
+        await using var context = NewContext();
+        var service = CreateService(context);
+
+        var log = CreateCarbIntake(WideBase, 45, DataSources.GoogleHealthConnector);
+        log.SyncIdentifier = FoodLogCarbs.Held(Guid.CreateVersion7());
+        var pump = CreateCarbIntake(WideBase, 45, DataSources.MyLifeConnector);
+        var second = CreateCarbIntake(WideBase, 45, DataSources.GlookoConnector);
+        context.CarbIntakes.AddRange(log, pump, second);
+        await context.SaveChangesAsync();
+        await service.DeduplicateBatchAsync(RecordType.CarbIntake, [ToInput(log)]);
+
+        (await service.DeduplicateBatchAsync(RecordType.CarbIntake, [ToInput(pump)])).Joined.Should().BeEmpty();
+        (await service.DeduplicateBatchAsync(RecordType.CarbIntake, [ToInput(second)])).Joined.Should().Equal(second.Id);
+
+        (await context.LinkedRecords.AsNoTracking().Select(lr => lr.CanonicalId).Distinct().CountAsync()).Should().Be(1);
     }
 
     [Theory]

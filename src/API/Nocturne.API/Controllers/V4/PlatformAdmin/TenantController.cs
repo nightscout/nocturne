@@ -112,9 +112,17 @@ public class TenantController : ControllerBase
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
-        return await _tenantService.AddMemberAsync(id, request.SubjectId, request.RoleIds, request.DirectPermissions, ct: ct)
-            ? NoContent()
-            : Problem(detail: "The subject is already a member.", statusCode: 409, title: "Conflict");
+        try
+        {
+            return await _tenantService.AddMemberAsync(
+                    id, request.SubjectId, request.RoleIds, CallerAsOwner(), request.DirectPermissions, ct: ct)
+                ? NoContent()
+                : Problem(detail: "The subject is already a member.", statusCode: 409, title: "Conflict");
+        }
+        catch (CallerAccessLoweredException)
+        {
+            return Forbid();
+        }
     }
 
     /// <inheritdoc cref="ITenantService.RemoveMemberAsync"/>
@@ -129,14 +137,23 @@ public class TenantController : ControllerBase
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
-        var result = await _tenantService.RemoveMemberAsync(id, subjectId, ct);
+        // An owner may remove any member, so nothing about the member bounds them.
+        MemberRemovalResult result;
+        try
+        {
+            result = await _tenantService.RemoveMemberAsync(id, subjectId, allows: null, CallerAsOwner(), ct);
+        }
+        catch (CallerAccessLoweredException)
+        {
+            return Forbid();
+        }
+
         if (result.AccessFromTeam)
             return this.ProblemWithCode(MemberAccessFromTeam.Code, MemberAccessFromTeam.Detail, StatusCodes.Status409Conflict);
 
         return result.Ok
             ? NoContent()
-            : Problem(
-                detail: result.ErrorDescription, statusCode: 400, title: result.ErrorDescription);
+            : this.BadRequestProblem(result.ErrorDescription, title: result.ErrorDescription);
     }
 
     [HttpDelete("{id:guid}")]
@@ -186,34 +203,22 @@ public class TenantController : ControllerBase
             && OidcIssuer.Stored(identity.Issuer) == OidcIssuer.Stored(relaySignIn.Issuer))
             return this.BadRequestProblem("The owner of a provisioned site cannot sign in through Nocturne Relay.");
 
-        try
-        {
-            var result = await _tenantService.ProvisionWithOwnerAsync(
-                request.Slug,
-                request.DisplayName,
-                request.OwnerUsername,
-                request.OwnerEmail,
-                request.Credential,
-                request.OidcIdentity,
-                ct);
+        var result = await _tenantService.ProvisionWithOwnerAsync(
+            request.Slug,
+            request.DisplayName,
+            request.OwnerUsername,
+            request.OwnerEmail,
+            request.Credential,
+            request.OidcIdentity,
+            ct);
 
-            return StatusCode(StatusCodes.Status201Created, result);
-        }
-        catch (ProvisionConflictException ex)
-        {
-            return Problem(detail: ex.Message, statusCode: 409, title: "Conflict");
-        }
-        catch (ProvisionRefusedException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        return StatusCode(StatusCodes.Status201Created, result);
     }
 
     // ── Credential management (admin proxy for account portal) ──────────
 
     /// <summary>Lists passkey credentials and OIDC identities for a member subject.</summary>
     [HttpGet("{id:guid}/members/{subjectId:guid}/credentials")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(SubjectCredentialsDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> GetMemberCredentials(
@@ -239,7 +244,7 @@ public class TenantController : ControllerBase
     /// provider or the issuer is not that provider's.
     /// </summary>
     [HttpPost("{id:guid}/members/{subjectId:guid}/credentials/oidc")]
-    [RemoteCommand(Invalidates = ["GetMemberCredentials"])]
+    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -268,17 +273,16 @@ public class TenantController : ControllerBase
                 AdminOidcAttachProblemCodes.IssuerMismatch, "The issuer is not the issuer of this provider.", StatusCodes.Status400BadRequest);
 
         var (outcome, _) = await subjectService.AttachOidcIdentityAsync(
-            subjectId, request.ProviderId, request.OidcSubjectId, request.Issuer, request.Email, emailVerified: false);
+            subjectId, request.ProviderId, request.OidcSubjectId, request.Issuer, request.Email, emailVerified: false,
+            audit: new OidcLinkAudit(TenantId: id));
 
         return outcome switch
         {
             OidcLinkOutcome.Created => NoContent(),
             OidcLinkOutcome.AlreadyLinkedToSelf => NoContent(),
             // An external client branches on this code.
-            OidcLinkOutcome.AlreadyLinkedToOther => Problem(
-                detail: "This provider account is already linked to another Nocturne user.",
-                statusCode: 400,
-                title: "Bad Request",
+            OidcLinkOutcome.AlreadyLinkedToOther => this.BadRequestProblem(
+                "This provider account is already linked to another Nocturne user.",
                 extensions: new Dictionary<string, object?> { ["error"] = nameof(OidcLinkOutcome.AlreadyLinkedToOther) }),
             _ => throw new InvalidOperationException($"Unexpected OidcLinkOutcome: {outcome}"),
         };
@@ -286,7 +290,7 @@ public class TenantController : ControllerBase
 
     /// <summary>Removes a passkey credential from a member subject.</summary>
     [HttpDelete("{id:guid}/members/{subjectId:guid}/credentials/passkey/{credentialId:guid}")]
-    [RemoteCommand(Invalidates = ["GetMemberCredentials"])]
+    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -299,13 +303,13 @@ public class TenantController : ControllerBase
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
-        var result = await subjectService.TryRemovePasskeyCredentialAsync(subjectId, credentialId);
+        var result = await subjectService.TryRemovePasskeyCredentialAsync(subjectId, credentialId, auditTenantId: id);
         return result == FactorRemovalResult.Removed ? NoContent() : this.FactorRemovalRefusal(result, "Passkey");
     }
 
     /// <summary>Removes an OIDC identity from a member subject.</summary>
     [HttpDelete("{id:guid}/members/{subjectId:guid}/credentials/oidc/{identityId:guid}")]
-    [RemoteCommand(Invalidates = ["GetMemberCredentials"])]
+    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -318,7 +322,7 @@ public class TenantController : ControllerBase
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
-        var result = await subjectService.TryRemoveOidcIdentityAsync(subjectId, identityId);
+        var result = await subjectService.TryRemoveOidcIdentityAsync(subjectId, identityId, auditTenantId: id);
         return result == FactorRemovalResult.Removed ? NoContent() : this.FactorRemovalRefusal(result, "OIDC identity");
     }
 
@@ -569,6 +573,17 @@ public class TenantController : ControllerBase
 
         return await _tenantService.IsOwnerAsync(tenantId, subjectId, ct);
     }
+
+    /// <summary>
+    /// The owner <see cref="IsCallerTenantOwnerAsync"/> let through, for a write to read again under its locks; null
+    /// for the instance key. Full access in the direct reason is enough there, which is what the owner role gives.
+    /// </summary>
+    private CallerStanding? CallerAsOwner() =>
+        HttpContext.GetAuthContext() is { SubjectId: { } subjectId, AuthType: not AuthType.InstanceKey }
+            ? new CallerStanding(
+                subjectId, HttpContext.Clock(),
+                held => held.Direct?.EffectivePermissions.Contains(Scope.FullAccess) == true)
+            : null;
 }
 
 public record CreateTenantRequest(string Slug, string DisplayName);

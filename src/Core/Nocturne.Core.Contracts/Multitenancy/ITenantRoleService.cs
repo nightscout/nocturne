@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 
 namespace Nocturne.Core.Contracts.Multitenancy;
 
@@ -25,10 +27,12 @@ public interface ITenantRoleService
         Guid tenantId, IReadOnlyCollection<string> granterScopes, CancellationToken ct = default);
 
     /// <summary>
-    /// Who holds the roles of <paramref name="tenantId"/>, from one read of its members and, when
-    /// <paramref name="callerEnd"/> is not null, its invites. See <see cref="RoleHolders"/>.
+    /// Who holds the roles of <paramref name="tenantId"/>, from one read of its members and, for a caller
+    /// whose access ends at <paramref name="callerEnd"/> or who gives only the last 24 hours
+    /// (<paramref name="callerLimited"/>), its invites. See <see cref="RoleHolders"/>.
     /// </summary>
-    Task<RoleHolders> GetRoleHoldersAsync(Guid tenantId, DateTime? callerEnd, CancellationToken ct = default);
+    Task<RoleHolders> GetRoleHoldersAsync(
+        Guid tenantId, DateTime? callerEnd, bool callerLimited, CancellationToken ct = default);
 
     /// <summary>
     /// Returns a role by its ID within <paramref name="tenantId"/>, or null if the tenant has
@@ -53,24 +57,32 @@ public interface ITenantRoleService
     /// Updates a role's name, description, and permissions. Returns null when
     /// <paramref name="tenantId"/> has no role with that ID. A new name whose slug is reserved or
     /// already used by another role of the tenant is refused with <see cref="SaveRoleResult"/>; a
-    /// name that keeps the role's own slug is not. <paramref name="editorSubjectId"/> is the person
-    /// making the edit: only an owner may widen a role a team holds.
+    /// name that keeps the role's own slug is not. <paramref name="editor"/> is the member
+    /// making the edit: only an owner may change the permissions of a role a team holds. Null is a caller held to
+    /// no membership, which may remove a permission from such a role but not add one.
+    /// <paramref name="readPermissions"/> is what the role held when the edit was judged against the
+    /// caller, so the write applies only that change to what is stored by then (<see cref="PermissionEdit.Onto"/>).
     /// </summary>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="editor"/> holds less than the request judged the edit on.</exception>
     Task<SaveRoleResult?> UpdateRoleAsync(
         Guid tenantId,
         Guid roleId,
         string name,
         string? description,
         List<string> permissions,
+        IReadOnlyList<string> readPermissions,
         IReadOnlyCollection<string> granterScopes,
-        Guid? editorSubjectId,
+        CallerStanding? editor,
         CancellationToken ct = default);
 
     /// <summary>
     /// Deletes a role if it is not a system role and has no members assigned. A role ID
     /// belonging to another tenant is reported as not found.
     /// </summary>
-    Task<DeleteRoleResult> DeleteRoleAsync(Guid tenantId, Guid roleId, CancellationToken ct = default);
+    /// <param name="caller">The member who deletes it; null for a caller held to no membership.</param>
+    /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the request judged the deletion on.</exception>
+    Task<DeleteRoleResult> DeleteRoleAsync(
+        Guid tenantId, Guid roleId, CallerStanding? caller, CancellationToken ct = default);
 
     /// <summary>Creates the default system roles (owner, member, follower) for a newly provisioned tenant.</summary>
     Task SeedRolesForTenantAsync(Guid tenantId, CancellationToken ct = default);
@@ -116,22 +128,59 @@ public interface ITenantRoleService
 }
 
 /// <summary>
-/// Outcome of <see cref="ITenantRoleService.ValidateRoleGrantAsync"/>. <c>ErrorCode</c> is stable
-/// for the frontend to branch and localise on; <c>ErrorDescription</c> is diagnostic only.
+/// Outcome of <see cref="ITenantRoleService.ValidateRoleGrantAsync"/>. A refusal always carries a
+/// <see cref="RoleGrantRefusal"/>.
 /// </summary>
-public record RoleGrantValidation(bool Ok, string? ErrorCode, string? ErrorDescription)
+public sealed record RoleGrantValidation
 {
     /// <summary>A role id does not belong to the tenant.</summary>
     public const string ForeignRole = "role_not_in_tenant";
 
     /// <summary>The roles confer a permission the caller does not hold.</summary>
-    public const string ExceedsGranter = "grant_exceeds_granter";
+    public const string ExceedsGranter = GrantCeilingViolation.ExceedsGranter;
 
-    public static RoleGrantValidation Valid { get; } = new(true, null, null);
+    private RoleGrantValidation(RoleGrantRefusal? refusal) => Refusal = refusal;
+
+    public static RoleGrantValidation Valid { get; } = new((RoleGrantRefusal?)null);
+
+    /// <summary>Why the grant was refused; null when it is valid.</summary>
+    public RoleGrantRefusal? Refusal { get; }
+
+    [MemberNotNullWhen(false, nameof(Refusal))]
+    public bool Ok => Refusal is null;
+
+    public static RoleGrantValidation Refused(string code, string description) =>
+        new(new RoleGrantRefusal(code, description));
+
+    /// <summary>
+    /// The check of <see cref="ITenantRoleService.ValidateRoleGrantAsync"/> on roles already read.
+    /// </summary>
+    /// <param name="roleIds">The roles being conferred.</param>
+    /// <param name="permissionSets">The permissions of each of them the tenant has, one set a role.</param>
+    /// <param name="granterScopes">As on <see cref="ITenantRoleService.ValidateRoleGrantAsync"/>.</param>
+    public static RoleGrantValidation Of(
+        IReadOnlyCollection<Guid> roleIds,
+        IReadOnlyCollection<IReadOnlyList<string>> permissionSets,
+        IReadOnlyCollection<string> granterScopes)
+    {
+        // Counted rather than compared by id: a duplicate id would otherwise pass a set comparison
+        // while resolving fewer rows than requested.
+        if (permissionSets.Count != roleIds.Distinct().Count())
+            return Refused(ForeignRole, "One or more role IDs do not belong to this tenant.");
+
+        return Scope.ValidateGrant(permissionSets.SelectMany(permissions => permissions), granterScopes) is { } exceeded
+            ? Refused(exceeded.Code, exceeded.Description)
+            : Valid;
+    }
 }
 
 /// <summary>
-/// The roles held, by group, for a caller whose access ends at a given instant.
+/// Why a role grant was refused. Its fields mean what they mean on <see cref="GrantCeilingViolation"/>.
+/// </summary>
+public sealed record RoleGrantRefusal(string Code, string Description);
+
+/// <summary>
+/// The roles held, by group, for a caller whose access may end or be limited to the last 24 hours.
 /// </summary>
 /// <param name="HeldPast">Roles held by a member whose access outlasts the caller's, which includes the Public member since its access never ends. Empty for a caller whose access does not end.</param>
 /// <param name="InvitedPast">Roles a live invite gives, where the invite's access outlasts the caller's. Empty for a caller whose access does not end.</param>
@@ -140,8 +189,18 @@ public record RoleGrantValidation(bool Ok, string? ErrorCode, string? ErrorDescr
 public sealed record RoleHolders(
     HashSet<Guid> HeldPast, HashSet<Guid> InvitedPast, HashSet<Guid> HeldByPublic, IReadOnlySet<Guid> HeldByTeam)
 {
-    /// <summary>Whether the caller may not change <paramref name="roleId"/>.</summary>
-    public bool Outlasts(Guid roleId) => HeldPast.Contains(roleId) || InvitedPast.Contains(roleId);
+    /// <summary>
+    /// Roles held by a member who reads full history (<see cref="MemberHeldAccess.ReadsFullHistory"/>), the
+    /// Public member included, with the limit of its link (<see cref="TenantMemberRecord.WithLimitOfLink"/>).
+    /// Empty for a caller who is not limited to the last 24 hours.
+    /// </summary>
+    public IReadOnlySet<Guid> HeldWithFullHistory { get; init; } = new HashSet<Guid>();
+
+    /// <summary>
+    /// Roles a live invite gives without the 24-hour limit. Empty for a caller who is not limited to the
+    /// last 24 hours.
+    /// </summary>
+    public IReadOnlySet<Guid> InvitedWithFullHistory { get; init; } = new HashSet<Guid>();
 }
 
 /// <summary>
@@ -182,28 +241,54 @@ public record TenantRoleDto(
     public bool HeldByTeam { get; init; }
 
     /// <summary>
-    /// Whether a team's access gives this role and the caller it was read for is not an owner of the
-    /// site, so the caller may remove permissions from it but not add any.
+    /// Whether a team's access gives this role and the caller it was read for is a member who is not an
+    /// owner of the site, so the caller may neither add a permission to it nor remove one.
     /// </summary>
-    public bool OnlyOwnersMayWiden { get; init; }
+    public bool OnlyOwnersMayChangePermissions { get; init; }
 
     /// <summary>
-    /// The permissions no one may give this role while a team holds it, which are the
-    /// <see cref="Scope.AdministrativePermissions"/>. Empty when no team holds the role.
+    /// Whether a team's access gives this role and the caller it was read for is held to no membership (the
+    /// instance key, platform access), so the caller may remove a permission from it but not add one.
+    /// </summary>
+    public bool OnlyOwnersMayAddPermissions { get; init; }
+
+    /// <summary>
+    /// Whether the caller the role was read for gives only the last 24 hours and a member with full
+    /// history holds this role, so the caller may not change or delete it. Always false when read for no caller.
+    /// </summary>
+    public bool HeldWithFullHistory { get; init; }
+
+    /// <summary>
+    /// Whether the caller the role was read for gives only the last 24 hours and a live invite gives this
+    /// role with full history, so the caller may not change or delete it. Always false when read for no caller.
+    /// </summary>
+    public bool InvitedWithFullHistory { get; init; }
+
+    /// <summary>
+    /// The permissions the caller may not give this role while a team holds it: the
+    /// <see cref="Scope.AdministrativePermissions"/>, which no one may, and when
+    /// <see cref="OnlyOwnersMayAddPermissions"/> every one the role does not already satisfy. Empty when no
+    /// team holds the role.
     /// </summary>
     public IReadOnlyList<string> TeamRefusedPermissions { get; init; } = [];
-
-    /// <summary>
-    /// Every permission atom the role's permissions already satisfy (<see cref="Scope.Satisfies(IEnumerable{string}, string)"/>),
-    /// which is all the caller may choose when <see cref="OnlyOwnersMayWiden"/> holds. Null otherwise.
-    /// </summary>
-    public IReadOnlyList<string>? CoveredPermissions { get; init; }
 
     /// <summary>
     /// Whether the caller the role was read for may give it to a team: they may confer it, and it holds
     /// permissions for data only.
     /// </summary>
     public bool CanGiveToTeam { get; init; }
+
+    /// <summary>
+    /// Whether the role holds a permission the caller it was read for could not grant, so the caller may
+    /// not delete it. Always false when read for no caller.
+    /// </summary>
+    public bool AboveCaller { get; init; }
+
+    /// <summary>
+    /// Every permission atom the caller the role was read for could not grant, so may neither add to the
+    /// role nor remove from it.
+    /// </summary>
+    public IReadOnlyList<string> LockedPermissions { get; init; } = [];
 }
 
 /// <summary>
@@ -224,7 +309,7 @@ public record SaveRoleResult(TenantRoleDto? Role, string? ErrorCode, string? Err
     /// </summary>
     public const string RoleHeldByTeam = "role_held_by_team";
 
-    /// <summary>A team's access gives the role, and only an owner of the site may add to it.</summary>
+    /// <summary>A team's access gives the role, and only an owner of the site may make this change to its permissions.</summary>
     public const string RoleHeldByTeamOwnerOnly = "role_held_by_team_owner_only";
 
     public static SaveRoleResult Saved(TenantRoleDto role) => new(role, null, null);
@@ -239,7 +324,7 @@ public record SaveRoleResult(TenantRoleDto? Role, string? ErrorCode, string? Err
         new(null, RoleHeldByTeam, "A team has this role, so it can hold only permissions for data.");
 
     public static SaveRoleResult HeldByTeamOwnerOnly { get; } =
-        new(null, RoleHeldByTeamOwnerOnly, "A team has this role, so only an owner can add permissions to it.");
+        new(null, RoleHeldByTeamOwnerOnly, "A team has this role, so only an owner can make this change.");
 }
 
 /// <summary>

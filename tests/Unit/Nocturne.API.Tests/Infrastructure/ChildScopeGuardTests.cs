@@ -51,7 +51,7 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Auth/AuthorizationSeedService.cs: AuthorizationSeedService.StartAsync",
         "src/API/Nocturne.API/Services/Auth/OidcProviderService.cs: OidcProviderService.SyncConfigProvidersAsync",
         "src/API/Nocturne.API/Services/BackgroundServices/DemoServiceHealthMonitor.cs: DemoServiceHealthMonitor.CleanupDemoDataAsync",
-        "src/API/Nocturne.API/Services/BackgroundServices/NightscoutConnectorBackgroundService.cs: NightscoutConnectorBackgroundService.StartListenerForTenantAsync",
+        "src/API/Nocturne.API/Services/BackgroundServices/NightscoutConnectorBackgroundService.cs: NightscoutConnectorBackgroundService.StartListenerCoreAsync",
         "src/API/Nocturne.API/Services/BackgroundServices/NocturneRemoteConnectorBackgroundService.cs: NocturneRemoteConnectorBackgroundService.StartRealtimeListenersAsync",
         "src/API/Nocturne.API/Services/Chat/ChatIdentityPendingLinkCleanupService.cs: ChatIdentityPendingLinkCleanupService.SweepAsync",
         "src/API/Nocturne.API/Services/Compatibility/DiscrepancyMaintenanceService.cs: DiscrepancyMaintenanceService.PerformMaintenanceAsync",
@@ -63,6 +63,7 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Health/GoogleHealth/PostgresGoogleHealthGrantHolders.cs: PostgresGoogleHealthGrantHolders.AdoptAsync",
         "src/API/Nocturne.API/Services/Jobs/JobScheduler.cs: JobScheduler.RunAsync",
         "src/API/Nocturne.API/Services/Migration/MigrationStartupService.cs: MigrationStartupService.NotifyIfPendingAsync",
+        "src/API/Nocturne.API/Services/Notifications/OwnerNotices.cs: OwnerNotices.ReconcilePlatformAdminsAsync",
         "src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.ReconcilePlatformAsync",
         "src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.ReconcileTenantAsync",
         "src/API/Nocturne.API/Services/Platform/Releases/ReleaseNoticeJob.cs: ReleaseNoticeJob.NotifyOwnersAsync",
@@ -97,7 +98,7 @@ public partial class ChildScopeGuardTests
         // A share's zone and timezone timeline, which no category governs and every local-day report
         // needs. Each returns only the zone id or the timeline's entries.
         "src/API/Nocturne.API/Services/Analytics/ShareClockReader.cs: ShareClockReader.ReadTimelineAsync",
-        "src/API/Nocturne.API/Services/Analytics/ShareClockReader.cs: ShareClockReader.ReadTimezoneAsync",
+        "src/API/Nocturne.API/Services/Analytics/ShareClockReader.cs: ShareClockReader.ReadZoneAsync",
 
         // Work a request starts that returns nothing it read. It writes as the system, and the caller
         // reads what it wrote back under the caller's own policies. Read as the caller, a sync or an
@@ -109,7 +110,6 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Alerts/AlertFactEvaluationScheduler.cs: AlertFactEvaluationScheduler.RunAsync",
         "src/API/Nocturne.API/Services/Auth/AccountLinkService.cs: RecoveryLinkRequests.RequestAsync",
         "src/API/Nocturne.API/Services/Auth/ShareLinkRotatedNotifier.cs: ShareLinkRotatedNotifier.NotifyAsync",
-        "src/API/Nocturne.API/Services/Connectors/ConnectorCursorResetJobService.cs: ConnectorResetJob.ExecuteAsync",
         "src/API/Nocturne.API/Services/Connectors/ConnectorSyncService.cs: ConnectorSyncService.TriggerSyncAsync",
         "src/API/Nocturne.API/Services/Demo/DemoTenantService.cs: DemoTenantService.WriteGoalsAsync",
         "src/API/Nocturne.API/Services/Devices/SensorSessionInferenceRunner.cs: SensorSessionInferenceRunner.RunAsync",
@@ -123,15 +123,18 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Migration/MigrationJobService.cs: MigrationJob.TransformProfileAsync",
         "src/API/Nocturne.API/Services/Profiles/ProfileMoveStamper.cs: ProfileMoveStamper.RunAsync",
         "src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs: SampleDataSeeder.SeedInTenantScopeAsync",
+        "src/API/Nocturne.API/Services/Treatments/V4TreatmentChanges.cs: V4TreatmentChanges.SendAsync",
         "src/API/Nocturne.API/Services/V4/LoopClosedLoopStamper.cs: LoopClosedLoopStamper.RunAsync",
         "src/API/Nocturne.API/Services/V4/TempBasalRateReresolver.cs: TempBasalRateReresolver.RunAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DemoDataPurgeRepository.cs: DemoDataPurgeRepository.ReportInTenantAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DemoDataPurgeRepository.cs: DemoDataPurgeRepository.KeepHeldInTenantAsync",
 
         // A history-clamped writer's re-send replaces the stored record as an unclamped one's does. The scope
         // reads the rows the clamp hides only to decide what to drop, settle or match; it answers nothing
         // but the writer's own legacy ids and the tables that lost rows, and the meal match is written under
         // the matched meal's id (TreatmentService.HiddenMatchEcho).
         "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.DropAbsentAsync",
+        "src/API/Nocturne.API/Services/V4/PumpModeFolder.cs: WrittenPumpModeFolder.FoldWrittenAsync",
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
 
         // Notices a sender outside the tenant puts in members' trays. The operator's request has no

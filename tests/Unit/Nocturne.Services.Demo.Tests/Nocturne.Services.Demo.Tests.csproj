@@ -3,6 +3,7 @@
         <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
+        <WarningsAsErrors>$(WarningsAsErrors);CS8601;CS8602;CS8604;CS8620;CS8629</WarningsAsErrors>
         <IsPackable>false</IsPackable>
         <IsTestProject>true</IsTestProject>
     </PropertyGroup>
@@ -22,6 +23,7 @@
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\..\..\src\Services\Nocturne.Services.Demo\Nocturne.Services.Demo.csproj" />
+        <ProjectReference Include="..\..\..\src\Services\Nocturne.Services.Demo.Generation\Nocturne.Services.Demo.Generation.csproj" />
         <ProjectReference Include="..\..\Shared\Nocturne.Tests.Shared\Nocturne.Tests.Shared.csproj" />
     </ItemGroup>
 </Project>

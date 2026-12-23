@@ -36,7 +36,7 @@ public sealed class IconRenderer : IDisposable
         {
             session.Clear(Colors.Transparent);
 
-            if (reading is null || TimeAgoHelper.IsStale(reading.GetTimestamp(), staleMinutes: 15))
+            if (reading is null || TimeAgoHelper.IsStale(reading.GetTimestamp()))
             {
                 DrawStaleIcon(session, reading);
             }

@@ -145,6 +145,17 @@
             installer tells you how many characters it read, so you can see that the paste landed.
             If DuckDNS does not accept it, you can paste another.
         </p>
+        <p class="text-muted-foreground mb-4">
+            The server keeps the token in <code class={CODE}>/opt/nocturne/install.env</code>,
+            which only root can read. Every five minutes, the server compares its public address
+            with the last one it sent to DuckDNS. If the address changed, the server changes the
+            record. The token controls every name on your DuckDNS account. If you do not want the
+            server to keep it, press Enter at the token prompt and set the record yourself. To remove a token that the server keeps, delete the value after
+            <code class={CODE}>DUCKDNS_TOKEN=</code> in that file. If you set
+            <code class={CODE}>PUBLIC_IP</code>, the server does not keep the token.
+            On a server that already runs Nocturne, download the installer again and run it to
+            give it the token.
+        </p>
     {/if}
     <p class="text-muted-foreground mb-4">
         The installer waits ten minutes for the DNS records. If they are not ready then, the
@@ -160,7 +171,7 @@
         <summary class={SUMMARY}>What the script does</summary>
         <ul class="list-disc list-inside space-y-1 text-sm text-muted-foreground mt-2 mb-2">
             <li>Finds the public IP address of the server</li>
-            <li>Points your DuckDNS name at that address when you give it the token. For any other domain, it prints the two records to create by hand</li>
+            <li>Points your DuckDNS name at that address when you give it the token, and keeps the record current. For any other domain, it prints the two records to create by hand</li>
             <li>Opens ports 80 and 443 in a ufw firewall on the server</li>
             <li>Installs Docker on a server that does not have it</li>
             <li>Downloads the Nocturne release bundle to <code class={CODE}>/opt/nocturne</code></li>
@@ -204,13 +215,32 @@
             Watchtower updates images, not the compose file. To get the compose file of the
             latest release, run <code class={CODE}>{repairCommand}</code>.
         </p>
+        <p class="text-muted-foreground mb-4">
+            If you installed before <code class={CODE}>DATA_PROTECTION_KEY</code> was added, run
+            <code class={CODE}>{repairCommand}</code> one time. It adds the key to
+            <code class={CODE}>.env</code>. When Nocturne starts, it uses the key to encrypt the
+            keys that protect authenticator app secrets, sign-in provider (OIDC) client secrets and the
+            server signing key. Data that these keys protect stays readable. Until you run it, Nocturne writes a warning to the log, and
+            each platform administrator gets a notification.
+        </p>
     </details>
     <details class="mb-3">
         <summary class={SUMMARY}>Files, logs and restarts</summary>
         <p class="text-muted-foreground mt-2 mb-4">
             Everything is in <code class={CODE}>/opt/nocturne</code>. The keys and passwords are
             in <code class={CODE}>.env</code> there. Keep a copy of that file in a location that
-            is not this server. Nocturne starts again by itself when the server restarts.
+            is not this server, and not with your database backups. A person who has a database
+            backup and the <code class={CODE}>DATA_PROTECTION_KEY</code> value from that file can
+            read authenticator app secrets, sign-in provider (OIDC) client secrets and the server
+            signing key. If you lose the value, Nocturne does not start until you set the original
+            value again. As a last resort only, you can delete the encrypted keys. That loses every
+            authenticator app setup, the stored client secrets of sign-in providers, the identity
+            of this server to other servers, and guest-link sessions. Sign-in through a provider
+            with a stored client secret fails until the secret is entered again. The steps are in
+            <a href="{resolve('/docs/installation/docker-compose')}#lose-data-protection-key" class="text-primary hover:underline">"If you lose DATA_PROTECTION_KEY"</a>
+            in the Docker Compose guide. Run them in <code class={CODE}>/opt/nocturne</code>, and
+            put <code class={CODE}>sudo</code> in front of each <code class={CODE}>docker</code>
+            command. Nocturne starts again by itself when the server restarts.
             To see the logs:
         </p>
         <CodeBlock code={logsCommand} class="mb-4" />

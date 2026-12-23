@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
@@ -17,12 +18,22 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
         return ev.EventTypeId == MyLifeEventType.TempBasal;
     }
 
-    public IEnumerable<TempBasal> HandleStateSpan(MyLifeEvent ev, MyLifeContext context)
+    public IEnumerable<TempBasal> HandleStateSpan(MyLifeEvent ev, MyLifeContext context) => [ProgramOf(ev)];
+
+    /// <summary>The record of the program, with no end when the event gives no duration.</summary>
+    internal static TempBasal ProgramOf(MyLifeEvent ev)
     {
         var info = MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice);
 
-        // Try to get the rate - this event type can have either percentage or absolute rate
-        double rate = 0;
+        // mylife counts from no delivery: 50 is half.
+        double? percentage =
+            MyLifeMapperHelpers.TryGetInfoDouble(info, MyLifeJsonKeys.Percentage, out var named) && named >= 0
+                ? named
+                : null;
+
+        // A program can be set as a percentage with no absolute rate. What the percentage is relative to is not
+        // known, so only 0 % gives a rate, and only when the event names no rate: one that cannot be read is unknown.
+        double? rate = null;
         if (
             MyLifeMapperHelpers.TryGetInfoDouble(
                 info,
@@ -30,7 +41,12 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
                 out var absoluteRate
             )
         )
-            rate = absoluteRate;
+            rate = ReportedBasalRate.Known(absoluteRate);
+        else if (
+            !MyLifeMapperHelpers.HoldsText(info, MyLifeJsonKeys.ValueInUperH)
+            && percentage == 0
+        )
+            rate = 0;
 
         // TempBasal events (event ID 4) are user-initiated temporary basal programs, so the origin is
         // Manual whatever the rate. A 0 U/h or 0 % program is still a temp basal the user set, not a
@@ -38,6 +54,7 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
         var origin = TempBasalOrigin.Manual;
 
         var tempBasal = MyLifeStateSpanFactory.CreateTempBasal(ev, rate, origin);
+        tempBasal.ReportedPercent = percentage - 100;
 
         // For user-initiated temp basals, we can calculate the end time
         // since the duration is explicit in the event
@@ -52,6 +69,12 @@ internal sealed class TempBasalHandler : IMyLifeStateSpanHandler
             tempBasal.EndTimestamp = tempBasal.StartTimestamp.AddMinutes(durationMinutes);
         }
 
-        return [tempBasal];
+        return tempBasal;
     }
+
+    /// <summary>Whether the program gives a rate in U/h that can be read. A 0 % program gives none.</summary>
+    internal static bool NamesARate(MyLifeEvent ev) =>
+        MyLifeMapperHelpers.TryGetInfoDouble(
+            MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice), MyLifeJsonKeys.ValueInUperH, out var rate)
+        && ReportedBasalRate.Known(rate) is not null;
 }

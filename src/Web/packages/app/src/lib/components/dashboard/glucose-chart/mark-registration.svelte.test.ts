@@ -22,7 +22,7 @@ import {
 async function renderAt(n: number, offDomain = 0) {
   const counter = { marks: 0, components: 0 };
   const clicked: string[] = [];
-  const { container } = render(Harness, {
+  const { container } = await render(Harness, {
     counter,
     n,
     offDomain,

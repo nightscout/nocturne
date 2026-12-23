@@ -58,7 +58,7 @@ public class TenantDirectGrantController : ControllerBase
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A <see cref="CreateDirectGrantResponse"/> containing the grant ID and the single-use plaintext token.</returns>
     [HttpPost]
-    [RemoteCommand(Invalidates = ["List"])]
+    [RemoteCommand]
     [ProducesResponseType(typeof(CreateDirectGrantResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<CreateDirectGrantResponse>> Create(
@@ -79,7 +79,7 @@ public class TenantDirectGrantController : ControllerBase
             request.LimitTo24Hours,
             HttpContext.GetClientAddress(),
             Request.Headers.UserAgent.ToString(),
-            createdBySubjectId: null,
+            maker: null,
             actor: Actor,
             ct: ct);
 
@@ -99,7 +99,6 @@ public class TenantDirectGrantController : ControllerBase
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The tenant's non-revoked direct grants, newest first.</returns>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<DirectGrantDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<DirectGrantDto>>> List(Guid tenantId, CancellationToken ct)
     {
@@ -115,7 +114,7 @@ public class TenantDirectGrantController : ControllerBase
     /// <param name="ct">The cancellation token.</param>
     /// <returns><c>204 No Content</c> on success (including when already revoked); <c>404 Not Found</c> if the grant does not exist on the tenant.</returns>
     [HttpDelete("{grantId:guid}")]
-    [RemoteCommand(Invalidates = ["List"])]
+    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Revoke(Guid tenantId, Guid grantId, CancellationToken ct)

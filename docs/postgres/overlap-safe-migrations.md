@@ -105,14 +105,15 @@ that update stops the old version first.
 `migration-plan`, so write them for the operator who reads the plan: what the migration does to
 the old version, in one sentence.
 
-The guard reads the migration's `Up` and the class-level string constants and fields that `Up`
-reads (the house style keeps SQL there), with their comments left out. It asks for a reason on
-`[OverlapSafe]` when that text alters a column, adds a constraint or a unique index, adds a
-required column with no default or a column with a volatile default (fluent or raw), drops an
-index or a constraint, adds a trigger or replaces a function, changes row level security on a
-table the migration did not create, or updates, deletes or copies rows (raw `UPDATE … SET`,
-including `$"UPDATE {table} SET …"`, `DELETE FROM`, `TRUNCATE`, `INSERT … SELECT`, `PagedTenantSql`,
-`UpdateData`, `DeleteData`).
+The guard reads the migration's class without the body of `Down` and without the string members and
+helper methods only `Down` reads (`MigrationSourceFiles.UpAndItsSql`; the house style keeps SQL in
+constants, and a property or a helper method may hold some), with their comments left out. The
+write-back guard reads the same text. It asks for a reason on `[OverlapSafe]` when that text alters
+a column, adds a constraint or a unique index, adds a required column with no default or a column
+with a volatile default (fluent or raw), drops an index or a constraint, adds a trigger or replaces
+a function, changes row level security on a table the migration did not create, or updates, deletes
+or copies rows (raw `UPDATE … SET`, including `$"UPDATE {table} SET …"`, `DELETE FROM`, `TRUNCATE`,
+`INSERT … SELECT`, `PagedTenantSql`, `UpdateData`, `DeleteData`).
 
 It also asks when the migration runs SQL it cannot read as additive, or calls a helper (a method of
 the migration's own, `ConcurrentIndexBuilder.BuildUnique`, any static call other than
@@ -136,14 +137,15 @@ column's type (`AlterColumn` with a new `type`, `ALTER x TYPE …`) fails the gu
 
 `DatabaseStartup.ApplyAsync` also reconciles the share policies, the tenant tables' storage
 parameters and the team membership reasons from the code, and runs the passes that convert rows
-into the format the build reads (`CredentialAtRestStartupTask`, `ConditionSchemaMigration`).
-`migrate` runs them with the migrations. They have no declaration of their own, and
+into the format the build reads (`CredentialAtRestStartupTask`, `ConditionSchemaMigration`,
+and `KeyRingProtection`, which encrypts the stored Data Protection keys when `DATA_PROTECTION_KEY`
+is set). `migrate` runs them with the migrations. They have no declaration of their own, and
 `migration-plan` sees only migrations.
 
 So a change to them ships with a migration (`dotnet ef migrations add`, empty when nothing in the
 model changed), declared `[NotOverlapSafe("…")]`, or `[OverlapSafe("…")]` with why an older version
 is unaffected. `DataPassPinTests` enforces this: it pins the condition schema version, the code of
-the two passes (comments and whitespace aside), the storage parameters and the share policy of each
+the three passes (comments and whitespace aside), the storage parameters and the share policy of each
 tenant table, and fails until a change is appended to its `History` with a newer migration. The
 migration also makes an older version that starts during the update leave the new policies and rows
 alone: it finds a migration newer than itself. The membership reasons reconciler is not pinned; it
@@ -166,7 +168,7 @@ that no migration declared safe contains a removal, a rename, a dropped unique k
 in a form it recognises, and that one declared safe gives a reason when its `Up` does something else
 the rule usually forbids, or runs SQL it cannot read as additive, or calls a helper.
 
-It reads source text: `Up`, and the string constants of the class that `Up` names. It does not run
+It reads source text: the migration's class without `Down`. It does not run
 SQL, and it does not check that a reason is true. It does not see:
 
 - SQL that comes from outside the migration class, or that a helper builds at run time;
@@ -178,6 +180,12 @@ SQL, and it does not check that a reason is true. It does not see:
 
 A declaration is the developer's promise, and a reviewer reads it like any other line of the
 migration. If you are not sure, stop the old version first.
+
+## The write-back effect
+
+A migration that writes a table write-back sends also declares what it does to rows already sent
+upstream (`[WriteBackEffect]`), whatever its overlap declaration. It is a separate question; see
+[write-back-effect.md](write-back-effect.md).
 
 ## The overlap check in CI
 

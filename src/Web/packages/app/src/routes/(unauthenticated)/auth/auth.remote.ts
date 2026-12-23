@@ -145,6 +145,9 @@ export const getProvidersInfo = query(async () => {
           buttonColor: p.buttonColor,
           buttonForegroundColor: p.buttonForegroundColor,
           isNocturneRelay: p.isNocturneRelay,
+          upstream: p.upstream,
+          besideDirect: p.besideDirect,
+          admitsOnlyKnownAccounts: p.admitsOnlyKnownAccounts,
         })) ?? [],
     };
   } catch (error) {

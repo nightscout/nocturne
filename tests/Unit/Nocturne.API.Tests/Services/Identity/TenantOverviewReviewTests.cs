@@ -29,7 +29,7 @@ using static Nocturne.API.Tests.Services.Identity.TenantOverviewTestKit;
 namespace Nocturne.API.Tests.Services.Identity;
 
 [Trait("Category", "Unit")]
-public partial class TenantOverviewReviewTests
+public partial class TenantOverviewReviewTests : TenantOverviewDatabases
 {
     private static readonly DateTime Now = new(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc);
 
@@ -212,7 +212,7 @@ public partial class TenantOverviewReviewTests
 
         harness.MostAtOnce.Should().BeInRange(2, 8, "people are read several at a time, and never more than eight");
         review.People.Should().HaveCount(Crowd);
-        review.People.Select(p => p.TenantId).Should().Equal(people, "people keep the order they were given though their reads finish out of order");
+        review.People.Select(p => p.TenantId).Should().Equal(people, "people keep their membership order though their reads finish out of order");
         var byMean = review.People.OrderBy(p => meanOf[p.TenantId]).ToList();
         byMean.Select(p => p.Statistics!.Gmi).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems(
             "each person's figures come from their own readings");

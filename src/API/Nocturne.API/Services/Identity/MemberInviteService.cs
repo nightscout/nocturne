@@ -5,13 +5,13 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
-using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Identity;
 
@@ -49,49 +49,38 @@ public class MemberInviteService : IMemberInviteService
     private readonly ITenantMembershipRepository _members;
     private readonly IMemberInviteRepository _invites;
     private readonly ISubjectRepository _subjects;
-    private readonly INocturneDbContextFactory _contexts;
     private readonly IJwtService _jwtService;
     private readonly ITenantRoleService _tenantRoleService;
     private readonly TimeProvider _time;
     private readonly ILogger<MemberInviteService> _logger;
-    private readonly IAccountLinkRoute _linkRoute;
-    private readonly GrantRevocationService _grantRevocation;
-    private readonly TeamStaffAnnouncer _teamStaff;
+    private readonly DirectMembership _directMembership;
 
     /// <param name="members">For the roles and memberships an invite names.</param>
     /// <param name="invites">The stored invites.</param>
     /// <param name="subjects">For the name of the member who minted an invite.</param>
-    /// <param name="contexts">For the unit of work an accepted invite commits its use and its membership on.</param>
     /// <param name="jwtService">Generates the invite token.</param>
     /// <param name="tenantRoleService">For checking that the granter may grant the roles an invite names.</param>
     /// <param name="timeProvider">The clock for an invite's creation, expiry and revocation.</param>
     /// <param name="logger">Logs the audit line for each invite created, accepted and revoked.</param>
-    /// <param name="grantRevocation">Revokes the grants of an ended membership an accepted invite replaces.</param>
-    /// <param name="teamStaff">Recounts the team staff who wait at the site once an accepted invite makes its owner.</param>
+    /// <param name="directMembership">Lets in whoever accepts an invite.</param>
     public MemberInviteService(
         ITenantMembershipRepository members,
         IMemberInviteRepository invites,
         ISubjectRepository subjects,
-        INocturneDbContextFactory contexts,
         IJwtService jwtService,
         ITenantRoleService tenantRoleService,
         TimeProvider timeProvider,
         ILogger<MemberInviteService> logger,
-        IAccountLinkRoute linkRoute,
-        GrantRevocationService grantRevocation,
-        TeamStaffAnnouncer teamStaff)
+        DirectMembership directMembership)
     {
         _members = members ?? throw new ArgumentNullException(nameof(members));
         _invites = invites ?? throw new ArgumentNullException(nameof(invites));
         _subjects = subjects ?? throw new ArgumentNullException(nameof(subjects));
-        _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _jwtService = jwtService;
         _tenantRoleService = tenantRoleService;
         _time = timeProvider;
         _logger = logger;
-        _linkRoute = linkRoute;
-        _grantRevocation = grantRevocation ?? throw new ArgumentNullException(nameof(grantRevocation));
-        _teamStaff = teamStaff;
+        _directMembership = directMembership ?? throw new ArgumentNullException(nameof(directMembership));
     }
 
     /// <inheritdoc cref="IMemberInviteService.CreateInviteAsync"/>
@@ -102,6 +91,7 @@ public class MemberInviteService : IMemberInviteService
         List<Guid> roleIds,
         DateTime? accessEndsAt,
         string baseUrl,
+        CallerStanding? maker,
         List<string>? directPermissions = null,
         string? label = null,
         int expiresInDays = 7,
@@ -109,22 +99,22 @@ public class MemberInviteService : IMemberInviteService
         bool limitTo24Hours = false)
     {
         if (roleIds.Count == 0 && (directPermissions == null || directPermissions.Count == 0))
-            throw new ArgumentException("At least one role or direct permission is required.");
+            throw new InputRefusedException("At least one role or direct permission is required.");
 
         // The token is a bearer credential for tenant membership, so its lifetime is bounded
         // rather than taken from the caller.
         if (expiresInDays is < 1 or > MaxExpiresInDays)
-            throw new ArgumentException($"Expiry must be between 1 and {MaxExpiresInDays} days.");
+            throw new InputRefusedException($"Expiry must be between 1 and {MaxExpiresInDays} days.");
 
         var granter = granterPermissions as IReadOnlyCollection<string> ?? granterPermissions.ToList();
 
         var directViolation = Scope.ValidateGrant(directPermissions, granter);
         if (directViolation != null)
-            throw new ArgumentException(directViolation.Description);
+            throw new InputRefusedException(directViolation.Description);
 
         var roleGrant = await _tenantRoleService.ValidateRoleGrantAsync(tenantId, roleIds, granter);
         if (!roleGrant.Ok)
-            throw new ArgumentException(roleGrant.ErrorDescription);
+            throw new InputRefusedException(roleGrant.Refusal.Description);
 
         // Generate token
         var token = _jwtService.GenerateRefreshToken();
@@ -145,9 +135,10 @@ public class MemberInviteService : IMemberInviteService
                 maxUses,
                 now,
                 accessEndsAt),
+            maker,
             CancellationToken.None);
         if (created.Refusal == MemberInviteCreationRefusal.OwnerAccessEnds)
-            throw new ArgumentException(AccessEndRequest.OwnerDetail);
+            throw new InputRefusedException(AccessEndRequest.OwnerDetail);
         if (created.Id is not { } inviteId)
             return new MemberInviteOutcome(null, created.Refusal);
 
@@ -249,73 +240,54 @@ public class MemberInviteService : IMemberInviteService
         // The checks above read earlier in the request; the claim decides, see
         // IMemberInviteRepository.TryClaimUseAsync. It shares the membership's transaction, so a
         // membership that fails to save gives the use back.
-        AcceptMemberInviteResult? refusal = null;
-        IReadOnlyList<OAuthGrantRecord> revoked = [];
-        await using (var unit = await DbUnitOfWork.OpenForTenantAsync(_contexts, invite.TenantId))
+        DirectJoin join;
+        try
         {
-            var invites = new MemberInviteRepository(unit);
-            var members = new TenantMembershipRepository(unit, _linkRoute);
-            try
-            {
-                await unit.CommitAsync(async token =>
+            join = await _directMembership.JoinAsync(
+                invite.TenantId, acceptingSubjectId,
+                (_, _, _) => Task.FromResult(new NewTenantMember(
+                    invite.TenantId,
+                    acceptingSubjectId,
+                    validRoleIds,
+                    invite.DirectPermissions?.ToList(),
+                    invite.Label,
+                    username,
+                    LimitTo24Hours: invite.LimitTo24Hours,
+                    CreatedFromInviteId: invite.Id,
+                    MadeBy: MembershipMadeBy.Member,
+                    AccessEndsAt: invite.AccessEndsAt) { How = MembershipJoinHow.Invite, By = invite.CreatedBySubjectId }),
+                async (writers, token) =>
                 {
-                    await TenantMembershipRepository.LockOwnerChangeAsync(unit, invite.TenantId, acceptingSubjectId, token);
-                    if (await new SubjectRepository(unit, _linkRoute, _time).GetAsync(acceptingSubjectId, token) is null)
-                        throw new RefusedCommitException<AcceptMemberInviteResult>(AccepterGone);
-
-                    revoked = await MembershipRemoval.ReplaceEndedAsync(
-                            unit, members, _grantRevocation, invite.TenantId, acceptingSubjectId, now, token)
-                        ?? throw new RefusedCommitException<AcceptMemberInviteResult>(AlreadyMember);
-
-                    if (invite.CreatedBySubjectId == acceptingSubjectId
-                        && await members.FindMemberAsync(invite.TenantId, acceptingSubjectId, token) is { DirectReason: null })
-                        throw new RefusedCommitException<AcceptMemberInviteResult>(OwnInvite);
-
-                    if (!await members.AddDirectMemberAsync(
-                            new NewTenantMember(
-                                invite.TenantId,
-                                acceptingSubjectId,
-                                validRoleIds,
-                                invite.DirectPermissions?.ToList(),
-                                invite.Label,
-                                username,
-                                LimitTo24Hours: invite.LimitTo24Hours,
-                                CreatedFromInviteId: invite.Id,
-                                MadeBy: MembershipMadeBy.Member,
-                                AccessEndsAt: invite.AccessEndsAt) { How = MembershipJoinHow.Invite, By = invite.CreatedBySubjectId },
-                            now,
-                            token))
-                        throw new RefusedCommitException<AcceptMemberInviteResult>(AlreadyMember);
-
-                    var claim = await invites.TryClaimUseAsync(invite.Id, now, token);
+                    var claim = await new MemberInviteRepository(writers.Unit).TryClaimUseAsync(invite.Id, now, token);
                     if (claim != MemberInviteClaim.Claimed)
                         throw new RefusedCommitException<AcceptMemberInviteResult>(
                             claim == MemberInviteClaim.Exhausted ? Exhausted : Revoked);
-
-                    await unit.Context.SaveChangesAsync(token);
-                    revoked = [.. revoked, .. await TeamReasonWrites.SyncOwnerChangeAsync(
-                        unit, _grantRevocation, invite.TenantId, acceptingSubjectId, now, token)];
-                });
-            }
-            catch (RefusedCommitException<AcceptMemberInviteResult> refused)
-            {
-                refusal = refused.Refusal;
-            }
-            catch (DbUpdateException ex) when (ex.IsMemberUsernameViolation())
-            {
-                return UsernameTaken;
-            }
-            catch (DbUpdateException ex) when (ex.IsUniqueViolation())
-            {
-                return AlreadyMember;
-            }
+                },
+                caller: null,
+                CancellationToken.None);
+        }
+        catch (RefusedCommitException<AcceptMemberInviteResult> refused)
+        {
+            return refused.Refusal;
+        }
+        catch (DbUpdateException ex) when (ex.IsMemberUsernameViolation())
+        {
+            return UsernameTaken;
         }
 
-        if (refusal is not null)
-            return refusal;
-
-        _grantRevocation.EvictSessions(revoked);
-        await _teamStaff.RecountOwnerChangeAsync(invite.TenantId, acceptingSubjectId);
+        switch (join)
+        {
+            case DirectJoin.Joined:
+                break;
+            case DirectJoin.AlreadyMember:
+                return AlreadyMember;
+            case DirectJoin.SubjectGone:
+                return AccepterGone;
+            case DirectJoin.OwnAdmission:
+                return OwnInvite;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(join), join, null);
+        }
 
         var member = await _members.FindMemberAsync(invite.TenantId, acceptingSubjectId, CancellationToken.None)
             ?? throw new InvalidOperationException($"Subject {acceptingSubjectId} did not become a member of tenant {invite.TenantId}.");

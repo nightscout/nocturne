@@ -5,6 +5,7 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Logging;
 
@@ -18,7 +19,7 @@ public class GlookoSensorGlucoseTrendTests
     {
         var config = new GlookoConnectorConfiguration { TimezoneOffset = 0 };
         return new GlookoSensorGlucoseMapper(
-            config, ConnectorSource, new GlookoTimeMapper(config, NullLogger.Instance), logger);
+            config, ConnectorSource, OneZoneGlookoTime.Unzoned(config), logger);
     }
 
     private static GlookoBatchData BatchOf(params string?[] trends) =>

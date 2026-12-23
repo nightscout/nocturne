@@ -6,7 +6,7 @@ import Harness from "./UserMenuHarness.test.svelte";
 
 describe("UserMenu", () => {
   it("loads the membership request dialog when it is first opened", async () => {
-    render(Harness);
+    await render(Harness);
 
     const dialog = page.getByTestId("request-membership-dialog");
     expect(dialog.elements()).toHaveLength(0);

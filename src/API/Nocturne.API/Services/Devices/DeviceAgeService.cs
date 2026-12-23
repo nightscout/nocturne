@@ -1,4 +1,3 @@
-using Nocturne.API.Services.Monitoring;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -21,18 +20,18 @@ public class DeviceAgeService : IDeviceAgeService
 
     // NIGHTSCOUT-COMPAT: upstream CAGE reads Site Change alone. A pod change, however it is reported,
     // is a new site, so a pod user's CAGE follows it.
-    private static readonly DeviceEventType[] CannulaEventTypes = [.. ConsumableTrackerSpecs.EventTypes(LegacyConsumableKind.Site)];
+    private static readonly DeviceEventType[] CannulaEventTypes = [.. DeviceRenewals.Site];
     private static readonly DeviceEventType[] SensorStartEventTypes = [DeviceEventType.SensorStart];
     private static readonly DeviceEventType[] SensorChangeEventTypes = [DeviceEventType.SensorChange];
     // NIGHTSCOUT-COMPAT: upstream IAGE reads Insulin Change alone. A pod holds the insulin, so a new
     // pod is a new reservoir and a pod user's IAGE follows it.
     private static readonly DeviceEventType[] InsulinEventTypes =
     [
-        .. ConsumableTrackerSpecs.EventTypes(LegacyConsumableKind.Reservoir),
+        .. DeviceRenewals.Reservoir,
         DeviceEventType.PodChange,
         DeviceEventType.PodActivated,
     ];
-    private static readonly DeviceEventType[] BatteryEventTypes = [DeviceEventType.PumpBatteryChange];
+    private static readonly DeviceEventType[] BatteryEventTypes = [.. DeviceRenewals.PumpBattery];
 
     // Default thresholds matching legacy Nightscout values
     private static readonly DeviceAgePreferences DefaultCannulaPrefs = new() { Info = 44, Warn = 48, Urgent = 72 };

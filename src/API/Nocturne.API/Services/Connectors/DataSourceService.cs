@@ -171,11 +171,18 @@ public class DataSourceService : IDataSourceService
     /// identifier the row carries. The bucket key is <c>DataSource ?? Device</c>, the same key the
     /// discovery merge resolves an entry under, and each bucket records which handle produced it
     /// (<see cref="SourceHandle"/>) so an entry surfaced from a bucket alone can say so — or records
-    /// that no contributing table could tell.
+    /// that no contributing table could tell. A state span holds a long device name cut
+    /// (<see cref="StateSpan.StoredSource"/>), so its bucket is keyed by the one of <paramref name="devices"/>
+    /// and the other tables' keys that is stored so, the shortest of several.
     /// </summary>
     private async Task<Dictionary<string, TableStats>> GetNonGlucoseStatsAsync(
-        DateTime windowStart, DateTime last24HoursDate, CancellationToken ct)
+        DateTime windowStart, DateTime last24HoursDate, IEnumerable<string> devices, CancellationToken ct)
     {
+        var buckets = await _sourceData.BucketsAsync(windowStart, last24HoursDate, ct);
+        var nameBySpanSource = devices
+            .Concat(buckets.Where(b => b.DataType != SourceDataTypes.StateSpans).Select(b => b.Key).OfType<string>())
+            .GroupBy(d => StateSpan.StoredSource(d), StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.MinBy(d => d.Length)!, StringComparer.Ordinal);
         var result = new Dictionary<string, TableStats>(StringComparer.OrdinalIgnoreCase);
 
         // A table that stores the two handles in separate columns can say which one the key came
@@ -206,8 +213,8 @@ public class DataSourceService : IDataSourceService
             }
         }
 
-        foreach (var bucket in await _sourceData.BucketsAsync(windowStart, last24HoursDate, ct))
-            Merge(bucket.Key, new TableStats(
+        foreach (var bucket in buckets)
+            Merge(KeyOf(bucket), new TableStats(
                 bucket.Count, bucket.CountLast24Hours, bucket.Latest, bucket.Oldest, bucket.Handle));
 
         foreach (var purge in _dataPurges)
@@ -220,6 +227,11 @@ public class DataSourceService : IDataSourceService
         }
 
         return result;
+
+        string? KeyOf(SourceBucket bucket) =>
+            bucket is { DataType: SourceDataTypes.StateSpans, Key: { } source }
+                ? nameBySpanSource.GetValueOrDefault(source, source)
+                : bucket.Key;
     }
 
     /// <inheritdoc />
@@ -248,7 +260,10 @@ public class DataSourceService : IDataSourceService
             .ToList();
 
         // Batch-aggregate non-glucose tables
-        var nonGlucoseStats = await GetNonGlucoseStatsAsync(windowStart, last24HoursDate, cancellationToken);
+        var nonGlucoseStats = await GetNonGlucoseStatsAsync(
+            windowStart, last24HoursDate,
+            [.. entryDevices.Select(d => d.Device), .. deviceStatusDevices.Select(d => d.Device)],
+            cancellationToken);
 
         // Load user threshold overrides and connector configs for LastSuccessfulSync
         var connectorConfigs = await _configurations.ListAsync(cancellationToken);
@@ -704,6 +719,30 @@ public class DataSourceService : IDataSourceService
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> ConnectorsWithRecordsSinceAsync(
+        DateTime since, CancellationToken cancellationToken = default)
+    {
+        var sources = await _sourceData.SourcesSinceAsync(since, cancellationToken);
+        var connectors = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var connector in ConnectorMetadataService.GetAll())
+        {
+            if (sources.Contains(connector.DataSourceId))
+            {
+                connectors.Add(connector.DataSourceId);
+                continue;
+            }
+
+            foreach (var purge in PurgesOf(connector))
+            {
+                if ((await purge.DescribeAsync(since, since, cancellationToken)).Any(stats => stats.Count > 0))
+                    connectors.Add(connector.DataSourceId);
+            }
+        }
+
+        return connectors;
+    }
+
+    /// <inheritdoc />
     public async Task<ConnectorDataSummary> GetConnectorDataSummaryAsync(
         string connectorId,
         CancellationToken cancellationToken = default
@@ -917,7 +956,7 @@ public class DataSourceService : IDataSourceService
     /// source whose only data is its remote-control registration is found too, so it can be deleted.
     /// </summary>
     private async Task<DataSourceInfo?> FindStoredSourceAsync(string key, CancellationToken ct) =>
-        (await _sourceData.CountsBySourceAsync(key, ct)).Count > 0 || await _remoteControl.HoldsAsync(key, ct)
+        await _sourceData.HoldsRowsAsync(key, ct) || await _remoteControl.HoldsAsync(key, ct)
             ? CreateDataSourceInfo(key, key, SourceHandle.Unknown)
             : null;
 
@@ -1073,6 +1112,25 @@ public class DataSourceService : IDataSourceService
         _demoPurge.HoldsDataAsync(cancellationToken);
 
     /// <inheritdoc />
+    /// <remarks>The connectors page asks for every connector there is, and a tenant has rows from a few of them.</remarks>
+    public async Task<IReadOnlyDictionary<string, DataSourceStats>> GetDataSourceStatsAsync(
+        IReadOnlyCollection<string> dataSources,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var withRows = await _sourceData.SourcesWithStatsAsync(dataSources, cancellationToken);
+        var stats = new Dictionary<string, DataSourceStats>();
+        foreach (var dataSource in dataSources.Distinct())
+        {
+            stats[dataSource] = withRows.Contains(dataSource)
+                ? await GetDataSourceStatsAsync(dataSource, cancellationToken)
+                : DataSourceStats.Empty(dataSource);
+        }
+
+        return stats;
+    }
+
+    /// <summary>The statistics of one data source, aggregated across all tables.</summary>
     public async Task<DataSourceStats> GetDataSourceStatsAsync(
         string dataSource,
         CancellationToken cancellationToken = default
@@ -1097,8 +1155,12 @@ public class DataSourceService : IDataSourceService
         var treatments = _sourceData.TreatmentDataTypes.Select(Of).ToList();
         var totalTreatments = treatments.Sum(t => t.Count);
         var treatments24h = treatments.Sum(t => t.CountLast24Hours);
-        var lastTreatmentTime = await GetLatestTreatmentTimestampBySourceAsync(dataSource, cancellationToken);
-        var firstTreatmentTime = await GetOldestTreatmentTimestampBySourceAsync(dataSource, cancellationToken);
+        var lastTreatmentTime = totalTreatments > 0
+            ? await GetLatestTreatmentTimestampBySourceAsync(dataSource, cancellationToken)
+            : null;
+        var firstTreatmentTime = totalTreatments > 0
+            ? await GetOldestTreatmentTimestampBySourceAsync(dataSource, cancellationToken)
+            : null;
 
         return new DataSourceStats(
             dataSource,

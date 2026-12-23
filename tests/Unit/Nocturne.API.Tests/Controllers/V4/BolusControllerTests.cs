@@ -126,6 +126,45 @@ public class BolusControllerTests
         captured!.CorrelationId.Should().NotBeNull().And.NotBe(Guid.Empty);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Create_WithoutCorrelationId_NamesNoGroup_WhenItsSyncKeyIsStored(bool bulk)
+    {
+        List<Bolus> written = [];
+        SetupCreatePassthrough(written.Add);
+        _repoMock
+            .Setup(r => r.BulkCreateAsync(It.IsAny<IEnumerable<Bolus>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<Bolus> models, WriteOrigin _, CancellationToken _) => written.AddRange(models))
+            .ReturnsAsync([]);
+        _repoMock
+            .Setup(r => r.OfStoredGroupsAsync(It.IsAny<IReadOnlyCollection<Bolus>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Bolus> models, CancellationToken _) =>
+                models.Where(m => m.SyncIdentifier == "stored"));
+        var named = Guid.NewGuid();
+        CreateBolusRequest Request(string key, Guid? group = null) => new()
+        {
+            Timestamp = DateTimeOffset.UtcNow,
+            Insulin = 5,
+            DataSource = "app",
+            SyncIdentifier = key,
+            CorrelationId = group,
+        };
+        CreateBolusRequest[] requests = [Request("stored"), Request("new"), Request("stored", named)];
+
+        var controller = CreateController();
+        if (bulk)
+            await controller.CreateBulk(requests);
+        else
+            foreach (var request in requests)
+                await controller.Create(request);
+
+        written.Should().HaveCount(3);
+        written[0].CorrelationId.Should().BeNull("the stored bolus keeps its group");
+        written[1].CorrelationId.Should().NotBeNull().And.NotBe(Guid.Empty);
+        written[2].CorrelationId.Should().Be(named);
+    }
+
     [Fact]
     public async Task Update_PreservesExistingCorrelationId_WhenRequestOmits()
     {
@@ -253,7 +292,7 @@ public class BolusControllerTests
 
         result.Result.Should().BeOfType<CreatedAtActionResult>();
         captured.Should().NotBeNull();
-        captured!.PatientDeviceId.Should().BeNull();
+        captured!.PatientDeviceId.Should().Be(PatientDeviceIds.None);
         VerifyStamperNeverRan();
     }
 
@@ -297,7 +336,7 @@ public class BolusControllerTests
 
         result.Result.Should().BeOfType<OkObjectResult>();
         captured.Should().NotBeNull();
-        captured!.PatientDeviceId.Should().BeNull();
+        captured!.PatientDeviceId.Should().Be(PatientDeviceIds.None);
         VerifyStamperNeverRan();
     }
 
@@ -335,7 +374,7 @@ public class BolusControllerTests
 
         persisted.Should().NotBeNull();
         persisted!.Should().SatisfyRespectively(
-            cleared => cleared.PatientDeviceId.Should().BeNull(),
+            cleared => cleared.PatientDeviceId.Should().Be(PatientDeviceIds.None),
             attributed => attributed.PatientDeviceId.Should().Be(stamped));
     }
 

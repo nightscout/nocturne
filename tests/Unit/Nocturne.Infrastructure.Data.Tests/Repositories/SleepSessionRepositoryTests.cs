@@ -26,9 +26,11 @@ public class SleepSessionRepositoryTests : IDisposable
         var dbName = $"sleep_session_tests_{Guid.NewGuid()}";
         _context = TestDbContextFactory.CreateInMemoryContext(dbName);
         _context.TenantId = TenantA;
-        _changes = new ReadAtPublishRecordChanges<int>(() => _repository.CountSessionsAsync());
+        _changes = new ReadAtPublishRecordChanges<int>(CountSessions);
         _repository = new SleepSessionRepository(new TestNocturneDbContextFactory(_context), changes: _changes, time: TimeProvider.System);
     }
+
+    private Task<int> CountSessions() => _repository.CountSessionsAsync();
 
     public void Dispose()
     {
@@ -553,6 +555,32 @@ public class SleepSessionRepositoryTests : IDisposable
         (result.Source, result.OriginalId).Should().Be((SleepSource.Oura, "oura-999"));
     }
 
+    /// <summary>An upsert replaces the row, and what write-back sent of a live session stays with it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpsertSessionAsync_keeps_what_write_back_sent_of_a_live_session_only(bool swept)
+    {
+        var night = new DateTime(2026, 1, 1, 22, 0, 0, DateTimeKind.Utc);
+        var existing = CreateEntity(TenantA, night, night.AddHours(8), originalId: "fitbit-abc-123");
+        existing.WriteBackSentFingerprint = "sent";
+        if (swept)
+            existing.DeletedAt = night.AddDays(1);
+        await SeedAsync(existing);
+
+        await _repository.UpsertSessionAsync(new SleepSession
+        {
+            Id = existing.Id.ToString(),
+            StartTime = night,
+            EndTime = night.AddHours(9),
+            Source = SleepSource.Fitbit,
+            OriginalId = "fitbit-abc-123",
+        });
+
+        var stored = await _context.SleepSessions.AsNoTracking().IgnoreQueryFilters().SingleAsync(s => s.DeletedAt == null);
+        stored.WriteBackSentFingerprint.Should().Be(swept ? null : "sent");
+    }
+
     [Fact]
     public async Task UpsertSessionAsync_naming_a_session_stored_with_no_source_claims_it()
     {
@@ -649,6 +677,35 @@ public class SleepSessionRepositoryTests : IDisposable
         (await repository.CountSessionsAsync()).Should().Be(1);
         (await context.SleepStages.CountAsync()).Should().Be(1);
         (await context.SleepBiometricSamples.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_stage_that_is_outside_its_session_or_ends_before_it_starts_is_stored_as_sent_and_can_be_corrected()
+    {
+        using var database = TestDbContextFactory.CreateSqliteWithTenant(TenantA);
+        await using var context = database.CreateContext();
+        var repository = new SleepSessionRepository(new TestNocturneDbContextFactory(context), time: TimeProvider.System);
+        var sent = Session("sleep-odd-stages");
+        var (start, end) = (sent.StartTime, sent.EndTime);
+        sent.Stages =
+        [
+            new SleepStageInterval { StartTime = start.AddMinutes(-10), EndTime = start.AddMinutes(30), Ordinal = 0 },
+            new SleepStageInterval { StartTime = start.AddMinutes(60), EndTime = start.AddMinutes(30), Ordinal = 1 },
+        ];
+
+        var id = Guid.Parse((await repository.UpsertSessionAsync(sent)).Id!);
+        context.ChangeTracker.Clear();
+
+        (await repository.GetSessionByIdAsync(id))!.Stages!.Select(s => (s.StartTime, s.EndTime)).Should().Equal(
+            (start.AddMinutes(-10), start.AddMinutes(30)),
+            (start.AddMinutes(60), start.AddMinutes(30)));
+
+        var corrected = Session("sleep-odd-stages");
+        corrected.Stages = [new SleepStageInterval { StartTime = start, EndTime = end }];
+        await repository.UpdateSessionAsync(id, corrected);
+        context.ChangeTracker.Clear();
+
+        (await repository.GetSessionByIdAsync(id))!.Stages!.Select(s => (s.StartTime, s.EndTime)).Should().Equal((start, end));
     }
 
     // --- UpdateSessionAsync ---

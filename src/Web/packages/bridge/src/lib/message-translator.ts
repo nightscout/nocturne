@@ -80,15 +80,6 @@ class MessageTranslator {
     }
   }
 
-  handleStatusUpdate(status: unknown): void {
-    try {
-      const translatedStatus = this.translateStatusUpdate(status);
-      this.socketIOServer.broadcastStatusUpdate(translatedStatus, this.tenantSlug);
-    } catch (error) {
-      logger.error('Error translating status update:', error);
-    }
-  }
-
   /** Whether this tenant's storage events are reaching the bridge (see `SocketIOServer.setRelayState`). */
   handleRelayState(relayed: boolean): void {
     this.socketIOServer.setRelayState(this.tenantSlug, relayed, this);
@@ -248,17 +239,6 @@ class MessageTranslator {
       plugin: notification.plugin || notification.source,
       timestamp: notification.timestamp || new Date().toISOString(),
       ...notification
-    };
-  }
-
-  private translateStatusUpdate(data: unknown): Payload {
-    const status = fieldsOf(data);
-    // Ensure status format matches legacy expectations
-    return {
-      status: status.status || status.state,
-      message: status.message,
-      timestamp: status.timestamp || new Date().toISOString(),
-      ...status
     };
   }
 

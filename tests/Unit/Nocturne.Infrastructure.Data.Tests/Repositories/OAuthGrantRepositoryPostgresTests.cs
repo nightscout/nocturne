@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -157,9 +158,10 @@ public class OAuthGrantRepositoryPostgresTests(OAuthGrantRepositoryPostgresTests
         return maker;
     }
 
-    private static AdoptedLegacyCredential Made(Seeded seeded, Guid? maker, DateTime? expiresAt) =>
-        new(seeded.Subject, "made", [Scope.GlucoseRead], LegacySecretHash: Guid.NewGuid().ToString("N"),
-            CreatedBySubjectId: maker, ExpiresAt: expiresAt);
+    private static AdoptedLegacyCredential Made(Seeded seeded, DateTime? expiresAt) =>
+        new(seeded.Subject, "made", [Scope.GlucoseRead], LegacySecretHash: Guid.NewGuid().ToString("N"), ExpiresAt: expiresAt);
+
+    private static CredentialMaker Member(Guid maker) => new(maker, null, ReadAsMember: true);
 
     private async Task<DateTime?> ExpiryAsync(Guid tenant, Guid grant)
     {
@@ -174,11 +176,12 @@ public class OAuthGrantRepositoryPostgresTests(OAuthGrantRepositoryPostgresTests
         var maker = await MakerAsync(seeded.Tenant, Now.AddHours(1));
         var grants = new OAuthGrantRepository(new SuppliedContextFactory(() => Context(seeded.Tenant)));
 
-        var later = await grants.AdoptMadeCredentialAsync(Made(seeded, maker, Now.AddDays(5)), CancellationToken.None);
-        var sooner = await grants.AdoptMadeCredentialAsync(Made(seeded, maker, Now.AddMinutes(30)), CancellationToken.None);
+        var later = await grants.AdoptMadeCredentialAsync(Made(seeded, Now.AddDays(5)), Member(maker), CancellationToken.None);
+        var sooner = await grants.AdoptMadeCredentialAsync(Made(seeded, Now.AddMinutes(30)), Member(maker), CancellationToken.None);
 
         (await ExpiryAsync(seeded.Tenant, later)).Should().Be(Now.AddHours(1));
         (await ExpiryAsync(seeded.Tenant, sooner)).Should().Be(Now.AddMinutes(30));
+        (await grants.GetAsync(later, CancellationToken.None))!.CreatedBySubjectId.Should().Be(maker);
     }
 
     [Fact]
@@ -189,11 +192,26 @@ public class OAuthGrantRepositoryPostgresTests(OAuthGrantRepositoryPostgresTests
         var unending = await MakerAsync(seeded.Tenant, null);
         var grants = new OAuthGrantRepository(new SuppliedContextFactory(() => Context(seeded.Tenant)));
 
-        foreach (var maker in new Guid?[] { outsider, unending, null })
+        foreach (var maker in new[] { new CredentialMaker(outsider, null, ReadAsMember: false), Member(unending) })
         {
-            var grant = await grants.AdoptMadeCredentialAsync(Made(seeded, maker, Now.AddDays(5)), CancellationToken.None);
+            var grant = await grants.AdoptMadeCredentialAsync(Made(seeded, Now.AddDays(5)), maker, CancellationToken.None);
             (await ExpiryAsync(seeded.Tenant, grant)).Should().Be(Now.AddDays(5));
         }
+    }
+
+    [Fact]
+    public async Task AMadeCredentialWhoseMakerWasReadAsAMemberAndHasNoMembershipIsRefusedAndNotStored()
+    {
+        var seeded = await SeedTenantAsync("removed");
+        var removed = await MakerAsync(seeded.Tenant, Now.AddDays(5), member: false);
+        var grants = new OAuthGrantRepository(new SuppliedContextFactory(() => Context(seeded.Tenant)));
+        var credential = Made(seeded, Now.AddDays(5));
+
+        await grants.Invoking(g => g.AdoptMadeCredentialAsync(credential, Member(removed), CancellationToken.None))
+            .Should().ThrowAsync<MemberAccessChangedException>();
+
+        await using var db = Context(seeded.Tenant);
+        (await db.OAuthGrants.AnyAsync(g => g.LegacySecretHash == credential.LegacySecretHash)).Should().BeFalse();
     }
 
     [Fact]
@@ -201,17 +219,18 @@ public class OAuthGrantRepositoryPostgresTests(OAuthGrantRepositoryPostgresTests
     {
         var seeded = await SeedTenantAsync("consent");
         var outsider = await MakerAsync(seeded.Tenant, null, member: false);
-        await using var unit = DbUnitOfWork.Own(TestContexts.Context(database.AppConnectionString, seeded.Tenant));
-        await using var held = await unit.Context.Database.BeginTransactionAsync();
-        var grants = new OAuthGrantRepository(unit);
+        foreach (var (subject, isMember) in new[] { (seeded.Subject, true), (outsider, false) })
+        {
+            await using var unit = DbUnitOfWork.Own(TestContexts.Context(database.AppConnectionString, seeded.Tenant));
+            await using var held = await unit.Context.Database.BeginTransactionAsync();
 
-        (await grants.LockConsentAsync(Guid.NewGuid(), seeded.Subject, default)).Should().BeTrue();
-        (await grants.LockConsentAsync(Guid.NewGuid(), outsider, default)).Should().BeFalse();
-        (await unit.Context.Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value" FROM pg_locks
-             WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = {(long)MembershipLock.Class}
-            """).SingleAsync()).Should().Be(2);
-        await ShouldHoldRowAsync(seeded.Subject);
+            (await new OAuthGrantRepository(unit).LockConsentAsync(Guid.NewGuid(), subject, default)).Should().Be(isMember);
+            (await unit.Context.Database.SqlQuery<int>($"""
+                SELECT count(*)::int AS "Value" FROM pg_locks
+                 WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND classid = {(long)MembershipLock.Class}
+                """).SingleAsync()).Should().Be(1);
+            await ShouldHoldRowAsync(subject);
+        }
     }
 
     /// <summary>Asserts another transaction cannot take <paramref name="subject"/>'s row <c>FOR UPDATE</c>.</summary>
@@ -234,11 +253,11 @@ public class OAuthGrantRepositoryPostgresTests(OAuthGrantRepositoryPostgresTests
         var maker = await MakerAsync(seeded.Tenant, Now.AddHours(1));
         await using var unit = DbUnitOfWork.Own(TestContexts.Context(database.AppConnectionString, seeded.Tenant));
 
-        await new OAuthGrantRepository(unit).Invoking(g => g.AdoptMadeCredentialAsync(Made(seeded, maker, null), default))
+        await new OAuthGrantRepository(unit).Invoking(g => g.AdoptMadeCredentialAsync(Made(seeded, null), Member(maker), default))
             .Should().ThrowAsync<InvalidOperationException>();
 
         await using var held = await unit.Context.Database.BeginTransactionAsync();
-        await new OAuthGrantRepository(unit).AdoptMadeCredentialAsync(Made(seeded, maker, null), default);
+        await new OAuthGrantRepository(unit).AdoptMadeCredentialAsync(Made(seeded, null), Member(maker), default);
         unit.Context.ChangeTracker.Entries<OAuthGrantEntity>().Single().Entity.ExpiresAt.Should().Be(Now.AddHours(1));
         (await unit.Context.Database.SqlQuery<int>($"""
             SELECT count(*)::int AS "Value" FROM pg_locks

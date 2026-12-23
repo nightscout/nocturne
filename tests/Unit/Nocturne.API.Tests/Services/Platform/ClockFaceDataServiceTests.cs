@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Platform;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
@@ -29,7 +30,8 @@ public class ClockFaceDataServiceTests
     private readonly Mock<IPredictionService> _predictions = new(MockBehavior.Strict);
 
     private ClockFaceDataService Service() => new(
-        _iobCob.Object, _charts.Object, _glucose.Object, _statistics.Object, _trackers.Object,
+        _iobCob.Object, CurrentBasalReaders.Over(InsulinDeliveryReaders.Over()), _charts.Object,
+        _glucose.Object, _statistics.Object, _trackers.Object,
         new ConfigurationBuilder().Build(), _time, NullLogger<ClockFaceDataService>.Instance, _predictions.Object);
 
     [Fact]
@@ -256,10 +258,13 @@ public class ClockFaceDataServiceTests
             .ReturnsAsync(new DashboardChartData
             {
                 GlucoseGapLimitMinutes = 15,
-                GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120, DataSource = "xdrip", Direction = "Flat", StartsRun = true }],
+                GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120, DataSource = "xdrip", Direction = "Flat", StartsRun = true, OutsideSensorRange = SensorRangeSide.Above }],
                 BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 2, TreatmentId = "t1", DataSource = "loop" }],
                 CarbMarkers = [new CarbMarkerDto { Time = 1, Carbs = 40, Label = "Pizza at Joe's", TreatmentId = "t2" }],
-                DeviceEventMarkers = [new DeviceEventMarkerDto { Time = 1, Notes = "Site on left arm", TreatmentId = "t3" }],
+                DeviceEventMarkers = [new DeviceEventMarkerDto
+                {
+                    Time = 1, Notes = "Site on left arm", TreatmentId = "t3", Renewal = LegacyConsumableKind.Site,
+                }],
                 BgCheckMarkers = [new BgCheckMarkerDto { Time = 1, Glucose = 110 }],
                 SystemEventMarkers = [new SystemEventMarkerDto { Id = "s1", Code = "E12" }],
                 PumpModeSpans = [new ChartStateSpanDto { Id = "p1", State = "Suspended" }],
@@ -284,12 +289,14 @@ public class ClockFaceDataServiceTests
 
         chart.GlucoseData.Should().ContainSingle().Which.DataSource.Should().BeNull();
         chart.GlucoseData[0].StartsRun.Should().BeTrue();
+        chart.GlucoseData[0].OutsideSensorRange.Should().BeNull();
         chart.GlucoseMax.Should().Be(120);
         chart.GlucoseGapLimitMinutes.Should().Be(15);
         chart.BolusMarkers.Should().ContainSingle().Which.TreatmentId.Should().BeNull();
         chart.BolusMarkers[0].DataSource.Should().BeNull();
         chart.CarbMarkers.Should().ContainSingle().Which.Label.Should().BeNull();
         chart.DeviceEventMarkers.Should().ContainSingle().Which.Notes.Should().BeNull();
+        chart.DeviceEventMarkers[0].Renewal.Should().Be(LegacyConsumableKind.Site);
         chart.BgCheckMarkers.Should().BeEmpty();
         chart.SystemEventMarkers.Should().BeEmpty();
         chart.PumpModeSpans.Should().BeEmpty();

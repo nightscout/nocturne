@@ -157,7 +157,7 @@
           <AppLogo icon="google-health" invertMode class="size-8 object-contain" />
         </span>
         <span class="min-w-0 flex-1">
-          <span class="block font-medium text-muted-foreground"> Google Health </span>
+          <span class="block font-medium text-muted-foreground">Google Health</span>
           <span class="block text-sm text-muted-foreground">
             Not enabled on this Nocturne server
           </span>
@@ -192,7 +192,7 @@
 {/snippet}
 
 <Dialog.Root bind:open onOpenChange={(next) => !next && reset()}>
-  <Dialog.Content class="flex max-h-[85vh] max-w-lg flex-col">
+  <Dialog.Content class="flex max-h-[85vh] max-w-lg flex-col" data-testid="add-connection-dialog">
     <Dialog.Header>
       <Dialog.Title>Add a connection</Dialog.Title>
       <Dialog.Description>
@@ -212,7 +212,7 @@
           <Item variant="row" onclick={() => go("app")}>
             <Smartphone class="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span class="min-w-0 flex-1">
-              <span class="block font-medium"> An app on your phone or computer </span>
+              <span class="block font-medium">An app on your phone or computer</span>
               <span class="block text-sm text-muted-foreground">
                 The app sends data to Nocturne.
               </span>
@@ -285,13 +285,14 @@
           </ul>
         {/if}
 
-        <section class="space-y-2">
+        <section class="space-y-2" data-testid="add-connection-manual">
           <h3 class="text-sm font-semibold">Set up manually</h3>
           {#if !signInRequiredForApps}
             <ul class="divide-y border-y">
               <li>
                 <Item
                   variant="row"
+                  data-testid="add-connection-create-token"
                   onclick={() => {
                     reset();
                     onCreateToken();
@@ -308,7 +309,11 @@
                 </Item>
               </li>
               <li>
-                <Item variant="row" href={resolve("oauth/device")}>
+                <Item
+                  variant="row"
+                  href={resolve("oauth/device")}
+                  data-testid="add-connection-device-code"
+                >
                   <TabletSmartphone
                     class="size-5 shrink-0 text-muted-foreground"
                     aria-hidden="true"
@@ -332,7 +337,10 @@
                 Enter this base URL in an app that you configure manually.
               </p>
               <div class="flex gap-2">
-                <code class="flex-1 truncate rounded-md bg-muted px-3 py-2 font-mono text-sm">
+                <code
+                  class="flex-1 truncate rounded-md bg-muted px-3 py-2 font-mono text-sm"
+                  data-testid="add-connection-base-url"
+                >
                   {baseUrl}
                 </code>
                 <Button

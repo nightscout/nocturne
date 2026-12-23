@@ -64,7 +64,7 @@ internal sealed class ReportRunCache
     private readonly List<InsulinRead> _insulin = [];
     private readonly List<BasalScheduleRead> _basalSchedules = [];
     private readonly Dictionary<(long From, long To), InsulinDeliveryStatistics?> _insulinFigures = [];
-    private Task<TargetRangeSchedule?>? _schedule;
+    private readonly Dictionary<long, Task<TargetRangeSchedule?>> _schedules = [];
     private readonly Dictionary<((long From, long To) Range, DiabetesPopulation Population), ExtendedGlucoseAnalytics> _analysis = [];
     private readonly Dictionary<(long From, long To), DashboardChartData> _chart = [];
     private readonly HashSet<(long From, long To)> _chartRefused = [];
@@ -223,9 +223,8 @@ internal sealed class ReportRunCache
     /// audit, once.
     /// </summary>
     /// <remarks>
-    /// Each repository bounds its read by the record's own time, both ends inclusive, and temp basals from
-    /// <see cref="StatisticsService.TempBasalReadStart"/>, which is earlier for an earlier start, so a read holds the
-    /// records of every range inside it.
+    /// Each repository bounds its read by the record's own time, both ends inclusive, and <see cref="BasalRecords"/>
+    /// reach a fixed time around their window, so a read holds the records of every range inside it.
     /// </remarks>
     public async Task<InsulinDeliveryRecords> InsulinAsync(ReportDatasetRequest request, CancellationToken cancellationToken)
     {
@@ -246,8 +245,8 @@ internal sealed class ReportRunCache
     /// <summary>
     /// The insulin delivery figures over the request's range, as <c>GET /api/v4/statistics/insulin-delivery-stats</c>
     /// computes them from the records of <see cref="InsulinAsync"/>, or null when no insulin or carb record is in it.
-    /// With <see cref="Scope.TherapyRead"/> the profile's basal schedule counts for the time no delivery covers
-    /// (<see cref="InsulinDeliveryReader.ScheduledBasalFillUnlessInjectedAsync"/>); without it the schedule is not read and
+    /// With <see cref="Scope.TherapyRead"/> the profile's basal schedule counts for the time a pump reported nothing
+    /// (<see cref="InsulinDeliveryReader.DeliverAsync"/>); without it the schedule is not read and
     /// the basal is the recorded delivery, which <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/> says. Computed
     /// once per range.
     /// </summary>
@@ -263,17 +262,12 @@ internal sealed class ReportRunCache
         if (records.Count > 0)
         {
             var reader = request.Services.GetRequiredService<InsulinDeliveryReader>();
-            ScheduledBasalFill? fill = null;
-            if (request.HasScope(Scope.TherapyRead)
-                && !reader.InjectionsReachWindow(records.Insulin.BasalInjections, request.From.UtcDateTime, request.To.UtcDateTime))
-            {
-                var schedule = await BasalScheduleAsync(request, cancellationToken);
-                var insulin = records.Insulin;
-                fill = await reader.ScheduledBasalFillUnlessInjectedAsync(
-                    insulin.TempBasals, insulin.AlgorithmBoluses, insulin.Suspensions, request.From.UtcDateTime, request.To.UtcDateTime,
-                    insulin.BasalInjections, cancellationToken, schedule.Segments, schedule.Overrides);
-            }
-            figures = reader.Calculate(records, request.From.UtcDateTime, request.To.UtcDateTime, fill);
+            var (from, to) = (request.From.UtcDateTime, request.To.UtcDateTime);
+            var schedule = request.HasScope(Scope.TherapyRead)
+                ? BasalScheduleAccess.From(async ct => await BasalScheduleAsync(request, ct))
+                : BasalScheduleAccess.NotReadable;
+            var basal = await reader.DeliverAsync(records.Insulin.Basal, from, to, schedule, cancellationToken);
+            figures = reader.Calculate(records, basal, from, to);
         }
         _insulinFigures[key] = figures;
         return figures;
@@ -314,21 +308,21 @@ internal sealed class ReportRunCache
                 new InsulinRecords(
                     Within(insulin.ManualBoluses, b => b.Timestamp, from),
                     Within(insulin.AlgorithmBoluses, b => b.Timestamp, from),
-                    Within(insulin.TempBasals, t => t.StartTimestamp, StatisticsService.TempBasalReadStart(from)),
-                    insulin.Suspensions,
-                    Within(insulin.BasalInjections, i => i.Timestamp, from)),
+                    insulin.Basal.Within(from, to)),
                 Within(Records.Carbs, c => c.Timestamp, from));
         }
     }
 
     /// <summary>
-    /// The target range schedule in force, read by <paramref name="read"/> once: the schedule active now, which no range
-    /// changes.
+    /// The target range schedule in force at the request's end, read by <paramref name="read"/> once per end.
     /// </summary>
     public Task<TargetRangeSchedule?> ScheduleAsync(ReportDatasetRequest request, Func<Task<TargetRangeSchedule?>> read)
     {
         ReaderOf(request);
-        return _schedule ??= read();
+        var end = request.To.UtcDateTime.ToMills();
+        if (!_schedules.TryGetValue(end, out var held))
+            _schedules[end] = held = read();
+        return held;
     }
 
     /// <summary>

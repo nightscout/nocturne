@@ -12,6 +12,7 @@ using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Connectors.Glooko.Utilities;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.Glooko.Services;
 
@@ -50,8 +51,6 @@ public class GlookoAuthTokenProvider(
     ///     belongs to that region's server, so every request made with it goes there.
     /// </summary>
     internal const string RegionMetadataKey = "Region";
-
-    protected override string SignInSettings => "the email, password, and server region";
 
     protected override async Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
         GlookoConnectorConfiguration config, CancellationToken cancellationToken)
@@ -152,6 +151,11 @@ public class GlookoAuthTokenProvider(
     ///     Performs one sign-in attempt on <paramref name="region"/>, returning the session cookie and
     ///     the metadata cached with it, or null plus whether the failure is worth another attempt.
     /// </summary>
+    /// <remarks>
+    ///     A user of the open-source client nightscout-connect (its issue 14) recorded 401 for wrong
+    ///     credentials and 422 for right ones on the same server, so a 422 is final and is not reported
+    ///     as refused credentials.
+    /// </remarks>
     /// <param name="regionGuessed">
     ///     Whether <paramref name="region"/> is the fallback for a lookup that named no region. A 401
     ///     there may be the wrong server rather than wrong credentials, so it is not reported as a
@@ -316,10 +320,10 @@ public class GlookoAuthTokenProvider(
     }
 
     /// <summary>
-    ///     Adds the region Glooko's lookup names to the refusal of a configured region, when it
-    ///     differs: a sign-in on the wrong server is answered 401, like a wrong password. The lookup
-    ///     also answers for an email Glooko does not know, so the hint says what the lookup gave
-    ///     rather than where the account is.
+    ///     Reports the refusal of a configured region as <see cref="ConnectorSyncReason.SignInWrongServer"/>
+    ///     when Glooko's lookup names another region: a sign-in on the wrong server is answered 401,
+    ///     like a wrong password. The lookup also answers for an email Glooko does not know, so the
+    ///     reason's text still names the sign-in details.
     /// </summary>
     private async Task HintAtRegionMismatchAsync(
         GlookoConnectorConfiguration config, string region, CancellationToken cancellationToken)
@@ -331,9 +335,7 @@ public class GlookoAuthTokenProvider(
         _logger.LogWarning(
             "Glooko refused the sign-in on {BaseUrl}, and its region lookup names {LookedUpRegion} for this email",
             GlookoConstants.ResolveBaseUrl(region), lookedUp);
-        RecordRefusalHint(
-            $"Glooko's region lookup gives {lookedUp} as the server for this email. If the account is on "
-            + $"{lookedUp}, set the server to {lookedUp} or Automatic.");
+        RecordLoginAnswer(ConnectorSyncReason.SignInWrongServer);
     }
 
     /// <summary>

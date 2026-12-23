@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "name": "long-gap-restarts-an-escalation",
+  "description": "a rule that waits 15 minutes for an alert to be answered counts them from the end of its acknowledgement, not from its trigger five hours before",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:10:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "alert_state",
+        "condition_params": {
+          "schema_version": 2,
+          "alert_id": "00000000-0000-0000-0000-000000000002",
+          "state": "unacknowledged",
+          "for_minutes": 15
+        }
+      },
+      "context": {
+        "active_alerts": [
+          {
+            "alert_id": "00000000-0000-0000-0000-000000000002",
+            "state": "firing",
+            "triggered_at": "2026-01-05T12:00:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:20:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "alert_state",
+        "condition_params": {
+          "schema_version": 2,
+          "alert_id": "00000000-0000-0000-0000-000000000002",
+          "state": "unacknowledged",
+          "for_minutes": 15
+        }
+      },
+      "context": {
+        "active_alerts": [
+          {
+            "alert_id": "00000000-0000-0000-0000-000000000002",
+            "state": "firing",
+            "triggered_at": "2026-01-05T12:00:00Z",
+            "acknowledged_at": "2026-01-05T12:12:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "alert_state",
+        "condition_params": {
+          "schema_version": 2,
+          "alert_id": "00000000-0000-0000-0000-000000000002",
+          "state": "unacknowledged",
+          "for_minutes": 15
+        }
+      },
+      "context": {
+        "active_alerts": [
+          {
+            "alert_id": "00000000-0000-0000-0000-000000000002",
+            "state": "firing",
+            "triggered_at": "2026-01-05T12:00:00Z",
+            "unacknowledged_since": "2026-01-05T17:05:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:19:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "alert_state",
+        "condition_params": {
+          "schema_version": 2,
+          "alert_id": "00000000-0000-0000-0000-000000000002",
+          "state": "unacknowledged",
+          "for_minutes": 15
+        }
+      },
+      "context": {
+        "active_alerts": [
+          {
+            "alert_id": "00000000-0000-0000-0000-000000000002",
+            "state": "firing",
+            "triggered_at": "2026-01-05T12:00:00Z",
+            "unacknowledged_since": "2026-01-05T17:05:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T17:20:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "alert_state",
+        "condition_params": {
+          "schema_version": 2,
+          "alert_id": "00000000-0000-0000-0000-000000000002",
+          "state": "unacknowledged",
+          "for_minutes": 15
+        }
+      },
+      "context": {
+        "active_alerts": [
+          {
+            "alert_id": "00000000-0000-0000-0000-000000000002",
+            "state": "firing",
+            "triggered_at": "2026-01-05T12:00:00Z",
+            "unacknowledged_since": "2026-01-05T17:05:00Z"
+          }
+        ]
+      }
+    }
+  ]
+}

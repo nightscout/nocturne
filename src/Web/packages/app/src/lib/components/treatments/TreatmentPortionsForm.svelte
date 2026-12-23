@@ -40,9 +40,7 @@
   {#if totalCarbs > 0}
     <div class="flex items-center justify-between rounded-md bg-muted/50 px-3 py-2 text-sm">
       <span>Remaining to attribute</span>
-      <span class="font-semibold tabular-nums">
-        {unspecifiedCarbs}g
-      </span>
+      <span class="font-semibold tabular-nums">{unspecifiedCarbs}g</span>
     </div>
   {/if}
 
@@ -58,7 +56,8 @@
           min="0"
           value={portions}
           oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-            onPortionsChange?.(parseFloat(e.currentTarget.value) || 0)}
+            onPortionsChange?.(parseFloat(e.currentTarget.value) || 0)
+          }
         />
       </div>
     {/if}
@@ -71,7 +70,8 @@
         min="0"
         value={entryCarbs}
         oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-          onCarbsChange?.(parseFloat(e.currentTarget.value) || 0)}
+          onCarbsChange?.(parseFloat(e.currentTarget.value) || 0)
+        }
       />
     </div>
     <div class="space-y-2">

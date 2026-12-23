@@ -384,9 +384,8 @@
           {#each timeSeriesPoints as point (point.index)}
             <li class="tabular-nums">
               <span class="font-semibold text-foreground">{point.index}</span>
-              {formatPeriodLabel(point.periodStart)} &middot; GRI {Math.round(
-                point.gri?.score ?? 0
-              )}
+              {formatPeriodLabel(point.periodStart)} &middot; GRI
+              {Math.round(point.gri?.score ?? 0)}
             </li>
           {/each}
         </ol>

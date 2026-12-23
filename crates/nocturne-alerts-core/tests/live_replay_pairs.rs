@@ -319,6 +319,7 @@ impl<'a> Live<'a> {
                         state: "firing".into(),
                         triggered_at: at,
                         acknowledged_at: None,
+                        unacknowledged_since: None,
                     },
                 );
                 Some(if self.fact_at(at).1 {
@@ -619,9 +620,10 @@ fn rule_from(n: u128, node: &Value) -> Rule {
         auto_resolve_enabled: false,
         auto_resolve_params: None,
         on_unknown: OnUnknown::Hold,
-        glucose_freshness: TimeDelta::minutes(11),
+        glucose_freshness: TimeDelta::minutes(12),
         enabled_at: None,
         supersedes: Vec::new(),
+        severity: None,
         renotify: None,
     }
 }
@@ -638,7 +640,7 @@ fn rule_of(n: u128) -> impl Strategy<Value = Rule> {
                     "child": threshold(">", v) } }))),
         ],
         select(vec![OnUnknown::Hold, OnUnknown::Met, OnUnknown::NotMet]),
-        select(vec![5i64, 11, 20]),
+        select(vec![5i64, 12, 20]),
     )
         .prop_map(move |(node, auto_resolve, on_unknown, fresh)| Rule {
             auto_resolve_enabled: auto_resolve.is_some(),
@@ -1190,7 +1192,7 @@ fn a_backfilled_day_goes_stale_across_a_gap() {
     let past = |m: i64| TimeDelta::minutes(m) + RESOLUTION;
     assert_eq!(
         fires(OnUnknown::Met, threshold(">", 200), 60, 60),
-        vec![past(16), past(81)]
+        vec![past(17), past(82)]
     );
     assert_eq!(
         fires(OnUnknown::NotMet, threshold("<", 70), 60, 60),

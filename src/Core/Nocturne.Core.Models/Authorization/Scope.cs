@@ -297,6 +297,24 @@ public static class Scope
         scope != AlertsRead || directPermissions?.Contains(AlertsRead, StringComparer.Ordinal) == true;
 
     /// <summary>
+    /// The categories of <see cref="PublicShareScopes"/> a share link shows for what the Public membership holds. A
+    /// broader grant (a write atom, <see cref="HealthRead"/>, <c>*</c>, a legacy <c>api:*</c> permission on an old row)
+    /// counts as the reads it covers, so what is served, shown to the owner and judged is one list.
+    /// </summary>
+    /// <param name="effectivePermissions">What the membership's roles and direct permissions give together.</param>
+    /// <param name="directPermissions">The direct permissions alone (<see cref="SharesWithPublic"/>).</param>
+    public static IReadOnlySet<string> PublicShareOf(
+        IReadOnlyCollection<string> effectivePermissions, IEnumerable<string>? directPermissions)
+    {
+        var granted = Normalize(effectivePermissions)
+            .Union(ScopeTranslator.FromPermissions(effectivePermissions))
+            .ToHashSet();
+        return PublicShareScopes
+            .Where(scope => Satisfies(granted, scope) && SharesWithPublic(scope, directPermissions))
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
     /// Scopes granted to the Public subject when a share link is first enabled. Defaults to glucose
     /// only; the owner opts into additional categories from <see cref="PublicShareScopes"/>.
     /// </summary>
@@ -707,12 +725,12 @@ public static class Scope
         {
             if (!IsValid(scope))
             {
-                throw new ArgumentException($"Scope '{scope}' is not a recognised scope.");
+                throw new InputRefusedException($"Scope '{scope}' is not a recognised scope.");
             }
 
             if (grantType == OAuthGrantTypes.Guest && !AllowedGuestScopes.Contains(scope))
             {
-                throw new ArgumentException(
+                throw new InputRefusedException(
                     $"Scope '{scope}' is not allowed for guest links. Only read scopes are permitted.");
             }
         }
@@ -762,6 +780,21 @@ public static class Scope
 
         return null;
     }
+
+    /// <summary>
+    /// The permissions of <paramref name="held"/> that a holder of <paramref name="granterScopes"/> could
+    /// not grant (<see cref="ValidateGrant"/>), so may not take away either. Each is judged by what it
+    /// gives a member (<see cref="NormalizeMemberPermissions"/>): a stored string that gives nothing is
+    /// never above the ceiling.
+    /// </summary>
+    public static List<string> HeldAbove(IEnumerable<string>? held, IReadOnlyCollection<string> granterScopes) =>
+        (held ?? [])
+            .Where(permission => NormalizeMemberPermissions([permission]).Any(scope => !Satisfies(granterScopes, scope)))
+            .ToList();
+
+    /// <summary>Every permission atom a holder of <paramref name="granterScopes"/> could not grant.</summary>
+    public static List<string> AtomsAbove(IReadOnlyCollection<string> granterScopes) =>
+        PermissionAtoms.Where(atom => !Satisfies(granterScopes, atom)).Order(StringComparer.Ordinal).ToList();
 
     /// <summary>
     /// Validates scopes a caller is delegating against the scopes the caller itself holds. Unlike

@@ -1,9 +1,14 @@
+using Nocturne.Infrastructure.Data.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Controllers.V4.Devices;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Profiles.Resolvers;
+using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
@@ -44,10 +49,11 @@ public class ReservoirEstimationServiceTests
         var insulinDelivery = new InsulinDeliveryReader(
             _boluses.Object, Mock.Of<ICarbIntakeRepository>(), _tempBasals.Object,
             Mock.Of<IBasalInjectionRepository>(), _stateSpans.Object, _basalSegments.Object,
-            Mock.Of<IStatisticsService>(), TimeProvider.System);
+            Mock.Of<IStatisticsService>(), new CategoryReadContext(), TimeProvider.System);
         _sut = new ReservoirEstimationService(
             _pumpSnapshots.Object, _boluses.Object, _tempBasals.Object, insulinDelivery,
-            new FakeTimeProvider(new DateTimeOffset(Now)), _activeProfiles.Object, _therapySettings.Object, _logger);
+            new FakeTimeProvider(new DateTimeOffset(Now)), _activeProfiles.Object, _therapySettings.Object,
+            new ProfileVersionCache(TestTenantCache.Create(new MemoryCache(new MemoryCacheOptions()))), _logger);
     }
 
     [Fact]
@@ -77,7 +83,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(42m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 36m));
+        estimate.Should().Be(new ReservoirEstimate(42m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 34m));
     }
 
     [Fact]
@@ -238,7 +244,7 @@ public class ReservoirEstimationServiceTests
     public async Task AidPump_TempsSeparatedByScheduledTime_CountsTheScheduleBetweenThem()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-4) });
-        SetupBoluses(new Bolus { Insulin = 0.5, Kind = BolusKind.Algorithm });
+        SetupBoluses(new Bolus { Insulin = 0.5, Kind = BolusKind.Algorithm, Timestamp = Now.AddHours(-4) });
         // 2 U over the first temp, nothing over the zero temp, and 1 U/hr for the two hours between and after them
         SetupTempBasals(
             MakeTempBasal(rate: 2.0, start: Now.AddHours(-4), end: Now.AddHours(-3)),
@@ -260,7 +266,26 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate!.Units.Should().Be(96m);
+        estimate.Should().Be(
+            new ReservoirEstimate(96m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 94m),
+            "the loop may have delivered in the hour before its first record");
+    }
+
+    [Fact]
+    public async Task AidPump_AnAlgorithmBolusBeforeTheAnchor_CountsTheScheduleFromTheAnchorOn()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-4) });
+        PumpDeliveryStores.HoldBoluses(
+            _boluses,
+            new Bolus { Insulin = 0.5, Kind = BolusKind.Algorithm, Timestamp = Now.AddHours(-5) },
+            new Bolus { Insulin = 0.5, Kind = BolusKind.Algorithm, Timestamp = Now.AddHours(-1) });
+        SetupSegments(new BasalSegment(Mills(Now.AddHours(-4)), Mills(Now), 1.0, 1.0, "Default"));
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate.Should().Be(
+            new ReservoirEstimate(95.5m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false, Floor: null),
+            "the loop ran before the anchor, so all four hours are known");
     }
 
     [Fact]
@@ -319,7 +344,7 @@ public class ReservoirEstimationServiceTests
 
         var estimate = await _sut.GetEstimateAsync(null);
 
-        estimate.Should().Be(new ReservoirEstimate(48m, IsLowerBound: false, IsEstimated: true, IsUpperBound: false, Floor: null));
+        estimate.Should().Be(new ReservoirEstimate(48m, IsLowerBound: false, IsEstimated: true, IsUpperBound: true, Floor: 46m));
     }
 
     [Fact]
@@ -473,6 +498,23 @@ public class ReservoirEstimationServiceTests
     }
 
     [Fact]
+    public async Task UpperBound_BeforeTheProfilesFirstVersion_FloorUsesTheNewestMaxBasalSetting()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
+        _therapySettings
+            .Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new TherapySettings { Timestamp = Now.AddDays(2), LoopSettings = new LoopProfileSettings { MaximumBasalRatePerHour = 3.0 } },
+                new TherapySettings { Timestamp = Now.AddDays(1), LoopSettings = new LoopProfileSettings { MaximumBasalRatePerHour = 1.0 } },
+            ]);
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate!.Floor.Should().Be(70m, "10 h uncounted at the newest version's 3 U/hr");
+    }
+
+    [Fact]
     public async Task UpperBound_AMaxBasalSettingOfZeroGivesNoFloor()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
@@ -488,7 +530,9 @@ public class ReservoirEstimationServiceTests
     public async Task UpperBound_AWeekOfZeroTempBasalsGivesNoFloor()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-10) });
-        SetupTempBasals(MakeTempBasal(rate: 0, start: Now.AddHours(-10), end: Now.AddHours(-1)));
+        var suspend = MakeTempBasal(rate: 1.5, start: Now.AddHours(-10), end: Now.AddHours(-5));
+        suspend.Origin = TempBasalOrigin.Suspended;
+        SetupTempBasals(suspend, MakeTempBasal(rate: 0, start: Now.AddHours(-5), end: Now.AddHours(-1)));
 
         var estimate = await _sut.GetEstimateAsync(null);
 
@@ -512,11 +556,14 @@ public class ReservoirEstimationServiceTests
 
     private void SetupMaxBasalSettings(Func<DateTime, double> inForceAt) =>
         _therapySettings
-            .Setup(r => r.GetActiveAtAsync("Default", It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, DateTime at, CancellationToken _) => new TherapySettings
-            {
-                LoopSettings = new LoopProfileSettings { MaximumBasalRatePerHour = inForceAt(at) },
-            });
+            .Setup(r => r.GetByProfileNameAsync("Default", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Enumerable.Range(0, 14)
+                .Select(h => new TherapySettings
+                {
+                    Timestamp = Now.AddHours(-h * 6),
+                    LoopSettings = new LoopProfileSettings { MaximumBasalRatePerHour = inForceAt(Now.AddHours(-h * 6)) },
+                })
+                .ToArray());
 
     private static long Mills(DateTime at) => new DateTimeOffset(at, TimeSpan.Zero).ToUnixTimeMilliseconds();
 
@@ -535,12 +582,18 @@ public class ReservoirEstimationServiceTests
                 It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(snapshots.OrderByDescending(s => s.Timestamp).ToArray());
 
-    private void SetupBoluses(params Bolus[] boluses) =>
+    private void SetupBoluses(params Bolus[] boluses)
+    {
         _boluses
             .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
                 It.IsAny<int>(), 0, false, It.IsAny<BolusKind?>(),
                 It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(boluses);
+        _boluses
+            .Setup(r => r.GetAlgorithmTimesAsync(
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(boluses.Where(b => b.Kind == BolusKind.Algorithm).Select(b => b.Timestamp).ToList());
+    }
 
     private void SetupTempBasals(params TempBasal[] tempBasals) =>
         _tempBasals

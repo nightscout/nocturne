@@ -1,4 +1,7 @@
-/** Percentile band colours shared by every chart of a series, so one series reads the same everywhere. */
+/**
+ * Percentile band colours shared by every chart of a series, so one series reads the same
+ * everywhere.
+ */
 export interface BandColors {
   outer: string;
   inner: string;
@@ -34,7 +37,13 @@ export const BASAL_BANDS: BandColors = {
  * One hue per cohort, in cohort order, so a cohort reads the same in every panel, the table and the
  * list: the engine's group hues, groups 1 to 5 apart and group 6 again as group 1.
  */
-export const COHORT_HUES = ["var(--chart-1)", "var(--chart-3)", "var(--chart-2)", "var(--chart-4)", "var(--chart-5)"];
+export const COHORT_HUES = [
+  "var(--chart-1)",
+  "var(--chart-3)",
+  "var(--chart-2)",
+  "var(--chart-4)",
+  "var(--chart-5)",
+];
 
 export function cohortBands(index: number): BandColors {
   const hue = COHORT_HUES[index % COHORT_HUES.length];
@@ -71,8 +80,8 @@ export type AggregatePoint = SlotPoint<PercentileAggregate>;
 /**
  * Consecutive slots holding the series, split where it is absent (a gap, never drawn as zero) and
  * where its sparse flag changes. A run ending at a sparseness change repeats the next run's first
- * point so the two meet instead of leaving a sliver. Slots are numbered by their place in the
- * list, which every series lays out whole, slot 0 first.
+ * point so the two meet instead of leaving a sliver. Slots are numbered by their place in the list,
+ * which every series lays out whole, slot 0 first.
  */
 export function slotRuns<S extends object, T>(
   slots: S[],

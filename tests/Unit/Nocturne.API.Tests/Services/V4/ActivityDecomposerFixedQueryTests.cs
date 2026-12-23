@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4;
@@ -36,7 +37,7 @@ public class ActivityDecomposerFixedQueryTests : IDisposable
     {
         _context.TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
         _spans.Setup(s => s.CreateActivitiesAsStateSpansAsync(It.IsAny<IEnumerable<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => spans);
+            .ReturnsAsync((IEnumerable<StateSpan> spans, WriteOrigin _, CancellationToken _) => [.. spans]);
     }
 
     public void Dispose()
@@ -78,9 +79,9 @@ public class ActivityDecomposerFixedQueryTests : IDisposable
     {
         _spans.Invocations.Clear();
         _contextOpens = 0;
-        var decomposer = new ActivityDecomposer(
+        var decomposer = ActivityDecomposerDoubles.Build(
             new ActivityRecordRepository(new CountingContexts(new TestNocturneDbContextFactory(_context), () => _contextOpens++), TimeProvider.System),
-            _spans.Object, Mock.Of<ISleepService>(), TimeProvider.System, NullLogger<ActivityDecomposer>.Instance);
+            _spans.Object);
         await decomposer.DecomposeBatchAsync(activities, WriteOrigin.Live);
         return _spans.Invocations.Count + _contextOpens;
     }

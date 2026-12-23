@@ -97,6 +97,7 @@ public class OidcProviderRepository : IOidcProviderRepository
             Name = provider.Name,
             ProviderType = provider.ProviderType,
             OAuth2SettingsJson = provider.OAuth2SettingsJson,
+            AppleSettingsJson = provider.AppleSettingsJson,
             IssuerUrl = provider.IssuerUrl,
             ClientId = provider.ClientId,
             ClientSecretEncrypted = provider.ClientSecretEncrypted,
@@ -129,6 +130,7 @@ public class OidcProviderRepository : IOidcProviderRepository
         entity.Name = edit.Name;
         entity.ProviderType = edit.ProviderType;
         entity.OAuth2SettingsJson = edit.OAuth2SettingsJson;
+        entity.AppleSettingsJson = edit.AppleSettingsJson;
         entity.IssuerUrl = edit.IssuerUrl;
         entity.ClientId = edit.ClientId;
         if (edit.ClientSecretEncrypted is not null)
@@ -138,6 +140,8 @@ public class OidcProviderRepository : IOidcProviderRepository
         entity.DefaultRoles = [.. edit.DefaultRoles];
         entity.IsEnabled = edit.IsEnabled;
         entity.DisplayOrder = edit.DisplayOrder;
+        entity.Icon = edit.Icon;
+        entity.ButtonColor = edit.ButtonColor;
         entity.TrustEmailForAccountMatching = edit.TrustEmailForAccountMatching;
 
         await SaveAsync(lease.Context, ct);
@@ -333,6 +337,7 @@ public class OidcProviderRepository : IOidcProviderRepository
             entity.Name = config.Name;
             entity.ProviderType = config.ProviderType;
             entity.OAuth2SettingsJson = config.OAuth2SettingsJson;
+            entity.AppleSettingsJson = config.AppleSettingsJson;
             entity.IssuerUrl = finalIssuer;
             entity.ClientId = config.ClientId;
             entity.IsEnabled = config.IsEnabled;
@@ -465,5 +470,6 @@ public class OidcProviderRepository : IOidcProviderRepository
         p.ButtonColor,
         p.CreatedAt,
         p.UpdatedAt,
+        p.AppleSettingsJson,
         p.TrustEmailForAccountMatching);
 }

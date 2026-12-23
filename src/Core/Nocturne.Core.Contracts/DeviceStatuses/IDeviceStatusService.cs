@@ -51,9 +51,8 @@ public interface IDeviceStatusService
     /// that ends early, cancelled or failed, still announces the statuses it wrote.
     /// </summary>
     /// <remarks>
-    /// Every <see cref="WriteOrigin.Live"/> create is announced. The announced statuses carry
-    /// <paramref name="source"/> as <see cref="DeviceStatus.DataSource"/>, which the upstream Nightscout
-    /// write-back skips for the Nightscout connector's own.
+    /// Every <see cref="WriteOrigin.Live"/> write is announced: to clients as created, and to the event sinks
+    /// as created or, for a status already stored, as updated.
     /// </remarks>
     /// <param name="source">The connector the statuses came from, or <c>null</c> for an upload.</param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>
@@ -120,18 +119,26 @@ public interface IDeviceStatusService
     /// <see cref="StateSpanCategory.PumpMode"/> spans again as one upload, as their decomposition folded
     /// them, each against a prior stored by the time the upload was, and writes what changed.
     /// </summary>
+    /// <param name="snapshotIds">The ids of the snapshots.</param>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
+    /// <param name="moveEndsWithStarts">
+    /// Whether the end a replaced row had moves by as much as the span's start moved from that row's, as
+    /// <see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.KeepPumpModeSpanEndsAsync"/> moves it.
+    /// </param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
     /// The keys of the spans the fold opened, each with when the record that opened it arrived
     /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpModeSpansAsync"/>).
     /// </returns>
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
         IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
-        CancellationToken cancellationToken = default);
+        bool moveEndsWithStarts = false, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The stored pump snapshots dated from <paramref name="from"/> on and stored after
     /// <paramref name="storedAfter"/> and by <paramref name="storedThrough"/> that
-    /// <see cref="ReplayPumpModesAsync"/> may open or end a span for. It writes nothing for the others.
+    /// <see cref="ReplayPumpModesAsync"/> may open or end a span for. It writes nothing for the others, but for a
+    /// <see cref="StoredArrival.Delivering"/> one while a suspension a snapshot opened is open.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetPumpModeTransitionsAsync(
         DateTime from, DateTime? storedAfter, DateTime storedThrough, CancellationToken cancellationToken = default);
@@ -158,6 +165,13 @@ public interface IDeviceStatusService
 
     /// <summary>The deleted snapshots and extras <paramref name="id"/> names, under any key a read by id resolves.</summary>
     Task<IReadOnlyList<StoredTombstone>> GetDeviceStatusTombstonesAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// What an erasure of the deleted status <paramref name="id"/> takes: its
+    /// <see cref="GetDeviceStatusTombstonesAsync"/>, and the deleted override spans stored under its key that hold
+    /// only what the status sent.
+    /// </summary>
+    Task<IReadOnlyList<StoredTombstone>> GetErasableRowsAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes the statuses <paramref name="find"/> matches, at most

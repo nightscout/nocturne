@@ -131,12 +131,12 @@ public class DiscrepancyController : ControllerBase
         // Validate parameters
         if (count <= 0)
         {
-            return this.BadRequestProblem("Count must be positive");
+            return this.ProblemWithCode(DiscrepancyProblemCodes.CountInvalid, "Count must be positive", StatusCodes.Status400BadRequest);
         }
 
         if (skip < 0)
         {
-            return this.BadRequestProblem("Skip must be non-negative");
+            return this.ProblemWithCode(DiscrepancyProblemCodes.SkipInvalid, "Skip must be non-negative", StatusCodes.Status400BadRequest);
         }
 
         count = V4ReadLimits.ClampLimit(count);
@@ -183,7 +183,7 @@ public class DiscrepancyController : ControllerBase
             MinorDiscrepancyCount = a.MinorDiscrepancyCount,
             NightscoutMissing = a.NightscoutMissing,
             NocturneMissing = a.NocturneMissing,
-            ErrorMessage = a.ErrorMessage,
+            HasError = !string.IsNullOrEmpty(a.ErrorMessage),
             Discrepancies = a
                 .Discrepancies.Select(d => new DiscrepancyDetailDto
                 {
@@ -244,7 +244,7 @@ public class DiscrepancyController : ControllerBase
             MinorDiscrepancyCount = analysis.MinorDiscrepancyCount,
             NightscoutMissing = analysis.NightscoutMissing,
             NocturneMissing = analysis.NocturneMissing,
-            ErrorMessage = analysis.ErrorMessage,
+            HasError = !string.IsNullOrEmpty(analysis.ErrorMessage),
             Discrepancies = analysis
                 .Discrepancies.Select(d => new DiscrepancyDetailDto
                 {
@@ -324,7 +324,7 @@ public class DiscrepancyController : ControllerBase
 
         if (request == null || request.Analysis == null)
         {
-            return this.BadRequestProblem("Invalid request body");
+            return this.ProblemWithCode(DiscrepancyProblemCodes.BodyInvalid, "Invalid request body", StatusCodes.Status400BadRequest);
         }
 
         var sourceId = request.SourceId;
@@ -420,4 +420,12 @@ public class DiscrepancyController : ControllerBase
             Encoding.UTF8.GetBytes(provided),
             Encoding.UTF8.GetBytes(expectedKey));
     }
+}
+
+/// <summary>The problem codes the discrepancy routes answer a refused request with.</summary>
+public static class DiscrepancyProblemCodes
+{
+    public const string CountInvalid = "discrepancy_count_invalid";
+    public const string SkipInvalid = "discrepancy_skip_invalid";
+    public const string BodyInvalid = "discrepancy_body_invalid";
 }

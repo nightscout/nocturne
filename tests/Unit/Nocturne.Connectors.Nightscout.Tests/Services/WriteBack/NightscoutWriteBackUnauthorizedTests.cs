@@ -10,6 +10,7 @@ using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.Connectors.Nightscout.Tests.Services.WriteBack;
@@ -43,6 +44,7 @@ public class NightscoutWriteBackUnauthorizedTests
             loader.Object,
             _breaker,
             accessor.Object,
+            NeverRetyped.Keys(),
             NullLogger<NightscoutEntryWriteBackSink>.Instance);
     }
 

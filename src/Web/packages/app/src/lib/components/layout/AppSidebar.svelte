@@ -16,7 +16,8 @@
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Shield from "@lucide/svelte/icons/shield";
   import Eye from "@lucide/svelte/icons/eye";
-  import { stillArtwork } from "#lib/watercolour-deferral.svelte.js";
+  import { SelectionEdge } from "water-ui";
+  import { incidentalWatercolour } from "#lib/watercolour-deferral.svelte.js";
   import { coachmark } from "@nocturne/coach";
   import { whileShown } from "#lib/coach-marks/attach.js";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
@@ -63,8 +64,7 @@
 
   const sidebar = Sidebar.useSidebar();
 
-  // Absolutely positioned over the item, so the menu lays out the same before it arrives.
-  const selectionEdge = stillArtwork(() => import("#lib/watercolour/selection-edge.js"));
+  const selectionEdge = incidentalWatercolour();
 
   // Defer localStorage check to after hydration so SSR and client initial render
   // both produce the same DOM (avoids hydration mismatch from conditional rendering).
@@ -137,7 +137,8 @@
     })
   );
 
-  // Track which collapsible menus are open
+  // Which collapsible menus are open. A menu nobody has opened has no entry and renders no items:
+  // they would come ahead of the current reading in the document and make up most of it.
   let openMenus = $state<Record<string, boolean>>({});
 
   const isActive = (item: NavItem | NavLink): boolean => {
@@ -178,8 +179,8 @@
 </script>
 
 {#snippet edge(active: boolean)}
-  {#if selectionEdge.component}
-    <selectionEdge.component {active} />
+  {#if selectionEdge.shown}
+    <SelectionEdge {active} class="watercolour-incidental" />
   {/if}
 {/snippet}
 
@@ -188,10 +189,17 @@
     class="flex flex-row items-center justify-between p-4 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2"
   >
     <div class="flex items-center gap-2 group-data-[collapsible=icon]:hidden">
-      <img src="/logos/nocturne.png" alt="Nocturne" class="h-8 w-8 rounded-lg dark:block hidden" />
+      <!-- Lazy, so the browser skips the one the theme hides. -->
+      <img
+        src="/logos/nocturne.png"
+        alt="Nocturne"
+        loading="lazy"
+        class="h-8 w-8 rounded-lg dark:block hidden"
+      />
       <img
         src="/logos/nocturne-light.png"
         alt="Nocturne"
+        loading="lazy"
         class="h-8 w-8 rounded-lg dark:hidden block"
       />
       <span class="text-lg font-bold">Nocturne</span>
@@ -222,10 +230,10 @@
       </p>
       <p class="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Eye class="h-3 w-3 shrink-0" />
-        <span
-          >Viewing <span class="font-medium text-foreground">{currentSlug}</span>: you are not a
-          member</span
-        >
+        <span>
+          Viewing <span class="font-medium text-foreground">{currentSlug}</span>: you are not a
+          member
+        </span>
       </p>
       {#if grantExpiresInMin !== null && grantExpiresInMin > 0}
         <p class="mt-0.5 text-xs text-muted-foreground">
@@ -277,9 +285,11 @@
               <Collapsible.Root open={openMenus[item.id]} onOpenChange={() => toggleMenu(item.id)}>
                 <!-- On a phone the navigation is a sheet, and a tip raised as it opens covers it. -->
                 <Sidebar.MenuItem
-                  {@attach isGuestSession && item.id === "reports" && !sidebar.isMobile
-                    ? whileShown(coachmark(coachFor("guest-tour.reports")))
-                    : undefined}
+                  {@attach 
+                    isGuestSession && item.id === "reports" && !sidebar.isMobile
+                      ? whileShown(coachmark(coachFor("guest-tour.reports")))
+                      : undefined
+                  }
                 >
                   <Sidebar.MenuButton isActive={isActive(item)} onclick={() => toggleMenu(item.id)}>
                     {@render edge(showParentEdge(item))}
@@ -297,24 +307,26 @@
                   </Sidebar.MenuButton>
                 </Sidebar.MenuItem>
                 <Collapsible.Content>
-                  <Sidebar.MenuSub>
-                    {#each item.children as child (child.href)}
-                      <Sidebar.MenuSubItem>
-                        {#if child.href === "/alerts/dnd"}
-                          <SidebarDndToggle visible={openMenus[item.id] === true} />
-                        {:else}
-                          <Sidebar.MenuSubButton href={child.href} isActive={isActive(child)}>
-                            {@render edge(isActive(child))}
-                            <child.icon class="h-4 w-4" />
-                            <span>{child.title}</span>
-                            {#if child.href === "/setup"}
-                              <SetupOpenCount />
-                            {/if}
-                          </Sidebar.MenuSubButton>
-                        {/if}
-                      </Sidebar.MenuSubItem>
-                    {/each}
-                  </Sidebar.MenuSub>
+                  {#if openMenus[item.id] !== undefined}
+                    <Sidebar.MenuSub>
+                      {#each item.children as child (child.href)}
+                        <Sidebar.MenuSubItem>
+                          {#if child.href === "/alerts/dnd"}
+                            <SidebarDndToggle visible={openMenus[item.id] === true} />
+                          {:else}
+                            <Sidebar.MenuSubButton href={child.href} isActive={isActive(child)}>
+                              {@render edge(isActive(child))}
+                              <child.icon class="h-4 w-4" />
+                              <span>{child.title}</span>
+                              {#if child.href === "/setup"}
+                                <SetupOpenCount />
+                              {/if}
+                            </Sidebar.MenuSubButton>
+                          {/if}
+                        </Sidebar.MenuSubItem>
+                      {/each}
+                    </Sidebar.MenuSub>
+                  {/if}
                 </Collapsible.Content>
               </Collapsible.Root>
             {:else}
@@ -330,9 +342,9 @@
                         {item.title}
                       </span>
                       {#if item.badge === "new"}
-                        <Badge size="sm" class="ml-auto group-data-[collapsible=icon]:hidden"
-                          >New</Badge
-                        >
+                        <Badge size="sm" class="ml-auto group-data-[collapsible=icon]:hidden">
+                          New
+                        </Badge>
                       {/if}
                     </a>
                   {/snippet}
@@ -350,9 +362,11 @@
       {#if !langPrefKnown}
         <Sidebar.MenuItem class="group-data-[collapsible=icon]:hidden">
           <LanguageSelector
-            onLanguageChange={user
-              ? (locale: string) => updateLanguagePreference({ preferredLanguage: locale })
-              : undefined}
+            onLanguageChange={
+              user
+                ? (locale: string) => updateLanguagePreference({ preferredLanguage: locale })
+                : undefined
+            }
           />
         </Sidebar.MenuItem>
       {/if}

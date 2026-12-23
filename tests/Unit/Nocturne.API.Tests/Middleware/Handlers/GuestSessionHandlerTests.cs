@@ -9,6 +9,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -309,8 +310,8 @@ public class GuestSessionHandlerTests
             ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), _sessionCache, new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())), _time, NullLogger<GuestLinkService>.Instance);
 
         var created = await service.CreateGuestLinkAsync(
-            _dataOwnerId, _dataOwnerId, "Caregiver", "https://acme.example.test",
-            Unbounded(), null, limitTo24Hours: limitTo24Hours);
+            _dataOwnerId, new CredentialMaker(_dataOwnerId, null, ReadAsMember: false), "Caregiver", "https://acme.example.test",
+            Unbounded(), limitTo24Hours: limitTo24Hours);
         var activation = await service.ActivateAsync(created.Code, "1.2.3.4", "TestAgent");
 
         activation.Success.Should().BeTrue();

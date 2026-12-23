@@ -53,13 +53,13 @@ public class TreatmentStoragePurificationTests
         store
             .Setup(s => s.CreateAsync(
                 It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),
-                It.IsAny<ICollection<StoredTreatment>?>()))
-            .Callback((IReadOnlyList<Treatment> batch, WriteOrigin _, CancellationToken _, ICollection<StoredTreatment>? _) =>
+                It.IsAny<ICollection<StoredTreatment>?>(), It.IsAny<TreatmentWriteMode>()))
+            .Callback((IReadOnlyList<Treatment> batch, WriteOrigin _, CancellationToken _, ICollection<StoredTreatment>? _, TreatmentWriteMode _) =>
             {
                 written.AddRange(batch);
                 onWrite?.Invoke();
             })
-            .ReturnsAsync((IReadOnlyList<Treatment> batch, WriteOrigin _, CancellationToken _, ICollection<StoredTreatment>? _) =>
+            .ReturnsAsync((IReadOnlyList<Treatment> batch, WriteOrigin _, CancellationToken _, ICollection<StoredTreatment>? _, TreatmentWriteMode _) =>
                 new BulkWrite<Treatment>(batch, 0));
         decomposer = new Mock<ITreatmentDecomposer>();
         decomposer

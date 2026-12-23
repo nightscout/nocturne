@@ -80,7 +80,8 @@ export function baseConfig({ out, content, aliases = [], compilerOptions }) {
         { find: "$app/paths", replacement: stub("app-paths.ts") },
         { find: "$app/server", replacement: stub("app-server.ts") },
         { find: "$app/state", replacement: here("src/replay/app-state.svelte.js") },
-        { find: "@sveltejs/kit", replacement: stub("sveltekit.ts") },
+        // Anchored, so @sveltejs/kit/params still resolves to the real module the param matchers need.
+        { find: /^@sveltejs\/kit$/, replacement: stub("sveltekit.ts") },
         // This package's own sources reach into the app's lib; the app's files use its `#lib`.
         { find: "$lib", replacement: `${app}src/lib` },
         ...aliases,

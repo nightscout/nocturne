@@ -672,7 +672,8 @@ public partial class TenantOverviewService : ITenantOverviewService
         TenantOverviewThresholds Thresholds,
         IReadOnlyList<Goal>? Goals,
         DateOnly? Today,
-        decimal? GlucoseRate);
+        decimal? GlucoseRate,
+        double? GlucoseChange);
 
     /// <summary>
     /// The longest a person's goals are kept for the overview (<see cref="KeptGoals"/>). Every goal write clears the
@@ -719,7 +720,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         var canonical = services.GetRequiredService<ICanonicalGlucoseService>();
         // The overview's trace and latest reading cannot mark a reading invalid, so they leave invalid ones out.
         var recent = (await canonical.GetRecentAsync(nowUtc - TraceWindow, ct)).Where(r => r.IsTrusted()).ToList();
-        // The recent read is newest first with no upper bound, so its first reading is the latest whenever it has one.
+        // The recent read is newest first and bounded as GetLatestTrustedAsync is, so its first reading is the latest whenever it has one.
         var latest = recent.Count > 0 ? recent[0] : await canonical.GetLatestTrustedAsync(ct);
 
         await using var db = await services
@@ -771,7 +772,9 @@ public partial class TenantOverviewService : ITenantOverviewService
         {
             pump = await services.GetRequiredService<IPumpSnapshotRepository>()
                 .GetLatestAsync(asOf: null, ct);
-            devices = new TenantOverviewDevices(pump?.Reservoir, pump?.BatteryPercent, pump?.Timestamp);
+            devices = new TenantOverviewDevices(
+                pump?.Reservoir, pump?.BatteryPercent,
+                pump is null ? null : ChartDataService.PumpContactMills(pump).ToUtcDateTime());
         }
 
         var thresholds = _classifier.ResolveThresholds(
@@ -784,10 +787,13 @@ public partial class TenantOverviewService : ITenantOverviewService
         var glucoseRate = latest is null || nowUtc - latest.Timestamp > ReadingTrend.MaxGap
             ? null
             : (await ReadingTrend.ForAsync(latest, canonical, ct)).Rate;
+        var glucoseChange = latest is null
+            ? null
+            : await CurrentGlucoseChange.ForAsync(latest, canonical, _logger, ct);
         return new PersonReads(
             nowUtc, latest, recent, activeAlertCount, highestSeverity, activeAlertNames, trackers, activeTrackers, therapy, onBoard, devices, pump,
             thresholds, goals?.All,
-            goals is { Dated: true } ? GoalJudge.TodayIn(goals.Zone, new DateTimeOffset(nowUtc)) : null, glucoseRate);
+            goals is { Dated: true } ? GoalJudge.TodayIn(goals.Zone, new DateTimeOffset(nowUtc)) : null, glucoseRate, glucoseChange);
     }
 
     /// <summary>
@@ -802,7 +808,8 @@ public partial class TenantOverviewService : ITenantOverviewService
         var latest = reads.Latest;
         var reading = latest is null
             ? null
-            : new TenantOverviewReading(latest.Mgdl, latest.Delta, latest.Direction, latest.TrendRate, latest.Timestamp);
+            : new TenantOverviewReading(
+                latest.Mgdl, reads.GlucoseChange, latest.Direction, latest.TrendRate, latest.Timestamp, latest.OutsideSensorRange);
 
         // tenant.LastReadingAt is denormalised from glucose rows RLS never sees, so a clamped
         // caller must not read an older reading's time off it.
@@ -840,13 +847,16 @@ public partial class TenantOverviewService : ITenantOverviewService
     }
 
     /// <summary>Oldest first, the newest reading of each 5-minute bucket.</summary>
-    internal static List<TenantOverviewPoint> ThinToBuckets(IEnumerable<SensorGlucose> readings) =>
-        readings
-            .GroupBy(r => r.Timestamp.Ticks / TraceBucket.Ticks)
-            .Select(g => g.MaxBy(r => r.Timestamp)!)
-            .OrderBy(r => r.Timestamp)
-            .Select(r => new TenantOverviewPoint(r.Timestamp, r.Mgdl))
+    internal static List<TenantOverviewPoint> ThinToBuckets(IEnumerable<SensorGlucose> readings)
+    {
+        var sorted = readings.OrderBy(r => r.Timestamp).ToList();
+        var starts = GlucoseGaps.StartsAcrossBuckets(sorted, GlucoseGaps.Mark(sorted), (long)TraceBucket.TotalMilliseconds);
+        return sorted
+            .Select((Reading, i) => (Reading, StartsRun: starts[i]))
+            .GroupBy(r => r.Reading.Timestamp.Ticks / TraceBucket.Ticks)
+            .Select(g => new TenantOverviewPoint(g.Last().Reading.Timestamp, g.Last().Reading.Mgdl, g.First().StartsRun))
             .ToList();
+    }
 
     /// <summary>Most severe first. A plain high is not a reason: the alert rules cover it.</summary>
     internal static List<TenantOverviewAttention> BuildAttention(

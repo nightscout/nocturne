@@ -7,6 +7,7 @@ using Nocturne.API.Hubs;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -454,8 +455,8 @@ public class HubCredentialVerifierTests
             .Setup(g => g.ValidateSessionAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, CancellationToken ct) => links.ValidateSessionAsync(id, ct));
         var created = await links.CreateGuestLinkAsync(
-            _subject, _subject, "Link", "https://example.test",
-            new HashSet<string> { Scope.FullAccess }, expiresNoLaterThan: null);
+            _subject, new CredentialMaker(_subject, null, ReadAsMember: false), "Link", "https://example.test",
+            new HashSet<string> { Scope.FullAccess });
         (await links.ActivateAsync(created.Code, null, null)).Success.Should().BeTrue();
 
         var admitted = await AdmittedAsync(Credential(AuthType.Guest, created.Info.Id, HubCredentialKind.Restricted));

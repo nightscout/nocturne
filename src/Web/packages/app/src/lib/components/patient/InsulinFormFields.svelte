@@ -1,11 +1,14 @@
 <script lang="ts">
   import { labelFor } from "#lib/components/ui/enum-value.js";
+  import { Debounced } from "runed";
+  import { Button } from "#lib/components/ui/button/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { type InsulinFormulation } from "#lib/api/index.js";
+  import { getNameMatch } from "#lib/api/generated/insulinCatalogs.generated.remote.js";
   import type {
     createInsulin,
     updateInsulin,
@@ -15,7 +18,8 @@
     insulinCategoryDescriptions,
     insulinRoleLabels,
     insulinRoleDescriptions,
-  } from "./labels";
+  } from "./labels.svelte";
+  import UsageDateFields from "./UsageDateFields.svelte";
 
   interface Props {
     /** The fields of the form the controls submit to: updateInsulin nests them under `request`. */
@@ -78,14 +82,36 @@
 
   // Category items with descriptions
   const insulinCategoryItems = $derived(
-    Object.entries(insulinCategoryLabels).map(([value, label]) => ({
+    Object.entries(insulinCategoryLabels()).map(([value, label]) => ({
       value,
       label,
-      description: labelFor(insulinCategoryDescriptions, value) ?? "",
+      description: labelFor(insulinCategoryDescriptions(), value) ?? "",
     }))
   );
 
+  const NAME_MATCH_DEBOUNCE_MS = 300;
+
   let ownChosen = $state(false);
+  let typedName = $state("");
+  let declinedName = $state<string | null>(null);
+
+  const settledName = new Debounced(() => typedName.trim(), NAME_MATCH_DEBOUNCE_MS);
+  const lookupName = $derived(isOwnInsulin && !formulationId ? settledName.current : "");
+  const nameMatch = $derived(lookupName ? getNameMatch({ name: lookupName }) : null);
+  const offered = $derived(
+    lookupName === name.trim() && lookupName !== declinedName
+      ? (nameMatch?.current?.formulation ?? null)
+      : null
+  );
+
+  function useOffered(formulation: InsulinFormulation) {
+    if (formulation.category && formulation.category !== category) {
+      category = formulation.category;
+      handleCategoryChange();
+    }
+    formulationId = formulation.id ?? "";
+    handleFormulationChange();
+  }
 
   function handleCategoryChange() {
     onCategoryChange?.();
@@ -103,6 +129,7 @@
   }
 
   function handleNameInput() {
+    typedName = name;
     if (isNew && !ownChosen && !formulationId && name.trim()) isOwnInsulin = true;
   }
 </script>
@@ -119,7 +146,7 @@
         onValueChange={handleCategoryChange}
       >
         <Select.Trigger id="insulin-category">
-          {category ? (labelFor(insulinCategoryLabels, category) ?? category) : "Select category"}
+          {category ? (labelFor(insulinCategoryLabels(), category) ?? category) : "Select category"}
         </Select.Trigger>
         <Select.Content>
           {#each insulinCategoryItems as cat (cat.value)}
@@ -154,7 +181,9 @@
                   <div>{f.name}</div>
                   <div class="text-xs text-muted-foreground">
                     {#if f.defaultDia && f.defaultPeak}
-                      DIA {f.defaultDia}h &middot; Peak {f.defaultPeak}min &middot; U-{f.concentration}
+                      DIA {f.defaultDia}h &middot; Peak {f.defaultPeak}min &middot; U-{
+                        f.concentration
+                      }
                     {:else if f.defaultDia}
                       DIA {f.defaultDia}h &middot; U-{f.concentration}
                     {:else}
@@ -179,24 +208,42 @@
         id="insulin-name"
         bind:value={name}
         oninput={handleNameInput}
-        placeholder="e.g. Humalog, Lantus, Fiasp"
+        placeholder="For example, Humalog, Lantus"
         readonly={!!formulationId && !isOwnInsulin}
       />
+      {#if offered}
+        <div class="space-y-2 text-sm">
+          <p>This name is in the catalog as {offered.name}.</p>
+          <div class="flex flex-wrap gap-2">
+            <Button type="button" size="sm" onclick={() => useOffered(offered)}>
+              Use {offered.name}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onclick={() => (declinedName = lookupName)}
+            >
+              Keep as my own
+            </Button>
+          </div>
+        </div>
+      {/if}
     </div>
 
     <div class="space-y-2">
       <Label for="insulin-role">Role</Label>
       <Select.Root type="single" name={fields.role.as("select").name} bind:value={role}>
         <Select.Trigger id="insulin-role">
-          {labelFor(insulinRoleLabels, role) ?? role}
+          {labelFor(insulinRoleLabels(), role) ?? role}
         </Select.Trigger>
         <Select.Content>
-          {#each Object.entries(insulinRoleLabels) as [value, label] (value)}
+          {#each Object.entries(insulinRoleLabels()) as [value, label] (value)}
             <Select.Item {value} {label}>
               <div>
                 <div>{label}</div>
                 <div class="text-xs text-muted-foreground">
-                  {labelFor(insulinRoleDescriptions, value) ?? ""}
+                  {labelFor(insulinRoleDescriptions(), value) ?? ""}
                 </div>
               </div>
             </Select.Item>
@@ -259,27 +306,13 @@
   </div>
 
   {#if showExtendedFields}
-    <!-- Start/End Dates -->
-    <div class="grid gap-4 @sm:grid-cols-2">
-      <div class="space-y-2">
-        <Label for="insulin-start">Start date</Label>
-        <Input
-          name={fields.startDate.as("date").name}
-          id="insulin-start"
-          type="date"
-          bind:value={startDate}
-        />
-      </div>
-      <div class="space-y-2">
-        <Label for="insulin-end">End date</Label>
-        <Input
-          name={fields.endDate.as("date").name}
-          id="insulin-end"
-          type="date"
-          bind:value={endDate}
-        />
-      </div>
-    </div>
+    <UsageDateFields
+      idPrefix="insulin"
+      startName={fields.startDate.as("date").name}
+      endName={fields.endDate.as("date").name}
+      bind:startDate
+      bind:endDate
+    />
 
     <!-- Checkboxes -->
     <div class="flex items-center gap-4">

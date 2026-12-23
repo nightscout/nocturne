@@ -21,6 +21,12 @@ public class OidcProvider
     public bool IsNocturneRelay { get; set; }
 
     /// <summary>
+    /// For Nocturne Relay while its plan is in grace: the relay signs in only the accounts it already
+    /// knows, so it links no new sign-in. Read from the relay's offer, not stored.
+    /// </summary>
+    public bool AdmitsOnlyKnownAccounts { get; set; }
+
+    /// <summary>
     /// The authentication protocol this provider speaks. Defaults to standards-compliant OIDC;
     /// <see cref="OidcProviderType.OAuth2"/> selects the plain-OAuth2 flow driven by <see cref="OAuth2"/>.
     /// </summary>
@@ -31,6 +37,12 @@ public class OidcProvider
     /// <see cref="ProviderType"/> is <see cref="OidcProviderType.OAuth2"/>; ignored for OIDC.
     /// </summary>
     public OAuth2ProviderSettings? OAuth2 { get; set; }
+
+    /// <summary>
+    /// The values the client secret is signed with. Required when <see cref="ProviderType"/> is
+    /// <see cref="OidcProviderType.Apple"/>, whose <see cref="ClientSecret"/> is the <c>.p8</c> key.
+    /// </summary>
+    public AppleProviderSettings? Apple { get; set; }
 
     /// <summary>
     /// Issuer URL. For OIDC this is the discovery base; for OAuth2 it is the stable identity
@@ -132,4 +144,10 @@ public class OidcDiscoveryDocument
     public List<string> ScopesSupported { get; set; } = new();
 
     public List<string> IdTokenSigningAlgValuesSupported { get; set; } = new();
+
+    /// <summary>
+    /// The upstream providers a broker federates (<c>idps_supported</c>), as Nocturne Relay publishes
+    /// them; null when the document does not list them.
+    /// </summary>
+    public List<string>? IdpsSupported { get; set; }
 }

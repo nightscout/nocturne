@@ -19,10 +19,12 @@
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import type {
     DailySummaryDay,
+    DataOverviewYearsResponse,
     GlycemicThresholds,
     GriTimelinePeriod,
     TimeZoneUnavailableReason,
     YearOverviewColorPreferences,
+    YearSummaryResponse,
   } from "@nocturne/api-client";
   import { getUnitLabel } from "#lib/utils/formatting.js";
   import { glucoseUnits, yearOverviewColors } from "#lib/stores/appearance-store.svelte.js";
@@ -40,6 +42,7 @@
   import { fade } from "svelte/transition";
   import { YearLoader } from "#lib/components/reports/year-overview/year-loader.js";
   import { toggled } from "#lib/utils/collections.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import {
     getReportPrintContext,
     setReportPrintMeta,
@@ -47,6 +50,19 @@
   } from "#lib/components/reports/print/report-print.svelte.js";
   import type { TextureKey } from "@nocturne/charts/core";
   import { fresh } from "#lib/api/fresh-query.js";
+
+  const sent = documentAnswers();
+
+  async function readYears(): Promise<DataOverviewYearsResponse> {
+    const years = await sent.take<DataOverviewYearsResponse>("getAvailableYears");
+    return years ?? fresh(getAvailableYears());
+  }
+
+  async function readSummary(year: number, sources: string[]): Promise<YearSummaryResponse> {
+    const arg = { year, dataSources: sources.length ? sources : undefined };
+    const summary = await sent.take<YearSummaryResponse>("getYearSummary", arg);
+    return summary ?? fresh(getYearSummary(arg));
+  }
 
   // =========================================================================
   // State
@@ -374,7 +390,7 @@
     metadataLoading = true;
     metadataRequest = (async () => {
       try {
-        const result = await fresh(getAvailableYears());
+        const result = await readYears();
         if (disposed) return;
         availableYears = result.years ?? [];
         availableDataSources = result.availableDataSources ?? [];
@@ -395,13 +411,7 @@
   let disposed = false;
   const yearLoader = new YearLoader(
     {
-      summary: (year, sources) =>
-        fresh(
-          getYearSummary({
-            year,
-            dataSources: sources.length ? sources : undefined,
-          })
-        ),
+      summary: readSummary,
     },
     {
       daily: (year, result) => {
@@ -467,6 +477,7 @@
     averageGlucoseMgdl: number | null;
     totalBolusUnits: number | null;
     totalBasalUnits: number | null;
+    basalScheduleMissingHours: number;
     totalDailyDose: number | null;
     totalCarbs: number | null;
     timeInRangePercent: number | null;
@@ -495,6 +506,7 @@
         averageGlucoseMgdl: avg,
         totalBolusUnits: day.totalBolusUnits ?? null,
         totalBasalUnits: day.totalBasalUnits ?? null,
+        basalScheduleMissingHours: day.basalScheduleMissingHours ?? 0,
         totalDailyDose: day.totalDailyDose ?? null,
         totalCarbs: day.totalCarbs ?? null,
         timeInRangePercent: day.timeInRangePercent ?? null,
@@ -564,6 +576,8 @@
   // =========================================================================
 
   onMount(() => {
+    // Nearly always the newest year with data, so it need not wait for the list of years.
+    void loadYearData(new Date().getFullYear());
     void (async () => {
       await loadMetadata();
       if (disposed) return;
@@ -620,7 +634,10 @@
 <div class="year-overview @container flex min-h-full">
   <!-- Main Content -->
   <div class="min-w-0 flex-1">
-    {#if !metadataLoaded || sortedYears.some((year) => !yearData.has(year) || !griTimelineData.has(year))}
+    {#if
+      !metadataLoaded ||
+      sortedYears.some((year) => !yearData.has(year) || !griTimelineData.has(year))
+    }
       <p class="hidden print:block">
         This overview is incomplete. Use the report's Print button to load all years before
         printing.

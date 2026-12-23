@@ -138,13 +138,14 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     ];
 
     /// <summary>
-    /// Says the basal behind the insulin figures of a row may be less than the pump delivered, so they are not exact.
+    /// Says the basal behind the insulin figures of a row is not exact (<see cref="DeliveredBasal.IsEstimated"/>).
     /// A row has it with each of them; a panel shows it only by name.
     /// </summary>
     internal static readonly ReportField BasalEstimatedField = new(
         "basalEstimated", "Basal not exact", ReportFieldKind.Category, null,
-        "true when the basal insulin may be less than the pump delivered: some time has no basal schedule to count, "
-        + "or the token does not read therapy settings, so the schedule is not counted.",
+        "true when the basal insulin is not exact: some time has no known basal, basal injections and a pump are both "
+        + "in the period, or basal injections cover it and none was given in it. A token that does not read therapy "
+        + "settings has no known basal where the pump reported nothing.",
         Scope.TreatmentsRead)
     {
         OnRequest = true,
@@ -346,12 +347,13 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         (await request.Cache.GlucoseAsync(request, cancellationToken), await request.Cache.AnalysisAsync(request, cancellationToken));
 
     /// <summary>
-    /// The target range schedule in force (<see cref="RangeAnalyticsReader.ReadScheduleAsync"/>), read once per run
-    /// (<see cref="ReportRunCache.ScheduleAsync"/>).
+    /// The target range schedule in force at the range's end (<see cref="RangeAnalyticsReader.ReadScheduleAsync"/>), read
+    /// once per run and end (<see cref="ReportRunCache.ScheduleAsync"/>).
     /// </summary>
     private static Task<TargetRangeSchedule?> ScheduleAsync(ReportDatasetRequest request, CancellationToken cancellationToken) =>
         request.Cache.ScheduleAsync(
-            request, () => request.Services.GetRequiredService<RangeAnalyticsReader>().ReadScheduleAsync(null, cancellationToken));
+            request,
+            () => request.Services.GetRequiredService<RangeAnalyticsReader>().ReadScheduleAsync(request.To.UtcDateTime, cancellationToken));
 
     /// <summary>
     /// The person's own target range (<see cref="ScheduleAsync"/>) and the time <paramref name="entries"/> spent against
@@ -366,6 +368,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
             return null;
 
         var schedule = await ScheduleAsync(request, cancellationToken);
+        // The schedule is local clock time, so it is placed in the tenant clock's zone.
         var zone = (await request.Cache.ClockAsync(request, cancellationToken)).Zone;
         var own = request.Services.GetRequiredService<RangeAnalyticsReader>().PersonalRange(schedule, entries, zone);
         if (own is not null)

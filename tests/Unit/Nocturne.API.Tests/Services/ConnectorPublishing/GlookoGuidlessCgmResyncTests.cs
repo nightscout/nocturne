@@ -47,7 +47,7 @@ public sealed class GlookoGuidlessCgmResyncTests : IDisposable
             Mock.Of<IDecomposedEntryKeys>(),
             new SensorGlucoseRepository(
                 new TestNocturneDbContextFactory(_store.Context), Mock.Of<IDuplicateLinker>(), audit,
-                NullLogger<SensorGlucoseRepository>.Instance),
+                NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System),
             Mock.Of<IMeterGlucoseRepository>(),
             Mock.Of<ICalibrationRepository>(),
             Mock.Of<IPatientDeviceStamper>(),
@@ -55,7 +55,7 @@ public sealed class GlookoGuidlessCgmResyncTests : IDisposable
             new PublishSkipTally(),
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
-            NullLogger<GlucosePublisher>.Instance);
+            TimeProvider.System, NullLogger<GlucosePublisher>.Instance);
     }
 
     public void Dispose() => _store.Dispose();

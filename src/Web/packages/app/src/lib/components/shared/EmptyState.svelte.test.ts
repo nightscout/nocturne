@@ -49,7 +49,6 @@ async function paintedPixels(canvas: HTMLCanvasElement): Promise<number> {
   return count;
 }
 
-/** The painting is imported on first render, so it arrives after the text. */
 async function artCanvas(container: HTMLElement): Promise<HTMLCanvasElement> {
   return vi.waitFor(() => {
     const canvas = container.querySelector("canvas");
@@ -73,7 +72,7 @@ describe("EmptyState", () => {
   });
 
   it("renders the title, body and action slot", async () => {
-    render(EmptyState, {
+    await render(EmptyState, {
       art: "key",
       title: "No API tokens yet",
       body: "Create one to let an uploader app send readings.",
@@ -87,23 +86,27 @@ describe("EmptyState", () => {
     await expect.element(page.getByRole("button", { name: "Create a token" })).toBeVisible();
   });
 
-  it("renders its painting at once, without waiting for the engine window, in the slot held for it", async () => {
+  it("renders its painting with its text, without waiting for the engine window", async () => {
     resetWatercolour();
-    const { container } = render(EmptyState, { art: "key", title: "No API tokens yet" });
+    const { container } = await render(EmptyState, { art: "key", title: "No API tokens yet" });
 
-    await expect.element(page.getByText("No API tokens yet")).toBeVisible();
-    const slot = container
-      .querySelector<HTMLElement>("[aria-hidden='true']")!
-      .getBoundingClientRect();
+    const canvas = container.querySelector("canvas");
+    expect(canvas).not.toBeNull();
+    const painted = canvas!.parentElement!.getBoundingClientRect();
+    expect([painted.width, painted.height]).toEqual([160, 160]);
+  });
 
-    const painted = (await artCanvas(container)).parentElement!.getBoundingClientRect();
-    expect([painted.width, painted.height]).toEqual([slot.width, slot.height]);
+  it("marks its painting as watercolour a browser saving data does not fetch", async () => {
+    const { container } = await render(EmptyState, { art: "key", title: "No API tokens yet" });
+
+    const frame = (await artCanvas(container)).parentElement!;
+    expect(frame.classList.contains("watercolour-incidental")).toBe(true);
   });
 
   it("paints a still at once, without waiting for the first-interaction window", async () => {
     resetWatercolour();
     illustrations.current = "still";
-    const { container } = render(EmptyState, { art: "key", title: "No API tokens yet" });
+    const { container } = await render(EmptyState, { art: "key", title: "No API tokens yet" });
 
     expect(await artCanvas(container)).toBeInstanceOf(HTMLCanvasElement);
   });
@@ -115,7 +118,7 @@ describe("EmptyState", () => {
     "shows $name as its plain glyph, at the painting's size, with illustrations off",
     async ({ art }) => {
       illustrations.current = "off";
-      const { container } = render(EmptyState, { art, title: "No API tokens yet" });
+      const { container } = await render(EmptyState, { art, title: "No API tokens yet" });
 
       const glyph = page.getByTestId("empty-state-glyph");
       await expect.element(glyph).toBeVisible();
@@ -126,27 +129,27 @@ describe("EmptyState", () => {
   );
 
   it("renders no action row without an action", async () => {
-    render(EmptyState, { art: "key", title: "No API tokens yet" });
+    await render(EmptyState, { art: "key", title: "No API tokens yet" });
 
     await expect.element(page.getByText("No API tokens yet")).toBeVisible();
     expect(page.getByRole("button").elements()).toHaveLength(0);
   });
 
   it("keeps the painting out of the accessibility tree", async () => {
-    const { container } = render(EmptyState, { art: "key", title: "No API tokens yet" });
+    const { container } = await render(EmptyState, { art: "key", title: "No API tokens yet" });
 
     expect((await artCanvas(container)).parentElement?.getAttribute("aria-hidden")).toBe("true");
   });
 
   it("draws a smaller painting at the compact size", async () => {
-    const { container } = render(EmptyState, {
+    const { container } = await render(EmptyState, {
       art: "clock",
       title: "No history yet",
       size: "compact",
     });
     const compact = (await artCanvas(container)).parentElement!.getBoundingClientRect().width;
 
-    const { container: full } = render(EmptyState, { art: "clock", title: "No history yet" });
+    const { container: full } = await render(EmptyState, { art: "clock", title: "No history yet" });
     const standard = (await artCanvas(full)).parentElement!.getBoundingClientRect().width;
 
     expect(compact).toBeGreaterThan(0);
@@ -154,7 +157,7 @@ describe("EmptyState", () => {
   });
 
   it("wraps itself in a dashed card for the dashed variant", async () => {
-    const { container } = render(EmptyState, {
+    const { container } = await render(EmptyState, {
       art: "key",
       title: "No guest links yet",
       variant: "dashed",
@@ -167,18 +170,18 @@ describe("EmptyState", () => {
   });
 
   it("renders the title as a paragraph unless given a heading level", async () => {
-    render(EmptyState, { art: "report-pages", title: "No sleep data", headingLevel: 2 });
+    await render(EmptyState, { art: "report-pages", title: "No sleep data", headingLevel: 2 });
     await expect
       .element(page.getByRole("heading", { level: 2, name: "No sleep data" }))
       .toBeVisible();
 
-    render(EmptyState, { art: "report-pages", title: "No recent meals", size: "compact" });
+    await render(EmptyState, { art: "report-pages", title: "No recent meals", size: "compact" });
     await expect.element(page.getByText("No recent meals")).toBeVisible();
     expect(page.getByRole("heading", { name: "No recent meals" }).elements()).toHaveLength(0);
   });
 
   it("draws the outline variant as a dashed border with no card", async () => {
-    const { container } = render(EmptyState, {
+    const { container } = await render(EmptyState, {
       art: "stopwatch",
       title: "No definitions yet",
       variant: "outline",
@@ -193,7 +196,7 @@ describe("EmptyState", () => {
 
   it("renders the footnote after the actions", async () => {
     const footnote = createRawSnippet(() => ({ render: () => "<p>Or browse the food bank</p>" }));
-    render(EmptyState, { art: "apple", title: "Build your food database", action, footnote });
+    await render(EmptyState, { art: "apple", title: "Build your food database", action, footnote });
 
     const button = page.getByRole("button", { name: "Create a token" }).element();
     const note = page.getByText("Or browse the food bank").element();
@@ -208,13 +211,19 @@ describe("EmptyState", () => {
         beforeEach(() => withoutGpu(reducedMotion));
 
         it("paints a catalogue artwork from its baked asset", async () => {
-          const { container } = render(EmptyState, { art: "key", title: "No API tokens yet" });
+          const { container } = await render(EmptyState, {
+            art: "key",
+            title: "No API tokens yet",
+          });
 
           expect(await paintedPixels(await artCanvas(container))).toBeGreaterThan(0);
         });
 
         it("draws an unbaked icon source as the plain Lucide icon", async () => {
-          const { container } = render(EmptyState, { art: unbakedIcon, title: "No history yet" });
+          const { container } = await render(EmptyState, {
+            art: unbakedIcon,
+            title: "No history yet",
+          });
 
           expect(await paintedPixels(await artCanvas(container))).toBeGreaterThan(0);
         });

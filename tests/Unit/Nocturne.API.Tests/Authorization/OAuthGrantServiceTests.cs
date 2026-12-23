@@ -14,6 +14,7 @@ using Nocturne.API.Services.Auth;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -194,6 +195,7 @@ public class OAuthGrantServiceTests : IDisposable
         var consented = await service.CreateOrUpdateGrantAsync(
             _testClientEntityId, _ownerSubjectId, [Scope.TreatmentsRead]);
 
+        Assert.NotNull(consented);
         consented.ClientIdentity.Should().Be(OAuthClientIdentity.Unverified);
     }
 
@@ -324,7 +326,7 @@ public class OAuthGrantServiceTests : IDisposable
 
         var service = CreateService(db);
 
-        await Assert.ThrowsAsync<ArgumentException>(
+        await Assert.ThrowsAsync<InputRefusedException>(
             () => service.UpdateOwnAppGrantAsync(grantId, _ownerSubjectId, FullAccessCeiling, scopes: []));
 
         var grant = await db.OAuthGrants.AsNoTracking().SingleAsync(g => g.Id == grantId);
@@ -341,12 +343,10 @@ public class OAuthGrantServiceTests : IDisposable
 
         var service = CreateService(db);
 
-        // OAuthController.UpdateGrant catches ArgumentException as invalid_scope; nothing threw it
-        // before, so the API advertised validation it did not perform.
         var attempt = () => service.UpdateOwnAppGrantAsync(
             grantId, _ownerSubjectId, FullAccessCeiling, scopes: ["glucose.everything"]);
 
-        await attempt.Should().ThrowAsync<ArgumentException>()
+        await attempt.Should().ThrowAsync<InputRefusedException>()
             .Where(e => e.Message.Contains("not a recognised scope"));
 
         var entity = await db.OAuthGrants.AsNoTracking().FirstAsync(g => g.Id == grantId);

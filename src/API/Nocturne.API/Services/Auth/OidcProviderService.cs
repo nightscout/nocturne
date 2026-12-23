@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 
@@ -84,6 +85,7 @@ public class OidcProviderService : IOidcProviderService
             config.ClientId,
             Id: CreateDeterministicGuid(config.IssuerUrl),
             OAuth2SettingsJson: SerializeOAuth2(config.OAuth2),
+            AppleSettingsJson: SerializeApple(config.Apple),
             Scopes: NormalizeScopes(config.ProviderType, config.Scopes),
             DefaultRoles: config.DefaultRoles,
             IsEnabled: config.IsEnabled,
@@ -157,9 +159,12 @@ public class OidcProviderService : IOidcProviderService
             return null;
 
         var record = await _providers.FindNocturneRelayAsync(offer.Issuer, CancellationToken.None);
-        return record is { IsEnabled: true } && record.ClientId == offer.ClientId
-            ? MapToModel(record)
-            : null;
+        if (record is not { IsEnabled: true } || record.ClientId != offer.ClientId)
+            return null;
+
+        var relay = MapToModel(record);
+        relay.AdmitsOnlyKnownAccounts = offer.AdmitsOnlyKnownAccounts;
+        return relay;
     }
 
     private static bool IsRelayRow(OidcProviderRecord record) => record.ProviderType == OidcProvider.NocturneRelayType;
@@ -179,12 +184,15 @@ public class OidcProviderService : IOidcProviderService
                 OidcIssuer.Stored(provider.IssuerUrl),
                 provider.ClientId,
                 OAuth2SettingsJson: SerializeOAuth2(provider.OAuth2),
+                AppleSettingsJson: SerializeApple(provider.Apple),
                 ClientSecretEncrypted: !string.IsNullOrEmpty(provider.ClientSecret) ? EncryptSecret(provider.ClientSecret) : null,
                 Scopes: NormalizeScopes(provider.ProviderType, provider.Scopes),
                 ClaimMappingsJson: JsonSerializer.Serialize(provider.ClaimMappings),
                 DefaultRoles: provider.DefaultRoles,
                 IsEnabled: provider.IsEnabled,
                 DisplayOrder: provider.DisplayOrder,
+                Icon: provider.Icon,
+                ButtonColor: provider.ButtonColor,
                 TrustEmailForAccountMatching: provider.TrustEmailForAccountMatching),
             CancellationToken.None);
         return provider;
@@ -210,6 +218,9 @@ public class OidcProviderService : IOidcProviderService
                 provider.DefaultRoles,
                 provider.IsEnabled,
                 provider.DisplayOrder,
+                provider.Icon,
+                provider.ButtonColor,
+                SerializeApple(provider.Apple),
                 provider.TrustEmailForAccountMatching),
             CancellationToken.None);
         return updated == null ? null : MapToModel(updated);
@@ -371,7 +382,7 @@ public class OidcProviderService : IOidcProviderService
         {
             stopwatch.Stop();
             result.Success = false;
-            result.Error = $"Error testing provider: {ex.Message}";
+            result.Error = "The provider could not be reached.";
             result.ResponseTime = stopwatch.Elapsed;
             _logger.LogWarning(ex, "Error testing OIDC provider {ProviderId}", providerId);
         }
@@ -379,20 +390,25 @@ public class OidcProviderService : IOidcProviderService
         return result;
     }
 
+    private Task<OidcDiscoveryDocument?> FetchDiscoveryDocumentAsync(string issuerUrl) =>
+        FetchDiscoveryDocumentAsync(_httpClientFactory, issuerUrl, _logger, CancellationToken.None);
+
     /// <summary>
-    /// Fetch the OIDC discovery document from the provider
+    /// Fetch the OIDC discovery document from the provider. Null, with a warning logged, when it
+    /// cannot be read; a cancellation of <paramref name="ct"/> is thrown.
     /// </summary>
-    private async Task<OidcDiscoveryDocument?> FetchDiscoveryDocumentAsync(string issuerUrl)
+    internal static async Task<OidcDiscoveryDocument?> FetchDiscoveryDocumentAsync(
+        IHttpClientFactory httpClientFactory, string issuerUrl, ILogger logger, CancellationToken ct)
     {
         try
         {
-            var httpClient = _httpClientFactory.CreateClient("OidcProvider");
+            var httpClient = httpClientFactory.CreateClient("OidcProvider");
             var wellKnownUrl = $"{OidcIssuer.Stored(issuerUrl)}/.well-known/openid-configuration";
 
-            var response = await httpClient.GetAsync(wellKnownUrl);
+            var response = await httpClient.GetAsync(wellKnownUrl, ct);
             response.EnsureSuccessStatusCode();
 
-            var json = await response.Content.ReadAsStringAsync();
+            var json = await response.Content.ReadAsStringAsync(ct);
             var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
 
@@ -413,11 +429,14 @@ public class OidcProviderService : IOidcProviderService
                     root,
                     "id_token_signing_alg_values_supported"
                 ),
+                IdpsSupported = root.TryGetProperty("idps_supported", out var idps) && idps.ValueKind == JsonValueKind.Array
+                    ? GetStringArrayOrDefault(root, "idps_supported")
+                    : null,
             };
         }
-        catch (Exception ex)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
-            _logger.LogWarning(
+            logger.LogWarning(
                 ex,
                 "Failed to fetch OIDC discovery document from {IssuerUrl}",
                 issuerUrl
@@ -449,15 +468,15 @@ public class OidcProviderService : IOidcProviderService
     /// <summary>
     /// Applies the correct default and required scopes for the provider's protocol. OIDC providers
     /// must always request <c>openid</c>; OAuth2 providers use exactly the scopes they are configured
-    /// with and must never have <c>openid</c> forced onto them.
+    /// with and must never have <c>openid</c> forced onto them. Apple has no <c>profile</c> scope:
+    /// it names its own, <c>name</c> and <c>email</c>.
     /// </summary>
-    private static List<string> NormalizeScopes(OidcProviderType type, List<string> scopes)
+    private static List<string> NormalizeScopes(OidcProviderType type, List<string> scopes) => type switch
     {
-        if (type == OidcProviderType.OAuth2)
-            return scopes;
-
-        return scopes.Count > 0 ? EnsureOpenIdScope(scopes) : ["openid", "profile", "email"];
-    }
+        OidcProviderType.OAuth2 => scopes,
+        OidcProviderType.Apple => scopes.Count > 0 ? EnsureOpenIdScope(scopes) : ["openid", "name", "email"],
+        _ => scopes.Count > 0 ? EnsureOpenIdScope(scopes) : ["openid", "profile", "email"],
+    };
 
     /// <summary>Parses the stored provider-type string, defaulting to <see cref="OidcProviderType.Oidc"/>.</summary>
     private static OidcProviderType ParseType(string? value) =>
@@ -502,6 +521,23 @@ public class OidcProviderService : IOidcProviderService
         }
     }
 
+    private static string? SerializeApple(AppleProviderSettings? settings) =>
+        settings is null ? null : JsonSerializer.Serialize(settings);
+
+    private static AppleProviderSettings? DeserializeApple(string? json)
+    {
+        if (string.IsNullOrEmpty(json))
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<AppleProviderSettings>(json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// The configured providers that have a synced row, by display order then name. One with no
     /// row, as before the startup sync or after it failed, is not served: its id would have no row
@@ -524,6 +560,7 @@ public class OidcProviderService : IOidcProviderService
         Name = config.Name,
         ProviderType = config.ProviderType,
         OAuth2 = config.OAuth2,
+        Apple = config.Apple,
         IssuerUrl = OidcIssuer.Stored(config.IssuerUrl),
         ClientId = config.ClientId,
         ClientSecret = config.ClientSecret,
@@ -573,6 +610,7 @@ public class OidcProviderService : IOidcProviderService
             Name = entity.Name,
             ProviderType = ParseType(entity.ProviderType),
             OAuth2 = DeserializeOAuth2(entity.OAuth2SettingsJson),
+            Apple = DeserializeApple(entity.AppleSettingsJson),
             IssuerUrl = entity.IssuerUrl,
             ClientId = entity.ClientId,
             ClientSecret =
@@ -585,6 +623,8 @@ public class OidcProviderService : IOidcProviderService
             IsEnabled = entity.IsEnabled,
             IsNocturneRelay = IsRelayRow(entity),
             DisplayOrder = entity.DisplayOrder,
+            Icon = entity.Icon,
+            ButtonColor = entity.ButtonColor,
             DiscoveryDocument = discoveryDoc,
             DiscoveryCachedAt = entity.DiscoveryCachedAt,
             TrustEmailForAccountMatching = OidcEmailTrust.Resolve(entity.TrustEmailForAccountMatching, entity.IssuerUrl),

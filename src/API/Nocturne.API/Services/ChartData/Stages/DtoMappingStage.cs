@@ -56,6 +56,8 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
         var pumpModeSpans = context.StateSpans.TryGetValue(StateSpanCategory.PumpMode, out var pumpModeRaw)
             ? MapStateSpans(pumpModeRaw, StateSpanCategory.PumpMode, span => context.Suspensions.EndOf(span, context.NowMills))
             : [];
+        if (context.StateSpans.TryGetValue(StateSpanCategory.LoopSuspension, out var loopSuspensions))
+            pumpModeSpans = [.. pumpModeSpans.Concat(MapLoopSuspensions(loopSuspensions)).OrderByDescending(s => s.StartMills)];
         var profileSpans = MapProfileSegments(context.ProfileSegments);
         var overrideSpans = context.StateSpans.TryGetValue(StateSpanCategory.Override, out var overrideRaw)
             ? MapStateSpans(overrideRaw, StateSpanCategory.Override)
@@ -74,9 +76,9 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
 
         // Only the spans statistics leave out: DataExclusionTime drops an empty or inverted one.
         var dataExclusionSpans = context.StateSpans.TryGetValue(StateSpanCategory.DataExclusion, out var dataExclusionRaw)
-            ? MapStateSpans(
+            ? Keyed(MapStateSpans(
                 dataExclusionRaw.Where(s => s.EndMills is null || s.EndMills > s.StartMills),
-                StateSpanCategory.DataExclusion)
+                StateSpanCategory.DataExclusion))
             : [];
 
         var basalDeliverySpans = ChartDataService.MapBasalDeliverySpans(context.DisplayTempBasals.ToList());
@@ -152,7 +154,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
             {
                 Id = span.Id ?? "",
                 Category = category,
-                State = span.State ?? "Unknown",
+                State = (category == StateSpanCategory.Override ? span.GivenName : null) ?? span.State ?? "Unknown",
                 StartMills = span.StartMills,
                 EndMills = endOf is null ? span.EndMills : endOf(span),
                 Color = category switch
@@ -168,15 +170,44 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
     }
 
     /// <summary>
+    /// The loop suspensions as the pump-mode lane draws them: the loop off. The lane needs a narrower scope than the
+    /// treatments they were uploaded as, so none of a treatment's own fields go with them.
+    /// </summary>
+    private static IEnumerable<ChartStateSpanDto> MapLoopSuspensions(IEnumerable<StateSpan> spans) =>
+        spans.Where(s => s.State != nameof(LoopSuspensionState.Running) && s.EndMills != s.StartMills)
+            .Select(s => new ChartStateSpanDto
+            {
+                Id = s.Id ?? "",
+                Category = StateSpanCategory.LoopSuspension,
+                State = nameof(PumpModeState.Off),
+                StartMills = s.StartMills,
+                EndMills = s.EndMills,
+                Color = ChartColor.PumpModeOff,
+            });
+
+    /// <summary>
+    /// Gives each span without an id, as a share is served them, a key the chart can merge two loads by. It is made of
+    /// the kind and the end: a clamped share's start moves with its window, so a key that held it would draw one period
+    /// twice. Spans alike in both lie inside the longest of them, which is the one kept.
+    /// </summary>
+    private static List<ChartStateSpanDto> Keyed(List<ChartStateSpanDto> spans) =>
+        [.. spans
+            .GroupBy(s => s.Id.Length > 0 ? s.Id : $"{s.State}@{s.EndMills}")
+            .Select(g =>
+            {
+                var span = g.MinBy(s => s.StartMills)!;
+                span.Id = g.Key;
+                return span;
+            })];
+
+    /// <summary>
     /// Reads each target's bounds into mg/dL as the profile timeline does
     /// (<see cref="TemporaryTargetUnits.ToMgdl"/>); a target with one bound uses it for both.
     /// </summary>
     private static List<ChartTemporaryTargetDto> MapTemporaryTargets(IEnumerable<StateSpan> spans)
     {
         var targets = new List<ChartTemporaryTargetDto>();
-        foreach (var span in spans
-            .Where(s => !TemporaryTargetStates.IsCancelled(s.State))
-            .OrderBy(s => s.StartMills))
+        foreach (var (span, end) in TemporaryTargetRuns.Of(spans))
         {
             var (top, bottom) = TemporaryTargetUnits.ToMgdl(
                 (double?)span.Metadata.TryReadDecimal("targetTop"),
@@ -187,7 +218,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                 {
                     Id = span.Id ?? "",
                     StartMills = span.StartMills,
-                    EndMills = span.EndMills,
+                    EndMills = end,
                     Low = low,
                     High = high,
                     Reason = span.Metadata.TryReadString("reason"),

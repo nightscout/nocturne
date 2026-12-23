@@ -19,6 +19,6 @@ public class UpdateTrackerDefinitionRequestValidator : AbstractValidator<UpdateT
         RuleFor(x => x.TriggerNotesContains).MaximumLength(ColumnLengths.TrackerDefinition.TriggerNotesContains);
         RuleFor(x => x.StartEventType).MaximumLength(ColumnLengths.TrackerDefinition.StartEventType);
         RuleFor(x => x.CompletionEventType).MaximumLength(ColumnLengths.TrackerDefinition.CompletionEventType);
-        RuleForEach(x => x.NotificationThresholds).SetValidator(new CreateNotificationThresholdRequestValidator());
+        RuleForEach(x => x.NotificationThresholds).NotNull().SetValidator(new CreateNotificationThresholdRequestValidator());
     }
 }

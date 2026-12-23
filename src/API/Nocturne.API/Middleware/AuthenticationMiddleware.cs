@@ -244,21 +244,10 @@ public class AuthenticationMiddleware
                 };
                 context.SetAuthContext(publicAuthContext);
 
-                // The Public subject's effective permissions are stored in the OAuth scope
-                // vocabulary (glucose.read, ...) — the same vocabulary member grants use — so
-                // normalize them the way MemberScopeMiddleware does for members; the
-                // FromPermissions union also accepts legacy api:* trie strings on old rows.
-                // Then narrow to the shareable read scopes: the share host can never resolve
-                // to more than public read access, so a broader grant on the Public membership
-                // (readwrite, superuser) degrades to its read counterpart via SatisfiesScope.
-                var resolvedGrants = Scope.Normalize(publicAccess.EffectivePermissions)
-                    .Union(ScopeTranslator.FromPermissions(publicAccess.EffectivePermissions))
-                    .ToHashSet();
-                var publicScopes = Scope.PublicShareScopes
-                    .Where(scope => Scope.Satisfies(resolvedGrants, scope)
-                                    && Scope.SharesWithPublic(scope, publicAccess.DirectPermissions))
-                    .ToHashSet();
-                context.SetGrantedScopes((IReadOnlySet<string>)publicScopes);
+                // The share host never resolves to more than public read access, whatever the
+                // Public membership holds.
+                var publicScopes = publicAccess.SharedCategories;
+                context.SetGrantedScopes(publicScopes);
 
                 // Legacy (HasPermissions-gated) endpoints check the trie, so derive it from the
                 // narrowed scopes; a share that resolves to zero scopes gets an empty trie and

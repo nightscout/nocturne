@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -24,10 +25,10 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
     /// <remarks>
     /// Reads with the history clamp lifted, as <see cref="V4RepositoryBase{TModel,TEntity}.GetHeldLegacyIdsAsync"/> does.
     /// </remarks>
-    public async Task<IReadOnlySet<string>> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct)
+    public async Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct)
     {
         if (legacyIds.Count == 0)
-            return RecreationBlocks<string>.None.Held;
+            return RecreationBlocks<string>.None.ToHeldLegacyIds();
 
         await using var db = await contexts.CreateAsync(ct);
         var ids = LegacyIdCase.LookupForms(legacyIds);
@@ -35,11 +36,12 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
             token => Rows(db)
                 .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
                 .WhereBlocksSpanRecreation()
-                .Select(s => s.LegacyId!)
+                .Select(s => new { Key = s.LegacyId!, Live = s.DeletedAt == null })
                 .ToListAsync(token),
             ct);
-        held.AddRange(await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, ids, ct));
-        return held.ToHashSet(StringComparer.Ordinal);
+        var blocks = await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, ids, ct);
+        return RecreationBlocks<string>.From([.. held.Select(s => (s.Key, s.Live)), .. blocks.Select(key => (key, false))])
+            .ToHeldLegacyIds();
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync" />
@@ -50,14 +52,21 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
             return [];
 
         await using var db = await contexts.CreateAsync(ct);
+        return await WriteBackMaySendAsync(Rows(db), legacyIds, skippedSource, ct);
+    }
+
+    /// <summary><see cref="GetLegacyIdsWriteBackMaySendAsync"/> over <paramref name="spans"/>, deleted ones included.</summary>
+    internal static async Task<IEnumerable<WriteBackSendable>> WriteBackMaySendAsync(
+        IQueryable<StateSpanEntity> spans, IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct)
+    {
         var ids = LegacyIdCase.LookupForms(legacyIds);
-        var rows = await Rows(db)
+        var rows = await spans
             .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
             .WhereBlocksSpanRecreation()
-            .Select(s => new LegacyWireIdLookups.WriteBackCandidate(s.LegacyId!, s.Id, s.Source, s.DeletedAt, s.WrittenLive))
+            .Select(s => new LegacyWireIdLookups.WriteBackCandidate(s.LegacyId!, s.Id, s.Source, s.DeletedAt, s.WrittenLive, s.WriteBackSentFingerprint))
             .ToListAsync(ct);
         return LegacyWireIdLookups.WriteBackMaySend(rows, skippedSource)
-            .Select(r => new WriteBackSendable(r.LegacyId, r.Source, null, r.DeletedAt == null))
+            .Select(r => new WriteBackSendable(r.LegacyId, r.Source, r.SentFingerprint, r.DeletedAt == null))
             .ToList();
     }
 

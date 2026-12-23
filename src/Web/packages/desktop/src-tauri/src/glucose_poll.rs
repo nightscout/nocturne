@@ -29,12 +29,16 @@ pub struct CurrentBg {
     pub mills: i64,
     /// The server's `GlucoseStatus` for this reading, passed through unparsed.
     pub status: Option<String>,
+    /// The age past which the server calls a reading stale. `None` from an older server.
+    pub stale_after_mills: Option<i64>,
 }
 
-// Tolerant: we only need `current` here; everything else passes through to the file untouched.
+// Tolerant: we only need `current` and its stale age here; everything else passes through to the file untouched.
 #[derive(Deserialize)]
 struct SummaryHead {
     current: Option<CurrentReading>,
+    #[serde(rename = "staleAfterMills")]
+    stale_after_mills: Option<i64>,
 }
 #[derive(Deserialize)]
 struct CurrentReading {
@@ -45,15 +49,17 @@ struct CurrentReading {
     status: Option<String>,
 }
 
-impl CurrentReading {
-    /// Maps the parsed `current` to a `CurrentBg`, or `None` when there is no `sgv`.
+impl SummaryHead {
+    /// The current reading as a `CurrentBg`, or `None` when there is none or it has no `sgv`.
     fn into_current_bg(self) -> Option<CurrentBg> {
-        self.sgv.map(|sgv| CurrentBg {
-            sgv_mgdl: sgv,
-            delta_mgdl: self.delta,
-            direction: self.direction,
-            mills: self.mills.unwrap_or(0),
-            status: self.status,
+        let current = self.current?;
+        Some(CurrentBg {
+            sgv_mgdl: current.sgv?,
+            delta_mgdl: current.delta,
+            direction: current.direction,
+            mills: current.mills.unwrap_or(0),
+            status: current.status,
+            stale_after_mills: self.stale_after_mills,
         })
     }
 }
@@ -65,7 +71,6 @@ pub fn read_current_from_file() -> Option<CurrentBg> {
     let bytes = std::fs::read(crate::glucose_file::glucose_file_path()).ok()?;
     serde_json::from_slice::<SummaryHead>(&bytes)
         .ok()?
-        .current?
         .into_current_bg()
 }
 
@@ -102,8 +107,7 @@ pub async fn poll_once(
     // Best-effort parse of just `current` for the tray icon; a parse miss never fails the write.
     let current = serde_json::from_slice::<SummaryHead>(&body)
         .ok()
-        .and_then(|h| h.current)
-        .and_then(CurrentReading::into_current_bg);
+        .and_then(SummaryHead::into_current_bg);
     Ok(current)
 }
 
@@ -115,8 +119,38 @@ mod tests {
     fn current_status_reaches_the_readout_unchanged() {
         let head: SummaryHead =
             serde_json::from_str(r#"{"current":{"sgv":170,"mills":1,"status":"High"}}"#).unwrap();
-        let bg = head.current.unwrap().into_current_bg().unwrap();
+        let bg = head.into_current_bg().unwrap();
 
         assert_eq!(serde_json::to_value(&bg).unwrap()["status"], "High");
+    }
+
+    #[test]
+    fn the_served_stale_age_reaches_the_readout() {
+        let head: SummaryHead =
+            serde_json::from_str(r#"{"current":{"sgv":170,"mills":1},"staleAfterMills":720000}"#)
+                .unwrap();
+        let bg = head.into_current_bg().unwrap();
+
+        assert_eq!(
+            serde_json::to_value(&bg).unwrap()["staleAfterMills"],
+            720_000
+        );
+    }
+
+    #[test]
+    fn an_older_server_leaves_the_stale_age_and_the_change_unknown() {
+        let head: SummaryHead =
+            serde_json::from_str(r#"{"current":{"sgv":170,"mills":1}}"#).unwrap();
+        let bg = head.into_current_bg().unwrap();
+
+        assert_eq!(bg.stale_after_mills, None);
+        assert_eq!(bg.delta_mgdl, None);
+    }
+
+    #[test]
+    fn no_current_reading_is_none() {
+        let head: SummaryHead = serde_json::from_str(r#"{"staleAfterMills":720000}"#).unwrap();
+
+        assert!(head.into_current_bg().is_none());
     }
 }

@@ -1,6 +1,6 @@
 using Nocturne.Connectors.MyLife.Mappers.Constants;
-using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.MyLife.Mappers;
@@ -25,7 +25,7 @@ internal sealed class MyLifeSensorGlucoseMapper
             )
                 continue;
 
-            if (!MyLifeMapperHelpers.TryParseDouble(ev.Value, out var value))
+            if (!SourceNumber.TryParse(ev.Value, out var value))
                 continue;
 
             var sensorGlucose = MyLifeFactory.CreateSensorGlucose(ev, value);

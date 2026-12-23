@@ -46,6 +46,7 @@ public class OidcAuthServiceLinkTests
             new Mock<ITenantRepository>().Object,
             new SignInCompletion(new Mock<ITotpService>().Object, _tenantMemberService.Object,
                 _sessionService.Object, _subjectService.Object, new Mock<IAuthAuditService>().Object),
+            new NoProviderGrants(),
             Mock.Of<IRelaySignIn>(),
             PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),
@@ -116,7 +117,8 @@ public class OidcAuthServiceLinkTests
         result.Success.Should().BeFalse();
         result.Error.Should().Be("invalid_intent");
         _subjectService.Verify(
-            s => s.AttachOidcIdentityAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()),
+            s => s.AttachOidcIdentityAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()),
             Times.Never);
     }
 
@@ -133,7 +135,8 @@ public class OidcAuthServiceLinkTests
         result.Success.Should().BeFalse();
         result.Error.Should().Be("invalid_state");
         _subjectService.Verify(
-            s => s.AttachOidcIdentityAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()),
+            s => s.AttachOidcIdentityAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()),
             Times.Never);
     }
 
@@ -146,7 +149,8 @@ public class OidcAuthServiceLinkTests
 
         _subjectService
             .Setup(s => s.AttachOidcIdentityAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()))
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()))
             .ReturnsAsync((OidcLinkOutcome.AlreadyLinkedToSelf, (Guid?)existing));
 
         var result = await _service.AttachVerifiedIdentityAsync(
@@ -164,7 +168,8 @@ public class OidcAuthServiceLinkTests
 
         _subjectService
             .Setup(s => s.AttachOidcIdentityAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()))
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()))
             .ReturnsAsync((OidcLinkOutcome.AlreadyLinkedToOther, (Guid?)null));
 
         var result = await _service.AttachVerifiedIdentityAsync(
@@ -185,7 +190,8 @@ public class OidcAuthServiceLinkTests
         var provider = Provider();
         _subjectService
             .Setup(s => s.AttachOidcIdentityAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()))
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()))
             .ReturnsAsync((OidcLinkOutcome.Created, (Guid?)Guid.NewGuid()));
 
         await _service.AttachVerifiedIdentityAsync(
@@ -199,12 +205,14 @@ public class OidcAuthServiceLinkTests
     private void AttachCreates() =>
         _subjectService
             .Setup(s => s.AttachOidcIdentityAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()))
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()))
             .ReturnsAsync((OidcLinkOutcome.Created, (Guid?)Guid.NewGuid()));
 
     private void ShouldHaveAttachedNothing() =>
         _subjectService.Verify(
-            s => s.AttachOidcIdentityAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()),
+            s => s.AttachOidcIdentityAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()),
             Times.Never);
 
     private static OidcAuthService.OidcStateData RecoveryState(Guid subjectId)
@@ -228,7 +236,8 @@ public class OidcAuthServiceLinkTests
         result.Success.Should().BeTrue();
         result.ProviderId.Should().Be(provider.Id);
         _subjectService.Verify(
-            s => s.AttachOidcIdentityAsync(subjectId, provider.Id, "ext-1", provider.IssuerUrl, "user@x", true),
+            s => s.AttachOidcIdentityAsync(subjectId, provider.Id, "ext-1", provider.IssuerUrl, "user@x", true, null, null,
+                new OidcLinkAudit(null, OidcIdentityAuditMethod.Recovery)),
             Times.Once, "a verified provider address equal to the account's confirms it, as any link does");
     }
 
@@ -281,7 +290,8 @@ public class OidcAuthServiceLinkTests
         var subjectId = Guid.NewGuid();
         _subjectService
             .Setup(s => s.AttachOidcIdentityAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()))
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()))
             .ReturnsAsync((outcome, (Guid?)Guid.NewGuid()));
 
         var result = await _service.AttachVerifiedIdentityAsync(
@@ -298,13 +308,45 @@ public class OidcAuthServiceLinkTests
         var subjectId = Guid.NewGuid();
         _subjectService
             .Setup(s => s.AttachOidcIdentityAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>()))
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()))
             .ReturnsAsync((OidcLinkOutcome.AlreadyLinkedToOther, (Guid?)null));
 
         var result = await _service.AttachVerifiedIdentityAsync(
             RecoveryState(subjectId), Provider(), Claims(), subjectId, OidcAuthService.RecoveryIntent);
 
         result.Error.Should().Be("identity_already_linked");
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TakingAnIdentityFromAnUnclaimedSubject_SaysWhetherItWasARecovery(bool recovery)
+    {
+        var subjectId = Guid.NewGuid();
+        var takenId = Guid.NewGuid();
+        var provider = Provider();
+        var audit = recovery ? new OidcLinkAudit(null, OidcIdentityAuditMethod.Recovery) : null;
+        _subjectService
+            .Setup(s => s.AttachOidcIdentityAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()))
+            .ReturnsAsync((OidcLinkOutcome.AlreadyLinkedToOther, (Guid?)null));
+        _subjectService
+            .Setup(s => s.TakeUnclaimedOidcIdentityAsync(
+                It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
+                It.IsAny<OidcLinkAudit?>()))
+            .ReturnsAsync((Guid?)takenId);
+
+        var result = await _service.AttachVerifiedIdentityAsync(
+            recovery ? RecoveryState(subjectId) : LinkState(subjectId), provider, Claims(), subjectId,
+            recovery ? OidcAuthService.RecoveryIntent : OidcAuthService.LinkIntent);
+
+        result.IdentityId.Should().Be(takenId);
+        _subjectService.Verify(
+            s => s.TakeUnclaimedOidcIdentityAsync(subjectId, "ext-1", provider.IssuerUrl, "user@x", false, audit),
+            Times.Once);
     }
 
     [Fact]

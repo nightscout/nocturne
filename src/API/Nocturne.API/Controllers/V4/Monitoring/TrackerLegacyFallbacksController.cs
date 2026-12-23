@@ -44,7 +44,6 @@ public class TrackerLegacyFallbacksController(ILegacyFallbackService fallbacks, 
     /// <c>devices.read</c>; the coverage needs tracker read access only. Empty without either.
     /// </summary>
     [HttpGet("legacy-fallbacks")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(LegacyFallbacksDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<LegacyFallbacksDto>> GetLegacyFallbacks()
     {
@@ -71,12 +70,7 @@ public class TrackerLegacyFallbacksController(ILegacyFallbackService fallbacks, 
     [HttpPost("from-legacy")]
     [RequireDeclaredWriteScope]
     [Authorize]
-    [RemoteCommand(Invalidates = [
-        "Trackers_GetDefinitions",
-        "Trackers_GetActiveInstances",
-        "AlertRules_GetRules",
-        "GetLegacyFallbacks",
-    ])]
+    [RemoteCommand(Invalidates = ["Trackers_GetDefinitions", "Trackers_GetActiveInstances", "AlertRules_GetRules"])]
     [ProducesResponseType(typeof(LegacyConversionDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]

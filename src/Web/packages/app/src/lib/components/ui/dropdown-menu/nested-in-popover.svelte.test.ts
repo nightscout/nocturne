@@ -7,7 +7,7 @@ import Harness from "./nested-in-popover.test.svelte";
 describe("DropdownMenu inside a Popover", () => {
   it("selects an item without dismissing the popover", async () => {
     const onselect = vi.fn();
-    render(Harness, { onselect });
+    await render(Harness, { onselect });
 
     await page.getByRole("button", { name: "Notifications" }).click();
     await page.getByRole("button", { name: "Do not disturb" }).click();

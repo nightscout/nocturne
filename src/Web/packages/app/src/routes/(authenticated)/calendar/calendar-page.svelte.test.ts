@@ -64,7 +64,7 @@ import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 
 describe("calendar page", () => {
   it("shows the month it opens on without a change of month", async () => {
-    render(CalendarPage, {});
+    await render(CalendarPage, {});
 
     await expect.element(page.getByText("Avg TIR")).toBeVisible();
     await expect.element(page.getByText("80.0%", { exact: true })).toBeVisible();
@@ -72,7 +72,7 @@ describe("calendar page", () => {
 
   it("re-reads the tracker history when a tracker completes", async () => {
     let store!: RealtimeStore;
-    render(Harness, {
+    await render(Harness, {
       Page: CalendarPage,
       onstore: (s: RealtimeStore) => {
         store = s;
@@ -92,7 +92,7 @@ describe("calendar page", () => {
     const original = [window.innerWidth, window.innerHeight] as const;
     await page.viewport(width, 800);
     try {
-      render(CalendarPage, {});
+      await render(CalendarPage, {});
 
       await expect.element(page.getByText("Avg TIR")).toBeVisible();
       const week = page.getByTestId("calendar-week").first();
@@ -113,7 +113,7 @@ describe("calendar page", () => {
     async function renderScrollable() {
       localStorage.setItem("calendar-view-mode", viewMode);
       await page.viewport(800, 300);
-      render(CalendarPage, {});
+      await render(CalendarPage, {});
       await expect.element(page.getByText("Avg TIR")).toBeVisible();
       await expect
         .element(page.getByRole("radio", { name: viewMode === "tir" ? "TIR" : "Profile" }))

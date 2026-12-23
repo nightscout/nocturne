@@ -39,6 +39,7 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getInAppRecipients: () => remoteQuery(() => []),
   keepChannel: remoteCommand(() => Promise.reject(new Error("not under test"))),
   suggestAutoResolve: remoteCommand(() => Promise.resolve({ condition: null })),
+  checkAutoResolveOverlap: remoteCommand(() => Promise.resolve({ overlaps: false })),
   classifyForecastUse: remoteCommand(() => Promise.resolve({ forecastUse: "none" })),
   classifyRelayChannelRequirement: remoteCommand(() => Promise.resolve({ requirement: "none" })),
 }));
@@ -88,7 +89,7 @@ function sentRequest(saved: ReturnType<typeof vi.fn>): Record<string, unknown> {
 async function openEditor() {
   (pageState.params as Record<string, string>).id = RULE_ID;
   pageState.data = { effectivePermissions: ["alerts.readwrite"] };
-  render(RuleEditorPage, {});
+  await render(RuleEditorPage, {});
   await expect.element(page.getByRole("heading", { name: "Nighttime low" })).toBeVisible();
 }
 
@@ -123,9 +124,9 @@ describe("alert rule editor, Advanced section", () => {
       .toBeChecked();
     await expect
       .element(page.getByTestId("alert-on-unknown-hold"))
-      .toHaveTextContent("Wait (default)");
+      .toMatchTextContent("Wait (default)");
     await expect.element(bound()).toHaveValue(20);
-    await expect.element(page.getByText(/The default is 11 minutes\./)).toBeVisible();
+    await expect.element(page.getByText(/The default is 12 minutes\./)).toBeVisible();
   });
 
   it("warns about slow data sources for a choice other than the default only", async () => {
@@ -201,14 +202,14 @@ describe("alert rule editor, Advanced section", () => {
     const hold = page.getByTestId("alert-on-unknown-hold");
     const met = page.getByTestId("alert-on-unknown-met");
     const notMet = page.getByTestId("alert-on-unknown-not_met");
-    await expect.element(hold).toHaveTextContent("does not close an open alert");
-    await expect.element(hold).not.toHaveTextContent("counts its full condition");
-    await expect.element(met).toHaveTextContent("counts its full condition as true");
-    await expect.element(met).toHaveTextContent("does not delay this alert");
-    await expect.element(met).not.toHaveTextContent("as false");
-    await expect.element(notMet).toHaveTextContent("counts its full condition as false");
-    await expect.element(notMet).toHaveTextContent("An open alert closes");
-    await expect.element(notMet).not.toHaveTextContent("as true");
+    await expect.element(hold).toMatchTextContent("does not close an open alert");
+    await expect.element(hold).not.toMatchTextContent("counts its full condition");
+    await expect.element(met).toMatchTextContent("counts its full condition as true");
+    await expect.element(met).toMatchTextContent("does not delay this alert");
+    await expect.element(met).not.toMatchTextContent("as false");
+    await expect.element(notMet).toMatchTextContent("counts its full condition as false");
+    await expect.element(notMet).toMatchTextContent("An open alert closes");
+    await expect.element(notMet).not.toMatchTextContent("as true");
   });
 
   it("clears a stored bound when the field is emptied", async () => {
@@ -273,7 +274,7 @@ describe("alert rule editor, Advanced section", () => {
     await openAdvanced();
     await page.getByRole("button", { name: "Use the default" }).click();
 
-    await vi.waitFor(() => expect(lastReplayed().glucoseFreshnessMinutes).toBe(11));
+    await vi.waitFor(() => expect(lastReplayed().glucoseFreshnessMinutes).toBe(12));
   });
 
   it("does not save a bound that is out of range, and says why", async () => {
@@ -300,7 +301,7 @@ describe("alert rule editor, Advanced section", () => {
 
     await expect
       .element(page.getByTestId("alert-advanced-summary"))
-      .toHaveTextContent("Count the condition as false, 20 min");
+      .toMatchTextContent("Count the condition as false, 20 min");
   });
 
   it("shows nothing extra on the closed section of a rule with the defaults", async () => {
@@ -319,7 +320,7 @@ describe("alert rule editor, Advanced section", () => {
     await expect.element(page.getByText("The choices could not be loaded.")).toBeVisible();
     await expect
       .element(page.getByTestId("alert-on-unknown-not_met"))
-      .toHaveTextContent("Count the condition as false");
+      .toMatchTextContent("Count the condition as false");
     await page.getByLabelText("Name").fill("Night low");
     await page.getByRole("button", { name: "Save" }).click();
 
@@ -336,6 +337,6 @@ describe("alert rule editor, Advanced section", () => {
 
     await expect
       .element(page.getByTestId("alert-on-unknown-later"))
-      .toHaveTextContent(/^\s*later\s*$/);
+      .toMatchTextContent(/^\s*later\s*$/);
   });
 });

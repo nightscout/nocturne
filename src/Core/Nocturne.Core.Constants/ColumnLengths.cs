@@ -216,6 +216,15 @@ public static class ColumnLengths
         public const int Notes = 4096;
     }
 
+    /// <summary>The string columns of a site placement.</summary>
+    public static class SitePlacement
+    {
+        public const int Kind = 32;
+        public const int BodySite = 64;
+        public const int Orientation = 32;
+        public const int RawText = 256;
+    }
+
     /// <summary>The string columns of a pump snapshot.</summary>
     public static class PumpSnapshot
     {
@@ -280,6 +289,7 @@ public static class ColumnLengths
     public static class AlertExcursion
     {
         public const int AcknowledgedBy = 256;
+        public const int AcknowledgedApp = 256;
     }
 
     /// <summary>The string columns of an alert delivery.</summary>
@@ -301,6 +311,12 @@ public static class ColumnLengths
     public static class Tenant
     {
         public const int SetupStripDismissedRevision = 64;
+    }
+
+    /// <summary>The string columns of a migration run.</summary>
+    public static class MigrationRun
+    {
+        public const int SourceDescription = 512;
     }
 
     /// <summary>The string columns of a discrepancy analysis.</summary>

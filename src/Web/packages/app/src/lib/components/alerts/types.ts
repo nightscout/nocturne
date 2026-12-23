@@ -1237,7 +1237,8 @@ export function toChannelRequest(c: ChannelDef): CreateAlertRuleChannelRequest {
 
 export function channelStateOf(c: AlertRuleChannelResponse): ChannelState {
   return {
-    state: c.state,
+    // The API writes an unset state as null, which the generated type does not say.
+    state: c.state ?? undefined,
     memberName: c.memberName,
     addedByName: c.addedByName,
     stopsAt: c.stopsAt,
@@ -1348,7 +1349,10 @@ export interface ChannelState {
 }
 
 export interface ChannelDef extends ChannelState {
-  /** Set for a stored channel only; a channel the editor has not saved has no state either. */
+  /**
+   * Set for a stored channel only. A stored channel can still lack a state: the alerts step of
+   * setup sends none.
+   */
   id?: string;
   _uid?: string;
   channelType: ChannelType;
@@ -1444,7 +1448,7 @@ export function defaultClientConfig(): ClientConfiguration {
   };
 }
 
-export function defaultChannels(): ChannelDef[] {
+function defaultChannels(): ChannelDef[] {
   return [
     {
       _uid: newUid(),
@@ -1586,7 +1590,7 @@ export function parseRule(r: AlertRuleResponse | null): RuleEditorState {
     autoResolveEnabled: r.autoResolveEnabled ?? false,
     autoResolveCondition,
     clientConfig,
-    channels: channels.length > 0 ? channels : defaultChannels(),
+    channels,
     allowThroughDnd: r.allowThroughDnd ?? false,
     onUnknown: r.onUnknown,
     glucoseFreshnessMinutes: r.glucoseFreshnessMinutes ?? undefined,

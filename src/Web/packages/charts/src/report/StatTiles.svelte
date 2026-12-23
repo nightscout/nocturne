@@ -25,7 +25,10 @@
   <div class="overflow-hidden rounded-xl border border-border">
     <!-- Each cell rules its right and bottom edge; the list is 1px wider and taller than the frame, which
          clips the outer rules, so a part-filled last row leaves no block of rule colour. -->
-    <dl class="m-0 -mr-px -mb-px grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]" data-testid="report-stat-tiles">
+    <dl
+      class="m-0 -mr-px -mb-px grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]"
+      data-testid="report-stat-tiles"
+    >
       {#each panel.fields as field (field.name)}
         {@const figure = formatReportFigure(row[field.name], field, format)}
         <div class="border-r border-b border-border px-4 py-3">

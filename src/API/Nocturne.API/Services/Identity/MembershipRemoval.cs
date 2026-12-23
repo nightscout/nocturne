@@ -102,43 +102,4 @@ internal static class MembershipRemoval
         context.ChatIdentityDirectory.RemoveRange(chatLinks);
         return await made.FinishAsync(grantRevocation, owned, chatLinks, capAt, ct);
     }
-
-    /// <summary>
-    /// Removes <paramref name="subjectId"/>'s direct reason on <paramref name="tenantId"/> when it has
-    /// ended at <paramref name="now"/>, so a direct reason that replaces it can be added in the same
-    /// commit without meeting the old one. Returns the grants it revoked, none when there was no direct
-    /// reason, and null when the subject holds one that has not ended.
-    /// </summary>
-    /// <remarks>
-    /// What the person made lives as long as their access as a whole. While another reason is in
-    /// force, their access never stopped, so only the reason and its audit rows go; otherwise the whole
-    /// of <see cref="StageAsync"/> runs, under the locks it asks of its caller.
-    /// </remarks>
-    public static async Task<IReadOnlyList<OAuthGrantRecord>?> ReplaceEndedAsync(
-        DbUnitOfWork unit,
-        TenantMembershipRepository members,
-        GrantRevocationService grantRevocation,
-        Guid tenantId,
-        Guid subjectId,
-        DateTime now,
-        CancellationToken ct)
-    {
-        if (await members.FindMemberAsync(tenantId, subjectId, ct) is not { DirectReason: { } direct } existing)
-            return [];
-        if (!MembershipLiveness.HasEnded(direct.AccessEndsAt, now))
-            return null;
-
-        if (existing.HeldReasons.Any(r => r.Kind != MembershipReasonKind.Direct && !MembershipLiveness.HasEnded(r.AccessEndsAt, now)))
-        {
-            if ((await members.RemoveMemberUnlessLastOwnerAsync(tenantId, existing.Id, MembershipEndHow.Replaced, now, ct)).Outcome
-                != OwnerGuardedChange.Changed)
-                return null;
-            await unit.Context.SaveChangesAsync(ct);
-            return [];
-        }
-
-        var (outcome, grants) = await StageAsync(
-            unit, members, grantRevocation, tenantId, existing, MembershipEndHow.Replaced, now, ct);
-        return outcome == OwnerGuardedChange.Changed ? grants : null;
-    }
 }

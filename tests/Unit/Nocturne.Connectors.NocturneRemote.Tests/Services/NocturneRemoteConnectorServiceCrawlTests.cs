@@ -12,6 +12,7 @@ using Nocturne.Connectors.NocturneRemote.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -44,6 +45,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             .Which.Should().StartWith($"Failed to sync {SyncDataType.Glucose}");
         result.ItemsSynced.Should().BeEmpty(
             "a range the sync could not read through must stay unreported rather than claim a count");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
         fixture.PublishedGlucose.Should().HaveCount(2);
         fixture.Marks.Should().Contain(nameof(SyncDataType.Glucose), new DateTime(2026, 1, 3, 8, 0, 0, DateTimeKind.Utc));
     }
@@ -615,6 +617,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             .Which.Should().StartWith($"Failed to sync {SyncDataType.Food}")
             .And.Contain("HTTP 403 Forbidden",
                 "a refused scope is the failure a tenant can act on, and they cannot read the logs");
+        result.Reason.Should().Be(ConnectorSyncReason.AccessRefused);
         result.ItemsSynced.Should().BeEmpty(
             "a rejected fetch never reached the remote, so it cannot report that there were no foods");
     }
@@ -1459,10 +1462,13 @@ public class NocturneRemoteConnectorServiceCrawlTests
         private readonly bool _honoursWindow;
         private readonly bool _capped;
 
-        internal IReadOnlyList<string> Ids => _records.Select(r => r.Id).ToList();
+        /// <summary>The records' ids as the mirror publishes them: under its prefix, since each is an exercise span.</summary>
+        internal IReadOnlyList<string> Ids => _records.Select(r => Mirrored(r.Id)).ToList();
 
         internal IReadOnlyList<string> IdsFrom(DateTime from) =>
-            _records.Where(r => r.At >= from).Select(r => r.Id).ToList();
+            _records.Where(r => r.At >= from).Select(r => Mirrored(r.Id)).ToList();
+
+        private static string Mirrored(string id) => $"nocturneremote_{id}";
 
         /// <summary>The time of the record at <paramref name="index"/>, one second below the one above it.</summary>
         internal static DateTime At(int index) => Newest.AddSeconds(-index);
@@ -1767,10 +1773,10 @@ public class NocturneRemoteConnectorServiceCrawlTests
             CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Be("Authentication failed");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInSecretRefused, "a 401 proves the remote refused the token");
         handler.Requests.Should().ContainSingle("the auth probe has one attempt and a 401 ends the run");
         result.Errors.Should().ContainSingle()
-            .Which.Should().Be($"Authentication failed for {DataSources.NocturneRemoteConnector}");
+            .Which.Should().Be($"Sign-in failed: {ConnectorSyncReason.SignInSecretRefused}");
         handler.Requests.Should().NotContain(url => url.Contains(NocturneRemoteConstants.Boluses),
             "a rejected credential fails the run before the enabled types are reached");
     }
@@ -1790,6 +1796,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().NotContain("HTTP 503");
         result.Errors.Single().Should().Contain("invalid start");
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
     }
 
     [Fact]
@@ -1807,6 +1814,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
 
         result.Success.Should().BeFalse();
         result.Message.Should().Be("The remote Nocturne instance at https://remote.example did not answer: TLS handshake failed");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
         result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
     }
 

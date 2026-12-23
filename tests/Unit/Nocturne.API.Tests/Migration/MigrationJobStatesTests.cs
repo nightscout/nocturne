@@ -1,7 +1,7 @@
 using FluentAssertions;
 using Nocturne.API.Services;
-using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Migration;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.API.Tests.Migration;
 
@@ -50,16 +50,4 @@ public class MigrationJobStatesTests
     [InlineData(ConnectorResetJobState.Interrupted, false)]
     public void ConnectorReset_IsLive_ClassifiesEachState(ConnectorResetJobState state, bool expected) =>
         state.IsLive().Should().Be(expected);
-
-    [Fact]
-    public void RestartSweep_ReadsTheLiveNamesOfEachJobTable()
-    {
-        BackgroundJobLiveStates.ByTable.Should().ContainSingle();
-        BackgroundJobLiveStates.ByTable["connector_reset_jobs"].Should().BeEquivalentTo(ConnectorResetJobStates.LiveNames);
-    }
-
-    /// <summary>A live migration run is resumed by its job, which a sweep marking it Interrupted would end.</summary>
-    [Fact]
-    public void RestartSweep_LeavesMigrationRunsToTheirJob() =>
-        BackgroundJobLiveStates.ByTable.Should().NotContainKey("migration_runs");
 }

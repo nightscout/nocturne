@@ -12,6 +12,7 @@ using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Platform;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services;
+using Nocturne.API.Tests.RateLimiting;
 using Nocturne.API.Tests.TestDoubles;
 
 namespace Nocturne.API.Tests.Controllers.V4.Platform;
@@ -451,7 +452,7 @@ public class SupportControllerIssueTests : IDisposable
         var policy = relay.GetCustomAttribute<EnableRateLimitingAttribute>()!.PolicyName;
         policy.Should().Be(ActionMethod(nameof(SupportController.CreateIssue))
             .GetCustomAttribute<EnableRateLimitingAttribute>()!.PolicyName);
-        ServiceRegistrationExtensions.ClientAddressPolicies.Select(p => p.Policy).Should().Contain(policy!);
+        FixedWindowPolicyLookup.ClientAddressPolicyNames().Should().Contain(policy!);
     }
 
     [Fact]

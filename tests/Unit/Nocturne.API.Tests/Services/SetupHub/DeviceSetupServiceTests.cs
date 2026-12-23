@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -26,12 +27,13 @@ using Xunit;
 
 namespace Nocturne.API.Tests.Services.SetupHub;
 
-public class DeviceSetupServiceTests
+public class DeviceSetupServiceTests : IDisposable
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private const string Owner = "owner-subject";
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 10, 29, 3, 0, 0, TimeSpan.Zero));
+    private readonly SqliteTestDatabase _sqlite = TestDbContextFactory.CreateSqlite();
     private readonly NocturneDbContext _db;
     private readonly DeviceSetupService _service;
     private readonly Mock<IDeviceReattributionService> _reattribution = new();
@@ -43,8 +45,7 @@ public class DeviceSetupServiceTests
 
     public DeviceSetupServiceTests()
     {
-        _db = TestDbContextFactory.CreateInMemoryContext($"device_setup_{Guid.NewGuid()}");
-        _db.TenantId = TenantId;
+        _db = _sqlite.CreateContext(TenantId);
         _db.Tenants.Add(new TenantEntity { Id = TenantId, Slug = "own", DisplayName = "Own" });
         _db.SaveChanges();
 
@@ -69,6 +70,12 @@ public class DeviceSetupServiceTests
         _therapySettings.Setup(t => t.GetActionTimeAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Profile5h);
         _therapySettings.Setup(t => t.GetTimezoneAsync(null, It.IsAny<CancellationToken>())).ReturnsAsync("Pacific/Auckland");
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        _sqlite.Dispose();
     }
 
     private Task<DeviceSetup> Setup() => _service.GetAsync(CancellationToken.None);
@@ -356,6 +363,29 @@ public class DeviceSetupServiceTests
         (g7.IsCurrent, g7.StartDate, g7.EndDate).Should().Be((true, (DateOnly?)today, (DateOnly?)null));
     }
 
+    /// <summary>It is still 29 October in UTC when the patient's day is the 30th.</summary>
+    [Theory]
+    [InlineData("2026-10-01", "2026-10-30")]
+    [InlineData("2026-10-30", "2026-10-30")]
+    [InlineData("2026-11-05", "2026-11-05")]
+    public async Task AReplacedDevice_EndsOnTheLaterOfThePatientsTodayAndItsStart(string start, string end)
+    {
+        _clock.Advance(TimeSpan.FromHours(10));
+        await _service.ConfirmDeviceAsync("dexcom-g6", null, CancellationToken.None);
+        _db.ChangeTracker.Clear();
+        _db.PatientDevices.Single().StartDate = DateOnly.Parse(start, CultureInfo.InvariantCulture);
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+
+        await _service.ConfirmDeviceAsync("dexcom-g7", null, CancellationToken.None);
+
+        _db.ChangeTracker.Clear();
+        var replaced = _db.PatientDevices.Single(d => d.CatalogId == "dexcom-g6");
+        (replaced.IsCurrent, replaced.EndDate).Should()
+            .Be((false, (DateOnly?)DateOnly.Parse(end, CultureInfo.InvariantCulture)));
+        _db.PatientDevices.Single(d => d.CatalogId == "dexcom-g7").StartDate.Should().Be(new DateOnly(2026, 10, 30));
+    }
+
     [Fact]
     public async Task TheActionTimeShown_IsTheOneTheResolverUses()
     {
@@ -371,7 +401,7 @@ public class DeviceSetupServiceTests
     public async Task Confirm_RefusesWhatIsNotInTheCatalogue()
     {
         await _service.Invoking(s => s.ConfirmDeviceAsync("dexcom-g99", null, CancellationToken.None))
-            .Should().ThrowAsync<SetupInputException>().WithMessage("'dexcom-g99' is not a CGM or pump in the device catalogue.");
+            .Should().ThrowAsync<InputRefusedException>().WithMessage("'dexcom-g99' is not a CGM or pump in the device catalogue.");
     }
 
     [Fact]
@@ -452,7 +482,7 @@ public class DeviceSetupServiceTests
         setup.OtherInsulins.Select(i => i.Name).Should().Equal("Humalog U10");
 
         await _service.Invoking(s => s.RemoveInsulinAsync("novorapid", CancellationToken.None))
-            .Should().ThrowAsync<SetupConflictException>().WithMessage("This insulin was on record before; change it in patient settings.");
+            .Should().ThrowAsync<ConflictRefusedException>().WithMessage("This insulin was on record before; change it in patient settings.");
         (await Setup()).Insulins.Should().HaveCount(2);
     }
 
@@ -460,7 +490,7 @@ public class DeviceSetupServiceTests
     public async Task AddInsulin_RefusesWhatIsNotOnTheList()
     {
         await _service.Invoking(s => s.AddInsulinAsync("humalog-u10", CancellationToken.None))
-            .Should().ThrowAsync<SetupInputException>().WithMessage("'humalog-u10' is not on the insulin list.");
+            .Should().ThrowAsync<InputRefusedException>().WithMessage("'humalog-u10' is not on the insulin list.");
     }
 
     [Fact]
@@ -473,7 +503,7 @@ public class DeviceSetupServiceTests
         (await Setup()).TakesNoInsulin.Should().BeFalse();
 
         await _service.Invoking(s => s.SetTakesNoInsulinAsync(true, CancellationToken.None))
-            .Should().ThrowAsync<SetupConflictException>().WithMessage("An insulin is on record; remove it before answering none.");
+            .Should().ThrowAsync<ConflictRefusedException>().WithMessage("An insulin is on record; remove it before answering none.");
     }
 
     [Fact]
@@ -584,7 +614,7 @@ public class DeviceSetupServiceTests
         });
 
         await _service.Invoking(s => s.RemoveTrackerAsync(TrackerOfferKind.Sensor, CancellationToken.None))
-            .Should().ThrowAsync<SetupConflictException>().WithMessage("This tracker was there before; change it in tracker settings.");
+            .Should().ThrowAsync<ConflictRefusedException>().WithMessage("This tracker was there before; change it in tracker settings.");
         await _service.AddTrackerAsync(TrackerOfferKind.Sensor, "Another", Owner, CancellationToken.None);
 
         _db.TrackerDefinitions.Should().ContainSingle().Which.Id.Should().Be(mine.Id);
@@ -743,7 +773,7 @@ public class DeviceSetupServiceTests
     public async Task ATrackerForADeviceNotOnRecord_IsRefused()
     {
         await _service.Invoking(s => s.AddTrackerAsync(TrackerOfferKind.Pod, "Pod", Owner, CancellationToken.None))
-            .Should().ThrowAsync<SetupInputException>().WithMessage("No Pod tracker is offered for the recorded devices.");
+            .Should().ThrowAsync<InputRefusedException>().WithMessage("No Pod tracker is offered for the recorded devices.");
     }
 
     [Fact]

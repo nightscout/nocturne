@@ -92,7 +92,7 @@
       {/if}
     </p>
     <a
-      href={resolve("settings/integrations/discord")}
+      href={resolve("settings/integrations/chat")}
       class="px-6 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
     >
       Back to settings
@@ -108,7 +108,7 @@
       (label <code>{linked.label}</code>). Run <code>/bg</code> in Discord to get started.
     </p>
     <a
-      href={resolve("settings/integrations/discord")}
+      href={resolve("settings/integrations/chat")}
       class="px-6 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
     >
       Back to settings
@@ -119,11 +119,11 @@
   {:else if installedGuild}
     <h1 class="text-2xl font-bold">Bot added to your Discord server</h1>
     <p class="text-muted-foreground max-w-md">
-      Nocturne Relay added the Nocturne bot to your Discord server. Run <code>/bg</code> there to get
-      started.
+      Nocturne Relay added the Nocturne bot to your Discord server. Run <code>/bg</code> there to
+      get started.
     </p>
     <a
-      href={resolve("settings/integrations/discord")}
+      href={resolve("settings/integrations/chat")}
       class="px-6 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
     >
       Back to settings
@@ -135,7 +135,7 @@
       Discord account again from Settings.
     </p>
     <a
-      href={resolve("settings/integrations/discord")}
+      href={resolve("settings/integrations/chat")}
       class="px-6 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
     >
       Back to settings

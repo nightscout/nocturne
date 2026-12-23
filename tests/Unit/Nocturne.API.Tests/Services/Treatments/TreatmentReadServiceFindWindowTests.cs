@@ -69,6 +69,6 @@ public class TreatmentReadServiceFindWindowTests
             Mock.Of<ITreatmentDecomposer>(),
             TestLegacyRepositories.Of(),
             Mock.Of<IStateSpanService>(),
-            new NeverSentUpstream(),
+            new NothingSentRecords(),
             logger);
 }

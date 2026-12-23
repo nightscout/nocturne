@@ -54,9 +54,9 @@
       {@const Icon = categoryIcons[cat.id]}
       <Tabs.Trigger value={cat.id}>
         <Icon class="h-5 w-5 {cat.colorClass}" />
-        <span class="text-center text-xs leading-tight font-medium"
-          >{entryCategoryName(cat.id)}</span
-        >
+        <span class="text-center text-xs leading-tight font-medium">
+          {entryCategoryName(cat.id)}
+        </span>
         <Badge variant="secondary" size="sm">
           {categoryCounts[cat.id]}
         </Badge>

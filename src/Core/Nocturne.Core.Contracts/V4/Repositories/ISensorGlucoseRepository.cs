@@ -75,6 +75,13 @@ public interface ISensorGlucoseRepository
         string? source = null, GlucoseStreams streams = GlucoseStreams.Canonical);
 
     /// <summary>
+    /// The newest reading with a usable value (<see cref="SensorGlucoseQualityRules.HasUsableValue"/>)
+    /// timestamped in [<paramref name="from"/>, <paramref name="to"/>], or null.
+    /// </summary>
+    Task<SensorGlucose?> GetLatestUsableAsync(
+        DateTime from, DateTime to, string? source, GlucoseStreams streams, CancellationToken ct = default);
+
+    /// <summary>
     /// Counts the readings <see cref="GetTrustedAsync"/> pages through with its default source and
     /// streams: every source, the canonical stream.
     /// </summary>
@@ -172,13 +179,21 @@ public interface ISensorGlucoseRepository
 
     /// <summary>
     /// Recomputes which stream every bucket of the tenant's history shows, writing only readings whose
-    /// stored decision is out of date.
+    /// stored decision is out of date. A reading the walk makes canonical has its modified stamp moved
+    /// when <paramref name="stampPromoted"/>, or when the tenant's <see cref="RecomputeStreamsRequestedJob"/>
+    /// is due or held, so a modified-since reader is sent it.
     /// </summary>
     /// <returns>The number of readings whose decision changed.</returns>
-    Task<int> RecomputeStreamsAsync(CancellationToken ct = default);
+    Task<int> RecomputeStreamsAsync(bool stampPromoted, CancellationToken ct = default);
 
-    /// <summary>The <c>job_ledger</c> name of the per-tenant job that runs <see cref="RecomputeStreamsAsync"/>.</summary>
+    /// <summary>The <c>job_ledger</c> name of the per-tenant daily job that runs <see cref="RecomputeStreamsAsync"/> with stamping.</summary>
     const string RecomputeStreamsJob = "glucose-stream-recompute";
+
+    /// <summary>The <c>job_ledger</c> name of the on-request job a person's change asks for, which runs <see cref="RecomputeStreamsAsync"/> with stamping.</summary>
+    const string RecomputeStreamsRequestedJob = "glucose-stream-recompute-requested";
+
+    /// <summary>The <c>job_ledger</c> name of the on-request job a repair asks for, which runs <see cref="RecomputeStreamsAsync"/> without stamping.</summary>
+    const string RecomputeStreamsRepairJob = "glucose-stream-recompute-repair";
 
     /// <summary>Retrieve all <see cref="SensorGlucose"/> records sharing the same correlation identifier.</summary>
     /// <param name="correlationId">Correlation ID linking related records.</param>

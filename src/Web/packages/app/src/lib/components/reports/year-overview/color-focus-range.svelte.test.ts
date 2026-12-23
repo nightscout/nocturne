@@ -38,7 +38,7 @@ const gradient = (id = "color-focus-track") =>
 
 describe("year overview color focus", () => {
   it("keeps a boundary at a color endpoint in a separate hit lane", async () => {
-    render(Harness, {
+    await render(Harness, {
       glucose: true,
       metricLabel: "Avg glucose",
       initialRange: [70, 180],
@@ -51,22 +51,22 @@ describe("year overview color focus", () => {
   });
 
   it("explains the minimum for an unbounded color range", async () => {
-    render(Harness);
+    await render(Harness);
     await page.getByRole("spinbutton", { name: "TDD low color position" }).fill("-1");
-    await expect.element(page.getByRole("alert")).toHaveTextContent("at or above 0 U");
+    await expect.element(page.getByRole("alert")).toMatchTextContent("at or above 0 U");
   });
   it("shows only the focus window until a color boundary is added", async () => {
-    render(Harness);
+    await render(Harness);
     await expect.element(minimumInput()).toHaveValue(0);
     await expect.element(maximumInput()).toHaveValue(500);
     expect(page.getByRole("slider").elements()).toHaveLength(4);
-    await expect.element(selected("window")).toHaveTextContent("null");
+    await expect.element(selected("window")).toMatchTextContent("null");
   });
 
   it("reuses base steps when only the window changes", async () => {
     const precision = vi.spyOn(Number.prototype, "toPrecision");
     try {
-      const screen = render(Harness);
+      const screen = await render(Harness);
       await expect.element(maximumInput()).toHaveValue(500);
       const initialConversions = precision.mock.calls.length;
       expect(initialConversions).toBeGreaterThan(1000);
@@ -86,12 +86,12 @@ describe("year overview color focus", () => {
   });
 
   it("spans the ramp across the color range within an outlier-sized axis", async () => {
-    render(Harness);
+    await render(Harness);
     await rangeInput("low").fill("10");
     await rangeInput("high").fill("70");
 
-    await expect.element(selected("range")).toHaveTextContent("[10,70]");
-    await expect.element(selected("window")).toHaveTextContent("null");
+    await expect.element(selected("range")).toMatchTextContent("[10,70]");
+    await expect.element(selected("window")).toMatchTextContent("null");
     await expect.element(rangeSlider("low")).toHaveAttribute("aria-valuenow", "10");
     await expect.element(rangeSlider("high")).toHaveAttribute("aria-valuenow", "70");
     await expect.element(rangeSlider("high")).toHaveAttribute("aria-valuemax", "500");
@@ -100,7 +100,7 @@ describe("year overview color focus", () => {
   });
 
   it("places each window value above its own handle", async () => {
-    render(Harness, { initialWindow: [100, 400] });
+    await render(Harness, { initialWindow: [100, 400] });
     const track = elementOf(
       page.getByTestId("color-focus-track"),
       HTMLElement
@@ -114,15 +114,19 @@ describe("year overview color focus", () => {
   });
 
   it("adds a boundary that pins the color already there, then warps the ramp when moved", async () => {
-    render(Harness, { initialWindow: [10, 70], initialRange: [10, 70] });
+    await render(Harness, { initialWindow: [10, 70], initialRange: [10, 70] });
     const before = gradient();
     await addBoundary().click();
 
     await expect.element(boundaryInput(1)).toHaveValue(40);
-    await expect.element(selected("boundaries")).toHaveTextContent('[{"value":40,"position":0.5}]');
+    await expect
+      .element(selected("boundaries"))
+      .toMatchTextContent('[{"value":40,"position":0.5}]');
 
     await boundaryInput(1).fill("20");
-    await expect.element(selected("boundaries")).toHaveTextContent('[{"value":20,"position":0.5}]');
+    await expect
+      .element(selected("boundaries"))
+      .toMatchTextContent('[{"value":20,"position":0.5}]');
     await expect.element(boundarySlider(1)).toHaveAttribute("aria-valuenow", "20");
     expect(gradient()).not.toBe(before);
 
@@ -132,19 +136,19 @@ describe("year overview color focus", () => {
   });
 
   it("leaves an automatic window automatic when a boundary is added, so later data is not dimmed", async () => {
-    const screen = render(Harness);
+    const screen = await render(Harness);
     await addBoundary().click();
-    await expect.element(selected("window")).toHaveTextContent("null");
+    await expect.element(selected("window")).toMatchTextContent("null");
     await expect
       .element(selected("boundaries"))
-      .toHaveTextContent('[{"value":250,"position":0.5}]');
+      .toMatchTextContent('[{"value":250,"position":0.5}]');
     await screen.rerender({ observedMax: 800 });
     await expect.element(maximumInput()).toHaveValue(800);
     await expect.element(boundaryInput(1)).toHaveValue(250);
   });
 
   it("disables adding a boundary when none fits", async () => {
-    render(Harness, {
+    await render(Harness, {
       glucose: true,
       metricLabel: "Avg Glucose",
       initialWindow: [100, 102],
@@ -154,7 +158,7 @@ describe("year overview color focus", () => {
   });
 
   it("keeps a boundary between its neighbours, and lets the window move past boundaries", async () => {
-    render(Harness, {
+    await render(Harness, {
       initialWindow: [10, 70],
       initialBoundaries: [
         { value: 20, position: 0.3 },
@@ -167,24 +171,27 @@ describe("year overview color focus", () => {
     }
     await expect
       .element(selected("boundaries"))
-      .toHaveTextContent('[{"value":20,"position":0.3},{"value":50,"position":0.6}]');
+      .toMatchTextContent('[{"value":20,"position":0.3},{"value":50,"position":0.6}]');
     await maximumInput().fill("45");
-    await expect.element(selected("window")).toHaveTextContent("[10,45]");
+    await expect.element(selected("window")).toMatchTextContent("[10,45]");
     await expect
       .element(selected("boundaries"))
-      .toHaveTextContent('[{"value":20,"position":0.3},{"value":50,"position":0.6}]');
+      .toMatchTextContent('[{"value":20,"position":0.3},{"value":50,"position":0.6}]');
     await expect.element(boundarySlider(2)).toHaveAttribute("aria-valuenow", "50");
   });
 
   it("removes a boundary and clears the list with the last one", async () => {
-    render(Harness, { initialWindow: [10, 70], initialBoundaries: [{ value: 20, position: 0.3 }] });
+    await render(Harness, {
+      initialWindow: [10, 70],
+      initialBoundaries: [{ value: 20, position: 0.3 }],
+    });
     await page.getByRole("button", { name: "Remove TDD color boundary 1" }).click();
-    await expect.element(selected("boundaries")).toHaveTextContent("null");
+    await expect.element(selected("boundaries")).toMatchTextContent("null");
     expect(page.getByRole("slider").elements()).toHaveLength(4);
   });
 
   it("moves handles by keyboard without crossing or collapsing the window", async () => {
-    render(Harness, { initialWindow: [10, 10.2] });
+    await render(Harness, { initialWindow: [10, 10.2] });
 
     elementOf(minimumSlider(), HTMLElement).focus();
     await userEvent.keyboard("{ArrowRight}");
@@ -195,14 +202,14 @@ describe("year overview color focus", () => {
     elementOf(maximumSlider(), HTMLElement).focus();
     await userEvent.keyboard("{ArrowLeft}{Home}");
     await expect.element(maximumSlider()).toHaveAttribute("aria-valuenow", "10.2");
-    await expect.element(selected("window")).toHaveTextContent("[10.1,10.2]");
+    await expect.element(selected("window")).toMatchTextContent("[10.1,10.2]");
   });
 
   it("drags the upper handle on the color bar at mobile width", async () => {
     const originalSize = [window.innerWidth, window.innerHeight] as const;
     await page.viewport(390, 700);
     try {
-      render(Harness, { initialWindow: [10, 70] });
+      await render(Harness, { initialWindow: [10, 70] });
       const track = page.getByTestId("color-focus-track");
       const bounds = elementOf(track, HTMLElement).getBoundingClientRect();
       expect(bounds.width).toBeGreaterThan(300);
@@ -228,7 +235,7 @@ describe("year overview color focus", () => {
   });
 
   it("moves the end colors with the outer dots and leaves the dimming window alone", async () => {
-    render(Harness, { initialWindow: [10, 70], initialRange: [0, 500] });
+    await render(Harness, { initialWindow: [10, 70], initialRange: [0, 500] });
     const fill = (element: Element) => getComputedStyle(element).backgroundColor;
     const swatch = (end: "low" | "high") =>
       elementOf(page.getByLabelText(`TDD ${end} end color`, { exact: true }), HTMLInputElement)
@@ -247,12 +254,12 @@ describe("year overview color focus", () => {
     const low = elementOf(rangeInput("low"), HTMLInputElement).valueAsNumber;
     expect(low).toBeGreaterThan(90);
     expect(low).toBeLessThan(110);
-    await expect.element(selected("window")).toHaveTextContent("[10,70]");
+    await expect.element(selected("window")).toMatchTextContent("[10,70]");
     expect(gradient()).not.toBe(before);
   });
 
   it("orders the row as the bar does and shows a saved boundary color outside the color range", async () => {
-    render(Harness, {
+    await render(Harness, {
       initialRange: [100, 300],
       initialBoundaries: [
         { value: 50, position: 0.3, color: "#ff0000" },
@@ -275,16 +282,16 @@ describe("year overview color focus", () => {
     expect(getComputedStyle(swatch.parentElement!).backgroundColor).toBe("rgb(255, 0, 0)");
     await expect.element(addBoundary()).toBeEnabled();
     await addBoundary().click();
-    await expect.element(selected("boundaries")).toHaveTextContent('"value":50');
+    await expect.element(selected("boundaries")).toMatchTextContent('"value":50');
     expect(JSON.parse(selected("boundaries").element().textContent!)).toHaveLength(3);
   });
 
   it("moves the dimming window without moving the colors", async () => {
-    render(Harness, { initialWindow: [10, 70] });
+    await render(Harness, { initialWindow: [10, 70] });
     const before = gradient();
     await minimumInput().fill("20");
-    await expect.element(selected("window")).toHaveTextContent("[20,70]");
-    await expect.element(selected("range")).toHaveTextContent("[10,70]");
+    await expect.element(selected("window")).toMatchTextContent("[20,70]");
+    await expect.element(selected("range")).toMatchTextContent("[10,70]");
     expect(gradient()).toBe(before);
   });
 
@@ -292,7 +299,7 @@ describe("year overview color focus", () => {
     const originalSize = [window.innerWidth, window.innerHeight] as const;
     await page.viewport(1400, 700);
     try {
-      render(Harness);
+      await render(Harness);
       const reset = elementOf(
         page.getByRole("button", { name: "Reset TDD color scale" }),
         HTMLElement
@@ -311,17 +318,17 @@ describe("year overview color focus", () => {
   it.each(["", "-1", "70", "80", "1e309"])(
     "rejects invalid minimum %j without changing the active colors",
     async (value) => {
-      render(Harness, { initialWindow: [10, 70] });
+      await render(Harness, { initialWindow: [10, 70] });
       await minimumInput().fill(value);
       await expect.element(minimumInput()).toHaveAttribute("aria-invalid", "true");
       await expect.element(page.getByRole("alert")).toBeVisible();
-      await expect.element(selected("window")).toHaveTextContent("[10,70]");
+      await expect.element(selected("window")).toMatchTextContent("[10,70]");
       await expect.element(minimumSlider()).toHaveAttribute("aria-valuenow", "10");
     }
   );
 
   it("rejects a TIR maximum above 100 percent", async () => {
-    render(Harness, {
+    await render(Harness, {
       metricLabel: "Time in Range",
       unit: "%",
       fixedMax: 100,
@@ -329,52 +336,55 @@ describe("year overview color focus", () => {
     });
     await maximumInput("Time in Range").fill("101");
     await expect.element(maximumInput("Time in Range")).toHaveAttribute("aria-invalid", "true");
-    await expect.element(page.getByRole("alert")).toHaveTextContent("between 0% and 100%");
-    await expect.element(selected("window")).toHaveTextContent("[10,70]");
+    await expect.element(page.getByRole("alert")).toMatchTextContent("between 0% and 100%");
+    await expect.element(selected("window")).toMatchTextContent("[10,70]");
   });
 
   it("resets the window and boundaries, clearing an invalid draft", async () => {
-    render(Harness, { initialWindow: [10, 70], initialBoundaries: [{ value: 20, position: 0.3 }] });
+    await render(Harness, {
+      initialWindow: [10, 70],
+      initialBoundaries: [{ value: 20, position: 0.3 }],
+    });
     await minimumInput().fill("600");
     await expect.element(page.getByRole("alert")).toBeVisible();
     await page.getByRole("button", { name: "Reset TDD color scale" }).click();
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
     await expect.element(minimumInput()).toHaveValue(0);
     await expect.element(maximumInput()).toHaveValue(500);
-    await expect.element(selected("window")).toHaveTextContent("null");
-    await expect.element(selected("boundaries")).toHaveTextContent("null");
+    await expect.element(selected("window")).toMatchTextContent("null");
+    await expect.element(selected("boundaries")).toMatchTextContent("null");
   });
 
   it("edits glucose in mmol/L while storing mg/dL, the ramp following the color range", async () => {
-    render(Harness, { glucose: true, units: "mmol", metricLabel: "Avg Glucose" });
+    await render(Harness, { glucose: true, units: "mmol", metricLabel: "Avg Glucose" });
     await expect.element(minimumInput("Avg Glucose")).toHaveValue(2.2);
     await expect.element(maximumInput("Avg Glucose")).toHaveValue(19.4);
     const before = gradient("glucose-color-track");
 
     await rangeInput("low", "Avg Glucose").fill("3.9");
-    await expect.element(selected("range")).toHaveTextContent("[70,350]");
+    await expect.element(selected("range")).toMatchTextContent("[70,350]");
     expect(gradient("glucose-color-track")).not.toBe(before);
 
     await addBoundary().click();
     await expect.element(boundaryInput(1, "Avg Glucose")).toHaveValue(11.7);
-    await expect.element(selected("range")).toHaveTextContent("[70,350]");
+    await expect.element(selected("range")).toMatchTextContent("[70,350]");
     await expect.element(boundaryInput(1, "Avg Glucose")).toHaveAttribute("step", "0.1");
   });
 
   it("colors a boundary and an end from the picker", async () => {
-    render(Harness);
+    await render(Harness);
     await addBoundary().click();
     pick("TDD color boundary 1 color", "#ff0000");
-    await expect.element(selected("boundaries")).toHaveTextContent('"color":"#ff0000"');
+    await expect.element(selected("boundaries")).toMatchTextContent('"color":"#ff0000"');
     expect(gradient()).toContain("#ff0000");
 
     pick("TDD high end color", "#00ff00");
-    await expect.element(selected("ends")).toHaveTextContent('{"high":"#00ff00"}');
+    await expect.element(selected("ends")).toMatchTextContent('{"high":"#00ff00"}');
     expect(gradient()).toContain("#00ff00");
   });
 
   it("offers no swap, and puts the labeled add button and the unit in the color row", async () => {
-    render(Harness, {
+    await render(Harness, {
       initialWindow: [10, 70],
       initialRange: [10, 70],
       initialBoundaries: [{ value: 20, position: 0.3 }],
@@ -392,10 +402,10 @@ describe("year overview color focus", () => {
   });
 
   it("clears chosen colors on reset", async () => {
-    render(Harness);
+    await render(Harness);
     pick("TDD low end color", "#123456");
-    await expect.element(selected("ends")).toHaveTextContent("#123456");
+    await expect.element(selected("ends")).toMatchTextContent("#123456");
     await page.getByRole("button", { name: "Reset TDD color scale" }).click();
-    await expect.element(selected("ends")).toHaveTextContent("{}");
+    await expect.element(selected("ends")).toMatchTextContent("{}");
   });
 });

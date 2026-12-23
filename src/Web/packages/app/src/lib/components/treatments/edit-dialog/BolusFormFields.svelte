@@ -7,7 +7,7 @@
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import Syringe from "@lucide/svelte/icons/syringe";
-  import { insulinCategoryLabels } from "#lib/components/patient/labels.js";
+  import { insulinCategoryLabels } from "#lib/components/patient/labels.svelte.js";
 
   interface Props {
     form: {
@@ -126,9 +126,7 @@
   <Label>Insulin</Label>
   {#if form.insulinType && !form.patientInsulinId}
     <div class="mb-1.5">
-      <Badge variant="secondary">
-        {form.insulinType} (unlinked)
-      </Badge>
+      <Badge variant="secondary">{form.insulinType} (unlinked)</Badge>
     </div>
   {/if}
   <Select.Root
@@ -150,7 +148,7 @@
             <div>{insulin.name}</div>
             <div class="text-xs text-muted-foreground">
               {(insulin.insulinCategory
-                ? insulinCategoryLabels[insulin.insulinCategory]
+                ? insulinCategoryLabels()[insulin.insulinCategory]
                 : undefined) ?? insulin.insulinCategory}
             </div>
           </div>

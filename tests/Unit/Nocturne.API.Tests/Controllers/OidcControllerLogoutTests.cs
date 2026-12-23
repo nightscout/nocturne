@@ -53,6 +53,7 @@ public class OidcControllerLogoutTests
             new Mock<ITenantRepository>().Object,
             new SignInCompletion(new Mock<ITotpService>().Object, tenantMembers.Object,
                 sessions.Object, subjects.Object, new Mock<IAuthAuditService>().Object),
+            new Mock<IOidcProviderGrantService>().Object,
             Mock.Of<IRelaySignIn>(),
             PendingIdentityLinks.OfferingNothing(),
             new EphemeralDataProtectionProvider(),

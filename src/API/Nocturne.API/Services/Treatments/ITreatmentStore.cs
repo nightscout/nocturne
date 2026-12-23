@@ -1,6 +1,7 @@
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.Treatments;
 
 namespace Nocturne.API.Services.Treatments;
@@ -91,11 +92,16 @@ internal interface ITreatmentStore
     /// landed when the batch ends in an exception it does not expect. A treatment that wrote nothing,
     /// such as one the user had deleted, is not received.
     /// </param>
+    /// <param name="mode">
+    /// <see cref="TreatmentWriteMode.Edit"/> for the halves of a meal an edit by id writes, which claim no
+    /// stored part; an upload claims as <see cref="ITreatmentDecomposer.DecomposeBatchAsync"/> does.
+    /// </param>
     Task<BulkWrite<Treatment>> CreateAsync(
         IReadOnlyList<Treatment> treatments,
         WriteOrigin origin,
         CancellationToken ct = default,
-        ICollection<StoredTreatment>? stored = null);
+        ICollection<StoredTreatment>? stored = null,
+        TreatmentWriteMode mode = TreatmentWriteMode.Upload);
 
     /// <summary>
     /// What <see cref="GetByIdAsync"/> serves for each of <paramref name="stored"/> once the batch is
@@ -104,18 +110,28 @@ internal interface ITreatmentStore
     /// at, however many there are. A <see cref="StoredTreatment.Unnamed"/>, and a named one that read
     /// does not serve under its id, is resolved by its id alone, as <see cref="GetByIdAsync"/> resolves it.
     /// </summary>
-    /// <returns>An entry is <c>null</c> when reads serve nothing for that treatment.</returns>
-    Task<IReadOnlyList<Treatment?>> ReadBackAsync(
+    Task<TreatmentReadBack> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct = default);
+
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedCopiesAsync"/>
+    Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
+
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>
+    Task<ServedReshape> ReadReshapedAsync(
+        LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default);
 
     /// <summary>
     /// Updates an existing treatment by ID, propagating changes to V4 tables.
     /// </summary>
     /// <param name="id">The identifier as received from the client.</param>
     /// <param name="treatment">The updated <see cref="Treatment"/> data.</param>
+    /// <param name="mode">
+    /// <see cref="TreatmentWriteMode.Edit"/> for an edit by id, which claims no stored part;
+    /// <see cref="TreatmentWriteMode.Upload"/> for the replace of a same-event upload, which claims as any upload.
+    /// </param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The updated <see cref="Treatment"/>, or <c>null</c> if not found.</returns>
-    Task<Treatment?> UpdateAsync(string id, Treatment treatment, CancellationToken ct = default);
+    Task<Treatment?> UpdateAsync(string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes a treatment by ID, removing corresponding V4 decomposed records.
@@ -150,14 +166,20 @@ internal abstract record StoredTreatment(Treatment Created)
     /// </summary>
     public bool Updated { get; init; }
 
-    /// <summary>
-    /// Whether the treatment is one the Nightscout connector pulled. Its record may keep another
-    /// uploader's data source.
-    /// </summary>
-    public bool Pulled { get; init; }
-
     /// <summary>The data source of the record that names the treatment.</summary>
     public string? Source { get; init; }
+
+    /// <summary>The row of the record that names the treatment, or <c>null</c> when none does.</summary>
+    public StoredTreatmentRow? NamedBy { get; init; }
+
+    /// <summary>The records the create left stored for the treatment, but for its state span.</summary>
+    public IReadOnlyList<IV4Record> Records { get; init; } = [];
+
+    /// <summary>The rows the create inserted for the treatment.</summary>
+    public IReadOnlyList<Guid> InsertedRows { get; init; } = [];
+
+    /// <summary>The stored rows the create wrote over for the treatment.</summary>
+    public IReadOnlyList<Guid> UpdatedRows { get; init; } = [];
 
     /// <summary>
     /// A temp basal, mapped from the record <paramref name="RecordId"/> as written. A later write of
@@ -188,7 +210,8 @@ internal abstract record StoredTreatment(Treatment Created)
 /// </param>
 /// <param name="UpstreamLegacyIds">
 /// The legacy ids of the deleted records whose upstream copy write-back may delete, as
-/// <see cref="LegacyTreatmentStore.UpstreamCopiesMayBeDeletedAsync"/> decides it; none for a state span.
+/// <see cref="LegacyTreatmentStore.UpstreamCopiesMayBeDeletedAsync"/> decides it, and for a state span the treatment id
+/// it was written under when its own row holds a send upstream accepted.
 /// </param>
 internal sealed record TreatmentDeletion(Treatment? Served, IReadOnlyList<string> UpstreamLegacyIds)
 {

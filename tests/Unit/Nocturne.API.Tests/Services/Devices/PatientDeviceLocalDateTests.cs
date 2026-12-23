@@ -177,12 +177,11 @@ public class PatientDeviceLocalDateTests
             Mock.Of<ITempBasalRepository>(),
             Mock.Of<IDeviceEventRepository>(),
             Mock.Of<ISensorGlucoseRepository>(),
-            Mock.Of<ITargetRangeScheduleRepository>(),
-            Mock.Of<IActiveProfileResolver>(),
+            Mock.Of<ITargetRangeResolver>(),
             statistics.Object,
             aid.Object,
             deviceDates,
-            TimeProvider.System).ReadAsync(
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AidSystemMetricsReader>.Instance).ReadAsync(
                 from ?? new DateTime(2026, 5, 25, 0, 0, 0, DateTimeKind.Utc),
                 to ?? new DateTime(2026, 6, 20, 0, 0, 0, DateTimeKind.Utc),
                 CancellationToken.None);

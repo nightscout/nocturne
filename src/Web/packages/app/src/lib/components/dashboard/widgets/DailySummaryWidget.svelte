@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import WidgetCard from "./WidgetCard.svelte";
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
-  import { getMultiPeriodStatistics } from "#lib/api/generated/statistics.generated.remote.js";
-  import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { tileStatistics } from "../tile-statistics.svelte";
+  import StatisticsReadFailed from "./StatisticsReadFailed.svelte";
   import { GlycemicVariabilityStatus } from "#lib/api/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getUnitLabel, bgText, wholePercent } from "#lib/utils/formatting.js";
@@ -33,18 +32,14 @@
     },
   };
 
-  // Fetched after hydration, as the other statistics widgets do, so a slow query cannot block SSR.
-  let statsPromise = $state<ReturnType<typeof getMultiPeriodStatistics> | null>(null);
-  onMount(() => {
-    statsPromise = getMultiPeriodStatistics();
-  });
+  const statistics = tileStatistics();
 </script>
 
 <WidgetCard title="Last 24h summary">
-  {#if !statsPromise}
+  {#if !statistics.current}
     <WidgetStatSkeleton shape="summary" />
   {:else}
-    {#await statsPromise}
+    {#await statistics.current}
       <WidgetStatSkeleton shape="summary" />
     {:then stats}
       {@const day = stats?.lastDay}
@@ -71,12 +66,8 @@
           </div>
 
           <div class="flex justify-between text-xs text-muted-foreground">
-            <span>
-              ↓ {bgText(basic.min ?? 0, units)}
-            </span>
-            <span>
-              ↑ {bgText(basic.max ?? 0, units)}
-            </span>
+            <span>↓ {bgText(basic.min ?? 0, units)}</span>
+            <span>↑ {bgText(basic.max ?? 0, units)}</span>
           </div>
 
           {#if status}
@@ -98,11 +89,11 @@
           <p class="text-xs">No data in the last 24h</p>
         </div>
       {/if}
-    {:catch err}
-      <div class="flex flex-col items-center justify-center text-muted-foreground py-4">
-        <p class="text-xs">Failed to load data</p>
-        <p class="text-xs text-destructive">{remoteErrorMessage(err, "Try again.")}</p>
-      </div>
+    {:catch error}
+      <StatisticsReadFailed
+        {error}
+        message="Could not load the daily summary. Reload the page to try again."
+      />
     {/await}
   {/if}
 </WidgetCard>

@@ -32,6 +32,18 @@ public interface IDataEventSink<in T>
     Task OnUpdatedAsync(T item, CancellationToken ct = default) => Task.CompletedTask;
 
     /// <summary>
+    /// Called at most once per write, before the other calls for it, with what the write changed of the documents
+    /// reads serve: those a client does not hold yet, those it holds under the same id, and those reads serve no
+    /// more. They differ from the records created, updated and deleted when a record is served together with others
+    /// or as one of several copies. Called only for <c>Treatment</c> sinks. A sink that keeps a client's documents
+    /// equal to a read overrides it in place of <see cref="OnCreatedAsync(IReadOnlyList{T}, CancellationToken)"/>,
+    /// <see cref="OnUpdatedAsync"/> and <see cref="OnDeletedAsync"/>.
+    /// </summary>
+    Task OnServedChangedAsync(
+        IReadOnlyList<T> created, IReadOnlyList<T> updated, IReadOnlyList<T> removed, CancellationToken ct = default) =>
+        Task.CompletedTask;
+
+    /// <summary>
     /// Called after a record has been deleted.
     /// </summary>
     /// <param name="item">The deleted record, or <c>null</c> if it was not available.</param>

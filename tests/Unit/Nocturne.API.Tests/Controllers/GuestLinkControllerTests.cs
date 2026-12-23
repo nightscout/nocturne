@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Extensions;
+using Nocturne.API.Middleware;
 using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Tests.Infrastructure;
@@ -27,6 +28,7 @@ public class GuestLinkControllerTests : IDisposable
 {
     private readonly NocturneDbContext _dbContext;
     private readonly GuestLinkController _controller;
+    private readonly GuestSessionHandler _handler;
     private readonly Guid _tenantId = Guid.CreateVersion7();
     private readonly Guid _subjectId = Guid.CreateVersion7();
 
@@ -51,14 +53,14 @@ public class GuestLinkControllerTests : IDisposable
             TimeProvider.System,
             NullLogger<GuestLinkService>.Instance);
 
-        var handler = new GuestSessionHandler(
+        _handler = new GuestSessionHandler(
             new EphemeralDataProtectionProvider(),
             Mock.Of<IServiceScopeFactory>(),
             new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())),
             TimeProvider.System,
             NullLogger<GuestSessionHandler>.Instance);
 
-        _controller = new GuestLinkController(service, handler);
+        _controller = new GuestLinkController(service, _handler);
     }
 
     private void BuildContext(IReadOnlySet<string> grantedScopes)
@@ -165,6 +167,38 @@ public class GuestLinkControllerTests : IDisposable
         (await _dbContext.OAuthGrants.IgnoreQueryFilters().CountAsync()).Should().Be(0);
         _controller.GetGuestLinkScopeOptions().Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<GuestLinkScopeOptions>().Which.Available.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CreateGuestLink_ByAMemberRemovedBeforeTheLinkIsStored_Returns403()
+    {
+        BuildMixedContext(new GrantCeiling(new HashSet<string> { Scope.GlucoseRead, Scope.SharingGuest }, null, false));
+        var http = _controller.HttpContext;
+        http.Items["AuthContext"] = new AuthContext
+        {
+            IsAuthenticated = true,
+            AuthType = AuthType.OAuthAccessToken,
+            SubjectId = _subjectId,
+            TenantId = _tenantId,
+        };
+        var access = new TenantMemberAccess(new HashSet<string> { Scope.GlucoseRead, Scope.SharingGuest }, false, null);
+        new RequestMembership(_subjectId, _tenantId, new MembershipFacts(Guid.CreateVersion7(), access, access, null)).StoreOn(http);
+        var service = new Mock<IGuestLinkService>();
+        service
+            .Setup(s => s.CreateGuestLinkAsync(
+                _subjectId, new CredentialMaker(_subjectId, null, ReadAsMember: true), "Removed", It.IsAny<string>(),
+                It.IsAny<IReadOnlySet<string>>(), It.Is<CallerStanding?>(c => c!.SubjectId == _subjectId),
+                It.IsAny<IEnumerable<string>?>(), false, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new MemberAccessChangedException());
+        var controller = new GuestLinkController(service.Object, _handler) { ControllerContext = _controller.ControllerContext };
+
+        var result = await controller.CreateGuestLink(new CreateGuestLinkRequest("Removed", [Scope.GlucoseRead]), CancellationToken.None);
+
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        var details = problem.Value.Should().BeOfType<ProblemDetails>().Subject;
+        details.Detail.Should().Be(HttpContextExtensions.CallerAccessChangedDetail);
+        details.Title.Should().Be("Forbidden");
     }
 
     public void Dispose() => _dbContext.Dispose();

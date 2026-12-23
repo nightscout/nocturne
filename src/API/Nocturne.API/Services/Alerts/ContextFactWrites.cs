@@ -48,8 +48,8 @@ internal static class ContextFactWrites
     /// <param name="MovesWithClock">
     /// The fact changes with no write: insulin and carbs on board decay, a temp basal or a scheduled
     /// basal depletes the reservoir estimate, a forecast ages, and the tenant's calendar and the
-    /// target-range schedule entry follow the local clock (a <c>glucose_bucket</c> reads
-    /// <see cref="TimeZone"/> for that reason, and <see cref="TargetRange"/> is that entry).
+    /// target-range schedule entry (<see cref="TargetRange"/>, which places a <c>glucose_bucket</c>) follow
+    /// the local clock.
     /// <see cref="StateSpans"/>, <see cref="Trackers"/>, <see cref="Sleep"/> and <see cref="DoNotDisturb"/>
     /// are read as active at the evaluation's instant: a span, a run, a session or a window ends, and one
     /// recorded ahead starts, at an instant the context does not carry.
@@ -62,7 +62,10 @@ internal static class ContextFactWrites
     /// <see cref="ApsDetermination"/> is moved only by an APS snapshot write, and goes stale at an
     /// instant the engine reports as a next change, so it does not move with the clock either.
     /// <see cref="TargetRange"/> is the schedule entry in effect, which changes at a schedule boundary
-    /// with no write; the engine knows no boundary, so a rule that names a target never waits.
+    /// with no write. The engine reports the boundary the context names, and the sweep evaluates a rule
+    /// that reads the range and no clock there (<see cref="Engines.RuleTrees.FollowsTargetRange"/>). A rule
+    /// on the wall clock does not wait for it: a failed read of the range names no boundary, and the next
+    /// run then reads it again.
     /// <see cref="GlucoseSeries"/> is moved only by a reading write, including one that leaves the newest
     /// reading as it was: a late reading inside the window fills a hole. Its window ends at the newest
     /// reading, not at the clock, and the reading going stale is a next change the engine reports, as
@@ -107,7 +110,8 @@ internal static class ContextFactWrites
     /// <see cref="SleepSession"/>, a <see cref="FluidIntake"/>, an <see cref="AlertExcursion"/>, and a Do Not Disturb window
     /// (<see cref="DndWindowRecord"/>) or the schedule in the tenant's alert settings
     /// (<see cref="TenantAlertSettingsSnapshot"/>). A <see cref="PatientRecord"/> announces only when its
-    /// timezone changes, the one field of it a fact reads.
+    /// timezone changes, the one field of it a fact reads. A <see cref="StateSpan"/> can be a pump suspension, which is
+    /// a temp basal of 0 U/h where no record covers it.
     /// </remarks>
     public static readonly IReadOnlyDictionary<Type, string[]> MovedBy = new Dictionary<Type, string[]>
     {
@@ -126,13 +130,14 @@ internal static class ContextFactWrites
         [typeof(UploaderSnapshot)] = [Uploader, Transmitter],
         [typeof(SensorStateReport)] = [SensorState],
         [typeof(DeviceEvent)] = [DeviceAges, Pump],
+        [typeof(SitePlacement)] = [],
         [typeof(ProfileActivation)] = [StateSpans, TimeZone, Glucose, Insulin, Carbs, Pump, Predictions, TargetRange, DoNotDisturb],
         [typeof(TherapySettings)] = [TimeZone, Insulin, Carbs, Predictions, TargetRange, DoNotDisturb],
         [typeof(BasalSchedule)] = [Insulin, Pump, Predictions],
         [typeof(CarbRatioSchedule)] = [Carbs, Predictions],
         [typeof(SensitivitySchedule)] = [Insulin, Carbs, Predictions],
         [typeof(TargetRangeSchedule)] = [Glucose, Predictions, TargetRange],
-        [typeof(StateSpan)] = [StateSpans],
+        [typeof(StateSpan)] = [StateSpans, Insulin],
         [typeof(TrackerDefinition)] = [Trackers],
         [typeof(TrackerInstance)] = [Trackers],
         [typeof(SleepSession)] = [Sleep],

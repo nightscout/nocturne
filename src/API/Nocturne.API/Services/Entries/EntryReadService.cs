@@ -24,6 +24,7 @@ internal class EntryReadService : IEntryStore
     private readonly IMeterGlucoseRepository _mgRepo;
     private readonly ICalibrationRepository _calRepo;
     private readonly DemoReadScope _demoData;
+    private readonly IDecomposedEntryKeys _keys;
     private readonly ILogger<EntryReadService> _logger;
 
     /// <summary>
@@ -34,12 +35,14 @@ internal class EntryReadService : IEntryStore
         IMeterGlucoseRepository mgRepo,
         ICalibrationRepository calRepo,
         DemoReadScope demoData,
+        IDecomposedEntryKeys keys,
         ILogger<EntryReadService> logger)
     {
         _sgRepo = sgRepo;
         _mgRepo = mgRepo;
         _calRepo = calRepo;
         _demoData = demoData;
+        _keys = keys;
         _logger = logger;
     }
 
@@ -172,11 +175,15 @@ internal class EntryReadService : IEntryStore
     }
 
     /// <inheritdoc />
-    public async Task<Entry?> GetCurrentAsync(CancellationToken ct = default)
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout serves the newest entry by date, so one dated hours ahead is
+    /// current there until its date passes; a reading dated after <paramref name="notAfter"/> is not.
+    /// </remarks>
+    public async Task<Entry?> GetCurrentAsync(DateTime notAfter, CancellationToken ct = default)
     {
         var (source, excludeDemo) = ResolveDemoFilter();
         var results = await _sgRepo.GetForEntriesAsync(
-            from: null, to: null, device: null, source: source,
+            from: null, to: notAfter, device: null, source: source,
             limit: 1, offset: 0, descending: true, ct: ct, streams: Canonical(excludeDemo));
 
         var sg = results.FirstOrDefault();
@@ -237,13 +244,13 @@ internal class EntryReadService : IEntryStore
                 ?? await GetByLegacyIdAsync(MongoObjectId.Coerce(id)!, ct);
 
         // A non-UUID id is either a legacy/AAPS-supplied ObjectId (stored as LegacyId) or a 24-hex
-        // ObjectId we derived from the record's UUID; resolve the latter via its uuid prefix range.
+        // ObjectId we served for a record's own uuid or its uuid legacy id; resolve those by prefix.
         var byLegacy = await GetByLegacyIdAsync(id, ct);
         if (byLegacy != null)
             return byLegacy;
 
         if (MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high))
-            return await GetByGuidRangeAsync(low, high, ct);
+            return await GetByGuidRangeAsync(low, high, ct) ?? await GetByLegacyIdUuidPrefixAsync(id, ct);
 
         return null;
     }
@@ -254,7 +261,8 @@ internal class EntryReadService : IEntryStore
     /// <see cref="GetStoredByIdAsync"/> looks it up. A live untrusted sgv is named as one the system
     /// deleted, since the legacy reads serve it as deleted (<see cref="GetByIdAsync"/>). A delete never
     /// reaches that name: it deletes the live reading first, and the tombstone writes act only on rows
-    /// already deleted.
+    /// already deleted. A tombstone of another type than a live reading the id reaches is the row an
+    /// edit moved that reading from, so it is not named.
     /// </remarks>
     public async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default)
     {
@@ -267,11 +275,19 @@ internal class EntryReadService : IEntryStore
             found.AddRange(await _calRepo.GetTombstonesAsync(key, ct));
         }
 
-        if (await GetStoredByIdAsync(id, ct) is SensorGlucose withheld && !withheld.IsTrusted())
+        var live = await GetStoredByIdAsync(id, ct);
+        if (live is SensorGlucose withheld && !withheld.IsTrusted())
             found.Add(new StoredTombstone(SensorGlucoseEntity.TableName, withheld.Id, withheld.CorrelationId, DeletedByUser: false));
 
-        return [.. found.DistinctBy(t => (t.Table, t.Id))];
+        return [.. found.Where(t => live is null || t.Table == TableOf(live)).DistinctBy(t => (t.Table, t.Id))];
     }
+
+    private static string TableOf(IV4Record record) => record switch
+    {
+        SensorGlucose => SensorGlucoseEntity.TableName,
+        MeterGlucose => MeterGlucoseEntity.TableName,
+        _ => CalibrationEntity.TableName,
+    };
 
     /// <inheritdoc />
     public async Task<Entry?> CheckDuplicateAsync(string? device, string type, long mills,
@@ -493,8 +509,9 @@ internal class EntryReadService : IEntryStore
     /// <see cref="ResolveDemoFilter"/> sets it. The sgv page holds only the canonical stream's live
     /// readings (<see cref="ISensorGlucoseRepository.GetCanonicalModifiedSinceAsync"/>), and every
     /// deleted or untrusted one, delivered with <c>isValid: false</c>: the reading it was may have been delivered
-    /// while it won, and a client that never saw it ignores the delete. Each bucket a deleted reading
-    /// leaves also sends its canonical reading again (<see cref="CanonicalSuccessorsAsync"/>).
+    /// while it won, and a client that never saw it ignores the delete. A deleted row an edit moved its
+    /// reading from is not delivered while that reading is live (<see cref="MovedAsync"/>). Each bucket a
+    /// deleted reading leaves also sends its canonical reading again (<see cref="CanonicalSuccessorsAsync"/>).
     /// </summary>
     private async Task<List<Entry>> VisibleHistoryEntriesAsync(
         IReadOnlyList<HistoryRecord<IV4Record>> page, string? source, bool excludeDemo, CancellationToken ct)
@@ -505,7 +522,8 @@ internal class EntryReadService : IEntryStore
                 : !excludeDemo || !DataSources.IsEphemeral(r.Record.DataSource))
             .ToList();
 
-        var entries = visible.Select(ToEntry).ToList();
+        var moved = await MovedAsync([.. visible.Where(r => r.Deleted).Select(r => r.Record)], ct);
+        var entries = visible.Where(r => !moved.Contains(r.Record.Id)).Select(ToEntry).ToList();
 
         var inPage = page.Select(r => r.Record.Id).ToHashSet();
         var deleted = visible.Where(r => r.Deleted).Select(r => r.Record).OfType<SensorGlucose>().ToList();
@@ -520,6 +538,68 @@ internal class EntryReadService : IEntryStore
 
         return entries.OrderBy(e => e.SrvModified).ToList();
     }
+
+    /// <summary>
+    /// The ids of the deleted rows of <paramref name="page"/> an edit that changed the type retired
+    /// (<see cref="V4.EntryDecomposer"/>): those whose served id a live reading of another type holds, written
+    /// after the delete, as a move writes the reading after it retires the row. A client that read their
+    /// delete would drop that reading. A delete written after the live reading of another type, as of an
+    /// invalid upload of the id, is a delete of its own type and is delivered.
+    /// </summary>
+    /// <remarks>
+    /// A move writes the reading under the retired row's correlation id, so only a row whose correlation id a
+    /// live reading of another type holds can be one, and only those have their served ids resolved.
+    /// </remarks>
+    private async Task<HashSet<Guid>> MovedAsync(IReadOnlyList<IV4Record> page, CancellationToken ct)
+    {
+        List<Guid> correlationIds = [.. page.Select(r => r.CorrelationId).OfType<Guid>().Distinct()];
+        if (correlationIds.Count == 0)
+            return [];
+        var held = await _keys.GetLiveTypesByCorrelationIdAsync(correlationIds, ct);
+        List<IV4Record> deleted =
+        [
+            .. page.Where(r => r.CorrelationId is { } correlationId
+                && held.TryGetValue(correlationId, out var types)
+                && types.Any(t => t != EntryTypeOf(r))),
+        ];
+        if (deleted.Count == 0)
+            return [];
+
+        List<string> served = [.. deleted.Select(ServedIdOf).Distinct(StringComparer.Ordinal)];
+        List<string> keyed =
+        [
+            .. deleted.Select(r => r.LegacyId).OfType<string>().Where(id => !MongoObjectId.IsObjectId(id))
+                .Distinct(StringComparer.Ordinal),
+        ];
+        var live = new List<IV4Record>();
+        live.AddRange(await _sgRepo.GetByServedIdsAsync(served, ct));
+        live.AddRange(await _mgRepo.GetByServedIdsAsync(served, ct));
+        live.AddRange(await _calRepo.GetByServedIdsAsync(served, ct));
+        if (keyed.Count > 0)
+        {
+            live.AddRange(await _sgRepo.GetByLegacyIdsAsync(keyed, ct));
+            live.AddRange(await _mgRepo.GetByLegacyIdsAsync(keyed, ct));
+            live.AddRange(await _calRepo.GetByLegacyIdsAsync(keyed, ct));
+        }
+
+        return
+        [
+            .. deleted.Where(d => live.Any(h => ServedIdOf(h) == ServedIdOf(d)
+                    && h.GetType() != d.GetType()
+                    && h.ModifiedAt > d.ModifiedAt))
+                .Select(d => d.Id),
+        ];
+    }
+
+    private static string EntryTypeOf(IV4Record record) => record switch
+    {
+        SensorGlucose => "sgv",
+        MeterGlucose => "mbg",
+        _ => "cal",
+    };
+
+    private static string ServedIdOf(IV4Record record) =>
+        MongoObjectId.Coerce(EntryProjection.ServedId(record.Id, record.LegacyId))!;
 
     /// <summary>
     /// The live canonical reading of every bucket one of the <paramref name="deleted"/> readings
@@ -700,6 +780,11 @@ internal class EntryReadService : IEntryStore
         => await _sgRepo.GetByGuidRangeAsync(low, high, ct) as IV4Record
             ?? await _mgRepo.GetByGuidRangeAsync(low, high, ct) as IV4Record
             ?? await _calRepo.GetByGuidRangeAsync(low, high, ct);
+
+    private async Task<IV4Record?> GetByLegacyIdUuidPrefixAsync(string objectId, CancellationToken ct)
+        => await _sgRepo.GetByLegacyIdUuidPrefixAsync(objectId, ct) as IV4Record
+            ?? await _mgRepo.GetByLegacyIdUuidPrefixAsync(objectId, ct) as IV4Record
+            ?? await _calRepo.GetByLegacyIdUuidPrefixAsync(objectId, ct);
 
     #endregion
 

@@ -13,7 +13,15 @@ using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services;
 
-public record FieldDefinition(string Name, string Label, bool Required, string? DefaultValue = null);
+/// <param name="Plain">
+/// The field holds no secret: a summary returns its value, and saving it blank clears it. A field
+/// not marked is a secret: a summary only names it, and saving it blank keeps the stored value.
+/// </param>
+/// <param name="Value">
+/// In a summary, a plain field's stored value, or the default in force while none is stored. Always
+/// null for a secret.
+/// </param>
+public record FieldDefinition(string Name, string Label, bool Required, bool Plain = false, string? Value = null);
 
 public class PlatformSettingsSummary
 {
@@ -42,21 +50,21 @@ public class PlatformSettingsService
     };
 
     /// <summary>
-    /// Per-category field definitions. Each field is (name, label, required).
+    /// Per-category field definitions.
     /// </summary>
     private static readonly Dictionary<string, List<FieldDefinition>> CategorySchemas = new()
     {
         [GoogleHealthPlatformSettings.Category] =
         [
-            new("clientId", "Client ID", true),
+            new("clientId", "Client ID", true, Plain: true),
             new("clientSecret", "Client secret", true),
-            new("redirectUri", "Callback URL", true),
+            new("redirectUri", "Callback URL", true, Plain: true),
         ],
         ["discord"] =
         [
             new("botToken", "Bot Token", true),
-            new("publicKey", "Public Key", true),
-            new("applicationId", "Application ID", true),
+            new("publicKey", "Public Key", true, Plain: true),
+            new("applicationId", "Application ID", true, Plain: true),
             // Optional: only needed for the in-app "Link my Discord account"
             // OAuth2 flow. The bot itself works without it (users link via
             // the /connect command). Application ID doubles as the client ID.
@@ -77,18 +85,18 @@ public class PlatformSettingsService
         [
             new("accessToken", "Access Token", true),
             new("appSecret", "App Secret", true),
-            new("phoneNumberId", "Phone Number ID", true),
+            new("phoneNumberId", "Phone Number ID", true, Plain: true),
             new("verifyToken", "Verify Token", true),
             // The approved utility template alerts are sent as outside the 24-hour customer service
             // window. Without one, such alerts are recorded failed.
-            new("alertTemplateName", "Alert Template Name", false),
-            new("alertTemplateLanguage", "Alert Template Language", false),
+            new("alertTemplateName", "Alert Template Name", false, Plain: true),
+            new("alertTemplateLanguage", "Alert Template Language", false, Plain: true),
         ],
         ["resend"] =
         [
             new("apiKey", "API Key", true),
-            new("fromAddress", "From Address", true),
-            new("fromName", "From Name", false),
+            new("fromAddress", "From Address", true, Plain: true),
+            new("fromName", "From Name", false, Plain: true),
             new("webhookSecret", "Webhook Secret", false),
         ],
     };
@@ -120,11 +128,6 @@ public class PlatformSettingsService
 
     public static bool IsValidCategory(string category) => CategorySchemas.ContainsKey(category);
 
-    private static HashSet<string> GetValidFieldNames(string category)
-        => CategorySchemas.TryGetValue(category, out var fields)
-            ? fields.Select(f => f.Name).ToHashSet()
-            : [];
-
     /// <summary>Errors for supplied values that do not match their field's format; blank values are skipped.</summary>
     public static Dictionary<string, string> ValidateFormats(string category, IReadOnlyDictionary<string, string> fields)
     {
@@ -149,34 +152,41 @@ public class PlatformSettingsService
 
     private List<FieldDefinition> SummaryFields(string category, PlatformSettingsEntity? entity)
     {
-        if (category != GoogleHealthPlatformSettings.Category) return CategorySchemas[category];
-        var redirectUri = GoogleHealthPlatformSettings.DefaultRedirectUri(_baseDomain.Value);
-        if (_encryption.IsConfigured && entity is not null)
-        {
-            var encrypted = SecretMap.Parse(entity.EncryptedJson);
-            redirectUri = _encryption.DecryptSecrets(encrypted).GetValueOrDefault("redirectUri")?.Trim() is { Length: > 0 } stored
-                ? stored
-                : redirectUri;
-        }
-        return CategorySchemas[category].Select(field => field.Name == "redirectUri"
-            ? field with { DefaultValue = redirectUri } : field).ToList();
+        var stored = entity is null ? [] : SecretMap.Parse(entity.EncryptedJson);
+        return CategorySchemas[category]
+            .Select(field => field.Plain ? field with { Value = PlainValue(category, field.Name, stored) } : field)
+            .ToList();
     }
+
+    private string? PlainValue(string category, string field, Dictionary<string, string> stored)
+    {
+        if (_encryption.TryDecrypt(stored.GetValueOrDefault(field), out var value) && !string.IsNullOrWhiteSpace(value))
+            return value;
+        return DefaultOf(category, field);
+    }
+
+    /// <summary>The value a blank field takes, or null when it has none.</summary>
+    private string? DefaultOf(string category, string field) =>
+        (category, field) == (GoogleHealthPlatformSettings.Category, "redirectUri") &&
+        GoogleHealthPlatformSettings.DefaultRedirectUri(_baseDomain.Value) is { Length: > 0 } callback
+            ? callback
+            : null;
+
+    private PlatformSettingsSummary Summarize(string category, PlatformSettingsEntity? entity) => new()
+    {
+        Category = category,
+        Enabled = entity?.Enabled ?? false,
+        ConfiguredFields = entity?.ConfiguredFields ?? [],
+        Fields = SummaryFields(category, entity),
+    };
 
     public async Task<List<PlatformSettingsSummary>> GetAllAsync()
     {
         await using var db = await _contexts.CreateAsync();
         var entities = await db.PlatformSettings.AsNoTracking().ToListAsync();
-        return CategorySchemas.Keys.Select(category =>
-        {
-            var entity = entities.FirstOrDefault(e => e.Category == category);
-            return new PlatformSettingsSummary
-            {
-                Category = category,
-                Enabled = entity?.Enabled ?? false,
-                ConfiguredFields = entity?.ConfiguredFields ?? [],
-                Fields = SummaryFields(category, entity),
-            };
-        }).ToList();
+        return CategorySchemas.Keys
+            .Select(category => Summarize(category, entities.FirstOrDefault(e => e.Category == category)))
+            .ToList();
     }
 
     public async Task<PlatformSettingsSummary?> GetAsync(string category)
@@ -185,13 +195,7 @@ public class PlatformSettingsService
         if (!IsValidCategory(category)) return null;
         var entity = await db.PlatformSettings.AsNoTracking()
             .FirstOrDefaultAsync(e => e.Category == category);
-        return new PlatformSettingsSummary
-        {
-            Category = category,
-            Enabled = entity?.Enabled ?? false,
-            ConfiguredFields = entity?.ConfiguredFields ?? [],
-            Fields = SummaryFields(category, entity),
-        };
+        return Summarize(category, entity);
     }
 
     /// <summary>Decrypted credentials for one category, or null when absent or encryption is off.</summary>
@@ -236,6 +240,11 @@ public class PlatformSettingsService
         return results;
     }
 
+    /// <summary>
+    /// Saves the supplied fields over the stored ones; a field left out keeps its stored value. What a
+    /// blank value does depends on <see cref="FieldDefinition.Plain"/>; a required plain field with no
+    /// default cannot be cleared, whether or not the category is enabled.
+    /// </summary>
     public async Task<(bool Success, Dictionary<string, string>? Errors)> UpsertAsync(
         string category, bool enabled, Dictionary<string, string> fields)
     {
@@ -244,47 +253,46 @@ public class PlatformSettingsService
             return (false, new() { ["category"] = "Unknown category" });
 
         if (!_encryption.IsConfigured)
-            return (false, new() { ["_"] = "Instance encryption key is not configured. Set the instance key before saving credentials." });
+            throw new SecretEncryptionNotConfiguredException();
 
         var schema = CategorySchemas[category];
-        var validFieldNames = GetValidFieldNames(category);
 
         var entity = await db.PlatformSettings
             .FirstOrDefaultAsync(e => e.Category == category);
 
-        // Merge: non-empty incoming fields overwrite, empty fields preserve existing
-        var existing = entity is null
+        var merged = entity is null
             ? new Dictionary<string, string>()
             : _encryption.DecryptSecrets(SecretMap.Parse(entity.EncryptedJson));
-
-        var merged = new Dictionary<string, string>(existing);
-        foreach (var (key, value) in fields)
+        var cleared = new HashSet<string>();
+        foreach (var field in schema)
         {
-            if (!validFieldNames.Contains(key))
-                continue; // Strip unknown keys
+            if (!fields.TryGetValue(field.Name, out var value)) continue;
 
             if (!string.IsNullOrWhiteSpace(value))
-                merged[key] = category == GoogleHealthPlatformSettings.Category ? value.Trim() : value;
+                merged[field.Name] = field.Plain || category == GoogleHealthPlatformSettings.Category ? value.Trim() : value;
+            else if (field.Plain)
+            {
+                merged.Remove(field.Name);
+                cleared.Add(field.Name);
+            }
         }
 
-        if (category == GoogleHealthPlatformSettings.Category &&
-            string.IsNullOrWhiteSpace(merged.GetValueOrDefault("redirectUri")) &&
-            GoogleHealthPlatformSettings.DefaultRedirectUri(_baseDomain.Value) is { Length: > 0 } callback)
-            merged["redirectUri"] = callback;
+        foreach (var field in schema)
+        {
+            if (string.IsNullOrWhiteSpace(merged.GetValueOrDefault(field.Name)) &&
+                DefaultOf(category, field.Name) is { } byDefault)
+                merged[field.Name] = byDefault;
+        }
 
         var formatErrors = ValidateFormats(category, merged);
         if (formatErrors.Count > 0)
             return (false, formatErrors);
 
-        // Validate required fields against merged result when enabling
         var errors = new Dictionary<string, string>();
-        if (enabled)
+        foreach (var field in schema.Where(f => f.Required && (enabled || cleared.Contains(f.Name))))
         {
-            foreach (var field in schema.Where(f => f.Required))
-            {
-                if (!merged.TryGetValue(field.Name, out var val) || string.IsNullOrWhiteSpace(val))
-                    errors[field.Name] = $"{field.Label} is required";
-            }
+            if (string.IsNullOrWhiteSpace(merged.GetValueOrDefault(field.Name)))
+                errors[field.Name] = $"{field.Label} is required";
         }
 
         if (errors.Count > 0)

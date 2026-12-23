@@ -75,8 +75,8 @@ public class MigrationSourceAddressTests
             ["subjects", "entries", "treatments", "profile", "devicestatus", "food"],
             nightscoutUrl: nightscoutUrl);
 
-        status.State.Should().Be(MigrationJobState.Completed, status.ErrorMessage);
-        status.CollectionProgress.Values.Should().OnlyContain(c => c.FailureReason == null);
+        status.State.Should().Be(MigrationJobState.Completed);
+        status.CollectionProgress.Values.Should().OnlyContain(c => c.FailureCause == null);
         status.CollectionProgress["entries"].DocumentsMigrated.Should().Be(1);
 
         var paths = source.Requests.Select(u => u.AbsolutePath).ToList();
@@ -112,7 +112,7 @@ public class MigrationSourceAddressTests
             ["subjects", "entries", "treatments", "profile", "devicestatus", "food"],
             nightscoutUrl: "https://example-nightscout.invalid/nightscout/?token=synthetic-token&key=proxy");
 
-        status.State.Should().Be(MigrationJobState.Completed, status.ErrorMessage);
+        status.State.Should().Be(MigrationJobState.Completed);
         source.Requests.Should().HaveCountGreaterThan(5).And.OnlyContain(u =>
             u.AbsolutePath.StartsWith(Prefix + "/api/", StringComparison.Ordinal)
             && !u.AbsolutePath.Contains("token")
@@ -145,7 +145,7 @@ public class MigrationSourceAddressTests
             NightscoutUrl = "https://example-nightscout.invalid/nightscout?token=synthetic-token#section",
         });
 
-        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.IsSuccess.Should().BeTrue();
         result.SiteName.Should().Be("example-nightscout.invalid/…");
         source.Requests.Select(u => u.AbsoluteUri).Should().Equal(
             "https://example-nightscout.invalid/nightscout/api/v1/status?token=synthetic-token");
@@ -162,7 +162,7 @@ public class MigrationSourceAddressTests
             provider, onCreated: null, ["entries", "profile"],
             nightscoutUrl: "https://example-nightscout.invalid/nightscout", apiSecret: "secret");
 
-        status.State.Should().Be(MigrationJobState.Completed, status.ErrorMessage);
+        status.State.Should().Be(MigrationJobState.Completed);
         source.CarriedSecret.Should().NotBeEmpty().And.OnlyContain(carried => carried);
     }
 
@@ -182,7 +182,7 @@ public class MigrationSourceAddressTests
             NightscoutUrl = nightscoutUrl,
         });
 
-        result.IsSuccess.Should().BeTrue(result.ErrorMessage);
+        result.IsSuccess.Should().BeTrue();
         result.SiteName.Should().Be("example-nightscout.invalid/…");
         source.Requests.Select(u => u.AbsoluteUri).Should().Equal(
             "https://example-nightscout.invalid/nightscout/api/v1/status");
@@ -204,7 +204,7 @@ public class MigrationSourceAddressTests
         });
 
         result.IsSuccess.Should().BeFalse();
-        result.ErrorMessage.Should().Be(NightscoutAddress.InvalidUrlMessage);
+        result.Failure.Should().Be(MigrationConnectionFailure.NightscoutUrlInvalid);
         source.Requests.Should().BeEmpty();
     }
 
@@ -214,11 +214,12 @@ public class MigrationSourceAddressTests
         var source = new PrefixedNightscout();
         await using var provider = MigrationJobHarness.BuildProvider(source);
 
+        var log = new ExceptionLog();
         var status = await MigrationJobHarness.RunAsync(
-            provider, onCreated: null, ["entries"], nightscoutUrl: "ftp://example-nightscout.invalid/nightscout");
+            provider, onCreated: null, ["entries"], log, nightscoutUrl: "ftp://example-nightscout.invalid/nightscout");
 
         status.State.Should().Be(MigrationJobState.Failed);
-        status.ErrorMessage.Should().Be(NightscoutAddress.InvalidUrlMessage);
+        log.Messages.Should().Contain(NightscoutAddress.InvalidUrlMessage);
         source.Requests.Should().BeEmpty();
     }
 
@@ -231,7 +232,7 @@ public class MigrationSourceAddressTests
         var status = await MigrationJobHarness.RunAsync(
             provider, onCreated: null, ["entries"], nightscoutUrl: "example-nightscout.invalid/nightscout");
 
-        status.State.Should().Be(MigrationJobState.Completed, status.ErrorMessage);
+        status.State.Should().Be(MigrationJobState.Completed);
         source.Requests.Should().OnlyContain(u =>
             u.AbsoluteUri.StartsWith("https://example-nightscout.invalid/nightscout/api/", StringComparison.Ordinal));
     }

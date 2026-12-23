@@ -16,6 +16,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// the history row only once the walk finishes, so a process killed during it runs it again on the
     /// next boot, and the walk finds only rows still stale.
     /// </remarks>
+    [WriteBackEffect(WriteBackEffect.ChangesSentDoseOrTimeLocally, "Truncates the time columns of the record tables (timestamp, start_timestamp, end_timestamp, predicted_start_timestamp, ended_at) to the millisecond. A time changes by under a millisecond, the precision Nightscout stores; no other field and no identity column.")]
     public partial class TruncateRecordTimesToTheMillisecond : Migration
     {
         /// <summary>Each V4 record table and the columns of its record times when this migration was written.</summary>

@@ -391,7 +391,7 @@ public class ClockFaceDataControllerTests
     private ClockFaceDataController Controller()
     {
         var data = new ClockFaceDataService(
-            _iobCob.Object, _charts.Object, Mock.Of<ISensorGlucoseRepository>(),
+            _iobCob.Object, CurrentBasalReaders.Over(InsulinDeliveryReaders.Over()), _charts.Object, Mock.Of<ISensorGlucoseRepository>(),
             Mock.Of<IStatisticsService>(), _trackers.Object, new ConfigurationBuilder().Build(),
             TimeProvider.System, NullLogger<ClockFaceDataService>.Instance);
         return new ClockFaceDataController(_faces.Object, data, _members.Object, SettableTenantAccessor.Resolved(_tenant))

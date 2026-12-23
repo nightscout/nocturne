@@ -11,6 +11,7 @@
     import SiteLink from "#lib/components/docs/install/SiteLink.svelte";
     import ApiCheck from "#lib/components/docs/site/ApiCheck.svelte";
     import { createInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
+    import { RESET_KEY_RING_SQL } from "#lib/components/docs/install/key-ring-reset.js";
     import envExample from "#lib/release/docker-compose/default.env.example?raw";
 
 
@@ -71,6 +72,10 @@
         ].join("\n"),
     );
     // @wc-ignore
+    const resetKeyRingCommand = $derived(
+        `${compose} exec nocturne-postgres-server psql -U nocturne -d nocturne -c '${RESET_KEY_RING_SQL}'`,
+    );
+    // @wc-ignore
     const removeLocalLogin = $derived(
         [
             `${compose} exec nocturne-postgres-server sh -c 'sed -i "1d" "$PGDATA/pg_hba.conf"'`,
@@ -89,7 +94,7 @@
 <div class="max-w-3xl">
     <h1 class="text-4xl font-bold tracking-tight mb-4">Lost the .env file</h1>
     <p class="text-lg text-muted-foreground mb-8">
-        The <code class={CODE}>.env</code> file holds the instance key and the database passwords
+        The <code class={CODE}>.env</code> file holds the instance key, the data protection key and the database passwords
         of your server. The database does not hold them, so a database backup cannot give them
         back. This guide makes new values and sets them in your database.
     </p>
@@ -111,6 +116,26 @@
         <li>Connectors stop until you enter their passwords again.</li>
         <li>Existing share links still work, but Nocturne cannot show them again. To see a link, make a new one.</li>
         <li>Everyone must sign in again.</li>
+    </ul>
+    <p class="text-muted-foreground mb-2">
+        You cannot recover <code class={CODE}>DATA_PROTECTION_KEY</code>. Nocturne does not start
+        with a new value until you delete the keys that the old value encrypted. This guide does
+        that. This loses:
+    </p>
+    <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
+        <li>
+            Authenticator app setups. Each person who used an authenticator app signs in without a
+            code until they set it up again. Trusted devices are removed.
+        </li>
+        <li>
+            The client secrets of sign-in providers (OIDC) that Nocturne stores. Sign-in through
+            such a provider fails until its client secret is entered again.
+        </li>
+        <li>
+            The identity of this server to other servers that link to it. Each of those servers must
+            approve the new identity.
+        </li>
+        <li>Guest-link sessions. Each guest needs a new guest link.</li>
     </ul>
     <p class="text-muted-foreground mb-4">
         Your glucose data, treatments and settings stay in the database. You can set new database
@@ -173,6 +198,11 @@
             <CodeBlock code={resetPasswords} class="mt-2" />
         </li>
         <li>
+            Delete the keys that the old <code class={CODE}>DATA_PROTECTION_KEY</code> encrypted, and
+            the data that only they can read:
+            <CodeBlock code={resetKeyRingCommand} class="mt-2" />
+        </li>
+        <li>
             Remove the line that you added:
             <CodeBlock code={removeLocalLogin} class="mt-2" />
         </li>
@@ -206,6 +236,11 @@
         <li>
             <strong class="text-foreground">Alert channels.</strong> Enter the secret of each
             Discord, webhook or other channel in your alerts at <SiteLink path="/alerts" />.
+        </li>
+        <li>
+            <strong class="text-foreground">Sign-in providers.</strong> A platform administrator
+            enters the client secret of each sign-in provider (OIDC) again. In Nocturne, go to
+            Settings, Administration, Identity providers, and edit each provider.
         </li>
         <li>
             <strong class="text-foreground">Share links.</strong> To see a share link again, make a

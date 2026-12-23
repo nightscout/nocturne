@@ -76,8 +76,9 @@
         saved={clinicalState?.guard.saved}
         error={clinicalState?.guard.submitError}
         focusError
-        disabled={!clinicalState?.record ||
-          (!clinicalState?.guard.dirty && !clinicalState?.weight.dirty)}
+        disabled={
+          !clinicalState?.record || (!clinicalState?.guard.dirty && !clinicalState?.weight.dirty)
+        }
       />
     </Card.Footer>
   </Card.Root>

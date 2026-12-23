@@ -223,7 +223,8 @@
       id="threshold-message-{index}"
       value={notification.description ?? ""}
       oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-        onChange({ description: e.currentTarget.value })}
+        onChange({ description: e.currentTarget.value })
+      }
       placeholder="The text of the notification"
     />
   </div>
