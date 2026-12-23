@@ -14,7 +14,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// </summary>
 public class StopMappingDiscrepancyTablesFixture : IAsyncLifetime
 {
-    private const string PriorMigration = "20261223191059_ClearUploaderNameSourceOnImportedStateSpans";
+    private const string PriorMigration = "20261223200158_RetireScopeClassBackfillJobV2";
 
     private const string PolicyIds = """
         SELECT string_agg(oid::text, ',' ORDER BY polrelid::regclass::text) FROM pg_policy
