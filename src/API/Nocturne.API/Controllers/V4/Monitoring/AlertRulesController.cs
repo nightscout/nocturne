@@ -956,7 +956,9 @@ public class AlertRulesController : ControllerBase
     /// </summary>
     private async Task<ActionResult?> RejectMissingAuxiliaryTargetsAsync(
         string? autoResolveParams, string? clientConfiguration, CancellationToken ct) =>
-        ConditionProblem(await _referenceService.FindMissingAuxiliaryTargetsAsync(autoResolveParams, clientConfiguration, ct));
+        await _referenceService.FindMissingAuxiliaryTargetsAsync(autoResolveParams, clientConfiguration, ct) is { } missing
+            ? ConditionProblem(missing)
+            : null;
 
     /// <summary>
     /// Returns a <c>400</c> when a channel waits for a level the rule's repeats never reach: each

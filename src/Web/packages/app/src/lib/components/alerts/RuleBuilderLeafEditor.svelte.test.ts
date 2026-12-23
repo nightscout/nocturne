@@ -591,9 +591,7 @@ describe("RuleBuilderLeafEditor forecast curve", () => {
     await expect.element(page.getByLabelText("Forecast curve")).toMatchTextContent("COB forecast");
     await expect
       .element(
-        page.getByText(
-          "If the loop does not send this curve, the rule waits and shows the cause."
-        )
+        page.getByText("If the loop does not send this curve, the rule waits and shows the cause.")
       )
       .toBeVisible();
   });

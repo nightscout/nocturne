@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Nocturne.Alerts.Corpus;
+using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Tests.Services.BackgroundServices;
 using Nocturne.Core.Contracts.Alerts;
@@ -101,5 +102,59 @@ public class AutoResolveSeamTests
 
         resolved.Type.Should().Be(ExcursionTransitionType.None);
         (await repository.GetTrackerStateAsync(RuleId)).Should().BeNull();
+    }
+
+    private static readonly Guid Other = Guid.Parse("00000000-0000-0000-0000-0000000000e2");
+
+    /// <summary>Resolves while <see cref="Other"/> is not firing, or while glucose is above 80.</summary>
+    private static readonly string WhileOtherIsQuiet =
+        """{"schema_version":2,"type":"composite","composite":{"operator":"or","conditions":[NODE,{"type":"threshold","threshold":{"operator":">","value":80}}]}}"""
+            .Replace("NODE", AlertStateTrees.NotFiring(Other).Replace("\"schema_version\":2,", ""));
+
+    private static AlertRule ReadingOther()
+    {
+        var rule = Rule();
+        rule.AutoResolveParams = WhileOtherIsQuiet;
+        return rule;
+    }
+
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_tree_that_reads_a_deleted_rule_never_resolves_with_a_reading_or_in_the_sweep(bool deleted)
+    {
+        var rule = ReadingOther();
+        var (engine, _) = Build(rule);
+        SensorContext At(decimal glucose) =>
+            Glucose(glucose) with { DeletedAlertRules = deleted ? new HashSet<Guid> { Other } : new HashSet<Guid>() };
+
+        var opened = await engine.EvaluateRuleAsync(Snapshot(rule), At(60), AlertEngineOptions.Default, CancellationToken.None);
+
+        opened.Transition.Type.Should().Be(ExcursionTransitionType.ExcursionOpened);
+        opened.AutoResolved.Should().Be(!deleted);
+        if (!deleted)
+            return;
+        (await engine.HoldsAsync(Snapshot(rule), At(60), CancellationToken.None)).Should().BeTrue();
+        (await engine.EvaluateAutoResolveAsync(Snapshot(rule), At(100), CancellationToken.None))
+            .Type.Should().Be(ExcursionTransitionType.None, "no part of the tree is used");
+        (await engine.EvaluateRuleAsync(Snapshot(rule), At(60), AlertEngineOptions.Default, CancellationToken.None))
+            .Transition.Type.Should().Be(ExcursionTransitionType.ExcursionContinues);
+    }
+
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Snooze_conditions_that_read_a_deleted_rule_do_not_hold(bool deleted)
+    {
+        var rule = Rule();
+        rule.ClientConfiguration = AlertStateTrees.Snoozing(Other);
+        var (engine, _) = Build(rule);
+
+        var holds = await engine.EvaluateSnoozeAsync(
+            RuleId, SmartSnoozeConditions.StoredConditions(rule.ClientConfiguration)!.Value,
+            Glucose(60) with { DeletedAlertRules = deleted ? new HashSet<Guid> { Other } : new HashSet<Guid>() },
+            CancellationToken.None);
+
+        holds.Should().Be(!deleted);
     }
 }
