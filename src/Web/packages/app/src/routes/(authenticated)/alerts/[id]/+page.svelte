@@ -68,6 +68,7 @@
   import HistoryCheck from "#lib/components/alerts/HistoryCheck.svelte";
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
   import AlertFallbacks from "#lib/components/alerts/AlertFallbacks.svelte";
+  import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
   import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
   import { severity } from "#lib/components/alerts/severity.js";
   import { endsLowCover, lastLowCoverMessage } from "#lib/components/alerts/lastLowCover.svelte.js";
@@ -804,6 +805,7 @@
                       </Button>
                     {/if}
                   </div>
+                  <AlertMetBy points={h.metBy} class="px-2 pb-1.5 text-muted-foreground" />
                   <AlertTimeline
                     timeline={h.timeline}
                     startedAt={h.startedAt}

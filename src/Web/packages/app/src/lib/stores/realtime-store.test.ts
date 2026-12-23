@@ -112,6 +112,7 @@ type TestStore = StoreInternals &
     RealtimeStore,
     | "connectionUnavailable"
     | "trackerHistoryRevision"
+    | "trackerActiveRevision"
     | "connectionPresentation"
     | "currentReservoir"
     | "currentLinkBatteryVoltage"
@@ -145,6 +146,8 @@ type TestStore = StoreInternals &
     | "readFailed"
     | "grantedScopes"
     | "lacksRowsSince"
+    | "readsLiveData"
+    | "awaitsFirstRead"
     | "lastUpdated"
     | "timeSinceReading"
   >;
@@ -1574,6 +1577,52 @@ describe("RealtimeStore tracker updates", () => {
       store.destroy();
     }
   );
+
+  it("applies a correction to a running instance and leaves the history", () => {
+    const store = makeStore();
+    store.trackerInstances = [trackerInstance("site"), trackerInstance("sensor")];
+
+    const corrected = trackerInstance("site", { definitionId: "left", definitionName: "Left" });
+    emit(store, { action: TrackerRealtimeAction.Update, instance: corrected });
+
+    expect(store.trackerInstances).toEqual([corrected, trackerInstance("sensor")]);
+    expect(store.trackerActiveRevision).toBe(1);
+    expect(store.trackerHistoryRevision).toBe(0);
+
+    store.destroy();
+  });
+
+  it("re-reads only the history when a completed instance is corrected", () => {
+    const store = makeStore();
+    store.trackerInstances = [trackerInstance("sensor")];
+
+    emit(store, {
+      action: TrackerRealtimeAction.Update,
+      instance: trackerInstance("site", { isActive: false, completedAt: "2026-09-21T10:00:00Z" }),
+    });
+
+    expect(store.trackerInstances).toEqual([trackerInstance("sensor")]);
+    expect(store.trackerActiveRevision).toBe(0);
+    expect(store.trackerHistoryRevision).toBe(1);
+
+    store.destroy();
+  });
+
+  it.each([
+    TrackerRealtimeAction.Create,
+    TrackerRealtimeAction.Reopen,
+    TrackerRealtimeAction.Ack,
+    TrackerRealtimeAction.Complete,
+    TrackerRealtimeAction.Delete,
+  ])("bumps the active revision on %s", (action) => {
+    const store = makeStore();
+
+    emit(store, { action, instance: trackerInstance("site") });
+
+    expect(store.trackerActiveRevision).toBe(1);
+
+    store.destroy();
+  });
 });
 
 describe("RealtimeStore tracker definition updates", () => {
@@ -2892,6 +2941,38 @@ describe("RealtimeStore starting reads", () => {
     expect(store.boluses).toEqual([record]);
     expect(store.isReady).toBe(true);
     expect(connect).toHaveBeenCalledTimes(1);
+    store.destroy();
+  });
+
+  it("waits for each list's first read until it lands, and for none where the store never starts", async () => {
+    const definitions = deferred<unknown[]>();
+    api.getTrackerDefinitions.mockReturnValueOnce(definitions.promise);
+    const { store } = connectingStore();
+    const early = ["glucose", "therapyState"] as const;
+    const late = [
+      "boluses",
+      "carbIntakes",
+      "bgChecks",
+      "notes",
+      "deviceEvents",
+      "trackers",
+      "notifications",
+    ] as const;
+    const awaited = () => [...early, ...late].filter((list) => store.awaitsFirstRead(list));
+
+    expect(awaited()).toEqual([]);
+    store.readsLiveData = () => true;
+    expect(awaited()).toEqual([...early, ...late]);
+
+    const initialized = store.initialize();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(awaited()).toEqual(late);
+    expect(store.awaitsFirstRead("glucose", "boluses")).toBe(true);
+
+    definitions.resolve([]);
+    await vi.advanceTimersByTimeAsync(0);
+    await initialized;
+    expect(awaited()).toEqual([]);
     store.destroy();
   });
 

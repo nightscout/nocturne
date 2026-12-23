@@ -194,6 +194,11 @@ public class StateSpanService : IStateSpanService
         => _repository.GetStateSpansKeyedOrEndingAsync(category, originalIds, endingAt, firstSuspensionAfter, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
+        IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)
+        => _repository.GetStateSpansKeyedAsync(originalIds, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingPastClampAsync(
         StateSpanCategory category,
         IReadOnlyCollection<string> originalIds,
@@ -224,6 +229,17 @@ public class StateSpanService : IStateSpanService
     /// <inheritdoc />
     public Task<bool> EraseWithdrawnAsync(Guid recordId, CancellationToken cancellationToken = default)
         => _repository.EraseWithdrawnAsync(recordId, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlySet<string>> GetDeletedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
+        => _repository.GetDeletedPumpSuspensionsAsync(keys, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> IsPumpSuspensionCorrectedAsync(
+        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
+        CancellationToken cancellationToken = default)
+        => _repository.IsPumpSuspensionCorrectedAsync(statusKeys, from, through, openSince, since, cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlySet<string>> GetTakenKeysAsync(

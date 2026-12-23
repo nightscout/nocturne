@@ -58,6 +58,7 @@ public class CredentialWriterGuardTests
         "IOAuthTokenService.GenerateAuthorizationCodeAsync",
         "IOAuthTokenRepository.StoreAuthorizationCodeAsync",
         "IOAuthTokenRepository.StoreRefreshTokenAsync",
+        "IOAuthTokenRepository.RedeemRefreshTokenAsync",
         "IOAuthTokenRepository.StoreDeviceCodeAsync",
         "IOAuthTokenRepository.ApproveDeviceCodeAsync",
         "IGuestLinkService.CreateGuestLinkAsync",
@@ -168,6 +169,7 @@ public class CredentialWriterGuardTests
             ["OAuthController.DeviceAuthorization"] =
                 "an anonymous client's request mints a pending code that holds nothing until DeviceApprove, which calls the refusal",
             ["CareLinkConnectController.Complete"] = "saves with no saver, so it adopts no Nightscout secret",
+            ["DevAdminController.AddMember"] = DevOnlyGate,
             ["DevAdminController.SeedTenant"] = DevOnlyGate,
             ["DevAdminController.EnterRecoveryMode"] = DevOnlyGate,
             ["SetupController.OwnerOptions"] = FirstRunGate,

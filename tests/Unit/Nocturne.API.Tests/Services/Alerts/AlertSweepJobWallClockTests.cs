@@ -17,6 +17,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -118,6 +119,144 @@ public class AlertSweepJobWallClockTests
 
         fixture.InstancesCreated.Should().Be(0);
         (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId)).Should().BeNull();
+    }
+
+    private const string BelowTarget = """{"schema_version": 2, "operator": "<", "value_from": {"fact": "target_low"}}""";
+
+    /// <summary>
+    /// The target range moves from 70 to 80 with glucose at 78 and no new reading: a rule over it that is
+    /// not on the wall clock opens at the first sweep at or after the boundary, and is evaluated there once.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(AlertConditionType.Threshold, BelowTarget)]
+    [InlineData(AlertConditionType.GlucoseBucket, """{"schema_version": 2, "buckets": ["low"]}""")]
+    [InlineData(AlertConditionType.Composite, """
+        {"schema_version": 2, "operator": "and", "conditions": [
+          {"type": "threshold", "threshold": {"operator": "<", "value_from": {"fact": "target_low"}}},
+          {"type": "threshold", "threshold": {"operator": ">", "value": 40}}
+        ]}
+        """)]
+    public async Task A_rule_over_the_target_range_changes_within_one_sweep_of_the_boundary(
+        AlertConditionType type, string condition)
+    {
+        var boundary = T0.AddMinutes(2);
+        var fixture = new Fixture(type, condition) { LatestMgdl = 78, TargetRisesAt = boundary };
+        await fixture.ReadingAt(T0);
+        fixture.Evaluations.Should().Be(1);
+
+        await fixture.SweepAt(boundary.AddSeconds(-1));
+        fixture.Evaluations.Should().Be(1, "the range has not moved");
+        fixture.InstancesCreated.Should().Be(0);
+
+        await fixture.SweepAt(boundary.AddSeconds(29));
+        fixture.InstancesCreated.Should().Be(1);
+        fixture.Evaluations.Should().Be(2);
+
+        await fixture.SweepAt(boundary.AddSeconds(59));
+        fixture.Evaluations.Should().Be(2, "it was evaluated past the boundary");
+    }
+
+    /// <summary>
+    /// An evaluation whose facts were read just before the boundary and decided just after it judged the
+    /// old range, so the rule is still due.
+    /// </summary>
+    [NativeFact]
+    public async Task A_boundary_that_falls_between_an_evaluations_read_and_its_decision_is_made_good()
+    {
+        var boundary = T0.AddMinutes(2);
+        var fixture = new Fixture(AlertConditionType.Threshold, BelowTarget)
+        {
+            LatestMgdl = 78,
+            TargetRisesAt = boundary,
+        };
+        fixture.FactsReadAt = boundary.AddMilliseconds(-20);
+        await fixture.ReadingAt(boundary.AddMilliseconds(30));
+        fixture.FactsReadAt = null;
+        fixture.InstancesCreated.Should().Be(0, "the range read was the old one");
+
+        await fixture.SweepAt(boundary.AddSeconds(20));
+
+        fixture.InstancesCreated.Should().Be(1);
+    }
+
+    [NativeFact]
+    public async Task A_boundary_that_passed_while_no_sweep_ran_is_made_good_by_the_first_one()
+    {
+        var fixture = new Fixture(AlertConditionType.Threshold, BelowTarget)
+        {
+            LatestMgdl = 78,
+            TargetRisesAt = T0.AddMinutes(2),
+        };
+        await fixture.ReadingAt(T0);
+        fixture.Restart();
+
+        await fixture.SweepAt(T0.AddMinutes(4));
+
+        fixture.InstancesCreated.Should().Be(1);
+    }
+
+    /// <summary>
+    /// In an outage the rule waits for the next reading, as "below 70" does: an evaluation at the boundary, or
+    /// a day on with no boundary, would only start a hold, whose bound sends a notice or closes an open alert.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(20)]
+    [InlineData(7 * 24 * 60)]
+    public async Task A_boundary_in_an_outage_starts_no_hold(int boundaryMinutes)
+    {
+        var fixture = new Fixture(AlertConditionType.Threshold, BelowTarget)
+        {
+            LatestMgdl = 78,
+            TargetRisesAt = T0.AddMinutes(boundaryMinutes),
+        };
+        await fixture.ReadingAt(T0);
+
+        foreach (var minutes in new[] { 21, 60, 25 * 60, 50 * 60 })
+            await fixture.SweepAt(T0.AddMinutes(minutes));
+
+        fixture.Evaluations.Should().Be(1);
+        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.HeldSince.Should().BeNull();
+    }
+
+    /// <summary>
+    /// The next change such a rule records can come from its reading going stale, a wait or a calendar
+    /// gate as well. The next reading decides those, as for any rule that is not on the wall clock.
+    /// </summary>
+    [NativeFact]
+    public async Task A_rule_over_the_target_range_is_not_evaluated_at_its_other_changes()
+    {
+        const string belowTargetForTwoMinutes = """
+            {"schema_version": 2, "minutes": 2, "child":
+              {"type": "threshold", "threshold": {"operator": "<", "value_from": {"fact": "target_low"}}}}
+            """;
+        var fixture = new Fixture(AlertConditionType.Sustained, belowTargetForTwoMinutes)
+        {
+            LatestMgdl = 60,
+            TargetRisesAt = T0.AddHours(3),
+        };
+        await fixture.ReadingAt(T0);
+
+        await fixture.SweepAt(T0.AddMinutes(3));
+        await fixture.SweepAt(T0.AddMinutes(13));
+
+        fixture.Evaluations.Should().Be(1);
+        fixture.InstancesCreated.Should().Be(0);
+    }
+
+    [NativeFact]
+    public async Task A_rule_over_a_number_is_not_evaluated_where_the_target_range_moves()
+    {
+        var fixture = new Fixture(AlertConditionType.Threshold, """{"schema_version": 2, "operator": "<", "value": 70}""")
+        {
+            LatestMgdl = 78,
+            TargetRisesAt = T0.AddMinutes(2),
+        };
+        await fixture.ReadingAt(T0);
+
+        await fixture.SweepAt(T0.AddMinutes(3));
+
+        fixture.Evaluations.Should().Be(1);
+        fixture.TargetRanges.VerifyNoOtherCalls();
     }
 
     [NativeFact]
@@ -276,6 +415,31 @@ public class AlertSweepJobWallClockTests
 
         await fixture.SetOnUnknown(AlertRuleOnUnknown.NotMet);
         await fixture.SweepAt(T0.AddMinutes(2));
+        fixture.InstancesCreated.Should().Be(1);
+    }
+
+    [NativeFact]
+    public async Task An_edit_that_adds_a_wall_clock_condition_moves_the_rule_onto_the_sweep()
+    {
+        var fixture = new Fixture(
+            AlertConditionType.Composite,
+            """{"schema_version": 2, "operator": "or", "conditions": [{"type": "threshold", "threshold": {"operator": "<", "value": 70}}]}""")
+        {
+            LastReadingAt = T0,
+        };
+        await fixture.SweepAt(T0.AddMinutes(1));
+        fixture.Evaluations.Should().Be(0, "a threshold is evaluated per reading only");
+
+        const string edited = """
+            {"schema_version": 2, "operator": "or", "conditions": [
+              {"type": "threshold", "threshold": {"operator": "<", "value": 70}},
+              {"type": "signal_loss", "signal_loss": {"timeout_minutes": 15}}
+            ]}
+            """;
+        fixture.Rules[0] = fixture.Rules[0] with { ConditionParams = edited };
+        (await fixture.TrackerRepo.GetRuleAsync(RuleId))!.ConditionParams = edited;
+        await fixture.SweepAt(T0.AddMinutes(16));
+
         fixture.InstancesCreated.Should().Be(1);
     }
 
@@ -803,7 +967,8 @@ public class AlertSweepJobWallClockTests
     {
         var fixture = new Fixture(AlertConditionType.SiteAge, """{"schema_version": 2, "operator": ">", "minutes": 4320}""")
         {
-            LastReadingAt = T0, LastSiteChangeAt = T0,
+            LastReadingAt = T0,
+            LastSiteChangeAt = T0,
         };
         await fixture.SweepAt(T0.AddMinutes(1));
 
@@ -859,8 +1024,9 @@ public class AlertSweepJobWallClockTests
 
     /// <summary>
     /// A newest reading with no value is read as that reading, with the sensor's no_value state
-    /// from the first reading without one, and signal loss measured from the last reading with a
-    /// value (docs/alerts/engine-semantics.md §4, sensor state).
+    /// from the first reading without one since the last value, and signal loss measured from the last
+    /// reading with a value (docs/alerts/engine-semantics.md §4, sensor state). An earlier spell without
+    /// values, and the values before the last one, count for neither.
     /// </summary>
     [NativeFact]
     public async Task Behind_a_newest_reading_with_no_value_the_sweep_reads_the_no_value_state()
@@ -872,6 +1038,8 @@ public class AlertSweepJobWallClockTests
             ]}
             """;
         var fixture = new Fixture(AlertConditionType.Composite, lowOrLost);
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddHours(-20), Mgdl = 0 });
+        fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddHours(-19), Mgdl = 110 });
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0, CreatedAt = T0, Mgdl = 60 });
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddMinutes(5), CreatedAt = T0.AddMinutes(5), Mgdl = 0 });
         fixture.Readings.Add(new SensorGlucose { Timestamp = T0.AddMinutes(10), CreatedAt = T0.AddMinutes(10), Mgdl = 0 });
@@ -1164,6 +1332,14 @@ public class AlertSweepJobWallClockTests
         public DateTime? LastSensorStartAt { get; set; }
         public DateTime? LastBolusAt { get; set; }
 
+        /// <summary>
+        /// When set, the target range is 70 to 180 before the instant and 80 to 180 from it, as the
+        /// enricher and the target range resolver give it.
+        /// </summary>
+        public DateTime? TargetRisesAt { get; set; }
+
+        private DateTime TargetHoldsUntil(DateTime at) => TargetRisesAt is { } rise && at < rise ? rise : at.AddDays(1);
+
         /// <summary>Sets the anchor a <c>site_age</c> or <c>sensor_age</c> rule reads.</summary>
         public void SetDeviceAnchor(AlertConditionType type, DateTime at)
         {
@@ -1188,6 +1364,13 @@ public class AlertSweepJobWallClockTests
         public List<SensorGlucose> Readings { get; } = [];
 
         public Mock<ICanonicalGlucoseService> Canonical { get; } = new();
+
+        public Mock<ITargetRangeResolver> TargetRanges { get; } = new();
+
+        /// <summary>When set, the instant the enricher reads the facts at, in place of the clock.</summary>
+        public DateTime? FactsReadAt { get; set; }
+
+        private DateTime Now => FactsReadAt ?? Time.GetUtcNow().UtcDateTime;
 
         public Mock<IClockAnomalyNotice> ClockNotice { get; } = new();
 
@@ -1295,7 +1478,8 @@ public class AlertSweepJobWallClockTests
             var snapshots = otherRules
                 .Select(r => new AlertRuleSnapshot(
                     r.Id, Tenant, r.Name, r.ConditionType, r.ConditionParams,
-                    AlertRuleSeverity.Warning, "{}", 0, false, null) with { OnUnknown = r.OnUnknown })
+                    AlertRuleSeverity.Warning, "{}", 0, false, null) with
+                { OnUnknown = r.OnUnknown })
                 .Prepend(snapshot)
                 .ToList();
 
@@ -1321,7 +1505,7 @@ public class AlertSweepJobWallClockTests
                 .Setup(x => x.GetAutoResolveExcursionsAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => AutoResolving.ToList());
             repository
-                .Setup(x => x.EnsureInstanceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Setup(x => x.EnsureInstanceAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<bool>(), It.IsAny<IReadOnlyList<AlertMetPoint>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() =>
                 {
                     InstancesCreated++;
@@ -1384,11 +1568,21 @@ public class AlertSweepJobWallClockTests
                         LastSensorStartAt = LastSensorStartAt,
                         LastBolusAt = LastBolusAt,
                         SensorState = ReportedSensorState ?? c.SensorState,
+                        TargetLow = TargetRisesAt is { } rise ? (Now >= rise ? 80 : 70) : null,
+                        TargetHigh = TargetRisesAt is null ? null : 180,
+                        TargetRangeHoldsUntil = TargetRisesAt is null ? null : TargetHoldsUntil(Now),
+                        GlucoseBucket = TargetRisesAt is { } moves && c.LatestValue is { } value
+                            ? value < (Now >= moves ? 80 : 70) ? GlucoseBucket.Low : GlucoseBucket.InRange
+                            : null,
                     };
                     if (AfterEnriching.TryDequeue(out var next) && next is not null)
                         await next();
                     return read;
                 });
+            TargetRanges
+                .Setup(x => x.BGTargetHoldsUntilAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((DateTime at, CancellationToken _) => TargetHoldsUntil(at));
+            services.AddSingleton(TargetRanges.Object);
             services.AddSingleton(enricher.Object);
 
             var resolution = new Mock<IExcursionResolutionHandler>();

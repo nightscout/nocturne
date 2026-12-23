@@ -86,8 +86,9 @@ public interface IAlertRepository
     /// When true, null instead of an instance once the excursion has ended or no longer exists: a
     /// late opening must not raise an instance its close will never resolve.
     /// </param>
+    /// <param name="metBy">What the opening evaluation's conditions met, stored with the instance this creates.</param>
     Task<OpenedInstance?> EnsureInstanceAsync(
-        Guid excursionId, DateTime triggeredAt, bool whileOpen, CancellationToken ct);
+        Guid excursionId, DateTime triggeredAt, bool whileOpen, IReadOnlyList<AlertMetPoint> metBy, CancellationToken ct);
 
     /// <summary>
     /// The tenant's excursions of a condition, and notices that were resolved, whose opening or close

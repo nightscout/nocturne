@@ -544,6 +544,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_test");
 
+                    b.Property<string>("MetBy")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("met_by");
+
                     b.Property<DateTime?>("ReceiptConfirmedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("receipt_confirmed_at");
@@ -4463,6 +4467,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("revoked_at");
 
+                    b.Property<Guid?>("RotatedFromId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rotated_from_id");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -4528,6 +4536,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<byte[]>("ClientSecretEncrypted")
                         .HasColumnType("bytea")
                         .HasColumnName("client_secret_encrypted");
+
+                    b.Property<bool>("ClientSecretUnreadable")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("client_secret_unreadable");
 
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()

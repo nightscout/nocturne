@@ -70,6 +70,7 @@ public class GlookoV4TreatmentMapperDecompositionBatchTests
         var batchId = batches[0].Id;
         boluses[0].CorrelationId.Should().Be(batchId);
         carbs[0].CorrelationId.Should().Be(batchId);
+        _mapper.MapBatchData(batchData).batches[0].Id.Should().Be(batchId, "every sync names the same group");
     }
 
     [Fact]
@@ -219,6 +220,7 @@ public class GlookoV4TreatmentMapperDecompositionBatchTests
         var batchId = batches[0].Id;
         boluses[0].CorrelationId.Should().Be(batchId);
         carbs[0].CorrelationId.Should().Be(batchId);
+        _mapper.MapV3Boluses(graphData).batches[0].Id.Should().Be(batchId, "every sync names the same group");
     }
 
     [Fact]

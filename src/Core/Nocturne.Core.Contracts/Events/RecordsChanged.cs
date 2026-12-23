@@ -69,6 +69,12 @@ public sealed record RecordTypeChange(
     public IReadOnlyList<object> Replaced { get; init; } = [];
 
     /// <summary>
+    /// The updated records a live write changed without being given them: the state spans another one ended or
+    /// released. The caller of the write knows of the records it gave, and learns of these only here.
+    /// </summary>
+    public IReadOnlyCollection<Guid> Settled { get; init; } = [];
+
+    /// <summary>
     /// Whether the created and updated records are stored rows that reads show again, such as a restored one,
     /// rather than rows someone wrote or changed.
     /// </summary>

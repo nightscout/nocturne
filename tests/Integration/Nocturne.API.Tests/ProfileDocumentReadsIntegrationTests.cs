@@ -940,7 +940,7 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
-    public async Task V3History_AfterSeveralRowsAreWrittenAfterTheNewest_ReSendsTheDocumentThatWasNewest()
+    public async Task V3History_RowsWrittenAfterTheNewest_LeaveItsDefault_AndAnUploadAfterThemReSendsIt()
     {
         var client = CreateAuthenticatedClient();
         var now = DateTimeOffset.UtcNow;
@@ -955,7 +955,10 @@ public class ProfileDocumentReadsIntegrationTests : ApiIntegrationTestBase
         asNewest.GetProperty("defaultProfile").GetString().Should().Be("Night");
 
         await CreateV4StoreAsync(client, "A", now.AddHours(-2));
-        await CreateV4StoreAsync(client, "B", now.AddHours(-1));
+        WrittenAt(await HistorySinceAsync(client, 0), exercise).GetProperty("defaultProfile").GetString()
+            .Should().Be("Night", "a row that only adds its store does not change the time before it");
+
+        await PostAsync(client, "/api/v1/profile", Document("5f8d0c1e8a7b4c3d9e5f0fff", "Day", now.AddHours(-1), "Day"));
 
         var resent = WrittenAt(await HistorySinceAsync(client, cursor), exercise);
         StoresOf(resent).Should().BeEquivalentTo("Day", "Exercise");

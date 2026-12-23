@@ -134,6 +134,17 @@ public class EngineAlarmRelayTests
     }
 
     [Fact]
+    public async Task Raising_a_notice_about_a_rule_sends_nothing_however_severe_the_rule()
+    {
+        var notices = Enum.GetValues<AlertPayloadKind>().Where(k => k != AlertPayloadKind.Excursion);
+
+        foreach (var kind in notices)
+            await _tenant.Relay().RaiseAsync(Payload(AlertRuleSeverity.Critical, mgdl: null) with { Kind = kind }, CancellationToken.None);
+
+        _tenant.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task The_all_clear_waits_while_another_alarm_still_sounds()
     {
         var closing = await _tenant.SeedAsync(AlertRuleSeverity.Warning, "High");
@@ -217,6 +228,7 @@ public class EngineAlarmRelayTests
     [Fact]
     public async Task A_change_to_an_excursion_that_raised_no_alarm_sends_no_all_clear()
     {
+        await _tenant.SeedAsync(AlertRuleSeverity.Critical, "Ended earlier", resolved: true);
         var info = await _tenant.SeedAsync(AlertRuleSeverity.Info, "Note");
         var test = await _tenant.SeedAsync(AlertRuleSeverity.Critical, isTest: true);
         await _tenant.ResolveAsync(info.ExcursionId);

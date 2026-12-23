@@ -3,7 +3,7 @@ import { WebSocketClient } from "#lib/websocket/websocket-client.svelte.js";
 import { entryIdentity, unseenEntries } from "./entry-identity";
 import { markedRead } from "./notification-read";
 import { answerOf } from "./read-answer";
-import type { FirstReading } from "./first-reading";
+import { readingKey, type FirstReading } from "./first-reading";
 import {
   GlucoseList,
   RecordList,
@@ -271,6 +271,12 @@ export class RealtimeStore {
    */
   grantedScopes: () => readonly string[] | undefined = () => undefined;
 
+  /**
+   * Whether the reader may see live data. For any other the layout does not run the store, so a
+   * first read may never land. The authenticated layout sets it on each mount, on the server too.
+   */
+  readsLiveData: () => boolean = () => false;
+
   private readonly lists = createLists();
 
   /**
@@ -284,6 +290,17 @@ export class RealtimeStore {
     const held: Partial<Record<ReadList, { readonly failed: boolean }>> = this.lists;
     const others: Partial<Record<ReadList, boolean>> = this.failed;
     return lists.some((list) => held[list]?.failed ?? others[list]);
+  }
+
+  /**
+   * True while any of these lists still waits for its first read, so a page must not draw it as
+   * "none". False for a reader the store does not run for.
+   */
+  awaitsFirstRead(...lists: ReadList[]): boolean {
+    if (!this.readsLiveData()) return false;
+    return lists.some((list) =>
+      list === "glucose" || list === "therapyState" ? !this.currentReadingLoaded : !this.isReady
+    );
   }
 
   /**
@@ -441,8 +458,10 @@ export class RealtimeStore {
   /** Reactive state using Svelte 5 runes - using $state.raw for arrays to avoid deep proxy issues */
   deviceStatuses = $state.raw<DeviceStatus[]>([]);
   trackerInstances = $state.raw<TrackerInstanceDto[]>([]);
-  /** Bumped when a realtime tracker Complete or Delete changes what the history lists. */
+  /** Bumped when a realtime tracker event changes what the history lists. */
   trackerHistoryRevision = $state(0);
+  /** Bumped when a realtime tracker event changes what the active trackers list. */
+  trackerActiveRevision = $state(0);
   trackerDefinitions = $state.raw<TrackerDefinitionDto[]>([]);
   /** The legacy consumable ages no tracker covers; empty for a reader the server shows none. */
   legacyFallbacks = $state.raw<LegacyFallbackDto[]>([]);
@@ -575,9 +594,21 @@ export class RealtimeStore {
   /** The summary the server rendered the document with; its values carry the time they hold until. */
   firstSummary = $state.raw<V4SummaryResponse | null>(null);
 
-  currentEntry = $derived<(Entry & Partial<Pick<FirstReading, "served">>) | null>(
-    this.sensorReadingsNewestFirst[0] ?? (this.currentReadingLoaded ? null : this.firstReading)
-  );
+  /** A derived of its own, so a change of an older entry gives {@link currentEntry} no new object. */
+  private newestReading = $derived(this.sensorReadingsNewestFirst.at(0));
+
+  /**
+   * The newest reading. The store's copy of the document's reading keeps what the server said of
+   * it, since the summary can already describe a later reading the store does not hold yet.
+   */
+  currentEntry = $derived.by((): (Entry & Partial<Pick<FirstReading, "served">>) | null => {
+    const newest = this.newestReading;
+    if (!newest) return this.currentReadingLoaded ? null : this.firstReading;
+    const { firstReading } = this;
+    return firstReading && readingKey(newest) === readingKey(firstReading)
+      ? { ...newest, served: firstReading.served }
+      : newest;
+  });
 
   demoMode = $derived(this.entries.some((e) => e.data_source === "demo-service"));
 
@@ -1078,6 +1109,7 @@ export class RealtimeStore {
     this.trackerInstances = instances;
     this.markLoaded("trackers");
     this.trackerHistoryRevision++;
+    this.trackerActiveRevision++;
   }
 
   /**
@@ -1112,6 +1144,7 @@ export class RealtimeStore {
   private handleTrackerUpdate(event: TrackerUpdateEvent): void {
     const { action, instance } = event;
     this.trackerMutations++;
+    if (action !== TrackerRealtimeAction.Update || instance.isActive) this.trackerActiveRevision++;
 
     switch (action) {
       case TrackerRealtimeAction.Create:
@@ -1136,7 +1169,9 @@ export class RealtimeStore {
         }
         break;
 
+      case TrackerRealtimeAction.Update:
       case TrackerRealtimeAction.Ack: {
+        if (!instance.isActive) this.trackerHistoryRevision++;
         const index = this.trackerInstances.findIndex((i) => i.id === instance.id);
         if (index !== -1) {
           this.trackerInstances = this.trackerInstances.with(index, instance);

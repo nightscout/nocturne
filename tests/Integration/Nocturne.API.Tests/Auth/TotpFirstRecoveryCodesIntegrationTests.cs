@@ -94,8 +94,11 @@ public class TotpFirstRecoveryCodesIntegrationTests : ApiIntegrationTestBase
 
     private async Task<List<string>?> LoginAsync(Guid subjectId, byte[] secret, bool showsRecoveryCodes)
     {
+        SignInFactor primary;
+        await using (var conn = await OpenPostgresAsync())
+            primary = await AuthTestHelpers.PrimaryFactorOfAsync(conn, subjectId);
         var stepUpToken = await WithTenantScopeAsync(services => services.GetRequiredService<ITotpService>()
-            .CreateStepUpTokenAsync(subjectId, Fixture.TenantId, admittedByInvite: false));
+            .CreateStepUpTokenAsync(subjectId, Fixture.TenantId, admittedByInvite: false, primary));
         var code = TotpHelper.ComputeTotp(secret, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
         using var client = CreateHttpClient(ServiceNames.NocturneApi);

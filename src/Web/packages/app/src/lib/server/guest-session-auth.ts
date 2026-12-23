@@ -1,6 +1,6 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import { applyGrant } from "#lib/server/resolve-permissions.js";
-import { isApiOutage } from "#lib/server/api-outage.js";
+import { isApiOutage } from "#lib/api/api-outage.js";
 import { createServerApiClient } from "#lib/server/api-client-factory.js";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
 import { getEffectiveHost, getOriginalProto } from "#lib/server/request-host.js";

@@ -132,9 +132,9 @@ public class CredentialAuditTests : IDisposable
         var id = await Totp().CreateAsync(Authenticator(_holder), Ct);
         await ClearRowsAsync();
 
-        (await Totp().RemoveAsync(id, _stranger, Ct)).Should().BeFalse();
+        (await Totp().RemoveAsync(id, _stranger, Ct)).Should().BeNull();
         (await RowsAsync()).Should().BeEmpty();
-        (await Totp().RemoveAsync(id, _holder, Ct)).Should().BeTrue();
+        (await Totp().RemoveAsync(id, _holder, Ct)).Should().NotBeNull();
 
         await ShouldHoldOneRowAsync("authenticator_removed", Naming("authenticator", id));
     }

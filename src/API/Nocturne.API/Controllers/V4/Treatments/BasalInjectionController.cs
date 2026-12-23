@@ -61,6 +61,9 @@ public class BasalInjectionController(
     protected override V4BulkNaming BulkNaming => new("Basal injection", "injections");
 
     /// <inheritdoc/>
+    protected override bool MintsGroup => true;
+
+    /// <inheritdoc/>
     protected override async Task<ObjectResult?> OnBeforeCreateAsync(
         BasalInjection model, CreateBasalInjectionRequest request, CancellationToken ct)
     {
@@ -87,13 +90,13 @@ public class BasalInjectionController(
 
     /// <summary>Maps a <see cref="CreateBasalInjectionRequest"/> to a new <see cref="BasalInjection"/>.</summary>
     /// <param name="request">The inbound create request.</param>
-    /// <returns>A new <see cref="BasalInjection"/> with all fields populated; <see cref="V4RecordBase.CorrelationId"/> defaults to a new UUID v7 when not supplied. <see cref="BasalInjection.InsulinContext"/> is populated by the caller after PatientInsulin resolution.</returns>
+    /// <returns>A new <see cref="BasalInjection"/> with all fields populated. <see cref="BasalInjection.InsulinContext"/> is populated by the caller after PatientInsulin resolution.</returns>
     protected override BasalInjection MapCreateToModel(CreateBasalInjectionRequest request) => new BasalInjection
     {
         SyncIdentifier = request.SyncIdentifier,
         Units = request.Units,
         Notes = request.Notes,
-        CorrelationId = request.CorrelationId ?? Guid.CreateVersion7(),
+        CorrelationId = request.CorrelationId,
     }.WithHeaderFrom(request);
 
     /// <summary>Maps an <see cref="UpdateBasalInjectionRequest"/> onto a <see cref="BasalInjection"/>, preserving immutable fields from the existing record.</summary>
