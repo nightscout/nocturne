@@ -100,10 +100,7 @@ public class LegacyTreatmentTablesTests
     {
         var activation = new ProfileActivation
         {
-            Id = Guid.CreateVersion7(),
-            Timestamp = DateTime.UtcNow,
-            LegacyId = "switch-1",
-            DataSource = "nightscout-connector",
+            Id = Guid.CreateVersion7(), Timestamp = DateTime.UtcNow, LegacyId = "switch-1", DataSource = "nightscout-connector",
         };
 
         LegacyTreatmentTables.ProjectProfileActivation(activation).DataSource.Should().Be("nightscout-connector");

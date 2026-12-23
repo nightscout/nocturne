@@ -59,7 +59,10 @@ internal sealed class ServedTreatmentEvents(
                     : now.Gone.Contains(id) || IsFolded(change.Served)))
                 .Select(change => change.Served).DistinctBy(t => t.Id).ToList();
             var goneIds = gone.Select(t => t.Id!).ToHashSet();
-            var goneRows = gone.SelectMany(RowsOf).SelectMany(CopiesOf).ToHashSet();
+            // Carbs this write sent in a meal and that lead a treatment now are in the document of the meal no more.
+            var leftDocuments = gone.SelectMany(RowsOf)
+                .Concat(sent.Select(change => change.Served.CarbsRecordId).OfType<Guid>())
+                .SelectMany(CopiesOf).ToHashSet();
             var corrected = AsClientsHold(
                 new ToldChanges([.. served.Select(t => new ServedChange(t, Created: TakesThePlaceOfOneSent(t)))])
                 {
@@ -78,12 +81,12 @@ internal sealed class ServedTreatmentEvents(
 
             bool TakesThePlaceOfOneSent(Treatment t) =>
                 t.RecordId is { } record
-                && (goneRows.Contains(record) || (now.InPlaceOf.TryGetValue(record, out var id) && goneIds.Contains(id)))
+                && (leftDocuments.Contains(record) || (now.InPlaceOf.TryGetValue(record, out var id) && goneIds.Contains(id)))
                 && sent.All(change => change.Served.Id != t.Id);
 
             bool TookCarbsUntold(Treatment t, Guid record) =>
                 t is { Id: { } id, CarbsRecordId: { } half }
-                && sent.Any(change => change.Served.RecordId == half)
+                && CopiesOf(half).Any(row => sent.Any(change => change.Served.RecordId == row))
                 && overlapping.Tell(CopiesOf(record), id, new HashSet<string>(), creates: false, began) == Telling.Unknown;
 
             IReadOnlyCollection<Guid> CopiesOf(Guid row) => now.Groups.FirstOrDefault(group => group.Contains(row)) ?? [row];

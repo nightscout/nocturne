@@ -1307,6 +1307,60 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         HoldsOnce(insulin: 0, carbs: 24);
     }
 
+    /// <summary>Of the V4 meal no legacy client is told, so the relay's document keeps the carbs, once.</summary>
+    [Fact]
+    public async Task Carbs_whose_copy_in_a_v4_meal_takes_them_over_before_a_late_event_are_counted_once()
+    {
+        var carbs = Dose("Carb Correction", Relay);
+        var key = carbs.Id;
+        await UploadAsync(carbs);
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            var meal = Guid.CreateVersion7();
+            await V4Boluses().CreateAsync(V4Bolus(meal), WriteOrigin.Live);
+            await V4Carbs().CreateAsync(V4CarbIntake(meal), WriteOrigin.Live);
+        }));
+
+        await writer.CreateTreatmentsAsync([Detailed(Resent(Dose("Carb Correction", Relay), key))]);
+
+        (await ShownRecordsAsync()).OfType<CarbIntake>().Should().ContainSingle().Which.DataSource.Should().Be(Pump);
+        HoldsOnce(insulin: 0, carbs: 24);
+    }
+
+    /// <summary>The meal is served without the half a V4 copy took over, and the carbs apart.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_meal_half_that_a_v4_copy_takes_over_before_a_late_event_leaves_the_carbs_on_clients(bool bolus)
+    {
+        var meal = Meal(Relay);
+        var key = meal.Id;
+        await UploadAsync(meal);
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            if (bolus)
+                await V4Boluses().CreateAsync(V4Bolus(null), WriteOrigin.Live);
+            else
+                await V4Carbs().CreateAsync(V4CarbIntake(null), WriteOrigin.Live);
+        }));
+
+        await writer.CreateTreatmentsAsync([Detailed(Resent(Meal(Relay), key))]);
+
+        _v1.Should().HaveCount(2);
+        HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    private static Bolus V4Bolus(Guid? meal) => new()
+    {
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Insulin = 2.35, DataSource = Pump, CorrelationId = meal,
+    };
+
+    private static CarbIntake V4CarbIntake(Guid? meal) => new()
+    {
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 24, DataSource = Pump, CorrelationId = meal,
+    };
+
     /// <summary>A V4 withdrawal tells no legacy client, so the late event is the one to create the copy reads show.</summary>
     [Fact]
     public async Task A_copy_shown_after_a_v4_withdrawal_overlaps_an_edit_is_created()

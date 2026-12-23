@@ -44,8 +44,7 @@ public class TreatmentServicePatchOriginTests
     {
         Patched("""{"basalOrigin": "Manual"}""").Should().BeEquivalentTo(new
         {
-            Origin = TempBasalOrigin.Manual,
-            OriginEvidence = (TempBasalOriginEvidence?)TempBasalOriginEvidence.Reported,
+            Origin = TempBasalOrigin.Manual, OriginEvidence = (TempBasalOriginEvidence?)TempBasalOriginEvidence.Reported,
         });
     }
 
@@ -60,8 +59,7 @@ public class TreatmentServicePatchOriginTests
     {
         Patched("""{"basalOrigin": "Algorithm"}""").Should().BeEquivalentTo(new
         {
-            Origin = TempBasalOrigin.Algorithm,
-            OriginEvidence = (TempBasalOriginEvidence?)TempBasalOriginEvidence.Uploader,
+            Origin = TempBasalOrigin.Algorithm, OriginEvidence = (TempBasalOriginEvidence?)TempBasalOriginEvidence.Uploader,
         });
     }
 }

@@ -60,10 +60,7 @@ public class V4ToLegacyProjectionPostgresTests(V4ToLegacyProjectionPostgresTests
 
     private static BolusEntity Bolus(Guid tenant, DateTime at, Guid id) => new()
     {
-        Id = id,
-        TenantId = tenant,
-        Timestamp = at,
-        Insulin = 1,
+        Id = id, TenantId = tenant, Timestamp = at, Insulin = 1,
     };
 
     private V4ToLegacyProjectionService Service(Guid tenant) =>
