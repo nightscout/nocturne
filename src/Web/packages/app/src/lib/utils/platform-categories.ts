@@ -1,9 +1,8 @@
+import { PLATFORM_DISPLAY_NAMES } from "@nocturne/bot/platform-names";
+
 const DISPLAY_NAMES: Record<string, string> = {
+  ...PLATFORM_DISPLAY_NAMES,
   "google-health": "Google Health",
-  discord: "Discord",
-  slack: "Slack",
-  telegram: "Telegram",
-  whatsapp: "WhatsApp",
   resend: "Resend (email)",
 };
 
