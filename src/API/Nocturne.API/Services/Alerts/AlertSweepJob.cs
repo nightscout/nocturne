@@ -215,7 +215,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         {
             var decided = (await SelectionAsync(ct)).Selected;
             var stored = (await AlertReadings.SelectAsync(services.GetRequiredService<ICanonicalGlucoseService>(), read.Now, ct)).Selected;
-            return (decided?.Id, decided?.Timestamp, decided?.Mgdl) == (stored?.Id, stored?.Timestamp, stored?.Mgdl);
+            return (decided?.Id, decided?.Timestamp, decided?.Mgdl).Equals((stored?.Id, stored?.Timestamp, stored?.Mgdl));
         }
 
         /// <summary>What <see cref="SelectionAsync"/> gives an alert context, looked for once per run.</summary>

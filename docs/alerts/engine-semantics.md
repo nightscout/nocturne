@@ -708,11 +708,13 @@ for `of: min` with `<` or `<=`, and a high for `of: max` with `>` or `>=`. Every
 as `min` with `>` or `max` with `<`, says the window stayed in range and has no side, as `==` has
 none. A `glucose_count` takes the side of its `reading` operator, whether it tallies a `count` or a
 `percent`. A `glucose_change` has no side: a fast fall is not a low, and a mute that silenced it
-would fail unsafe. For the same reason a `predicted` whose limit names `latest_glucose` has none: it
-asks how far the forecast moves from the newest reading, which can be a fall from 250 to 200. A
-`predicted` against a number or a target keeps the side of its operator. An `eventual_glucose` has none,
-whatever its limit. A leaf with a side under a
-`not` makes the rule `undirected`, as for every other kind.
+would fail unsafe. A `predicted` whose limit names `latest_glucose` asks how far the forecast moves
+from the newest reading, which can be a fall from 250 to 200. So a rule that can hold on it alone is
+`undirected`, whatever else is in it: at the root, or under an `or` beside a `threshold`. Under an
+`and` with a condition that holds only at a low or a high (any kind above with a side, except
+`rate_of_change`), it takes the side of its operator, as a `predicted` against a number or a target
+always does. An `eventual_glucose` has no side, whatever its limit. A leaf with a side under a `not`
+makes the rule `undirected`, as for every other kind.
 
 **Clear margin.** `threshold`, `rate_of_change`, `predicted`, `iob`, `cob`, `reservoir`,
 `pump_battery`, `uploader_battery`, `transmitter_battery`, `temp_basal`, `sensitivity_ratio`,
@@ -1961,7 +1963,9 @@ A `renotify` is work the host owes, as an opening is (§7). The backend ends the
 write that records the start of the re-notification (`renotified_at`) and holds the excursion's
 opening owed, and only while the snooze still holds the lapse the decision read, so of two runs
 deciding one lapse one sends; it sends after that write, and the sweep finishes a run that dies
-after it as an owed opening. An extension is written under the same condition. Do Not Disturb, a
+after it as an owed opening. An extension is written under the same condition, and only while the
+readings it was decided from are still the newest stored, which the sweep reads again just before the
+write; with a newer one the snooze stays lapsed for the next sweep. Do Not Disturb, a
 rule disabled or unreadable, and building the payload stay with the host and gate the send, not
 the decision: a re-notification they stop ends the snooze without sending. A run that dies before
 the write leaves the snooze lapsed for the next sweep, which decides it again; so does a decision or
@@ -2381,7 +2385,8 @@ state (its state, excursion, re-arm hold or hysteresis start) drops
 the decision: the other process acted on the rule. Changed timers, a changed next change or a changed
 hold do not say so, as an evaluation that only records one acts on nothing, so the rule is decided
 again from what is stored. A rule whose stored state changes so under five decisions in a row is undecided, as
-one that threw is. The smart snooze's timers (`snooze`) are read only by its own evaluation, which the
+one that threw is. A close with no evaluation (§6.2) is dropped on any change and left to the host to ask
+for again. The smart snooze's timers (`snooze`) are read only by its own evaluation, which the
 backend runs whole under that lock.
 
 **Stored not-true instants.** A host persists the `not_true` state (or the `clear` ops) each
@@ -2433,8 +2438,8 @@ done, unless the opening is already owed, so the sweep finishes a run that dies 
 Its lapsed snooze ends in the same write that owes the opening and records the start of the
 re-notification, and only while the snooze is still the one that lapsed, so of two resumes of one
 lapse one sends. A run that dies before that write leaves the snooze lapsed for the next sweep, which
-decides it again (§6.5.5; a smart snooze may then extend it, only while the lapse it read still
-stands and the readings it decided from are still the newest). Owed delivery is judged per send: a rerun sends
+decides it again (§6.5.5; a smart snooze may then extend it, only while the lapse and the
+readings it read still stand). Owed delivery is judged per send: a rerun sends
 what the instance's latest send, the opening or the latest re-notification, left without an answer,
 counting only the delivery rows written since that send started. So a re-notification the run lost
 is sent again, and a channel that answered it is not. A
