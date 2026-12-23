@@ -175,6 +175,36 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     }
 
     /// <inheritdoc />
+    public async Task<PumpSnapshot?> GetFirstSuspendedAsync(DateTime from, DateTime? before, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var suspended = ctx.PumpSnapshots.AsNoTracking().Where(e => e.Suspended == true && e.Timestamp >= from);
+        if (before is { } until)
+            suspended = suspended.Where(e => e.Timestamp < until);
+        var first = await ctx.WriteWithHistoryClampLiftedAsync(
+            token => suspended.OrderBy(e => e.Timestamp).ThenBy(e => e.Id).FirstOrDefaultAsync(token), ct);
+        return first is null ? null : PumpSnapshotMapper.ToDomainModel(first);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<(DateTime At, Guid Id)>> GetSuspendedRunAsync(
+        DateTime through, DateTime? storedBy = null, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var snapshots = StoredBy(ctx, storedBy);
+        return await ctx.WriteWithHistoryClampLiftedAsync(async token =>
+        {
+            var delivered = await snapshots.Where(e => e.Suspended == false && e.Timestamp < through)
+                .MaxAsync(e => (DateTime?)e.Timestamp, token);
+            var run = snapshots.Where(e => e.Suspended == true && e.Timestamp <= through);
+            if (delivered is { } after)
+                run = run.Where(e => e.Timestamp > after);
+            var dated = await run.Select(e => new { e.Timestamp, e.Id }).ToListAsync(token);
+            return (IReadOnlyList<(DateTime At, Guid Id)>)[.. dated.Select(e => (e.Timestamp, e.Id))];
+        }, ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<PumpSnapshot>> GetByIdsPastClampAsync(
         IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
     {

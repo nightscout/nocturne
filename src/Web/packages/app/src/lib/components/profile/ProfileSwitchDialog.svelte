@@ -160,9 +160,9 @@
           step={1}
           bind:value={timeshiftHours}
           aria-invalid={!timeshiftValid}
-          aria-describedby={timeshiftValid && timeshiftHours !== 0
-            ? "profile-switch-timeshift-hint"
-            : undefined}
+          aria-describedby={
+            timeshiftValid && timeshiftHours !== 0 ? "profile-switch-timeshift-hint" : undefined
+          }
         />
         {#if !timeshiftValid}
           <p class="text-xs text-destructive">
