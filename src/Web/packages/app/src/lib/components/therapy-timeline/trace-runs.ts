@@ -1,7 +1,7 @@
 import { drawnSegmentEnd, loneRunPoints, type RunPoint } from "@nocturne/charts/core";
 import type { GlucoseTracePoint } from "#lib/api/index.js";
 
-/** The radius, in pixels, of the dot drawn for a point that is a run of its own. */
+/** The radius, in pixels, of the dot drawn for a run too short for a line. */
 export const DOT_RADIUS = 2;
 
 export interface TracePoint extends RunPoint {

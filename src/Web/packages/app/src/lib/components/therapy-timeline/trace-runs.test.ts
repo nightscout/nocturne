@@ -1,9 +1,15 @@
 import { describe, it, expect } from "vitest";
 import { drawnPointAt } from "./trace-runs";
 
-const point = (mills: number, startsRun = false) => ({ time: new Date(mills), startsRun });
-const readAt = (points: ReturnType<typeof point>[], mills: number, reach = 0) =>
-  drawnPointAt(points, mills, reach)?.time.getTime() ?? null;
+const MINUTE = 60_000;
+const point = (minute: number, startsRun = false) => ({
+  time: new Date(minute * MINUTE),
+  startsRun,
+});
+const readAt = (points: ReturnType<typeof point>[], minute: number, reach = 0): number | null => {
+  const read = drawnPointAt(points, minute * MINUTE, reach * MINUTE);
+  return read && read.time.getTime() / MINUTE;
+};
 
 describe("the point to read at a time", () => {
   const runs = [point(0), point(100), point(500, true), point(600)];
