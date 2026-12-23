@@ -262,6 +262,44 @@ describe("GlucoseChartCard fingerstick reading", () => {
     await expect.element(reading).toMatchTextContent(written);
   });
 
+  it.each([
+    ["a HIGH", [{ sgv: 390 }, { sgv: 401, outsideSensorRange: "Above" }], /^\s*HIGH/, null],
+    [
+      "a reading after a LOW",
+      [{ sgv: 60 }, { sgv: 39, outsideSensorRange: "Below" }, { sgv: 50 }],
+      /^\s*50\s+mg/,
+      null,
+    ],
+    [
+      "a reading after a measured one",
+      [{ sgv: 60 }, { sgv: 55 }, { sgv: 50 }],
+      /^\s*50\s+mg/,
+      /Delta\s*[-\u2212]5\s+mg\/dL/,
+    ],
+  ])(
+    "opens %s with its value, and a change only from the reading before it",
+    async (_name, readings, value, delta) => {
+      await render(Harness, {
+        props: {
+          initiallyDeferred: false,
+          glucoseUnits: "mg/dl",
+          glucoseData: readings.map((r, i) => ({
+            ...r,
+            // The click lands 15 minutes back, on the last of them.
+            time: Date.now() - (readings.length + 2 - i) * 5 * MINUTE,
+          })),
+          onready: () => {},
+        },
+      });
+      await clickLatestReading(await plotReady());
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByRole("heading")).toMatchTextContent(value);
+      if (delta) await expect.element(dialog).toMatchTextContent(delta);
+      else expect(dialog.getByText("Delta", { exact: true }).elements()).toHaveLength(0);
+    }
+  );
+
   it("opens the glucose view directly where no check is near the clicked reading", async () => {
     await render(Harness, {
       props: {

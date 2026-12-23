@@ -30,6 +30,48 @@ describe("RecentEntriesCard", () => {
     expect(page.getByText(FAILED).elements()).toHaveLength(0);
   });
 
+  it("lists LOW or HIGH, with no unit, for a reading past the sensor's range", async () => {
+    await render(Harness, {
+      entries: [
+        { _id: "0", type: "sgv", sgv: 390, delta: -11, mills: Date.now() + 1 },
+        {
+          _id: "a",
+          type: "sgv",
+          sgv: 401,
+          delta: 0,
+          mills: Date.now(),
+          outsideSensorRange: "Above",
+        },
+        { _id: "b", type: "sgv", sgv: 401, delta: 7, mills: Date.now() - 300_000 },
+      ],
+    });
+
+    const rows = page.getByRole("listitem");
+    await expect.element(rows.nth(1)).toMatchTextContent("HIGH");
+    await expect.element(rows.nth(1)).not.toMatchTextContent(/401|mg\/dL/);
+    await expect.element(rows.nth(2)).toMatchTextContent(/401\s+mg\/dL/);
+    // No change to or from it, whatever the uploader sent.
+    await expect.element(rows.nth(0)).toMatchTextContent("—");
+    await expect.element(rows.nth(1)).toMatchTextContent("—");
+    await expect.element(rows.nth(2)).toMatchTextContent("+7");
+  });
+
+  it("shows no change on the last row when the reading below the list was past the range", async () => {
+    const entries = Array.from({ length: 6 }, (_, i) => ({
+      _id: `r${i}`,
+      type: "sgv",
+      sgv: 390,
+      delta: 3,
+      mills: Date.now() - i * 300_000,
+      ...(i === 5 ? { outsideSensorRange: "Above" } : {}),
+    }));
+    await render(Harness, { entries });
+
+    const rows = page.getByRole("listitem");
+    await expect.element(rows.nth(3)).toMatchTextContent("+3");
+    await expect.element(rows.nth(4)).toMatchTextContent("—");
+  });
+
   describe("while the readings have a gap", () => {
     const NOTICE = "Could not load all data.";
     const held = (count: number) =>

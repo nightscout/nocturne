@@ -211,8 +211,11 @@ public class DeviceEventController(
         => ApplyAttributionAsync(model, request, existing.PatientDeviceId, ct);
 
     /// <inheritdoc/>
-    protected override Task OnAfterDeleteAsync(Guid id, CancellationToken ct) =>
-        treatments.SettleDeletedPumpEventsAsync([id]);
+    protected override async Task DeleteRecordAsync(Guid id, CancellationToken ct)
+    {
+        await base.DeleteRecordAsync(id, ct);
+        await treatments.SettleDeletedPumpEventsAsync([id]);
+    }
 
     /// <inheritdoc/>
     protected override Task OnAfterRestoreAsync(DeviceEvent restored, CancellationToken ct) =>
