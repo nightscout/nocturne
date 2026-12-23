@@ -164,12 +164,11 @@ public sealed class RelayWorkerLoopTests : IAsyncLifetime
         await ParkedForAsync(FirstBackoff, () => _ = peer.CloseAsync(1000));
         await peer.Closed.Task.WaitAsync(Wait);
         await OpensAfterAsync(FirstBackoff);
-        var ticks = _rig.Store.LeaseRenewals;
 
-        // The clock stands still, so a loop that waits for its interval does not tick here at all.
+        // Time for a loop that does not wait to tick again: the clock stands still from here.
         await Task.Delay(100);
 
-        _rig.Store.LeaseRenewals.Should().Be(ticks);
+        _rig.Store.LeaseRenewals.Should().Be(3, "one tick opened the socket, one acted on its close and one opened the next");
     }
 
     private async Task HoldAsync(Hold hold, string instanceId)
