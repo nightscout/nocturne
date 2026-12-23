@@ -298,6 +298,7 @@
     {hasUnreportedBasal}
     hasBasalGap={legend.basal && view.basalGaps.length > 0}
     hasScheduledBasal={legend.basal && view.hasScheduledBasal}
+    hasExtendedBolus={legend.basal && view.basalData.some((p) => p.extendedBolusRate != null)}
     onToggleExpandedPumpModes={() => legend.toggle("expandedPumpModes")}
   />
 {/if}
