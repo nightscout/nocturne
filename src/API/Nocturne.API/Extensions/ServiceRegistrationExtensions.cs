@@ -896,6 +896,10 @@ public static class ServiceRegistrationExtensions
         // Core domain services
         services.AddScoped<HiddenTreatmentCopies>();
         services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<HiddenTreatmentCopies>());
+        services.AddScoped<V4TreatmentWrites>();
+        services.AddScoped<V4TreatmentChanges>();
+        services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<V4TreatmentChanges>());
+        services.AddScoped<IV4TreatmentWrites>(sp => sp.GetRequiredService<V4TreatmentChanges>());
         services.AddScoped<ITreatmentService, TreatmentService>();
         services.AddScoped<ITreatmentStore, TreatmentReadService>();
         services.AddScoped<Nocturne.Core.Contracts.Uploads.IRejectedUploadRecorder, Nocturne.API.Services.Uploads.RejectedUploadRecorder>();
@@ -1197,6 +1201,7 @@ public static class ServiceRegistrationExtensions
 
         services.AddScoped<IRecordChangeSubscriber, SignalRRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, StateSpanRecordChangeSubscriber>();
+        services.AddScoped<IRecordChangeSubscriber, SettledSpanTreatments>();
         services.AddScoped<IRecordChangeSubscriber, LegacyStorageRecordChangeSubscriber>();
         services.AddScoped<IGlucoseReadingBroadcaster, HomeAssistantGlucoseBroadcaster>();
 

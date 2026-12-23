@@ -48,6 +48,7 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 [ApiController]
 [Tags("Monitoring")]
 [Route("api/v4/notifications")]
+[SendsTreatmentsUpstream]
 public class NotificationsController : ControllerBase
 {
     private readonly IInAppNotificationService _notificationService;

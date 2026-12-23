@@ -939,7 +939,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         var process = tenant.Process();
         tenant.Acknowledgements
             .SetupSequence(a => a.AcknowledgeExcursionAsync(
-                tenant.Id, excursion, It.IsAny<string>(), AlertAcknowledgementAuthority.System, false, It.IsAny<CancellationToken>()))
+                tenant.Id, excursion, It.IsAny<string>(), AlertAcknowledgementAuthority.System, false, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
             .ThrowsAsync(new NpgsqlException("the process dies before the acknowledgement"))
             .ReturnsAsync(AlertAcknowledgementOutcome.Acknowledged);
 
@@ -948,7 +948,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         tenant.Sends.Should().Be(1, "the channel was delivered before the death");
         tenant.Acknowledgements.Verify(a => a.AcknowledgeExcursionAsync(
-            tenant.Id, excursion, It.IsAny<string>(), AlertAcknowledgementAuthority.System, false, It.IsAny<CancellationToken>()),
+            tenant.Id, excursion, It.IsAny<string>(), AlertAcknowledgementAuthority.System, false, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Exactly(2));
         (await tenant.OwedAsync(excursion)).Opened.Should().BeNull();
     }
@@ -1100,7 +1100,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         tenant.Alarms.Verify(a => a.RaiseAsync(It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once);
         (await tenant.DeliveriesAsync(excursion)).Should().ContainSingle().Which.Status.Should().Be("delivered");
         tenant.Acknowledgements.Verify(a => a.AcknowledgeExcursionAsync(
-            tenant.Id, excursion, It.IsAny<string>(), AlertAcknowledgementAuthority.System, false, It.IsAny<CancellationToken>()),
+            tenant.Id, excursion, It.IsAny<string>(), AlertAcknowledgementAuthority.System, false, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Exactly(2), "acknowledging an acknowledged excursion is a no-op, so the re-run may ask again");
         (await tenant.OwedAsync(excursion)).Opened.Should().BeNull();
     }

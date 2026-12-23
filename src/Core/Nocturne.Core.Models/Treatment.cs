@@ -950,6 +950,10 @@ public class Treatment : ProcessableDocumentBase
     [JsonExtensionData]
     public Dictionary<string, object>? AdditionalProperties { get; set; }
 
+    /// <summary>Whether the record this is read from keeps the fields <see cref="UploadedRest"/> describes.</summary>
+    [JsonIgnore]
+    public bool KeepsUploadedRest { get; set; }
+
     /// <summary>
     /// Snapshot of insulin pharmacokinetic properties at treatment delivery time.
     /// Captures DIA, peak, curve, and concentration so IOB calculations use the correct values

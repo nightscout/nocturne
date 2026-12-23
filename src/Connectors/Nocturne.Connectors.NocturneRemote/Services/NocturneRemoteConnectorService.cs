@@ -340,9 +340,9 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
     }
 
     /// <summary>
-    ///     <paramref name="page"/> less each span with no end whose original id names a stored live span of
-    ///     its category with the same start and an end. The store writes a span again with the end it is
-    ///     sent, so the remote's open copy of an exercise this instance has ended would reopen it. Ids and
+    ///     <paramref name="page"/> less each span with no end whose original id names a stored live span with the
+    ///     same start and an end, whatever category a person moved it to. The store writes a span again with the end
+    ///     it is sent, so the remote's open copy of an exercise this instance has ended would reopen it. Ids and
     ///     starts are compared as the store keeps them: an id in its stored case
     ///     (<see cref="LegacyIdCase.Stored"/>) and a start at the millisecond (<see cref="RecordTime.AtMillisecond"/>).
     ///     A key <see cref="ImportHelper.PrepareStateSpansForImport"/> gives carries the connector's prefix and is never
@@ -354,13 +354,8 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         if (open.Count == 0 || Publisher is not { IsAvailable: true } publisher)
             return page;
 
-        var ended = new HashSet<(string?, DateTime)>();
-        foreach (var category in open.GroupBy(span => span.Category))
-        {
-            var stored = await publisher.Metadata.GetStateSpansKeyedAsync(
-                category.Key, [.. category.Select(span => span.OriginalId!)], ct);
-            ended.UnionWith(stored.Where(span => span.EndTimestamp is not null).Select(AsStored));
-        }
+        var stored = await publisher.Metadata.GetStateSpansKeyedAsync([.. open.Select(span => span.OriginalId!)], ct);
+        var ended = stored.Where(span => span.EndTimestamp is not null).Select(AsStored).ToHashSet();
 
         return [.. page.Where(span => span.EndTimestamp is not null || !ended.Contains(AsStored(span)))];
 

@@ -125,7 +125,7 @@ public class AlertAcknowledgeEndpointTests
         _acknowledgementServiceMock
             .Setup(s => s.AcknowledgeExcursionAsync(
                 _tenantId, excursionId, It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(),
-                true, It.IsAny<CancellationToken>()))
+                true, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
             .ReturnsAsync(AlertAcknowledgementOutcome.Muted);
 
         await CreateController().AcknowledgeExcursion(
@@ -146,7 +146,7 @@ public class AlertAcknowledgeEndpointTests
         _acknowledgementServiceMock
             .Setup(s => s.AcknowledgeExcursionAsync(
                 _tenantId, excursionId, It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(),
-                true, It.IsAny<CancellationToken>()))
+                true, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()))
             .ReturnsAsync(AlertAcknowledgementOutcome.Muted);
 
         var result = await controller.AcknowledgeExcursion(
@@ -163,7 +163,7 @@ public class AlertAcknowledgeEndpointTests
                 It.Is<AlertAcknowledgementAuthority>(a =>
                     a.SubjectId == _subjectId && a.GrantedScopes.SetEquals(new[] { Scope.DeviceNotify })),
                 true,
-                It.IsAny<CancellationToken>()),
+                It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Once);
     }
 
@@ -179,7 +179,7 @@ public class AlertAcknowledgeEndpointTests
         _acknowledgementServiceMock.Verify(
             s => s.AcknowledgeExcursionAsync(
                 _tenantId, excursionId, "user:bob", It.IsAny<AlertAcknowledgementAuthority>(),
-                true, It.IsAny<CancellationToken>()),
+                true, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Once);
     }
 
@@ -194,7 +194,7 @@ public class AlertAcknowledgeEndpointTests
         _acknowledgementServiceMock.Verify(
             s => s.AcknowledgeExcursionAsync(
                 _tenantId, excursionId, "unknown", It.IsAny<AlertAcknowledgementAuthority>(),
-                true, It.IsAny<CancellationToken>()),
+                true, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Once);
     }
 
@@ -210,7 +210,7 @@ public class AlertAcknowledgeEndpointTests
         _acknowledgementServiceMock.Verify(
             s => s.AcknowledgeExcursionAsync(
                 _tenantId, excursionId, "user:bob", It.IsAny<AlertAcknowledgementAuthority>(),
-                true, It.IsAny<CancellationToken>()),
+                true, It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Once);
     }
 
@@ -240,7 +240,7 @@ public class AlertAcknowledgeEndpointTests
         _acknowledgementServiceMock.Verify(
             s => s.AcknowledgeExcursionAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(),
-                It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Never);
     }
 
@@ -261,7 +261,7 @@ public class AlertAcknowledgeEndpointTests
         _acknowledgementServiceMock.Verify(
             s => s.AcknowledgeExcursionAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(),
-                It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Never);
     }
 
@@ -280,7 +280,7 @@ public class AlertAcknowledgeEndpointTests
         // Assert
         result.Should().BeOfType<NoContentResult>();
         _acknowledgementServiceMock.Verify(
-            s => s.AcknowledgeAllAsync(_tenantId, "user:bob", It.IsAny<CancellationToken>()),
+            s => s.AcknowledgeAllAsync(_tenantId, "user:bob", It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
             Times.Once);
     }
 
@@ -464,5 +464,25 @@ public class AlertAcknowledgeEndpointTests
             s => s.AcknowledgesForEveryoneAsync(
                 It.IsAny<Guid>(), It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task Acknowledge_PassesTheAppAndTheTimeOfTheRequest_ForOneAlertAndForAll()
+    {
+        var excursionId = await SeedExcursionAsync();
+        var givenAt = new DateTimeOffset(2026, 9, 3, 13, 0, 0, TimeSpan.FromHours(10));
+        var request = new AcknowledgeRequest { App = "Phone app", GivenAt = givenAt };
+        var origin = new AcknowledgementOrigin("Phone app", new DateTime(2026, 9, 3, 3, 0, 0, DateTimeKind.Utc));
+
+        await CreateController().AcknowledgeExcursion(excursionId, request, Receipts, CancellationToken.None);
+        await CreateController().Acknowledge(request, Receipts, CancellationToken.None);
+
+        _acknowledgementServiceMock.Verify(
+            s => s.AcknowledgeExcursionAsync(
+                _tenantId, excursionId, It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(), true,
+                It.IsAny<CancellationToken>(), origin),
+            Times.Once);
+        _acknowledgementServiceMock.Verify(
+            s => s.AcknowledgeAllAsync(_tenantId, It.IsAny<string>(), It.IsAny<CancellationToken>(), origin), Times.Once);
     }
 }

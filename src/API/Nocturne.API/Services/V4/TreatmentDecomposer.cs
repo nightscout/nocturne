@@ -772,7 +772,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             ? SentDelivery(treatment, origin, isCancel: length == 0)
             : default;
 
-        return new V4Models.TempBasal
+        var tempBasal = new V4Models.TempBasal
         {
             Id = Guid.CreateVersion7(),
             LegacyId = treatment.Id,
@@ -796,6 +796,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             OriginEvidence = evidence,
             PumpRecordId = treatment.PumpId?.ToString(),
         };
+        tempBasal.AdditionalProperties = UploadedRest.Keep(
+            tempBasal.AdditionalProperties, treatment, [UploadedRest.Automatic, UploadedRest.Type],
+            UploadedRest.DoseOf(tempBasal));
+        return tempBasal;
     }
 
     /// <summary>What a temp basal delivers; the default is unknown.</summary>
@@ -1053,7 +1057,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     internal static V4Models.Bolus MapToBolus(Treatment treatment, Guid? correlationId, bool keepEventType = true)
     {
-        return new V4Models.Bolus
+        var bolus = new V4Models.Bolus
         {
             LegacyId = treatment.Id,
             AdditionalProperties = UploadedPreBolus(
@@ -1082,6 +1086,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             DeviceId = null, // Resolved by caller via IDeviceService
             PumpRecordId = treatment.PumpId?.ToString(),
         };
+        bolus.AdditionalProperties = UploadedRest.Keep(
+            bolus.AdditionalProperties, treatment,
+            [UploadedRest.InsulinType, UploadedRest.Automatic, UploadedRest.Type, UploadedRest.IsBasalInsulin],
+            UploadedRest.DoseOf(bolus));
+        return bolus;
     }
 
     /// <summary>
@@ -1105,7 +1114,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.CarbIntake
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = PreBolusSplit.AddMealId(
+            AdditionalProperties = UploadedRest.Keep(PreBolusSplit.AddMealId(
                 UploadedEventType(
                     UploadedPumpFields.KeepWithPumpId(
                         UploadedAppFields.KeepAll(
@@ -1113,7 +1122,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                             treatment),
                         treatment),
                     treatment, keepEventType, TreatmentTypes.CarbCorrection),
-                treatment),
+                treatment), treatment, []),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Carbs = treatment.Carbs ?? 0,
             FatGrams = treatment.Fat,
@@ -1143,11 +1152,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.BGCheck
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(
-                UploadedAppFields.KeepAll(
-                    TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedRest.Keep(
+                UploadedPumpFields.KeepWithPumpId(
+                    UploadedAppFields.KeepAll(
+                        TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                        treatment),
                     treatment),
-                treatment),
+                treatment, []),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Glucose = treatment.Glucose ?? 0,
             GlucoseType = ParseGlucoseType(treatment.GlucoseType),
@@ -1174,7 +1185,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.Note
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(fields, treatment),
+            AdditionalProperties = UploadedRest.Keep(UploadedPumpFields.KeepWithPumpId(fields, treatment), treatment, []),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Text = treatment.Notes ?? string.Empty,
             EventType = treatment.EventType,
@@ -1193,11 +1204,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.DeviceEvent
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedPumpFields.KeepWithPumpId(
-                UploadedAppFields.KeepAll(
-                    TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedRest.Keep(
+                UploadedPumpFields.KeepWithPumpId(
+                    UploadedAppFields.KeepAll(
+                        TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                        treatment),
                     treatment),
-                treatment),
+                treatment, []),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             EventType = deviceEventType,
             Notes = treatment.Notes,
@@ -1215,13 +1228,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return new V4Models.BolusCalculation
         {
             LegacyId = treatment.Id,
-            AdditionalProperties = UploadedSyncIdentifier.Keep(
-                UploadedPumpFields.KeepWithPumpId(
-                    UploadedAppFields.KeepAll(
-                        TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+            AdditionalProperties = UploadedRest.Keep(
+                UploadedSyncIdentifier.Keep(
+                    UploadedPumpFields.KeepWithPumpId(
+                        UploadedAppFields.KeepAll(
+                            TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
+                            treatment),
                         treatment),
                     treatment),
-                treatment),
+                treatment, []),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             BloodGlucoseInput = treatment.BloodGlucoseInput,
             BloodGlucoseInputSource = treatment.BloodGlucoseInputSource,
@@ -2175,6 +2190,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         UploadedPumpFields.KeepInMetadata(metadata, treatment);
         TreatmentClientId.KeepInMetadata(metadata, treatment);
+        UploadedRest.KeepInMetadata(metadata, treatment);
 
         metadata[StateSpanMetadataExtensions.UtcOffsetKey] = treatment.UtcOffset ?? 0;
     }
@@ -4619,6 +4635,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         public IReadOnlyList<Guid> PromotedOf(Type model) => Of(model, rows => rows.Promoted);
 
+        /// <summary>The state spans opened again, by row id.</summary>
+        public IReadOnlyList<Guid> ReopenedSpans => Of(typeof(StateSpan), rows => rows.Reopened);
+
         /// <summary>The live rows whose group reads show otherwise since: promoted, or served under another id.</summary>
         public IReadOnlyList<Guid> ShownOf(Type model) =>
             [.. PromotedOf(model).Union(Of(model, rows => rows.Reidentified)).Except(DeletedOf(model))];
@@ -4688,13 +4707,33 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
     }
 
+    private async Task AnnounceReopenedAsync(IReadOnlyCollection<Guid> reopened)
+    {
+        if (reopened.Count == 0)
+            return;
+
+        await using var db = await _contexts.CreateAsync(CancellationToken.None);
+        await ReopenedSpans.AnnounceAsync(db, reopened, _changes, Logger);
+    }
+
     /// <summary>
-    /// Announces what a delete made around the repositories took, which report their own: of a live one, the rows that
-    /// went and those reads show in their place, as this decomposer's context reads them, so a history-clamped writer
-    /// announces none its clamp hides. A delete whose rows were not materialised
-    /// (<see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/>), or whose read fails, names only the tables.
+    /// Announces what a delete made around the repositories took (<see cref="AnnounceTakenAsync"/>) and, of a live one,
+    /// the state spans it opened again, both as this decomposer's context reads them, so a history-clamped writer
+    /// announces none its clamp hides.
     /// </summary>
     private async Task AnnounceRemovedAsync(Removals removed, WriteOrigin origin, CancellationToken ct)
+    {
+        await AnnounceTakenAsync(removed, origin);
+        if (origin == WriteOrigin.Live)
+            await AnnounceReopenedAsync(removed.ReopenedSpans);
+    }
+
+    /// <summary>
+    /// Announces what a delete made around the repositories took, which report their own: of a live one, the rows that
+    /// went and those reads show in their place. A delete whose rows were not materialised
+    /// (<see cref="AuditedBulkDeleteExtensions.BroadcastMaterializationCap"/>), or whose read fails, names only the tables.
+    /// </summary>
+    private async Task AnnounceTakenAsync(Removals removed, WriteOrigin origin)
     {
         if (_changes is null || removed.Written.Count == 0)
             return;
@@ -5124,7 +5163,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     public async Task<long> BulkDeleteAsync(string? find, WriteOrigin origin, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        // origin is accepted for interface uniformity; the v4-native delete broadcast is deferred to the glucose-unification follow-up (deletes here bypass the repository chokepoint).
+        // The v4-native delete broadcast is deferred to the glucose-unification follow-up (deletes here bypass the repository chokepoint).
         var findQuery = Core.Models.Queries.FindQuery.Parse(find);
 
         if (findQuery.IsEmpty)
@@ -5160,6 +5199,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         // The served state spans go with the records: a window read serves them, so a window
         // delete that left them would leave them served.
+        var reopenedSpans = new HashSet<Guid>();
         var (total, written) = await db.ExecuteInTransactionAsync(async token =>
         {
             // A Note written beside another record is served as part of it, so it is not counted apart.
@@ -5175,7 +5215,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     lostRows.Add(table.Model);
             }
             var spansDeleted = await db.AuditedSoftDeleteAsync(
-                LegacyTreatmentTables.ServedStateSpansInWindow(db, from, to), _auditContext, scope, ct: token);
+                LegacyTreatmentTables.ServedStateSpansInWindow(db, from, to), _auditContext, scope, reopened: reopenedSpans, ct: token);
             deleted += spansDeleted;
             if (spansDeleted > 0)
                 lostRows.Add(typeof(StateSpan));
@@ -5184,6 +5224,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         await ReportWrittenAsync(written);
         await _profileActivationWriter.ResettleAfterRemovalAsync(activationIds, ct);
+        if (origin == WriteOrigin.Live)
+            await AnnounceReopenedAsync(reopenedSpans);
         Logger.LogInformation("BulkDelete: removed {Total} v4 treatment records from={From} to={To}", total, from, to);
         return total;
     }

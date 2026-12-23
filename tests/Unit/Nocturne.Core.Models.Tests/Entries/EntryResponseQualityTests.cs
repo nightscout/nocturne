@@ -23,6 +23,7 @@ public class EntryResponseQualityTests
         Mgdl = 76,
         Quality = SensorGlucoseQuality.Invalid,
         SensorStatus = "G7:Errors",
+        OutsideSensorRange = SensorRangeSide.Below,
     });
 
     [Fact]
@@ -32,6 +33,7 @@ public class EntryResponseQualityTests
         {
             root.GetProperty("quality").GetString().Should().Be("Invalid");
             root.GetProperty("sensorStatus").GetString().Should().Be("G7:Errors");
+            root.GetProperty("outsideSensorRange").GetString().Should().Be("Below");
         }
     }
 
@@ -49,6 +51,7 @@ public class EntryResponseQualityTests
         {
             root.TryGetProperty("quality", out _).Should().BeFalse();
             root.TryGetProperty("sensorStatus", out _).Should().BeFalse();
+            root.TryGetProperty("outsideSensorRange", out _).Should().BeFalse();
         }
     }
 

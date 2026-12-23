@@ -29,6 +29,7 @@ public static class SensorGlucoseMapper
             Rssi = model.Rssi,
             Quality = model.Quality?.ToString(),
             SensorStatus = model.SensorStatus,
+            OutsideSensorRange = model.OutsideSensorRange?.ToString(),
             GlucoseProcessing = model.GlucoseProcessing?.ToString(),
             SmoothedMgdl = model.SmoothedMgdl,
             UnsmoothedMgdl = model.UnsmoothedMgdl,
@@ -56,6 +57,7 @@ public static class SensorGlucoseMapper
             Rssi = entity.Rssi,
             Quality = SensorGlucoseWireFields.ParseQuality(entity.Quality),
             SensorStatus = entity.SensorStatus,
+            OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(entity.OutsideSensorRange),
             GlucoseProcessing = Enum.TryParse<GlucoseProcessing>(entity.GlucoseProcessing, out var gp) ? gp : null,
             SmoothedMgdl = entity.SmoothedMgdl,
             UnsmoothedMgdl = entity.UnsmoothedMgdl,
@@ -85,6 +87,7 @@ public static class SensorGlucoseMapper
         entity.Rssi = model.Rssi;
         entity.Quality = model.Quality?.ToString();
         entity.SensorStatus = model.SensorStatus;
+        entity.OutsideSensorRange = model.OutsideSensorRange?.ToString();
         entity.GlucoseProcessing = model.GlucoseProcessing?.ToString();
         entity.SmoothedMgdl = model.SmoothedMgdl;
         entity.UnsmoothedMgdl = model.UnsmoothedMgdl;
