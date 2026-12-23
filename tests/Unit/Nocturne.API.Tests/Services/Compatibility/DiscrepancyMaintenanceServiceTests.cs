@@ -28,7 +28,7 @@ public class DiscrepancyMaintenanceServiceTests
         await read.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await service.StopAsync(CancellationToken.None);
 
-        return logger.Invocations.Any(i => i.Method.Name == nameof(ILogger.Log) && (LogLevel)i.Arguments[0] == LogLevel.Warning);
+        return logger.Invocations.Any(i => i.Method.Name == nameof(ILogger.Log) && Assert.IsType<LogLevel>(i.Arguments[0]) == LogLevel.Warning);
     }
 
     [Theory]
